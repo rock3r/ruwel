@@ -1,5 +1,15 @@
 # Finding: custom window chrome in Rune on Windows, Linux and macOS (issues #39 and #71)
 
+> **Status since Rune 8d5f8571 (2026-12-18).** This finding was measured on Rune `781e2b6`, which
+> used winit 0.30.13. Rune 8d5f8571 has no winit: its windows come from Rune's own crates
+> (`rune-window`, with `rune-x11`, `rune-wayland` and `rune-win32`). Every result below that names
+> winit (a call, a bug, a source line such as `winit-0.30.13/...`, or "winit's X11
+> `show_window_menu` is empty") describes winit at that revision. Whether `rune-window` behaves the
+> same was not measured. A search of `rune-window`'s source finds methods named like some of
+> winit's (`drag_window` and `drag_resize_window` in `win32/window.rs`, `with_undecorated_shadow`,
+> `with_titlebar_buttons_hidden`, `set_document_edited`) and no `show_window_menu`. Read the winit
+> rows as history, and measure again before you rely on one.
+
 ## Conclusion
 
 A title bar that matches Int UI needs changes in Rune on every platform. winit 0.30.13, which Rune

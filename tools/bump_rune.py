@@ -136,8 +136,13 @@ def after_report_failures(root):
 # git settings can neither stop them nor change them.
 STACK_ENV = {"GIT_AUTHOR_NAME": "bump_rune", "GIT_AUTHOR_EMAIL": "bump_rune@localhost",
              "GIT_COMMITTER_NAME": "bump_rune", "GIT_COMMITTER_EMAIL": "bump_rune@localhost"}
+# Rune moves files between crates, and a moved file often changes a lot at the same time. Git
+# finds such a rename only with a large rename limit and a low similarity threshold (see
+# REBASE_OPTIONS), and without the rename a patch conflicts in a file that no longer exists.
 STACK_CONFIG = ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "rebase.autoSquash=false",
-                "-c", "rebase.updateRefs=false", "-c", "rebase.autoStash=false"]
+                "-c", "rebase.updateRefs=false", "-c", "rebase.autoStash=false",
+                "-c", "merge.renameLimit=20000", "-c", "diff.renameLimit=20000"]
+REBASE_OPTIONS = ["-X", "find-renames=15%"]
 
 
 def stack_git(stack, *args, check=True):
@@ -179,7 +184,7 @@ def rebase(stack, old, new, stop_at_first=False):
     that comes after a left-out one is tried without it. With `stop_at_first` the rebase stops at
     the first conflict, for a person to resolve."""
     conflicts, left_out = [], {}
-    r = stack_git(stack, "rebase", "-q", "--merge", "--empty=drop", "--onto", new, old, check=False)
+    r = stack_git(stack, "rebase", "-q", "--merge", "--empty=drop", *REBASE_OPTIONS, "--onto", new, old, check=False)
     while rebasing(stack):
         name = git(stack, "log", "-1", "--format=%s", "REBASE_HEAD")
         files = git(stack, "diff", "--name-only", "--diff-filter=U").splitlines()
@@ -293,13 +298,6 @@ def apply_to_vendor(root, rev, patches):
         env={**os.environ, "REV": rev, "PATCHES": " ".join(patches)})
 
 
-def make_vendor_winit(root, rev):
-    """Makes vendor/winit for `rev` again, as setup.sh does: Rune's vendor/winit at `rev` with
-    winit-popup.patch on top. A checkout without winit-popup.patch has no vendor/winit to make."""
-    if (root / "winit-popup.patch").exists():
-        run(["sh", str(root / "tools/make_vendor_winit.sh"), str(root)], root / "vendor/rune", env={**os.environ, "REV": rev})
-
-
 def note_removed(root, names, new):
     doc = root / "docs/RUNE_PATCHES.md"
     text = doc.read_text()
@@ -314,10 +312,9 @@ def note_removed(root, names, new):
 def commit_files(patches, redundant):
     """What the update commits. rune-intui comes too: its Cargo.lock follows Rune, and a fix to
     Ruwel for the new Rune (made before --continue) goes in the same update, with the documents,
-    the allowed differences and the plugin's skills that such a fix changes, and winit-popup.patch
-    when Rune's winit moved under it. The removed patches
+    the allowed differences and the plugin's skills that such a fix changes. The removed patches
     come as well, also on a --continue, whose setup.sh no longer lists them."""
-    return ["setup.sh", "docs", "parity", "plugins", "winit-popup.patch", "rune-intui",
+    return ["setup.sh", "docs", "parity", "plugins", "rune-intui",
             *sorted({f"{n}.patch" for n in [*patches, *redundant]})]
 
 
@@ -421,7 +418,6 @@ def main(argv=None):
     state_file.write_text(json.dumps(state, indent=2))
     (ROOT / "setup.sh").write_text(write_setup(setup, new, kept))
     apply_to_vendor(ROOT, new, kept)
-    make_vendor_winit(ROOT, new)
     # The gate must test what the patches hold: a change made in vendor/rune by hand would survive
     # the patches going off and on again, and be in no patch.
     differ = vendor_differences(vendor, stack)

@@ -1,23 +1,24 @@
-diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 718b0ff6b7cde01b1472ebaf22acdde7489610cc..9046ecb9e7f2f87ea098af59b7bab0afc59ecf04 100644
---- a/crates/rune/src/lib.rs
-+++ b/crates/rune/src/lib.rs
-@@ -45,6 +45,9 @@ pub mod login_item;
- pub mod memo;
- pub mod message_dialog;
- pub mod motion_gate;
+diff --git a/crates/rune-host/src/lib.rs b/crates/rune-host/src/lib.rs
+index 1ad69f4c51a5bdd4ec81e778c690624a13126604..7c259ba63f3ce9846d6cbe6836e6d3f82e9a419a 100644
+--- a/crates/rune-host/src/lib.rs
++++ b/crates/rune-host/src/lib.rs
+@@ -77,6 +77,10 @@ pub mod text;
+ #[doc(hidden)]
+ pub mod web_image;
+ pub mod window;
 +/// The native popup probe: what `popup_host_probe` measures of the native popup host.
-+#[path = "native_popup/probe.rs"]
++#[doc(hidden)]
++#[path = "window/native_popup/probe.rs"]
 +pub mod native_popup_probe;
- pub mod native_view;
- pub mod playground;
- pub mod popup;
-diff --git a/crates/rune/src/native_popup/probe.rs b/crates/rune/src/native_popup/probe.rs
+ 
+ #[doc(hidden)]
+ #[allow(unused_imports)]
+diff --git a/crates/rune-host/src/window/native_popup/probe.rs b/crates/rune-host/src/window/native_popup/probe.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370605cd056
+index 0000000000000000000000000000000000000000..18c3ba2557f36de57d63a0f25154bbaa278c6993
 --- /dev/null
-+++ b/crates/rune/src/native_popup/probe.rs
-@@ -0,0 +1,450 @@
++++ b/crates/rune-host/src/window/native_popup/probe.rs
+@@ -0,0 +1,455 @@
 +//! The native popup probe: what `rune-intui`'s `popup_host_probe` measures of the native popup
 +//! host, a patch of its own. Off until [`enable`]: then it watches the macOS host (its `WATCH`)
 +//! and logs what its panels do, with times in milliseconds from the first use of this module
@@ -142,7 +143,7 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +    #[cfg(target_os = "macos")]
 +    mac::WATCH_HOST.with(|w| w.set(if on { Some(mac::seen) } else { None }));
 +    #[cfg(target_os = "windows")]
-+    crate::window::native_popup::PopupHost::set_watch(if on { Some(win_seen) } else { None });
++    crate::window::native_popup::windows::PopupHost::set_watch(if on { Some(win_seen) } else { None });
 +    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 +    let _ = on;
 +}
@@ -183,9 +184,9 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +    use crate::window::native_popup::macos::{Moment, Panel, number, panel_frame};
 +    pub(super) use crate::window::native_popup::macos::WATCH as WATCH_HOST;
 +    use crate::runtime::popup_surface::surface_pixels;
-+    use objc2::rc::Retained;
-+    use objc2_app_kit::{NSApplication, NSPanel, NSScreen};
-+    use objc2_foundation::{MainThreadMarker, NSRect};
++    use rune_objc::app_kit::{NSApplication, NSPanel, NSScreen, NSWindowOcclusionState};
++    use rune_objc::foundation::NSThread;
++    use rune_objc::{AnyObject, NSRect, Retained, msg_send};
 +    use std::cell::RefCell;
 +    use std::sync::Arc;
 +    use winit::window::Window;
@@ -206,10 +207,29 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +        static HOSTS: RefCell<Vec<Host>> = const { RefCell::new(Vec::new()) };
 +    }
 +
++    /// The height of the primary display: AppKit's global space is bottom-up from its bottom-left.
++    pub(super) fn primary_height() -> f64 {
++        // SAFETY: `+[NSScreen screens]` on the main thread, where the callers run.
++        let screens = unsafe { NSScreen::screens() };
++        screens.object_at_index(0)
++            // SAFETY: `+[NSScreen screens]` holds screens.
++            .map_or(0.0, |s| unsafe { s.cast::<NSScreen>() }.frame().size.height)
++    }
++
 +    /// `r` (AppKit, bottom-up) in top-down global points.
-+    fn top_down(r: NSRect) -> Frame {
-+        let primary = MainThreadMarker::new().and_then(|m| NSScreen::screens(m).iter().next().map(|s| s.frame().size.height)).unwrap_or(0.0);
-+        [r.origin.x, primary - r.origin.y - r.size.height, r.size.width, r.size.height]
++    pub(super) fn top_down(r: NSRect) -> Frame {
++        [r.origin.x, primary_height() - r.origin.y - r.size.height, r.size.width, r.size.height]
++    }
++
++    /// The number of `panel`'s parent window, 0 for none.
++    fn parent_number(panel: &NSPanel) -> i64 {
++        // SAFETY: a property read on the main thread.
++        unsafe {
++            let parent: *mut AnyObject = msg_send![panel.as_objc_ptr(), parentWindow];
++            if parent.is_null() { return 0; }
++            let n: isize = msg_send![parent, windowNumber];
++            n as i64
++        }
 +    }
 +
 +    fn with<R>(name: &str, f: impl FnOnce(&mut Watched) -> R) -> Option<R> {
@@ -237,15 +257,14 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +                log(Event::Placed { name: p.name.clone(), ms: now, from: top_down(p.panel.frame()), to: top_down(to) });
 +            },
 +            Moment::Reattaching(p, owner) => {
-+                // SAFETY: a property read on the main thread.
-+                let parent_then = unsafe { p.panel.parentWindow() }.map_or(0, |w| number(&w));
++                let parent_then = parent_number(&p.panel);
 +                log(Event::OwnerChanged { name: p.name.clone(), ms: now, old_owner: p.owner.1, new_owner: number(owner),
-+                    parent_then, visible_then: p.panel.isVisible() });
++                    parent_then, visible_then: p.panel.is_visible() });
 +            }
 +            Moment::Presented(p, want, presumed) => {
 +                let frame = top_down(p.panel.frame());
 +                if p.shown {
-+                    log(Event::Present { name: p.name.clone(), seq: p.presents, ms: now, frame, expected: top_down(want), visible: p.panel.isVisible() });
++                    log(Event::Present { name: p.name.clone(), seq: p.presents, ms: now, frame, expected: top_down(want), visible: p.panel.is_visible() });
 +                } else {
 +                    with(&p.name, |w| { w.opening.first_present = now; w.opening.frame_at_first_present = frame; w.opening.expected = top_down(want); w.opening.presumed = presumed; });
 +                }
@@ -254,8 +273,8 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +            Moment::OrderedIn(p) => if let Some(o) = with(&p.name, |w| w.opening.clone()) {
 +                log(Event::Created { name: p.name.clone(), start_ms: o.start, surface_ms: o.surface, first_present_ms: o.first_present,
 +                    gpu_done_ms: o.gpu_done, ordered_in_ms: now, frame_at_order_in: o.frame_at_order_in, expected: o.expected,
-+                    frame_at_first_present: o.frame_at_first_present, visible_after_order_in: p.panel.isVisible(), presumed: o.presumed,
-+                    size_px: (p.config.width, p.config.height), scale: p.panel.backingScaleFactor() as f32 });
++                    frame_at_first_present: o.frame_at_first_present, visible_after_order_in: p.panel.is_visible(), presumed: o.presumed,
++                    size_px: (p.config.width, p.config.height), scale: p.panel.backing_scale_factor() as f32 });
 +            },
 +            Moment::Closing(p) => {
 +                log(Event::Closed { name: p.name.clone(), ms: now });
@@ -279,11 +298,11 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +    }
 +
 +    pub(super) fn snapshot() -> Vec<Snapshot> {
-+        let Some(mtm) = MainThreadMarker::new() else { return Vec::new() };
++        if !NSThread::is_main_thread() { return Vec::new(); }
 +        HOSTS.with(|h| h.borrow().iter().map(|host| {
 +            let owner = host.owner.upgrade().and_then(|w| crate::platform::macos::ns_window(&w));
 +            let (owner_number, owner_frame, content, owner_visible, scale) = match &owner {
-+                Some(o) => (number(o), top_down(o.frame()), Some(o.contentRectForFrameRect(o.frame())), o.isVisible(), o.backingScaleFactor() as f32),
++                Some(o) => (number(o), top_down(o.frame()), Some(o.content_rect_for_frame_rect(o.frame())), o.is_visible(), o.backing_scale_factor() as f32),
 +                None => (0, [0.0; 4], None, false, 2.0),
 +            };
 +            let panels = host.panels.iter().map(|(name, panel, rect, presents)| {
@@ -291,17 +310,17 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +                    let (origin, size) = surface_pixels(*rect, scale);
 +                    top_down(panel_frame(c, origin, size, scale))
 +                });
-+                // SAFETY: a property read on the main thread.
-+                let parent = unsafe { panel.parentWindow() }.map_or(0, |p| number(&p));
 +                PanelState { name: name.clone(), window_number: number(panel), frame: top_down(panel.frame()), expected,
-+                    visible: panel.isVisible(), parent, presents: *presents }
++                    visible: panel.is_visible(), parent: parent_number(panel), presents: *presents }
 +            }).collect();
++            // SAFETY: on the main thread, as checked above.
++            let app = unsafe { NSApplication::shared_application() };
 +            Snapshot {
 +                owner: owner_number, owner_frame,
 +                owner_content: content.map_or([0.0; 2], |c| { let t = top_down(c); [t[0], t[1]] }),
 +                owner_visible, owner_scale: scale, panels,
-+                owner_occluded: owner.as_ref().is_some_and(|o| !o.occlusionState().contains(objc2_app_kit::NSWindowOcclusionState::Visible)),
-+                app_windows: NSApplication::sharedApplication(mtm).windows().count(),
++                owner_occluded: owner.as_ref().is_some_and(|o| !o.occlusion_state().contains(NSWindowOcclusionState::Visible)),
++                app_windows: app.windows().count() as usize,
 +            }
 +        }).collect())
 +    }
@@ -313,11 +332,9 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +/// the main thread. Points are top-down global points, as in [`Frame`].
 +#[cfg(target_os = "macos")]
 +pub mod post {
-+    use objc2::rc::Retained;
-+    use objc2::runtime::AnyObject;
-+    use objc2::{ClassType, msg_send, msg_send_id};
-+    use objc2_app_kit::{NSApplication, NSEvent, NSScreen, NSWindow};
-+    use objc2_foundation::{MainThreadMarker, NSPoint, NSString};
++    use rune_objc::app_kit::{NSApplication, NSEvent, NSWindow};
++    use rune_objc::foundation::NSThread;
++    use rune_objc::{AnyObject, NSPoint, NSString, Retained, class, msg_send};
 +    use std::ffi::c_void;
 +
 +    /// `NSEventType` values.
@@ -333,15 +350,6 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +    #[derive(Clone, Copy)]
 +    struct CGPoint { x: f64, y: f64 }
 +
-+    /// A `CGEventRef`, with the type code AppKit's `eventWithCGEvent:` declares.
-+    #[repr(transparent)]
-+    struct CGEventRef(*mut c_void);
-+
-+    // SAFETY: a pointer to Core Graphics' opaque `__CGEvent` struct.
-+    unsafe impl objc2::encode::Encode for CGEventRef {
-+        const ENCODING: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("__CGEvent", &[]));
-+    }
-+
 +    #[link(name = "CoreGraphics", kind = "framework")]
 +    unsafe extern "C" {
 +        fn CGEventCreateScrollWheelEvent(source: *const c_void, units: u32, count: u32, wheel1: i32, ...) -> *mut c_void;
@@ -349,122 +357,233 @@ index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370
 +        fn CFRelease(object: *const c_void);
 +    }
 +
-+    fn primary_height(mtm: MainThreadMarker) -> f64 {
-+        NSScreen::screens(mtm).iter().next().map_or(0.0, |s| s.frame().size.height)
++    fn primary_height() -> f64 { super::mac::primary_height() }
++
++    fn app() -> Retained<NSApplication> {
++        // SAFETY: on the main thread, as every function here checks.
++        unsafe { NSApplication::shared_application() }
 +    }
 +
-+    fn window(mtm: MainThreadMarker, number: i64) -> Option<Retained<NSWindow>> {
-+        let app = NSApplication::sharedApplication(mtm);
++    fn window(number: i64) -> Option<Retained<NSWindow>> {
++        let app = app();
 +        // SAFETY: a lookup on the main thread.
-+        unsafe { msg_send_id![&app, windowWithWindowNumber: number as isize] }
++        unsafe {
++            let raw: *mut NSWindow = msg_send![app.as_objc_ptr(), windowWithWindowNumber: number as isize];
++            Retained::retain_raw(raw)
++        }
 +    }
 +
-+    fn send(mtm: MainThreadMarker, event: &NSEvent) {
-+        let app = NSApplication::sharedApplication(mtm);
-+        // SAFETY: posting an event this app made, on the main thread.
-+        unsafe { let _: () = msg_send![&app, postEvent: event, atStart: false]; }
-+    }
++    fn send(event: &NSEvent) { app().post_event(event, false); }
 +
 +    /// A mouse event of `kind` at `at`, for window `number` (one of this app's).
 +    pub fn mouse(number: i64, kind: usize, at: [f64; 2]) -> bool {
-+        let Some(mtm) = MainThreadMarker::new() else { return false };
-+        let Some(w) = window(mtm, number) else { return false };
++        if !NSThread::is_main_thread() { return false; }
++        let Some(w) = window(number) else { return false };
 +        let f = w.frame();
-+        let local = NSPoint::new(at[0] - f.origin.x, primary_height(mtm) - at[1] - f.origin.y);
++        let local = NSPoint::new(at[0] - f.origin.x, primary_height() - at[1] - f.origin.y);
 +        let clicks: isize = if matches!(kind, MOVED) { 0 } else { 1 };
 +        let pressure: f32 = if matches!(kind, LEFT_DOWN | RIGHT_DOWN | LEFT_DRAGGED) { 1.0 } else { 0.0 };
 +        // SAFETY: a class method making an event, on the main thread.
 +        let event: Option<Retained<NSEvent>> = unsafe {
-+            msg_send_id![NSEvent::class(), mouseEventWithType: kind, location: local, modifierFlags: 0usize,
++            let raw: *mut NSEvent = msg_send![class!(NSEvent), mouseEventWithType: kind, location: local, modifierFlags: 0usize,
 +                timestamp: 0.0f64, windowNumber: number as isize, context: std::ptr::null::<AnyObject>(),
-+                eventNumber: 0isize, clickCount: clicks, pressure: pressure]
++                eventNumber: 0isize, clickCount: clicks, pressure: pressure];
++            Retained::retain_raw(raw)
 +        };
-+        event.map(|e| send(mtm, &e)).is_some()
++        event.map(|e| send(&e)).is_some()
 +    }
 +
 +    /// A wheel event of `dy` pixels at `at`, for whatever window is there.
 +    pub fn scroll(at: [f64; 2], dy: i32) -> bool {
-+        let Some(mtm) = MainThreadMarker::new() else { return false };
++        if !NSThread::is_main_thread() { return false; }
 +        // SAFETY: Core Graphics makes an event this function owns and releases.
 +        unsafe {
 +            let cg = CGEventCreateScrollWheelEvent(std::ptr::null(), 0, 1, dy);
 +            if cg.is_null() { return false; }
 +            CGEventSetLocation(cg, CGPoint { x: at[0], y: at[1] });
-+            let event: Option<Retained<NSEvent>> = msg_send_id![NSEvent::class(), eventWithCGEvent: CGEventRef(cg)];
++            let raw: *mut NSEvent = msg_send![class!(NSEvent), eventWithCGEvent: cg];
++            let event: Option<Retained<NSEvent>> = Retained::retain_raw(raw);
 +            CFRelease(cg);
-+            event.map(|e| send(mtm, &e)).is_some()
++            event.map(|e| send(&e)).is_some()
 +        }
 +    }
 +
 +    /// A key event of `kind` (`KEY_DOWN`, `KEY_UP`) for window `number`: `code` is the virtual
 +    /// key code (53 is Escape, 125 the down arrow), `chars` what it types.
 +    pub fn key(number: i64, kind: usize, code: u16, chars: &str) -> bool {
-+        let Some(mtm) = MainThreadMarker::new() else { return false };
++        if !NSThread::is_main_thread() { return false; }
 +        let chars = NSString::from_str(chars);
 +        // SAFETY: a class method making an event, on the main thread.
 +        let event: Option<Retained<NSEvent>> = unsafe {
-+            msg_send_id![NSEvent::class(), keyEventWithType: kind, location: NSPoint::new(0.0, 0.0), modifierFlags: 0usize,
++            let raw: *mut NSEvent = msg_send![class!(NSEvent), keyEventWithType: kind, location: NSPoint::new(0.0, 0.0), modifierFlags: 0usize,
 +                timestamp: 0.0f64, windowNumber: number as isize, context: std::ptr::null::<AnyObject>(),
-+                characters: &*chars, charactersIgnoringModifiers: &*chars, isARepeat: false, keyCode: code]
++                characters: chars.as_objc_ptr(), charactersIgnoringModifiers: chars.as_objc_ptr(), isARepeat: false, keyCode: code];
++            Retained::retain_raw(raw)
 +        };
-+        event.map(|e| send(mtm, &e)).is_some()
++        event.map(|e| send(&e)).is_some()
 +    }
 +
 +    /// Makes this app inactive: AppKit gives the keyboard back to the app before it.
 +    pub fn deactivate() {
 +        // SAFETY: on the main thread.
-+        if let Some(mtm) = MainThreadMarker::new() { unsafe { NSApplication::sharedApplication(mtm).deactivate() }; }
++        if NSThread::is_main_thread() { unsafe { let _: () = msg_send![app().as_objc_ptr(), deactivate]; } }
 +    }
 +
 +    /// Asks window `number` (one of this app's) to close, as its close button does.
 +    pub fn close(number: i64) -> bool {
-+        let Some(mtm) = MainThreadMarker::new() else { return false };
++        if !NSThread::is_main_thread() { return false; }
 +        // SAFETY: on the main thread; the window is alive.
-+        window(mtm, number).map(|w| unsafe { w.performClose(None) }).is_some()
++        window(number).map(|w| unsafe { let _: () = msg_send![w.as_objc_ptr(), performClose: std::ptr::null::<AnyObject>()]; }).is_some()
 +    }
 +
 +    /// Activates this app (its window becomes key again).
 +    pub fn activate() {
-+        if let Some(mtm) = MainThreadMarker::new() {
-+            #[allow(deprecated)]
-+            NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-+        }
++        if NSThread::is_main_thread() { app().activate_ignoring_other_apps(true); }
 +    }
 +
 +    /// Makes window `number` (one of this app's) key, which takes the keyboard from the others.
 +    pub fn make_key(number: i64) -> bool {
-+        let Some(mtm) = MainThreadMarker::new() else { return false };
-+        window(mtm, number).map(|w| w.makeKeyAndOrderFront(None)).is_some()
++        if !NSThread::is_main_thread() { return false; }
++        window(number).map(|w| w.make_key_and_order_front(None)).is_some()
 +    }
 +
 +    /// Grows window `number` (one of this app's) by `dw` x `dh` points, keeping its top-left.
 +    pub fn grow(number: i64, dw: f64, dh: f64) -> bool {
-+        let Some(mtm) = MainThreadMarker::new() else { return false };
-+        let Some(w) = window(mtm, number) else { return false };
++        if !NSThread::is_main_thread() { return false; }
++        let Some(w) = window(number) else { return false };
 +        let mut f = w.frame();
 +        f.origin.y -= dh;
 +        f.size.width += dw;
 +        f.size.height += dh;
-+        w.setFrame_display(f, true);
++        w.set_frame(f, true);
 +        true
 +    }
 +
 +    /// Window `number`'s content rect, in top-down global points.
 +    pub fn content(number: i64) -> Option<super::Frame> {
-+        let mtm = MainThreadMarker::new()?;
-+        let w = window(mtm, number)?;
-+        let c = w.contentRectForFrameRect(w.frame());
-+        Some([c.origin.x, primary_height(mtm) - c.origin.y - c.size.height, c.size.width, c.size.height])
++        if !NSThread::is_main_thread() { return None; }
++        let w = window(number)?;
++        let c = w.content_rect_for_frame_rect(w.frame());
++        Some([c.origin.x, primary_height() - c.origin.y - c.size.height, c.size.width, c.size.height])
 +    }
 +
 +    /// Whether this app is active, and the number of its key window (0 for none).
 +    pub fn focus() -> (bool, i64) {
-+        let Some(mtm) = MainThreadMarker::new() else { return (false, 0) };
-+        let app = NSApplication::sharedApplication(mtm);
-+        // SAFETY: a property read on the main thread.
-+        (unsafe { app.isActive() }, app.keyWindow().map_or(0, |w| super::mac_number(&w)))
++        if !NSThread::is_main_thread() { return (false, 0); }
++        let app = app();
++        (app.is_active(), app.key_window().map_or(0, |w| w.window_number() as i64))
 +    }
 +}
-+
-+#[cfg(target_os = "macos")]
-+fn mac_number(w: &objc2_app_kit::NSWindow) -> i64 { crate::window::native_popup::macos::number(w) }
+diff --git a/crates/rune-host/src/window/native_popup/wayland.rs b/crates/rune-host/src/window/native_popup/wayland.rs
+index 4d6d73211693d7b78482d93b51cb210e5fa42898..d9467a4cd997fe673a9c35740238c782121e8b41 100644
+--- a/crates/rune-host/src/window/native_popup/wayland.rs
++++ b/crates/rune-host/src/window/native_popup/wayland.rs
+@@ -94,12 +94,6 @@ use winit::platform::wayland::WindowExtWayland;
+ use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle};
+ use winit::window::Window;
+ 
+-/// Milliseconds on the host's own clock, from the first call, for the trace lines.
+-fn now_ms() -> f64 {
+-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+-    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+-}
+-
+ fn trace_level() -> u8 {
+     static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+     *LEVEL.get_or_init(|| std::env::var("RUNE_POPUP_TRACE").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
+@@ -111,7 +105,7 @@ fn trace_line(line: std::fmt::Arguments<'_>) {
+     static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
+     let file = FILE.get_or_init(|| std::env::var_os("RUNE_POPUP_TRACE_FILE")
+         .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(std::sync::Mutex::new));
+-    let text = format!("popup-trace wayland t={:.2} {line}\n", now_ms());
++    let text = format!("popup-trace wayland t={:.2} {line}\n", crate::native_popup_probe::now_ms());
+     match file {
+         Some(f) => { let _ = f.lock().map(|mut f| f.write_all(text.as_bytes())); }
+         None => eprint!("{text}"),
+@@ -765,7 +759,7 @@ impl PopupHost {
+                             let target = if srgb { config.format.remove_srgb_suffix() } else { config.format };
+                             let renderer = PopupRenderer::new(&gpu.device, target, srgb);
+                             self.popups.push(Popup { name: popup.name.clone(), surface: std::mem::ManuallyDrop::new(surface), config, renderer, asked,
+-                                rect: popup.rect, reported: None, grabs, presents: 0, made_ms: now_ms(), flipped,
++                                rect: popup.rect, reported: None, grabs, presents: 0, made_ms: crate::native_popup_probe::now_ms(), flipped,
+                                 fallback: whole.is_none(), waits: 0 });
+                             self.popups.len() - 1
+                         }
+diff --git a/crates/rune-host/src/window/native_popup/x11.rs b/crates/rune-host/src/window/native_popup/x11.rs
+index 71875c40d1b70a73f191605e24d8f02138941275..30c97c119c6bd808868f2f364e733ff1bb4ecf64 100644
+--- a/crates/rune-host/src/window/native_popup/x11.rs
++++ b/crates/rune-host/src/window/native_popup/x11.rs
+@@ -39,7 +39,7 @@
+ //! (`ParentDeactivated`) or destroyed (`ParentClosed`).
+ //!
+ //! With `RUNE_POPUP_TRACE=1` in the environment the host writes one `popup-trace` line to stderr
+-//! for each thing it does, with times from `now_ms`; with
++//! for each thing it does, with times from `native_popup_probe::now_ms`; with
+ //! `RUNE_POPUP_TRACE=2` it also reads the screen under each new popup just before and after its
+ //! map, and again 30 presents later, and says how many pixels changed. The lines go to the file
+ //! that `RUNE_POPUP_TRACE_FILE` names, or to stderr. Ruwel's `popup_host_probe` reads them.
+@@ -67,12 +67,6 @@ use winit::platform::x11::WindowExtX11;
+ use winit::raw_window_handle::{HasWindowHandle, RawDisplayHandle, RawWindowHandle, XcbDisplayHandle, XcbWindowHandle};
+ use winit::window::Window;
+ 
+-/// Milliseconds on the host's own clock, from the first call, for the trace lines.
+-fn now_ms() -> f64 {
+-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+-    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+-}
+-
+ /// Whether to write `popup-trace` lines: 0 no, 1 events, 2 events and screen samples.
+ fn trace_level() -> u8 {
+     static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+@@ -85,7 +79,7 @@ fn trace_line(line: std::fmt::Arguments<'_>) {
+     static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
+     let file = FILE.get_or_init(|| std::env::var_os("RUNE_POPUP_TRACE_FILE")
+         .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(std::sync::Mutex::new));
+-    let text = format!("popup-trace x11 t={:.2} {line}\n", now_ms());
++    let text = format!("popup-trace x11 t={:.2} {line}\n", crate::native_popup_probe::now_ms());
+     match file {
+         Some(f) => { let _ = f.lock().map(|mut f| f.write_all(text.as_bytes())); }
+         None => eprint!("{text}"),
+@@ -535,7 +529,7 @@ impl PopupHost {
+             let k = match self.popups.iter().position(|p| p.name == popup.name) {
+                 Some(k) => k,
+                 None => {
+-                    let start = now_ms();
++                    let start = crate::native_popup_probe::now_ms();
+                     match Popup::new(&conn, &popup.name, gpu, srgb, root, grabs, self.parent) {
+                         Ok(p) => {
+                             trace!("made name={} start={start:.2} grabs={grabs} root={},{},{},{}", popup.name, root[0], root[1], root[2], root[3]);
+@@ -570,16 +564,16 @@ impl PopupHost {
+                 // The first frame: drawn off screen and made the window's background, so the
+                 // server paints it as it maps the window. A frame presented to an unmapped window
+                 // is lost on a server without backing store (measured on Xvfb).
+-                let first = now_ms();
++                let first = crate::native_popup_probe::now_ms();
+                 let pixels = p.offscreen(gpu, rt, popup, scale, srgb, scaled);
+-                let drawn = now_ms();
++                let drawn = crate::native_popup_probe::now_ms();
+                 let background = pixels.is_some_and(|px| p.background(&px));
+                 let under = (trace_level() > 1).then(|| { let _ = conn.c.sync(); conn.sample(p.root) });
+                 let _ = conn.c.map_window(p.window);
+                 let _ = conn.c.configure_window(p.window, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
+                 let _ = conn.c.sync();
+                 p.mapped = true;
+-                let mapped = now_ms();
++                let mapped = crate::native_popup_probe::now_ms();
+                 if let Some(under) = under {
+                     let first = conn.sample(p.root);
+                     trace!("sample name={} at=map changed-from-under={} of={}", p.name, changed(&under, &first), first.len());
+diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
+index f514a3eb9ea5a26b22bdba8c81cc95614717b77f..1dc560a50fed902297275229ca8cacb9adb1b3e0 100644
+--- a/crates/rune/src/lib.rs
++++ b/crates/rune/src/lib.rs
+@@ -150,6 +150,9 @@ pub mod motion_gate;
+ #[allow(unused_imports)]
+ pub use rune_devtools::motion_gate;
+ #[cfg(feature = "full-runtime")]
++#[doc(hidden)]
++pub use rune_host::native_popup_probe;
++#[cfg(feature = "full-runtime")]
+ pub mod native_view;
+ #[cfg(feature = "full-runtime")]
+ #[cfg(any(feature = "devtools", test))]

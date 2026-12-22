@@ -317,6 +317,30 @@ class BumpTest(unittest.TestCase):
         self.assertIn("rune-second.patch: a2.rs", message)
         self.assertIn("rune-third.patch: a2.rs (tried without rune-second.patch, which it may need)", message)
 
+    def test_the_stack_finds_a_rename_that_changes_most_of_the_file(self):
+        # Rune moves a file to another crate and rewrites most of it in the same commit. Git finds
+        # the rename at its 50 % default only when the file stays close enough. Here about a quarter
+        # of c.rs stays, and rune-clash's line sits in that part: the stack's lower threshold
+        # carries the patch to c2.rs, and no conflict is left.
+        (self.upstream / "c.rs").write_text("".join(f"line {i}\n" if i < 6 else f"x {i}\n" for i in range(20)))
+        git(self.upstream, "mv", "c.rs", "c2.rs")
+        git(self.upstream, "commit", "-qam", "move and rewrite")
+        git(self.vendor, "fetch", "-q", "origin")
+        new = git(self.upstream, "rev-parse", "--short=8", "HEAD").strip()
+        stack = self.root / "out/rune-stack"
+        bump_rune.build_stack(self.root, self.vendor, stack, self.old, self.PATCHES)
+        self.assertEqual(bump_rune.rebase(stack, self.old, new), [])
+        self.assertIn("line 3 clash", (stack / "c2.rs").read_text())
+        bump_rune.remove_stack(self.vendor, stack)
+
+    def test_the_stack_raises_git_s_rename_limits(self):
+        # A rename limit that is too small makes git skip rename detection in a big commit, as
+        # Rune's moves between crates are.
+        config = " ".join(bump_rune.STACK_CONFIG)
+        self.assertIn("merge.renameLimit=20000", config)
+        self.assertIn("diff.renameLimit=20000", config)
+        self.assertEqual(bump_rune.REBASE_OPTIONS, ["-X", "find-renames=15%"])
+
     def test_a_stack_out_of_order_is_refused(self):
         new = self.upstream_moves()
         stack = self.root / "out/rune-stack"
@@ -399,14 +423,14 @@ class CommitFilesTest(unittest.TestCase):
     def test_a_continued_update_commits_the_patch_it_removed(self):
         # On --continue, setup.sh already lists only the kept patches.
         self.assertEqual(bump_rune.commit_files(["rune-b"], ["rune-a"]),
-                         ["setup.sh", "docs", "parity", "plugins", "winit-popup.patch", "rune-intui", "rune-a.patch",
+                         ["setup.sh", "docs", "parity", "plugins", "rune-intui", "rune-a.patch",
                           "rune-b.patch"])
 
     def test_the_fixes_for_the_new_rune_are_committed(self):
-        # A port changes the documents, the allowed differences, the plugin's skills and the winit
-        # patch, besides rune-intui.
+        # A port changes the documents, the allowed differences and the plugin's skills, besides
+        # rune-intui.
         files = bump_rune.commit_files([], [])
-        for f in ("docs", "parity", "plugins", "winit-popup.patch"):
+        for f in ("docs", "parity", "plugins"):
             self.assertIn(f, files)
 
 
@@ -425,29 +449,6 @@ class TargetDirTest(unittest.TestCase):
                 os.environ.pop("CARGO_TARGET_DIR", None)
                 if old is not None:
                     os.environ["CARGO_TARGET_DIR"] = old
-
-
-class VendorWinitTest(unittest.TestCase):
-    def test_vendor_winit_is_made_for_the_new_rev(self):
-        with tempfile.TemporaryDirectory() as d:
-            root = pathlib.Path(d)
-            rune = root / "vendor/rune"
-            (rune / "vendor/winit").mkdir(parents=True)
-            git(rune, "init", "-q")
-            (rune / "vendor/winit/w.rs").write_text("old\n")
-            git(rune, "add", ".")
-            git(rune, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a")
-            first = git(rune, "rev-parse", "HEAD").strip()
-            (rune / "vendor/winit/w.rs").write_text("new\n")
-            git(rune, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qam", "b")
-            second = git(rune, "rev-parse", "HEAD").strip()
-            (root / "tools").mkdir()
-            shutil.copy(TOOLS / "make_vendor_winit.sh", root / "tools")
-            (root / "winit-popup.patch").write_text("--- a/w.rs\n+++ b/w.rs\n@@ -1 +1,2 @@\n {}\n+popup\n")
-            for rev, line in ((first, "old"), (second, "new")):
-                (root / "winit-popup.patch").write_text(f"--- a/w.rs\n+++ b/w.rs\n@@ -1 +1,2 @@\n {line}\n+popup\n")
-                bump_rune.make_vendor_winit(root, rev)
-                self.assertEqual((root / "vendor/winit/w.rs").read_text(), f"{line}\npopup\n")
 
 
 class PrBodyTest(unittest.TestCase):

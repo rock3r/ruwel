@@ -185,14 +185,14 @@ fn keys_hold_extras_partition_animation_and_factory_identities() {
 /// Strong-level eviction by bytes, and Coil's `remove`, `clear` and `trimToSize`.
 #[test]
 fn the_strong_level_evicts_by_bytes_and_supports_remove_clear_and_trim() {
-    // A 10 × 10 image holds (100 + 25 + 4 + 1) × 4 = 520 bytes with its mips; the cache holds two.
-    let cache = RealMemoryCache::new(1040);
+    // A 10 × 10 image holds (100 + 25) × 4 = 500 bytes: Rune decodes the first two mip levels up front; the cache holds two.
+    let cache = RealMemoryCache::new(1000);
     let key = |n: &str| MemoryCacheKey::new(n);
     for n in ["a", "b", "c"] {
         cache.set(key(n), Arc::new(MemoryCacheValue::new(sized(10, 10))));
     }
-    assert_eq!(cache.size(), 1040);
-    assert_eq!(value_bytes(&MemoryCacheValue::new(sized(10, 10))), Some(520));
+    assert_eq!(cache.size(), 1000);
+    assert_eq!(value_bytes(&MemoryCacheValue::new(sized(10, 10))), Some(500));
     // `a` was least recently used. Nothing holds it, so the weak level lost it too.
     assert!(cache.get(&key("a")).is_none());
     assert!(cache.is_strong(&key("b")) && cache.is_strong(&key("c")));
@@ -247,7 +247,7 @@ fn decoding_images_count_once_decoded_and_failed_ones_leave() {
     cache.set(MemoryCacheKey::new("bad"), Arc::new(MemoryCacheValue::new(bad.clone())));
     good.wait().expect("decodes");
     assert!(bad.wait().is_err());
-    assert_eq!(cache.size(), 520);
+    assert_eq!(cache.size(), 500);
     assert!(cache.get(&MemoryCacheKey::new("bad")).is_none());
     assert!(cache.get(&MemoryCacheKey::new("good")).is_some());
     assert_eq!(cache.keys(), [MemoryCacheKey::new("good")]);
@@ -290,7 +290,7 @@ fn a_pending_image_that_decodes_too_large_goes_to_the_weak_level() {
     let images = ImageCache::new(Arc::new(|| {}));
     let mut png = Vec::new();
     image::RgbaImage::from_pixel(40, 40, image::Rgba([1, 2, 3, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    // 40 × 40 with its mips is 8520 bytes, over the 2000-byte limit; each 10 × 10 value is 520.
+    // 40 × 40 with its first two mips is 8000 bytes, over the 2000-byte limit; each 10 × 10 value is 500.
     let cache = RealMemoryCache::new(2000);
     for n in ["a", "b"] {
         cache.set(MemoryCacheKey::new(n), Arc::new(MemoryCacheValue::new(sized(10, 10))));
@@ -299,7 +299,7 @@ fn a_pending_image_that_decodes_too_large_goes_to_the_weak_level() {
     let big = Arc::new(MemoryCacheValue::new(big_image.clone()));
     cache.set(MemoryCacheKey::new("big"), big.clone());
     big_image.wait().expect("decodes");
-    assert_eq!(cache.size(), 1040, "the values that fit stay");
+    assert_eq!(cache.size(), 1000, "the values that fit stay");
     assert!(cache.is_strong(&MemoryCacheKey::new("a")) && cache.is_strong(&MemoryCacheKey::new("b")));
     assert!(!cache.is_strong(&MemoryCacheKey::new("big")) && cache.get(&MemoryCacheKey::new("big")).is_some());
     drop(big);
@@ -992,8 +992,8 @@ fn an_animation_that_plays_counts_every_frame_but_stays_weak() {
     let loader = decoding_loader(cache.clone());
     let plays = loader.execute(animated_request("a.gif", 3)).into_success();
     assert!(!plays.is_still_frame);
-    // Three frames of 32 × 32, each with its mips down to 1 × 1.
-    assert_eq!(crate::ruwel::image::memory::image_bytes(&plays.image), Some(3 * (32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4));
+    // Three frames of 32 × 32. Rune keeps only the base level of an animation frame.
+    assert_eq!(crate::ruwel::image::memory::image_bytes(&plays.image), Some(3 * 32 * 32 * 4));
     let key = plays.memory_cache_key.clone().unwrap();
     assert!(!cache.is_strong(&key) && cache.get(&key).is_some());
     assert_eq!(cache.size(), 0);
@@ -1029,9 +1029,9 @@ fn a_cached_animation_does_not_answer_a_thumbnail_that_loads_still() {
     let warm = loader.execute(thumbnail()).into_success();
     assert_eq!(warm.data_source, DataSource::Network, "the cached animation does not answer it");
     assert_eq!((warm.is_still_frame, warm.image.size()), (cold.is_still_frame, cold.image.size()));
-    // A still frame holds one mip chain: it has no second frame to show.
+    // A still frame holds one image: it has no second frame to show.
     assert_eq!(crate::ruwel::image::memory::image_bytes(&warm.image), crate::ruwel::image::memory::image_bytes(&cold.image));
-    assert_eq!(crate::ruwel::image::memory::image_bytes(&warm.image), Some((16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4));
+    assert_eq!(crate::ruwel::image::memory::image_bytes(&warm.image), Some(16 * 16 * 4));
 }
 
 /// A window that draws one image while it has one.

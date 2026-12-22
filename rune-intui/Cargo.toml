@@ -44,9 +44,6 @@ base64 = "0.22"
 
 [dev-dependencies]
 serde_json = "1"
-# The filter that the platform adapters apply to Rune's accessibility tree, for the tests that read
-# what a screen reader gets (#255).
-accesskit_consumer = "0.39.2"
 # A Display P3 profile for the image transformation tests (#709). The version Rune uses.
 moxcms = "0.8.1"
 # The image loader's test servers: certificates and TLS (#631).

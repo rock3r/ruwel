@@ -1,8 +1,20 @@
+diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
+index cfee4cccf81684a34a2584525f87fb6984eba1b2..606887523e482a342c603d0d4e3538160eae1c31 100644
+--- a/crates/rune-text/src/exports.rs
++++ b/crates/rune-text/src/exports.rs
+@@ -252,6 +252,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line, content_bottom, con
+ pub use crate::layout::line_metrics::stream_height_lag;
+ #[doc(hidden)]
+ pub use crate::layout::line_metrics::text_width;
++pub use crate::whole_pixel_widths::set_whole_pixel_widths;
+ pub use crate::layout::ltr_units::ltr_units;
+ #[doc(hidden)]
+ pub use crate::layout::pill_chips::{PillIcon, bare_icons, bare_icons_in_lines, pill_chip_boxes, pill_chips};
 diff --git a/crates/rune-text/src/layout/line_metrics.rs b/crates/rune-text/src/layout/line_metrics.rs
-index aea7f5c4e0e431160c2744670b054e57fd61e616..a5e6be82827c481534823713aa4f96cc25ab012b 100644
+index 5bca18230c92f82c962b7e27cd7a6d9751a9550f..e3fcd9d57579a792317d21585a36e98dba2898ce 100644
 --- a/crates/rune-text/src/layout/line_metrics.rs
 +++ b/crates/rune-text/src/layout/line_metrics.rs
-@@ -7,10 +7,12 @@ use rune_core::tok::TextStyle;
+@@ -5,10 +5,12 @@ use rune_core::tok::TextStyle;
  
  /// `px` device pixels rounded up to a 64th of one, the unit Chromium's layout keeps a text
  /// run's width in (`LayoutUnit`): a label is as wide as its glyphs, so what follows it sits
@@ -18,18 +30,31 @@ index aea7f5c4e0e431160c2744670b054e57fd61e616..a5e6be82827c481534823713aa4f96cc
  
  /// Whether `l` carries text bytes or inline boxes rather than Parley's synthetic empty-string
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index eab0d746827779bce035360319ff81b468695f08..d644565ddeafd30390824583e64be68ddb9f61ea 100644
+index fd47f0fdc9e426ca15934c7061bc2a4779f07d71..e71f823fd08910c23656d278816fa3fec4b2d348 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
-@@ -25,6 +25,8 @@ mod atlas;
- mod block;
- mod direction;
- #[doc(hidden)]
+@@ -75,6 +75,9 @@ mod system;
+ pub mod system_text;
+ #[cfg(feature = "text-full")]
+ mod whitespace;
++#[cfg(any(feature = "text-full", feature = "lite-api"))]
++#[cfg_attr(not(feature = "text-full"), allow(dead_code))]
 +mod whole_pixel_widths;
-+pub use whole_pixel_widths::set_whole_pixel_widths;
- pub mod fonts;
- #[doc(hidden)]
- pub mod icon;
+ 
+ #[cfg(feature = "text-full")]
+ pub use exports::*;
+diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
+index c65b35519909240886c85693416a1fdae182c912..61c62eb947630f267485d65c1138aa7ef81d7841 100644
+--- a/crates/rune-text/src/lite_api/mod.rs
++++ b/crates/rune-text/src/lite_api/mod.rs
+@@ -189,6 +189,7 @@ pub use fonts::{
+     normalize_feature_list, parse_script_families, register_lazy_pua_fonts, resolved_family_of,
+     set_all_family_features, set_family_features, set_language, set_script_fonts,
+ };
++pub use crate::whole_pixel_widths::set_whole_pixel_widths;
+ pub use hash::{
+     HangingIndent, LineLayout, Source as CaseSource, TextCase, byte_ordered, directed, elide_key,
+     CaretLine, caret_line, content_bottom, content_top, flow_trim, last_line_fill, layout_height, layout_height_with_mode, line_trim, mix_element_features,
 diff --git a/crates/rune-text/src/whole_pixel_widths.rs b/crates/rune-text/src/whole_pixel_widths.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..3aeabc8da1c812f1e3fd07661d07bf7557b794e8
@@ -75,15 +100,15 @@ index 0000000000000000000000000000000000000000..3aeabc8da1c812f1e3fd07661d07bf75
 +    }
 +}
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index 08cc87ac0c0a96f51e4cf100069c3a12055690c0..73386dbde99d401df77edb3388295cb7bf5c676b 100644
+index d752930be63285afdbcc2fbfecffb729c745ebf7..d70bdb83d8d2c8b0f7963074c1350c91637230f0 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
-@@ -2,6 +2,8 @@
- //! plus the GPU-backed CoreText pixel comparison harness (`pixel_compare`).
+@@ -3,6 +3,8 @@
  
- pub use rune_text::*;
+ #[allow(unused_imports, ambiguous_glob_reexports)]
+ pub use rune_host::text::*;
 +/// Named, not only through the glob above, so the tools that read Rune's sources find it.
-+pub use rune_text::set_whole_pixel_widths;
- 
- // The CoreText comparison harness (its test, and `--example coretext_compare`) is a development
- // tool: `text-compare` builds it into an app on request, and tests always have it.
++pub use rune_host::text::set_whole_pixel_widths;
+ #[cfg(test)]
+ #[path = "text/measurer_tests.rs"]
+ mod measurer_tests;

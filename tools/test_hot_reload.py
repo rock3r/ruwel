@@ -60,8 +60,7 @@ class Run(unittest.TestCase):
 
 
 def cold_registry(stderr):
-    """Whether an offline resolve failed only because the local registry cache lacks a crate.
-    The parley_engine error of a copy without the patches does not mention --offline."""
+    """Whether an offline resolve failed only because the local registry cache lacks a crate."""
     return "--offline" in stderr
 
 
@@ -71,41 +70,15 @@ def no_network(stderr):
                                      "Could not resolve host", "failed to download", "network failure"))
 
 
-class CargoConfig(unittest.TestCase):
-    """rune-dev builds a copy of rune-intui outside the repository, where Cargo does not read the
-    repository's .cargo/config.toml. Since Rune 745f98ec that copy did not resolve, and the
-    nightly hot-reload smoke test failed before the first frame."""
+class CopyOutsideRepository(unittest.TestCase):
+    """rune-dev builds a copy of rune-intui outside the repository. Rune has no vendored crates
+    that an app must patch any more, so the copy needs no Cargo configuration of the repository's."""
 
-    def test_the_wrapper_passes_the_config_after_the_subcommand(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            fake = pathlib.Path(tmp, "real cargo")
-            fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done\n')
-            fake.chmod(0o755)
-            wrapper = hot_reload.cargo_with_config(tmp, "/repo dir/.cargo/config.toml", fake)
-            run = lambda *a: subprocess.run([wrapper, *a], capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
-            cfg = ["--config", "/repo dir/.cargo/config.toml"]
-            self.assertEqual(run("metadata", "--offline"), ["metadata", *cfg, "--offline"])
-            # As dx calls it: a --config after the subcommand would replace one before it.
-            self.assertEqual(run("+nightly", "rustc", "--config", "profile.x.debug=0"),
-                             ["+nightly", "rustc", *cfg, "--config", "profile.x.debug=0"])
-            self.assertEqual(run("--version"), [*cfg, "--version"])
-            self.assertEqual(run(), cfg)
-
-    def test_main_puts_the_wrapper_first_on_path(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            out = pathlib.Path(tmp, "out")
-            code = hot_reload.main(["/bin/sh", "-c", f'command -v cargo > "{out}"; cat "$(command -v cargo)" >> "{out}"'])
-            self.assertEqual(code, 0)
-            self.assertIn("--config " + str(hot_reload.CARGO_CONFIG), out.read_text())
-
-    def test_a_copy_outside_the_repository_resolves_with_the_wrapper(self):
+    def test_a_copy_outside_the_repository_resolves_as_the_repository_does(self):
         repo = hot_reload.REPO
-        if not (repo / "vendor/rune/vendor").is_dir() or not shutil.which("cargo"):
+        if not (repo / "vendor/rune/crates").is_dir() or not shutil.which("cargo"):
             self.skipTest("run ./setup.sh first")
-        # Resolves the dependency graph from the local index, without downloads or a build. Without
-        # the patches it fails: "package `rune` depends on `parley_engine` with feature
-        # `line-dictionaries` but `parley_engine` does not have that feature". The --config after
-        # the subcommand is how dx passes its profile; it replaces a --config before the subcommand.
+        # Resolves the dependency graph from the local index, without downloads or a build.
         check = ["update", "--offline", "--workspace", "--config", 'profile.rune-hot.inherits="dev"']
         with tempfile.TemporaryDirectory() as tmp:
             # Laid out as rune-dev lays out its copy: external/rune-intui beside external/vendor.
@@ -119,10 +92,7 @@ class CargoConfig(unittest.TestCase):
                     (crate / name).symlink_to(repo / "rune-intui" / name)
             (external / "vendor").symlink_to(repo / "vendor")
             shutil.copy(repo / "rust-toolchain.toml", tmp)
-            bin_dir = pathlib.Path(tmp, "bin")
-            bin_dir.mkdir()
-            hot_reload.cargo_with_config(bin_dir)
-            env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+            env = dict(os.environ)
             env.pop("CARGO", None)
             out = subprocess.run(["cargo", *check], cwd=crate, env=env, capture_output=True, text=True)
             if out.returncode != 0 and cold_registry(out.stderr):

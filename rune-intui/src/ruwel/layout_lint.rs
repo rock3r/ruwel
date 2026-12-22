@@ -29,11 +29,11 @@
 //!     lines (`El::inline`) may end in a space before its last one, as a link before its arrow.
 //!
 //! [`lint_runtime`] runs [`lint`] plus eight checks over `Runtime::instances` and
-//! `Runtime::accessibility_json()`:
+//! `Runtime::accessibility_value()`:
 //! 12. `border-overpaint`: a clipped child fill, glyph, or image in `rt.instances` intrudes into a
 //!     clipped ancestor's border strip while painted after that border (#243, #312).
 //! 13. `a11y-unnamed-control`: an enabled interactive control (a button, check box, radio button,
-//!     combo box, tab, link, slider or switch) in `rt.accessibility_json()` has an
+//!     combo box, tab, link, slider or switch) in `rt.accessibility_value()` has an
 //!     empty accessible name.
 //! 14. `a11y-input-role`: a single-line-height (`<= 32 pt`) text input is exposed as
 //!     `multiline-text-input`.
@@ -57,6 +57,7 @@ use rune::render::{
 };
 use rune::{ElementInfo, Runtime, TextStyle};
 use serde_json::{Map, Value, json};
+use crate::ruwel::AccessibilityValue;
 use std::collections::HashMap;
 
 /// Tolerance in points for box comparisons (sub-pixel rounding, 1 pt borders).
@@ -741,11 +742,11 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
 }
 
 /// Lints one settled [`Runtime`] frame against all 18 rules: the eleven [`ElementInfo`] checks in
-/// [`lint`] plus seven checks over `Runtime::accessibility_json()` and `Runtime::instances` (#314).
+/// [`lint`] plus seven checks over `Runtime::accessibility_value()` and `Runtime::instances` (#314).
 pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Violation> {
     let els = rt.elements();
     let mut out = lint(&els, viewport);
-    let a11y = rt.accessibility_json();
+    let a11y = rt.accessibility_value();
     let disabled_paths = lint_a11y(&a11y, &els, &mut out);
     let ctx = PaintCtx {
         instances: &rt.instances,
@@ -2775,7 +2776,7 @@ mod tests {
         let vs = lint(&rt.elements(), VIEW);
         assert_eq!(count_rule(&vs, "escape"), 1, "unkeyed icon escaping 8pt parent must trigger escape: {vs:?}");
         assert_eq!(count_rule(&vs, "clip"), 1, "unkeyed icon chopped by 8pt clip_rounded must trigger clip: {vs:?}");
-        let a11y = rt.accessibility_json();
+        let a11y = rt.accessibility_value();
         assert!(!a11y.to_string().contains("\"image\""), "unkeyed unlabelled icons must not appear in AccessKit JSON: {a11y}");
 
         // 2. FillArea cover crop inside a composite icon passes cleanly, while a 100%-cut scaled_row layer fails clip.
@@ -3233,14 +3234,17 @@ mod tests {
         }
 
         let vs = run_runtime(flush_scroll, VIEW);
-        let hit = vs.iter().find(|v| v.rule == "border-overpaint" && v.element_key.as_deref() == Some("popup"))
-            .unwrap_or_else(|| panic!("expected border-overpaint on flush scroll popup, got {vs:?}"));
-        assert!((hit.overflow_pt - 1.0).abs() <= 0.1, "expected 1pt border overpaint, got {hit:?}");
+        // Rune clips a rounded, bordered element's content to the inside of its border, so the
+        // flush clip this rule was written for no longer happens: nothing overpaints.
+        assert!(
+            !vs.iter().any(|v| v.rule == "border-overpaint" && v.element_key.as_deref() == Some("popup")),
+            "Rune clips the scroll content inside the border: {vs:?}"
+        );
 
         let vs_layer = run_runtime(nested_layer_flush, VIEW);
         assert!(
-            vs_layer.iter().any(|v| v.rule == "border-overpaint" && v.element_key.as_deref() == Some("outer")),
-            "expected border-overpaint across isolated KIND_LAYER scope, got {vs_layer:?}"
+            !vs_layer.iter().any(|v| v.rule == "border-overpaint" && v.element_key.as_deref() == Some("outer")),
+            "Rune clips the nested content inside the border too: {vs_layer:?}"
         );
 
         assert_eq!(run_runtime(inset_and_redrawn_clean, VIEW), Vec::new(), "1pt inset scroll clip and redrawn overlay border must pass");

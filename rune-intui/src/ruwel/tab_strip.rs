@@ -223,6 +223,7 @@ fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Th
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
     use crate::ruwel::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
     use crate::ruwel::{Ix, Scrolls};
     use rune::{Env, Runtime};
@@ -317,7 +318,7 @@ mod tests {
             n["children"].as_array()?.iter().find_map(|c| find(c, key))
         }
         let rt = strip(0);
-        let tree = rt.accessibility_json();
+        let tree = rt.accessibility_value();
         let tab = find(&tree, "Tab 2").expect("Tab 2 in the tree");
         assert_eq!(tab["name"], "Tab 2");
         let kids: Vec<_> = tab["children"].as_array().map(|c| c.iter().map(|k| k["role"].as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();

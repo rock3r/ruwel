@@ -119,8 +119,10 @@ if not cell:
 cx, cy = map(int, cell[0].split()[1:])
 ox, oy = 205 - (cx * 10 + 5), 305 - (cy * 10 + 5)
 print(f'window content origin about ({ox}, {oy})', flush=True)
-# GNOME Shell puts the popup this far above the asked place: winit's client-side title bar is in
-# the parent's window geometry, which the positioner is relative to (docs/POPUP_HOSTS.md).
+# GNOME Shell puts the popup this far above the asked place: the window's client-side title bar is
+# in the parent's window geometry, which the positioner is relative to (docs/POPUP_HOSTS.md). The
+# value, 31, was measured with the window code Rune had before it left winit; it is not measured
+# again on Rune's own Wayland window (rune-window).
 CSD = -31
 
 

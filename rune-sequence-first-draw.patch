@@ -1,8 +1,8 @@
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index 90c0ae6aecd91a449a3092988a5ae1d9a9e8df7d..acce266a49221d013b62d9e19af11f97cb6c3798 100644
+index def255a83ce813274d5602bd4fcafd2ab73b3f06..6269342af3d3e9000090c5e135f2ac717dba79ba 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
-@@ -160,6 +160,11 @@ const fn normalize_fps(fps: f32) -> f32 {
+@@ -252,6 +252,11 @@ const fn normalize_fps(fps: f32) -> f32 {
      }
  }
  
@@ -14,7 +14,7 @@ index 90c0ae6aecd91a449a3092988a5ae1d9a9e8df7d..acce266a49221d013b62d9e19af11f97
  const fn is_slide(kind: LoopKind) -> bool {
      matches!(kind, LoopKind::Slide { .. } | LoopKind::SlideEased { .. } | LoopKind::SlidePaced { .. })
  }
-@@ -180,6 +185,9 @@ pub struct LoopTrack {
+@@ -283,6 +288,9 @@ pub struct LoopTrack {
  enum Phase {
      /// Playing, with phase 0 landing on `since`. A delayed start is a `since` still ahead.
      Playing { since: f64 },
@@ -24,17 +24,17 @@ index 90c0ae6aecd91a449a3092988a5ae1d9a9e8df7d..acce266a49221d013b62d9e19af11f97
      /// A finite track that played out: it holds its end pose, and enabling it again leaves
      /// it there. It does not replay.
      Done,
-@@ -189,7 +197,8 @@ impl LoopTrack {
+@@ -299,7 +307,8 @@ impl LoopTrack {
      pub fn new(spec: LoopSpec, now: f64) -> Self {
          assert!(spec.period.is_finite() && spec.period > 0.0);
          assert!(spec.delay.is_finite() && spec.delay >= 0.0);
--        Self { spec, times: None, phase: Phase::Playing { since: now + spec.delay }, phase0: 0.0,
-+        let phase = if waits(spec) { Phase::Waiting } else { Phase::Playing { since: now + spec.delay } };
+-        Self { spec, times: None, phase: Phase::Playing { since: playing_since(now, spec.delay) }, phase0: 0.0,
++        let phase = if waits(spec) { Phase::Waiting } else { Phase::Playing { since: playing_since(now, spec.delay) } };
 +        Self { spec, times: None, phase, phase0: 0.0,
              amplitude: Animated::new(1.0).with_class(PropClass::Opacity) }
      }
      /// Starts a track whose slide loop (`LoopKind::Slide`, `LoopKind::SlideEased`, or `LoopKind::SlidePaced`) plays
-@@ -253,6 +262,7 @@ impl LoopTrack {
+@@ -401,6 +410,7 @@ impl LoopTrack {
      pub fn phase(&self, now: f64) -> f64 {
          let since = match self.phase {
              Phase::Playing { since } => since,
@@ -42,27 +42,21 @@ index 90c0ae6aecd91a449a3092988a5ae1d9a9e8df7d..acce266a49221d013b62d9e19af11f97
              // A played-out finite track rests at its end pose.
              Phase::Done => return 1.0,
          };
-@@ -301,8 +311,8 @@ impl LoopTrack {
-         self.phase0 = self.phase(now);
-         match &mut self.phase {
-             Phase::Playing { since } => *since = now.max(*since),
--            // Only finite tracks reach `Done`, and those restarted above.
--            Phase::Done => {}
-+            // Only finite tracks wait or reach `Done`, and those restarted above.
-+            Phase::Waiting | Phase::Done => {}
-         }
-         self.spec = spec;
-         self.times = None;
-@@ -327,9 +337,14 @@ impl LoopTrack {
+@@ -524,12 +534,19 @@ impl LoopTrack {
      pub fn finish(&mut self) {
          if self.is_finite() { self.phase = Phase::Done; }
      }
 +    /// A frame draws the element at `now`: a track that waits for its first draw starts playing
 +    /// there, after its delay. Any other track is left as it is.
 +    pub fn drawn(&mut self, now: f64) {
-+        if self.phase == Phase::Waiting { self.phase = Phase::Playing { since: now + self.spec.delay }; }
++        if self.phase == Phase::Waiting {
++            self.phase = Phase::Playing { since: playing_since(now, self.spec.delay) };
++        }
 +    }
      pub fn active(&self, now: f64) -> bool {
+         if !now.is_finite() {
+             return false;
+         }
          match self.phase {
 -            Phase::Done => false,
 +            Phase::Waiting | Phase::Done => false,
@@ -108,51 +102,42 @@ index 534a5b1f07a18f8bcdd1be313af7b38ee09970e4..fcb32ac9e3a38d4018af07cfad37dc52
      pub fn duration(self) -> f64 { self.frames.last().unwrap().at }
      /// Whether any beat moves the element (a translate or a rotate), so the runtime drives
      /// its offset and rotation from this sequence.
-diff --git a/crates/rune/src/runtime/motion/tracks.rs b/crates/rune/src/runtime/motion/tracks.rs
-index 9a958c2f21a9d5a49698feb55a36a2a210eb495c..349cabafb44dd089e697136960d22b34192653f6 100644
---- a/crates/rune/src/runtime/motion/tracks.rs
-+++ b/crates/rune/src/runtime/motion/tracks.rs
-@@ -252,6 +252,11 @@ impl MotionState {
-         self.loops.get(&id)
-     }
- 
-+    /// A frame draws `id` at node time `t`: its loop starts there if it waits for its first draw.
-+    pub(in crate::runtime) fn loop_drawn(&mut self, id: NodeId, t: f64) {
-+        if let Some(track) = self.loops.get_mut(&id) { track.drawn(t); }
-+    }
-+
-     #[inline]
-     pub(in crate::runtime) fn has_loop(&self, id: NodeId) -> bool {
-         self.loops.contains_key(&id)
-diff --git a/crates/rune/src/runtime/paint/build.rs b/crates/rune/src/runtime/paint/build.rs
-index ab269fb589137edc8d5e5d4cb06c8534ba18cb62..7be44f456e1f76d119647f11dd5f0f517fbf7c9d 100644
---- a/crates/rune/src/runtime/paint/build.rs
-+++ b/crates/rune/src/runtime/paint/build.rs
-@@ -48,7 +48,7 @@ impl RuntimeCore {
-             self.keep_open(i, glyph_count);
-             // A popup's run of the stream starts here (`runtime::popup_surface`). It paints
-             // outside the window, so the viewport doesn't cull it, nor its ancestors' clips.
--            let popup = self.popup_runs.visit(i, self.tree.nodes[i].key.as_deref(), |j| self.tree.nodes[j].parent,
-+            let popup = self.popup_runs.visit(i, self.tree.nodes[i].key.as_deref(), |j| self.tree.nodes[j].parent(),
-                 |j| matches!(self.scene.phase(self.tree.nodes[j].id), Some(PresencePhase::Exiting { .. })), &self.instances);
-             let vp = if popup == popup_surface::Visit::Window { vp } else { NO_CLIP };
-             let n = &self.tree.nodes[i];
-@@ -679,6 +679,9 @@ impl RuntimeCore {
-                 Some(_) => false,
-             };
-             if self.frame.live.visible() && base_opacity >= 1.0 / 255.0 && !self.reduced_motion && loop_vis {
+diff --git a/crates/rune-runtime-paint/src/runtime/paint/build.rs b/crates/rune-runtime-paint/src/runtime/paint/build.rs
+index c97540ad4c706cfd6c6399262c3dc068e51c2a63..eccbee171177d93629b49bcd0ca78f2f94f27ec3 100644
+--- a/crates/rune-runtime-paint/src/runtime/paint/build.rs
++++ b/crates/rune-runtime-paint/src/runtime/paint/build.rs
+@@ -660,6 +660,9 @@ impl PaintBuildCoreExt for RuntimeCore {
+             // A loop at its brightest under one 8-bit step can't be seen: let it sleep.
+             let loop_vis = pose::loop_visible(&self.tree.nodes, &self.scene, i, counter_slide_parent, r, loop_clip, loop_pinh_clip, vp, filter_margin, s, node_turn, direct_shape_turn.is_some());
+             if has_loop && self.frame.live.visible() && base_opacity >= 1.0 / 255.0 && !loop_held && loop_vis {
 +                // This frame draws the element: a sequence that waits for its first draw starts
 +                // here, having drawn its first beat.
 +                self.motion.loop_drawn(node_id, lnow);
                  self.motion.schedule_loop_wake(&mut self.paint, &self.scene, self.clock, self.time_scale, node_id, lnow, now, &mut ambient);
              }
  
+diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
+index f59b5d3b409ddcafac7a932305acae8bc8efd9b1..9ebb77eb254fcc180367b2173af140535b0f535d 100644
+--- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
++++ b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
+@@ -49,6 +49,11 @@ impl MotionState {
+         self.loops.get(&id)
+     }
+ 
++    /// A frame draws `id` at node time `t`: its loop starts there if it waits for its first draw.
++    #[doc(hidden)] pub fn loop_drawn(&mut self, id: NodeId, t: f64) {
++        if let Some(track) = self.loops.get_mut(&id) { track.drawn(t); }
++    }
++
+     #[inline]
+     #[doc(hidden)] pub fn has_loop(&self, id: NodeId) -> bool {
+         self.loops.contains_key(&id)
 diff --git a/crates/rune/src/runtime/tests/first_draw_sequence.rs b/crates/rune/src/runtime/tests/first_draw_sequence.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..44dd4092325cbff9c384f4b46935b68b175f93c5
+index 0000000000000000000000000000000000000000..6b89bb6bc7c28ab91d5d23c8fbd4f80f180ae9d1
 --- /dev/null
 +++ b/crates/rune/src/runtime/tests/first_draw_sequence.rs
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,115 @@
 +use super::*;
 +
 +/// A linear fade from 0 to 1 over 200 ms, as Coil's `CrossfadePainter` draws an image in.
@@ -209,7 +194,9 @@ index 0000000000000000000000000000000000000000..44dd4092325cbff9c384f4b46935b68b
 +#[test]
 +fn a_sequence_starts_in_its_commit() {
 +    let mut rt = shown_at(500.0, false, false);
-+    assert_eq!(after(&mut rt, 300), 1.0, "it played out off screen");
++    // Rune no longer builds a loop that nothing draws, so the square's opacity is not read off
++    // screen: the clock ran anyway, and the frame that moves it in draws the end of the fade.
++    after(&mut rt, 300);
 +    move_to(&mut rt, 0.0);
 +    rt.frame(0.0);
 +    assert_eq!(drawn(&rt), 1.0);
@@ -267,10 +254,10 @@ index 0000000000000000000000000000000000000000..44dd4092325cbff9c384f4b46935b68b
 +    assert_eq!(after(&mut rt, 100), 0.5);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index d62f32231cdd6723ed08da43bf4de371bc333fcd..32b7177a34707e80c877719f3f8f559d2b031ce7 100644
+index 05ce64fb1b6dd985bbef23b48a9715bbec6a52c0..1b611f51c215a7c25dcf0e69a926c0d28611f7d2 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -84,6 +84,7 @@ mod span_box_overline;
+@@ -111,6 +111,7 @@ mod span_box_overline;
  mod span_styles;
  mod springs;
  mod stepped_loops;

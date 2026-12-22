@@ -1,9 +1,32 @@
-diff --git a/crates/rune/src/native_popup/windows.rs b/crates/rune/src/native_popup/windows.rs
+diff --git a/crates/rune-host/src/window/native_popup.rs b/crates/rune-host/src/window/native_popup.rs
+index c4b1f96f1151e75bfcc87329eca36dc751849596..162210a467a3476f99cdf11d6893d0fbb20880c3 100644
+--- a/crates/rune-host/src/window/native_popup.rs
++++ b/crates/rune-host/src/window/native_popup.rs
+@@ -105,11 +105,16 @@ pub mod macos;
+ #[cfg(target_os = "macos")]
+ pub use macos::PopupHost;
+ 
+-#[cfg(not(target_os = "macos"))]
++#[cfg(target_os = "windows")]
++pub mod windows;
++#[cfg(target_os = "windows")]
++pub use windows::PopupHost;
++
++#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+ pub use fallback::PopupHost;
+ 
+ /// The calls a host that shows no popup answers.
+-#[cfg(not(target_os = "macos"))]
++#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+ mod fallback {
+     use super::HostEvent;
+     use crate::render::{Gpu, Instance};
+diff --git a/crates/rune-host/src/window/native_popup/windows.rs b/crates/rune-host/src/window/native_popup/windows.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faabde7bd3e7
+index 0000000000000000000000000000000000000000..e00ce2e44135dcaee03a06d63f8d9ea2ec83e7ee
 --- /dev/null
-+++ b/crates/rune/src/native_popup/windows.rs
-@@ -0,0 +1,655 @@
++++ b/crates/rune-host/src/window/native_popup/windows.rs
+@@ -0,0 +1,659 @@
 +//! The Windows popup host: one Win32 window per popup, owned by the popup's parent window, with
 +//! its own wgpu surface (DX12 through DirectComposition, as every Rune surface on Windows) and
 +//! `PopupRenderer` on the parent's GPU device.
@@ -44,26 +67,30 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +use crate::input::canvas_input::PointerButton;
 +use crate::render::{Gpu, Instance};
 +use crate::runtime::popup_api::{DismissReason, HostPointer, Monitor, ScreenGeometry};
-+use crate::runtime::popup_surface::{PopupPaint, PopupRenderer, Split, surface_pixels};
++use crate::popup_surface::PopupRenderer;
++use crate::runtime::popup_surface::{PopupPaint, Split, surface_pixels};
 +use std::cell::{Cell, RefCell};
 +use std::collections::HashMap;
 +use std::rc::Rc;
 +use std::sync::{Arc, Weak};
-+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-+use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, ScreenToClient, ValidateRect};
-+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-+use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
-+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-+use windows_sys::Win32::UI::WindowsAndMessaging::*;
-+use windows_sys::core::BOOL;
++use rune_win32::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
++use rune_win32::Win32::Graphics::Gdi::{ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, ScreenToClient, ValidateRect};
++use rune_win32::Win32::System::LibraryLoader::GetModuleHandleW;
++use rune_win32::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
++use rune_win32::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
++use rune_win32::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
++use rune_win32::Win32::UI::WindowsAndMessaging::*;
++use rune_win32::core::BOOL;
 +use winit::window::Window;
++
++/// `WM_NCXBUTTONDOWN`, which `rune-win32` does not name.
++const WM_NCXBUTTONDOWN: u32 = 0x00AB;
 +
 +/// Something the host just did, for a watcher that set `WATCH` (the native popup probe): the
 +/// popup's name, what happened, the popup window's rect then (`GetWindowRect`, physical desktop
 +/// pixels), the rect its popup asks for, and a count (presents so far). Nothing the host does
 +/// depends on it.
-+pub(crate) type Watch = fn(&str, &'static str, [i32; 4], [i32; 4], u64);
++pub type Watch = fn(&str, &'static str, [i32; 4], [i32; 4], u64);
 +
 +thread_local! {
 +    static WATCH: Cell<Option<Watch>> = const { Cell::new(None) };
@@ -76,7 +103,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +}
 +
 +/// `hwnd`'s rect as `[x, y, w, h]` in physical desktop pixels.
-+pub(crate) fn window_rect(hwnd: HWND) -> [i32; 4] {
++pub fn window_rect(hwnd: HWND) -> [i32; 4] {
 +    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
 +    // SAFETY: GetWindowRect writes `r`; a dead window leaves it zero.
 +    unsafe { GetWindowRect(hwnd, &mut r) };
@@ -228,7 +255,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +    };
 +    if hwnd.is_null() {
 +        // SAFETY: reads this thread's last error.
-+        return Err(format!("CreateWindowExW failed: Win32 error {}", unsafe { windows_sys::Win32::Foundation::GetLastError() }));
++        return Err(format!("CreateWindowExW failed: Win32 error {}", unsafe { rune_win32::Win32::Foundation::GetLastError() }));
 +    }
 +    Ok(hwnd)
 +}
@@ -341,23 +368,23 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +}
 +
 +/// One popup's window.
-+pub(crate) struct Popup {
-+    pub(crate) name: String,
++pub struct Popup {
++    pub name: String,
 +    /// Taken before the window is destroyed.
-+    surface: Option<wgpu::Surface<'static>>,
-+    pub(crate) config: wgpu::SurfaceConfiguration,
++    surface: Option<rune_gpu::Surface<'static>>,
++    pub config: rune_gpu::SurfaceConfiguration,
 +    popup: PopupRenderer,
-+    pub(crate) hwnd: HWND,
++    pub hwnd: HWND,
 +    /// The owner it was made for.
 +    owner: HWND,
 +    /// Its rect in physical desktop pixels, as last placed.
 +    placed: Cell<[i32; 4]>,
 +    /// Its origin in the owner's client area, in physical pixels.
-+    pub(crate) offset: [i32; 2],
++    pub offset: [i32; 2],
 +    /// The scale it draws at: its display's.
-+    pub(crate) scale: f32,
-+    pub(crate) shown: bool,
-+    pub(crate) presents: u64,
++    pub scale: f32,
++    pub shown: bool,
++    pub presents: u64,
 +}
 +
 +impl Drop for Popup {
@@ -386,7 +413,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +            let Some(handle) = std::num::NonZeroIsize::new(hwnd as isize) else { return Err(destroy("no window".into())) };
 +            // SAFETY: the window outlives the surface: `Popup` drops the surface first.
 +            unsafe {
-+                gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
++                gpu.instance.create_surface_unsafe(rune_gpu::SurfaceTargetUnsafe::RawHandle {
 +                    raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())),
 +                    raw_window_handle: RawWindowHandle::Win32(Win32WindowHandle::new(handle)),
 +                })
@@ -397,7 +424,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +            drop(surface);
 +            return Err(destroy("the GPU adapter can't present to the popup window".into()));
 +        };
-+        config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
++        config.alpha_mode = translucent.unwrap_or(rune_gpu::CompositeAlphaMode::Opaque);
 +        if let Err(why) = crate::window::configure(&surface, gpu, &config) {
 +            drop(surface);
 +            return Err(destroy(why));
@@ -411,7 +438,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +
 +/// A window's popup windows.
 +#[derive(Default)]
-+pub(crate) struct PopupHost {
++pub struct PopupHost {
 +    popups: Vec<Popup>,
 +    /// The window's instances when they aren't one slice of the stream.
 +    window: Vec<Instance>,
@@ -432,7 +459,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +/// `scale / owner` units of that space, which is the display's `size_scale` when it is not 1:
 +/// `place_in_window` sizes a popup on that display at the display's scale (section 2 of
 +/// `docs/POPUP_HOSTS.md` in Ruwel).
-+pub(crate) fn monitors(displays: &[([i32; 4], f32)], owner: f32) -> Vec<Monitor> {
++pub fn monitors(displays: &[([i32; 4], f32)], owner: f32) -> Vec<Monitor> {
 +    displays.iter().map(|&(r, scale)| Monitor {
 +        work: r.map(|v| v as f32 / owner),
 +        scale,
@@ -465,11 +492,11 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +
 +impl PopupHost {
 +    /// It shows popups on every window without a compositor.
-+    pub(crate) fn hosts(&mut self, _: &Window) -> bool { true }
++    pub fn hosts(&mut self, _: &Window) -> bool { true }
 +    /// Closes every popup window, topmost first, before the owner hides, loses its surface or
 +    /// goes: an owned window stays on screen when its owner is hidden (not minimised). A popup
 +    /// the view still paints is made again when the window draws next.
-+    pub(crate) fn close_all(&mut self) {
++    pub fn close_all(&mut self) {
 +        while let Some(p) = self.popups.pop() { drop(p); }
 +        if let Some(routes) = &self.routes && let Ok(mut r) = routes.try_borrow_mut() {
 +            r.popups.clear();
@@ -478,20 +505,20 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +    }
 +    /// Owned windows stay where they are when their owner moves: the window dismisses its
 +    /// popups instead (`owner_moved` keeps them with it until then).
-+    pub(crate) fn follows_parent(&self) -> bool { false }
++    pub fn follows_parent(&self) -> bool { false }
 +    /// The host places popups with `popup_api::place_in_window` (the app's request).
-+    pub(crate) fn places(&self) -> bool { false }
++    pub fn places(&self) -> bool { false }
 +
 +    /// Starts or stops the probe's watcher (`native_popup_probe`).
 +    #[allow(dead_code)]
-+    pub(crate) fn set_watch(f: Option<Watch>) { WATCH.set(f); }
++    pub fn set_watch(f: Option<Watch>) { WATCH.set(f); }
 +
 +    /// Every display and where `owner`'s content is. Windows has no global space in points: a
 +    /// position is in physical desktop pixels on every display. The host divides them all by the
 +    /// owner's scale, so a popup placed in these points lands on the owner's device pixels.
 +    /// Each display's `scale` is its own, and a display whose scale is not the owner's has a
 +    /// `size_scale` (`monitors`).
-+    pub(crate) fn screen(&self, owner: &Window) -> Option<ScreenGeometry> {
++    pub fn screen(&self, owner: &Window) -> Option<ScreenGeometry> {
 +        let hwnd = crate::platform::win32::hwnd(owner)?;
 +        let s = owner.scale_factor() as f32;
 +        let o = client_origin(hwnd);
@@ -499,12 +526,12 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +    }
 +
 +    /// The instances the window draws this frame, all but its popups'.
-+    pub(crate) fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
++    pub fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
 +        split.window_instances(all, &mut self.window)
 +    }
 +
 +    /// What the popup windows and the owner's non-client area saw since the last call.
-+    pub(crate) fn take_input(&mut self) -> Vec<HostEvent> {
++    pub fn take_input(&mut self) -> Vec<HostEvent> {
 +        self.routes.as_ref().map(|r| std::mem::take(&mut r.borrow_mut().queue)).unwrap_or_default()
 +    }
 +
@@ -519,7 +546,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +
 +    /// After the window presented its frame: makes, places, draws, shows and closes the popup
 +    /// windows for the popups this frame painted. A popup that started leaving closes at once.
-+    pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
++    pub fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
 +        if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
 +        let Some(owner_hwnd) = crate::platform::win32::hwnd(owner) else { return };
 +        let scale = owner.scale_factor() as f32;
@@ -602,9 +629,9 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +                if p.shown { watch(&p.name, "placed", p.hwnd, want, p.presents); }
 +            }
 +            let texture = match surface.get_current_texture() {
-+                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
++                rune_gpu::CurrentSurfaceTexture::Success(t) | rune_gpu::CurrentSurfaceTexture::Suboptimal(t) => t,
 +                other => {
-+                    if matches!(other, wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost) {
++                    if matches!(other, rune_gpu::CurrentSurfaceTexture::Outdated | rune_gpu::CurrentSurfaceTexture::Lost) {
 +                        let _ = crate::window::configure(surface, gpu, &p.config);
 +                    }
 +                    watch(&p.name, "failed", p.hwnd, want, p.presents);
@@ -612,7 +639,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +                }
 +            };
 +            let target = if srgb { p.config.format.remove_srgb_suffix() } else { p.config.format };
-+            let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
++            let view = texture.texture.create_view(&rune_gpu::TextureViewDescriptor {
 +                format: (target != p.config.format).then_some(target),
 +                ..Default::default()
 +            });
@@ -627,7 +654,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +            watch(&p.name, if p.shown { "presented" } else { "presented-hidden" }, p.hwnd, want, p.presents);
 +            if p.shown { continue; }
 +            // The first frame: on the GPU before the window comes on screen with it.
-+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
++            let _ = gpu.device.poll(rune_gpu::PollType::wait_indefinitely());
 +            watch(&p.name, "showing", p.hwnd, want, p.presents);
 +            // SAFETY: shows this thread's window without activating it; owned, it is above its owner.
 +            unsafe { ShowWindow(p.hwnd, SW_SHOWNOACTIVATE) };
@@ -641,7 +668,7 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +
 +    /// The owner moved: the popup windows move with it at once, so none shows at the old place
 +    /// before the window dismisses them.
-+    pub(crate) fn owner_moved(&self, owner: &Arc<Window>) {
++    pub fn owner_moved(&self, owner: &Arc<Window>) {
 +        let Some(owner_hwnd) = crate::platform::win32::hwnd(owner) else { return };
 +        let origin = client_origin(owner_hwnd);
 +        for p in self.popups.iter().filter(|p| p.owner == owner_hwnd) {
@@ -659,11 +686,11 @@ index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faab
 +#[cfg(test)]
 +#[path = "windows_tests.rs"]
 +mod tests;
-diff --git a/crates/rune/src/native_popup/windows_tests.rs b/crates/rune/src/native_popup/windows_tests.rs
+diff --git a/crates/rune-host/src/window/native_popup/windows_tests.rs b/crates/rune-host/src/window/native_popup/windows_tests.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..7f53a83c407990e9b3f6634b258d928a8f2ca572
 --- /dev/null
-+++ b/crates/rune/src/native_popup/windows_tests.rs
++++ b/crates/rune-host/src/window/native_popup/windows_tests.rs
 @@ -0,0 +1,184 @@
 +//! The Windows host's windows and message routing, without a GPU: real Win32 windows made on the
 +//! test's thread, with messages sent straight to them.

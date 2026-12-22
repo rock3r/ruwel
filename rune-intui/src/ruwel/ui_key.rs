@@ -60,6 +60,15 @@ impl From<UiKey> for String {
     fn from(key: UiKey) -> Self { key.0.into_owned() }
 }
 
+impl rune::IntoMemoKey for UiKey {
+    fn memo_key_str(&self) -> &str { &self.0 }
+    fn into_rc_str(self) -> std::rc::Rc<str> { std::rc::Rc::from(&*self.0) }
+}
+impl rune::IntoMemoKey for &UiKey {
+    fn memo_key_str(&self) -> &str { &self.0 }
+    fn into_rc_str(self) -> std::rc::Rc<str> { std::rc::Rc::from(&*self.0) }
+}
+
 impl PartialEq<str> for UiKey {
     fn eq(&self, other: &str) -> bool { *self.0 == *other }
 }

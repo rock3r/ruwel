@@ -100,3 +100,15 @@ mod pixel_centring_tests;
 mod scoped_motion_tests;
 #[cfg(test)]
 mod window_activation_tests;
+
+/// The accessibility tree as a `serde_json` value. Rune dumps it as its own `rune_json::Value`;
+/// Ruwel's lint and tests walk it with `serde_json`, so this reads it through its JSON text.
+pub trait AccessibilityValue {
+    /// `Runtime::accessibility_json`, as a `serde_json::Value`.
+    fn accessibility_value(&self) -> serde_json::Value;
+}
+impl<S: 'static> AccessibilityValue for rune::Runtime<S> {
+    fn accessibility_value(&self) -> serde_json::Value {
+        serde_json::from_str(&self.accessibility_json().to_string()).expect("Rune's accessibility tree is valid JSON")
+    }
+}

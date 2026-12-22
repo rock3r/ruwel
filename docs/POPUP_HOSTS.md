@@ -10,6 +10,13 @@ top of all of Ruwel's other Rune patches, at the same Rune revision. The column 
 `main`" says what was run again after that move. Since #389, every Ruwel component's popup is a
 native popup (docs/popups.md).
 
+Since the move to Rune 8d5f8571 (2026-12-18): Rune replaced winit with its own window crates
+(`rune-window`, `rune-x11`, `rune-wayland`, `rune-win32`) and split `crates/rune` into many crates, so the
+file paths in this document are the new ones, but the measurements below are not repeated. They were
+made on older Rune revisions (the first one at `ba5e7c80`), with winit windows. The popup patches were
+ported to the new crates. What changed for the hosts is in section 5 and in [RUNE_PATCHES.md](RUNE_PATCHES.md). Every on-screen result below is a result of the
+old code until it is measured again.
+
 | Part | State | How it was checked | Re-checked on `main` (#387) |
 | --- | --- | --- | --- |
 | Shared API, placement, reports, input routing, dismissal plumbing | Built | Unit tests in `vendor/rune`. `cargo test -p rune --lib popup`: 81 pass on Windows, 75 on Linux | Yes, on macOS: 76 pass, 0 fail. With the Wayland close order (`restack`, section 5), 82 pass |
@@ -19,14 +26,14 @@ native popup (docs/popups.md).
 | macOS host: per-display scale | Built | Unit tests only. This Mac has one display, so a move between displays was not measured | Unit tests only |
 | macOS host: presses in other apps | Built (a global monitor) | Not measured: the probe sends no input to other apps | No |
 | X11 host | Built | Measured on Xvfb with openbox, 1x and 2x (section 8) | No: not built on Linux |
-| Wayland host, with a winit patch (2 accessors and an X11 fix) | Built | Measured on headless sway at 1, 1.5 and 2, and across two outputs; placement and open latency on headless GNOME Shell 50 (section 8) | No: not built on Linux |
+| Wayland host (the parent window's own `xdg_surface` accessor) | Built | Measured on headless sway at 1, 1.5 and 2, and across two outputs; placement and open latency on headless GNOME Shell 50 (section 8) | No: not built on Linux |
 | Wayland host: touch on popups (#436) | Built | Unit tests in shared code, and measured on headless GNOME Shell 50.1 with Mutter's virtual touchscreen (section 8): a tap picks an item, a cancelled touch picks nothing | Yes: built and run on Linux |
 | Windows host | Built | Measured on screen on Windows 11, on the physical console, with a 2x and a 1x display (section 10) | No: not built on Windows |
 
 ## 1. The API
 
 The app describes a popup relative to its parent window. It never sees or sets a screen
-position. The code is `rune::runtime::popup_api` (`crates/rune/src/popup_api.rs`).
+position. The code is `rune::runtime::popup_api` (`crates/rune-runtime/src/runtime/popup_api.rs`).
 
 ### What the app gives
 
@@ -210,7 +217,7 @@ each path prints exactly one line, and that other reasons print none.
 
 ## 2. The placement rules
 
-`place_in_window` and `place` (`crates/rune/src/popup_api/place.rs`) copy the rules of Wayland's
+`place_in_window` and `place` (`crates/rune-runtime/src/runtime/popup_api/place.rs`) copy the rules of Wayland's
 `xdg_positioner` (xdg-shell version 6). macOS, Windows, X11 and the in-window fallback use them.
 On Wayland the compositor applies the same rules.
 
@@ -276,7 +283,7 @@ point divided by the space's device pixels per unit. `place_in_window` then runs
 unit), and returns the size in the popup's own points, snapped to `scale`. `Monitor::new(work,
 scale)` makes a display with no `size_scale` (1), as macOS, X11 and the in-window fallback use.
 
-The tests in `crates/rune/src/popup_api/place_tests.rs` pin each rule:
+The tests in `crates/rune-runtime/src/runtime/popup_api/place_tests.rs` pin each rule:
 
 | Rule | Tests |
 | --- | --- |
@@ -309,27 +316,32 @@ tests fail. The first six rows are from step 4:
 
 ## 3. File layout
 
-`setup.sh` applies the popup patches in this order, after all of Ruwel's other Rune patches. All
-paths are under `crates/rune/src/` in `vendor/rune`. No two popup patches change the same Rune
-file. Three files are shared with earlier patches, in lines of their own: `runtime.rs` (also
-changed by `rune-ruwel-input.patch` and `rune-line-trim.patch`), `runtime/frame.rs` (also changed
-by `rune-ruwel-input.patch`) and `lib.rs`.
-[RUNE_PATCHES.md](RUNE_PATCHES.md) records these overlaps. `tools/bump_rune.py` moves the
+`setup.sh` applies the popup patches in this order, after all of Ruwel's other Rune patches. Paths
+are under `crates/` in `vendor/rune`. Since Rune split `crates/rune` into many crates, the runtime
+part of a popup is in `rune-runtime` and `rune-runtime-paint`, the part that talks to the system is in
+`rune-host` (`window/native_popup.rs` and `window/native_popup/<platform>.rs`), and `crates/rune` keeps
+the tests of host code, because `rune-host`'s own tests do not build alone (they are mounted from
+`crates/rune/src/window/mod.rs`). Several popup patches change the same file, each in lines of its own:
+`rune-host/src/window/native_popup.rs` (the API, then one arm for each host, then images and the
+outside-click rule), `rune-runtime/src/runtime/popup_api.rs` (the API, the headless run and the outside-click
+rule) and `crates/rune/src/window/mod.rs` (the macOS, X11 and Wayland tests). The popup patches also
+change `rune-runtime/src/runtime.rs`, which `rune-ruwel-input.patch` and `rune-line-trim.patch`
+change too. [RUNE_PATCHES.md](RUNE_PATCHES.md) records these overlaps. `tools/bump_rune.py` moves the
 patches to a new Rune as one stack of commits, so patches that share a file move together.
 
 | Patch | Owns | What it does |
 | --- | --- | --- |
-| `rune-popup-surface.patch` | `popup_surface.rs`, `popup_surface/tests.rs`, `runtime/paint/build.rs`, `text/atlas.rs`, `text/atlas_fill.rs`, `text/outline/store.rs` | Draws a subtree on a second surface (`El::native_popup`, `Split`, `PopupRenderer`), with text whose masks the GPU fills or that draws from glyph outlines (section 4) |
-| `rune-popup-api.patch` | `runtime.rs`, `runtime/commit.rs`, `runtime/frame.rs`, `popup_api.rs`, `popup_api/place.rs`, `popup_api/place_tests.rs`, `popup_api/tests.rs`, `native_popup.rs`, `native_popup/batch_tests.rs`, `native_popup/grab_tests.rs`, `native_popup/restack_tests.rs`, `window.rs`, `window/create.rs`, `window/draw.rs`, `window/events.rs`, `window/lifecycle.rs` | The API, placement, input routing (with `popup_api::keep_input`), reports, dismissal (a mouse press or a finger down outside the popups: `presses_outside_popups`), the one dispatch point to the hosts, `restack`, the order of closes for a host that may close only its topmost popup (Wayland), `BatchPointer`, the pointer events of a host that reads them in batches (Wayland), `BatchTouch`, its touch events (Wayland: each finger down on a popup until its lift or cancel, as `HostPointer::Touch`), and `grab_after_close`, which popup owns a host's one pointer grab after a close (X11), and the calls of `close_all` before the window hides, loses its device or goes |
-| `rune-popup-macos.patch` | `native_popup/macos.rs` | The macOS host |
-| `rune-popup-windows.patch` | `native_popup/windows.rs`, `native_popup/windows_tests.rs` | The Windows host |
-| `rune-popup-x11.patch` | `native_popup/x11.rs` | The X11 host |
-| `rune-popup-wayland.patch` | `native_popup/wayland.rs`, `native_popup/wayland_touch_tests.rs` (the winit patch is `winit-popup.patch`, outside Rune; section 5) | The Wayland host |
-| `rune-popup-probe.patch` | `lib.rs`, `native_popup/probe.rs` | What `popup_host_probe` measures of the macOS host, and the synthetic input it posts to itself; on Windows, the host's steps (`WinStep`, `take_win_steps`, `set_watch`) |
-| `rune-popup-outside-click.patch` | `popup_api.rs` and its tests (lines of its own), and the release observer in `runtime/input/` (docs/RUNE_PATCHES.md) | `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it (#389) |
-| `rune-popup-images.patch` | Lines of its own in `popup_surface.rs` and its tests, `render/upload.rs`, `native_popup.rs`, the four hosts, `window/host/draw.rs` and `tooling/headless.rs` (docs/RUNE_PATCHES.md) | Draws a popup's images from its window's textures, on the GPU device they share (#548) |
-| `rune-popup-corners.patch` | `render/surface_alpha.rs` and a line of `tooling/headless.rs` | The right colour on the corners of a popup's snap (#550) |
-| `rune-popup-headless.patch` | `tooling/args.rs`, `tooling/headless.rs`, `tooling/tests.rs`; three calls added to `popup_api.rs` | A headless run that stands in for a native host (`--popup-screen`, #389): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own (docs/RUNE_PATCHES.md) |
+| `rune-popup-surface.patch` | `rune-runtime/src/runtime/popup_surface.rs` (`Split`, `PopupPaint`, `ScaledRun`, `PopupAtlas`, `Runtime::paint_popups_at`), `rune-el/src/el/native_popup.rs`, `rune-runtime-paint/src/runtime/paint/build.rs` and `build/finish/frame.rs`, `rune-runtime-paint/src/runtime/paint/keep_scan.rs`, the atlas and outline code in `rune-text-raster`, `rune-text` (`lite_api/atlas.rs`, `lite_api/outline.rs`) and `rune-paint/src/atlas.rs`, `rune-render-core/src/upload.rs`; the tests in `crates/rune/src/popup_surface/tests.rs` | Draws a subtree on a second surface (`El::native_popup`, `Split`, `PopupRenderer`), with text whose masks the GPU fills or that draws from glyph outlines (section 4) |
+| `rune-popup-api.patch` | `rune-runtime/src/runtime/popup_api.rs`, `popup_api/place.rs`, `popup_api/place_tests.rs` (and `crates/rune/src/popup_api_tests.rs`), `rune-host/src/window/native_popup.rs`, `rune-host/src/popup_surface.rs` (`PopupRenderer`, `render_offscreen`), the window host in `rune-host/src/window/host/` (`app.rs`, `draw/frame.rs`, `events/window/`, `lifecycle/close.rs`, `init.rs`, `gpu_loss.rs`) and its hooks in `rune-runtime/src/runtime/` (`frame/drain.rs`, `frame/motion.rs`, `init.rs`, `commit.rs`); the tests of `restack`, `BatchPointer` and `grab_after_close` in `crates/rune/src/native_popup/` (`batch_tests.rs`, `grab_tests.rs`, `restack_tests.rs`) | The API, placement, input routing (with `popup_api::keep_input`), reports, dismissal (a mouse press or a finger down outside the popups: `presses_outside_popups`), the one dispatch point to the hosts, `restack`, the order of closes for a host that may close only its topmost popup (Wayland), `BatchPointer`, the pointer events of a host that reads them in batches (Wayland), `BatchTouch`, its touch events (Wayland: each finger down on a popup until its lift or cancel, as `HostPointer::Touch`), and `grab_after_close`, which popup owns a host's one pointer grab after a close (X11), and the calls of `close_all` before the window hides, loses its device or goes |
+| `rune-popup-macos.patch` | `rune-host/src/window/native_popup/macos.rs`, `crates/rune/src/native_popup_macos_tests.rs` | The macOS host |
+| `rune-popup-windows.patch` | `rune-host/src/window/native_popup/windows.rs`, `rune-host/src/window/native_popup/windows_tests.rs` | The Windows host |
+| `rune-popup-x11.patch` | `rune-host/src/window/native_popup/x11.rs`; `WindowExtX11::x11_timestamp` in `rune-window/src/platform/x11.rs`, `rune-window/src/unix/x11/connection.rs`; `XcbConn::get_image` in `rune-x11/src/xproto/` | The X11 host |
+| `rune-popup-wayland.patch` | `rune-host/src/window/native_popup/wayland.rs`, `crates/rune/src/native_popup/wayland_touch_tests.rs` and `wayland_wheel_tests.rs` (the Wayland host takes the parent's `xdg_surface` from `rune-window`; section 5) | The Wayland host |
+| `rune-popup-probe.patch` | `rune-host/src/window/native_popup/probe.rs`, `rune-host/src/lib.rs`, `crates/rune/src/lib.rs` | What `popup_host_probe` measures of the macOS host, and the synthetic input it posts to itself; on Windows, the host's steps (`WinStep`, `take_win_steps`, `set_watch`) |
+| `rune-popup-outside-click.patch` | `rune-runtime/src/runtime/popup_api.rs` and its tests (lines of its own), and the release observer: `rune-runtime/src/runtime/input/press_observer.rs`, `rune-el/src/el/focus.rs` (docs/RUNE_PATCHES.md) | `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it (#389) |
+| `rune-popup-images.patch` | Lines of its own in `rune-host/src/popup_surface.rs` and its tests, `rune-render-core/src/upload/images.rs`, `rune-host/src/window/native_popup.rs`, the four hosts, `rune-host/src/window/host/draw/frame.rs` and `rune-devtools/src/tooling/headless.rs` (docs/RUNE_PATCHES.md) | Draws a popup's images from its window's textures, on the GPU device they share (#548) |
+| `rune-popup-corners.patch` | `rune-host/src/render/surface_alpha.rs`, `rune-render-core/src/surface_alpha.rs`, `rune-paint/src/subtree_capture.rs` and a line of `rune-devtools/src/tooling/headless.rs` | The right colour on the corners of a popup's snap (#550) |
+| `rune-popup-headless.patch` | `rune-devtools/src/tooling/{args,events,headless}.rs` and `headless/{frame/host,windows}.rs`, `rune-host/src/app/{args,flags}.rs`, `rune-runtime/src/runtime/driver.rs`; calls added to `popup_api.rs`; the test in `crates/rune/src/tooling/tests.rs` | A headless run that stands in for a native host (`--popup-screen`, #389): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own (docs/RUNE_PATCHES.md) |
 
 `rune-popup-surface.patch` does not build alone. Apply it and `rune-popup-api.patch` together,
 in that order. The reason: `runtime.rs` declares the `popup_surface` module and holds
@@ -448,12 +460,12 @@ Every host:
   the hover while the pointer is on a hosted popup
   (`a_late_leave_of_the_parent_window_keeps_the_hover_of_a_hosted_popup` in `popup_api/tests.rs`).
 - Turns each touch on a popup's surface into `HostPointer::Touch` events, where the window does
-  not see it. This matters on Wayland only: the popup surfaces belong to the host, so winit never
+  not see it. This matters on Wayland only: the popup surfaces belong to the host, so the window never
   gets their touches. On Windows the system makes up mouse events from a touch, and the popup's
   own window gets them. The Wayland host's `wl_touch` reads the touches of a frame in one batch;
   `native_popup::BatchTouch` follows each finger that goes down on a popup until it lifts or the
   compositor cancels it. A lift has no position in `wl_touch`, so it ends where the finger last
-  moved. A finger down on the parent window is left to winit. `Runtime::popup_input` hands a
+  moved. A finger down on the parent window is left to the window. `Runtime::popup_input` hands a
   `Touch` to `Runtime::touch`, the same code that handles the window's own touches: a tap presses
   and releases what it lands on, and a cancel (`wl_touch.cancel`) clicks nothing. The down carries
   its serial in `native`, so `on_press`, which runs at the lift, gets a token with that serial,
@@ -469,7 +481,7 @@ Every host:
   `wl_touch` handler makes (a down with its serial on a popup's surface, motion, a lift or a
   cancel), take them with `State::take_touches` and hand them to a runtime whose view shows a menu
   as a native popup. A tap picks the item with the down's serial in its token, a cancel picks
-  nothing, and a finger on the parent window's surface is left to winit. They run on Linux only,
+  nothing, and a finger on the parent window's surface is left to the window. They run on Linux only,
   where the Wayland host builds.
 - Reports with `HostEvent::Dismiss` what the window cannot see: a press outside the app, if the
   platform allows a host to see it, and the system's own dismissal.
@@ -560,13 +572,13 @@ Tests that fail without the fix: `a_popup_draws_text_whose_masks_the_gpu_fills`,
 
 | | macOS (built) | Windows | X11 | Wayland |
 | --- | --- | --- | --- | --- |
-| Native surface | Borderless non-activating `NSPanel`, child window of the parent | winit window with `with_owner_window(parent)` (`WS_POPUP`), `with_no_redirection_bitmap(true)`, `with_skip_taskbar(true)`, then `WS_EX_NOACTIVATE \| WS_EX_TOOLWINDOW` | An override-redirect window on the host's own libxcb connection (32-bit visual when there is one), of the `_NET_WM_WINDOW_TYPE_POPUP_MENU` (grab) or `_DROPDOWN_MENU` type, with `WM_TRANSIENT_FOR`; first frame as its background pixmap | `xdg_surface.get_popup` on Rune's own Wayland queue, as `platform/layer_shell.rs` does for overlays; the parent's `xdg_surface` from patched winit |
+| Native surface | Borderless non-activating `NSPanel`, child window of the parent | A Win32 window made with `CreateWindowExW`: `WS_POPUP` owned by the parent, `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW` and `WS_EX_NOREDIRECTIONBITMAP` (read in `rune-host/src/window/native_popup/windows.rs`) | An override-redirect window on the host's own libxcb connection (32-bit visual when there is one), of the `_NET_WM_WINDOW_TYPE_POPUP_MENU` (grab) or `_DROPDOWN_MENU` type, with `WM_TRANSIENT_FOR`; first frame as its background pixmap | `xdg_surface.get_popup` on Rune's own Wayland queue, as `platform/layer_shell.rs` does for overlays; the parent's `xdg_surface` from `rune-window` |
 | `follows_parent()` | true | false | false | true |
 | `places()` | false | false | false | true: report `HostEvent::Placed` from each `xdg_popup.configure`, converted to window points |
 | `screen()` | `NSScreen` frames and `visibleFrame`, flipped to top-down | `EnumDisplayMonitors`, `rcWork`, per-monitor DPI | RandR monitors ∩ `_NET_WORKAREA` | `None` (the compositor knows) |
-| Input | A local `NSEvent` monitor routes mouse events on the panels and swallows them; a tracking area sends moves over a panel | The popup window's own messages, through winit's events for that window | The popup windows' own events on the host's connection; for `Grab` popups `GrabPointer` on the parent window with owner events, held until the release of a dismissing press; one grab for all `Grab` popups: when the popup that owns it closes and another `Grab` popup stays open, the topmost of those owns it, and the host releases it only when none is left (`native_popup::grab_after_close`, tested in `native_popup/grab_tests.rs`); `AlreadyGrabbed` gives `GrabFailed`; no keyboard grab | The popup surface's events on Rune's own seat; `xdg_popup.grab(seat, serial)` for `Grab` before the first commit |
+| Input | A local `NSEvent` monitor routes mouse events on the panels and swallows them; a tracking area sends moves over a panel | The popup window's own messages | The popup windows' own events on the host's connection; for `Grab` popups `GrabPointer` on the parent window with owner events, held until the release of a dismissing press; one grab for all `Grab` popups: when the popup that owns it closes and another `Grab` popup stays open, the topmost of those owns it, and the host releases it only when none is left (`native_popup::grab_after_close`, tested in `native_popup/grab_tests.rs`); `AlreadyGrabbed` gives `GrabFailed`; no keyboard grab | The popup surface's events on Rune's own seat; `xdg_popup.grab(seat, serial)` for `Grab` before the first commit |
 | Dismissal the host adds | A global `NSEvent` monitor: a press in another app gives `OutsideClick` | Watch presses outside the app: the owner losing activation covers most | Grab release; presses outside with the grab | `popup_done` gives `System` |
-| Input serial or timestamp | Not needed | Not needed | The press's or key's server time, recorded in its token by the window (`native_stamp`: winit's latest event time, `WindowExtX11::x11_timestamp`, winit patch); the grab uses it | The press's or key's serial, recorded in its token by the window (`native_stamp`: the latest press serial the host's own seat saw); the grab uses it |
+| Input serial or timestamp | Not needed | Not needed | The press's or key's server time, recorded in its token by the window (`native_stamp`: the window's latest event time, `WindowExtX11::x11_timestamp`, added by `rune-popup-x11.patch`); the grab uses it | The press's or key's serial, recorded in its token by the window (`native_stamp`: the latest press serial the host's own seat saw); the grab uses it |
 
 ### The macOS host in this step
 
@@ -586,55 +598,50 @@ Tests that fail without the fix: `a_popup_draws_text_whose_masks_the_gpu_fills`,
   the parent lose focus; Rune reports only the first of the two reasons.
 - Each panel draws at its display's scale (section 4) and sets its layer's `contentsScale` to it.
 
-## 5. Wayland and winit
+## 5. Wayland and the window code
 
-Rune's winit 0.30.13 has no `xdg_popup` and does not expose the parent's `xdg_surface`. The
-owner allowed patching winit. This is built and measured (step 3, Linux):
+The Wayland host needs the parent's `xdg_surface` and no more from the window. Rune's own window
+crate, `rune-window`, has it: `WindowExtWayland::xdg_surface()`, next to `xdg_toplevel()` (read in
+`crates/rune-window/src/platform/wayland.rs` at Rune 8d5f8571). Before that, Rune used winit 0.30.13,
+which has no `xdg_popup` and did not expose that surface. Ruwel then kept a patch of winit,
+`winit-popup.patch`, with two accessors and a fix for one X11 bug. Rune has since removed winit and its
+`vendor/` directory, so that patch and `vendor/winit` are gone (docs/RUNE_PATCHES.md, "Removed
+patches"). What is left of it:
 
-1. `setup.sh` copies the winit that Rune vendors at `REV` (Rune's `vendor/winit`: crates.io's
-   winit 0.30.13 with Rune's own `vendor/winit.patch`) into Ruwel's `vendor/winit`, and applies
-   `winit-popup.patch` (95 lines, 4 files) on top. Before Rune vendored winit, `setup.sh` fetched
-   the crate from crates.io. Rune's patch adds the macOS input-method calls that Rune now uses, so
-   a plain crates.io winit no longer builds Rune. The
-   patch adds two accessors and fixes one X11 bug:
-   - `WindowExtWayland::xdg_surface()`, next to `xdg_toplevel()`: the parent's `xdg_surface`,
-     which `xdg_surface.get_popup` needs.
-   - `WindowExtX11::x11_timestamp()`: the X server time of the latest event winit read, which
-     the X11 host grabs the pointer with.
-   - X11: an `XI_Enter` now updates the cursor position winit remembers (step 4). winit reported
-     `CursorMoved` at the enter without remembering it, so the next motion back to the position
-     the window last saw was dropped as "no change". After a drag that starts on a popup (an
-     implicit grab on the host's connection) and a click at the place that opened the popup, the
-     parent then hit-tested the drag's end. Measured on Xvfb: before, `popup_host_probe --only 5`
-     got `window-press` for that click; after, `anchor-press`. This is a winit bug, not a popup
-     one, and is worth sending upstream.
-2. `.cargo/config.toml` in the repository has `[patch.crates-io] winit = { path = "vendor/winit" }`.
-   Checked on the Linux test computer (Cargo 1.99.1): builds in `vendor/rune` and in `rune-intui` both compile
-   `winit v0.30.13 (vendor/winit)`. A path there is relative to the directory that holds
-   `.cargo`. In `vendor/rune` this patch takes the place of Rune's own `[patch.crates-io]` entry
-   for winit, which points at Rune's `vendor/winit`; Ruwel's copy is that one plus
-   `winit-popup.patch`.
-3. The winit patch needs no serial accessor. The Wayland host binds its own `wl_seat` in its
-   own queue, and the compositor sends the button events of winit's surface to that seat's
-   `wl_pointer` too: measured on sway (`serial pointer-button ... on-popup=false` trace lines).
-   The latest press serial on any surface of the app is what a grabbing popup grabs with.
-
-4. The Wayland host destroys only its topmost popup. xdg-shell allows nothing else: destroying
-   another popup is the `not_the_topmost_popup` protocol error. The host shares winit's display
+1. **`WindowExtWayland::xdg_surface()`.** Rune has it. Nothing to carry.
+2. **`WindowExtX11::x11_timestamp()`.** `rune-popup-x11.patch` adds it to `rune-window`
+   (`platform/x11.rs`, and `unix/x11/connection.rs` for the stored time). It is the X server time of
+   the latest event the window's connection read, which the X11 host grabs the pointer with.
+3. **The `XI_Enter` fix is lost.** The patch made an `XI_Enter` update the cursor position that winit
+   remembers (step 4 of the first prototype). Without it, after a drag that starts on a popup (an
+   implicit grab on the host's connection) and ends over the parent, the next motion back to the
+   position the window last saw is dropped as "no change", and the next press hit-tests the drag's
+   end. `rune-window` has no counterpart: its `XinputEnter` handler resets the device and sends
+   `CursorEntered`, and does not update a remembered position (read in
+   `crates/rune-window/src/unix/x11/events/mod.rs`). The symptom was measured on Xvfb with winit
+   (`popup_host_probe --only 5`, "a click on the anchor, without leaving the window":
+   `window-press` without the fix, `anchor-press` with it). It was not measured again on
+   `rune-window`, so whether the symptom is still there is unknown.
+4. **No serial accessor is needed.** The Wayland host binds its own `wl_seat` in its own queue, and the
+   compositor sends the button events of the window's surface to that seat's `wl_pointer` too:
+   measured on sway with winit's window (`serial pointer-button ... on-popup=false` trace lines). The
+   latest press serial on any surface of the app is what a grabbing popup grabs with. This was
+   not measured again on `rune-window`.
+5. **The Wayland host destroys only its topmost popup.** xdg-shell allows nothing else: destroying
+   another popup is the `not_the_topmost_popup` protocol error. The host shares the window's display
    connection, so that error would disconnect every window of the app. When the view stops
    painting a popup that has popups above it, the host first closes those popups, top down.
    Then it makes again the ones the view still paints, in the order they were open, before any
-   new popup. `native_popup::restack` computes this order. Its unit tests in
-   `native_popup/restack_tests.rs` check it, for example with three popups when the middle one
-   or the bottom one leaves. This was not run on a compositor. A popup that the host makes again
-   is off screen for one round trip, as a new popup is. A grabbing popup grabs again with the
+   new popup. `native_popup::restack` (`rune-host/src/window/native_popup.rs`) computes this order. Its
+   unit tests in `native_popup/restack_tests.rs` check it, for example with three popups when the
+   middle one or the bottom one leaves. This was not run on a compositor. A popup that the host makes
+   again is off screen for one round trip, as a new popup is. A grabbing popup grabs again with the
    serial of the press that first opened it, and the compositor may refuse that (`GrabFailed`).
    The other hosts have no such rule: X11 windows, Win32 owned windows and AppKit child windows
    can close in any order. So the other hosts close only the popups that left.
-
-5. The Wayland host destroys its popups before their parent window goes. Dropping a Wayland
+6. **The Wayland host destroys its popups before their parent window goes.** Dropping a Wayland
    proxy sends no destructor request, so a popup the host only forgot would stay alive in the
-   compositor while winit destroys the parent. On Mutter that is the `not_the_topmost_popup`
+   compositor while the window destroys the parent. On Mutter that is the `not_the_topmost_popup`
    error (`on_parent_surface_unmapped`), which disconnects every window of the app. Rune hides a
    Wayland window by destroying it, so this happens whenever a window closes with a popup open.
    `PopupHost::close_all` releases each popup's wgpu surface, then destroys its protocol objects,
@@ -644,9 +651,10 @@ owner allowed patching winit. This is built and measured (step 3, Linux):
    host has `close_all`. On the other platforms it closes the popup windows of a window that
    hides, which no frame would close otherwise.
 
-Why not `xdg_popup` support inside winit: winit's Wayland backend has no notion of a child
-surface, and Rune already has the pattern of a private queue on winit's display
-(`platform/layer_shell.rs`). Two accessors keep the winit patch small and easy to carry.
+Why the host does not ask for `xdg_popup` support inside the window crate: the window's Wayland
+backend has no notion of a child surface. The host keeps a private queue on the window's display
+connection instead, as Rune's `platform/layer_shell.rs` does for overlays. One accessor
+(`xdg_surface()`) is all it needs.
 
 ## 6. What each host must measure
 
@@ -660,7 +668,7 @@ the system, on a desktop that someone else uses: they must not move the real cur
 | Placement near each screen edge | Anchor 10 px from each edge and corner; with flip, slide and resize | The side and size match `place_in_window` on macOS, Windows and X11; on Wayland, `Placed` matches the capture |
 | Placement across monitors | Parent on monitor B with a different scale; an anchor that spans two monitors | The popup goes on the display `pick_monitor` chooses |
 | Scale of the popup's display | Popup on a display whose scale differs from the parent's; then move the parent so the popup changes display | The popup draws at its own display's scale, without blur, and draws again after the move |
-| CSD offset (Wayland) | GNOME with winit's client-side decorations, and KDE with server-side decorations | The same visual offset from the anchor |
+| CSD offset (Wayland) | GNOME with the window's client-side decorations, and KDE with server-side decorations | The same visual offset from the anchor |
 | First frame | Record presents; check the first frame on screen | 0 frames at a wrong place or size; 0 empty frames |
 | Latency | Ask to open, until the first frame is on screen; ask to close, until it is gone | Per platform, cold and warm; on Wayland including the configure round trip |
 | Pointer input | Move, press, release, wheel and a drag on a popup item | The item's handlers run once each, at the right local point; hover starts and ends; the window under the popup sees none of them |
@@ -671,7 +679,7 @@ the system, on a desktop that someone else uses: they must not move the real cur
 | Dismissal | Press in the parent, in another window of the app, in another app, on the desktop, on the parent's title bar; press Escape; switch apps with the keyboard | `Dismissed` with the reason in section 1, once; a grabbing popup keeps the press from the window |
 | Grab failure | Open a `Grab` popup from a timer; on X11, while another client holds a grab | `Dismissed(GrabFailed)`; no grab left behind |
 | Nested popups | Open three levels and close the middle one | Children close first; no protocol error on Wayland |
-| Serial capture (Wayland) | Does Rune's own `wl_pointer` get button events for winit's surface? | Yes on Mutter, KWin and wlroots; if not, the winit patch is needed |
+| Serial capture (Wayland) | Does Rune's own `wl_pointer` get button events for the window's surface? | Yes on Mutter, KWin and wlroots; if not, the window crate must give the serial |
 | Memory | Physical footprint or working set at show and 2 s later, for 1, 2 and 3 popups | Compare with the macOS numbers (+5.6 MB for one popup at 1x) |
 | Window made again | `App::release_gpu_when_closed`: hide and show | The popup attaches to the new window or closes; no crash |
 
@@ -760,13 +768,13 @@ Each fix has a test that fails without it. "Taken out" means the fix was removed
 | The probe hung for 300 s | Two causes. The window's thread blocked in `vkQueuePresentKHR` on a popup surface in FIFO mode (gdb stack), waiting for a frame callback sway did not send: popup surfaces now present in mailbox mode. And the probe read its input helper without a timeout: it now waits at most 3 s | A full run on sway ends in about 70 s; before, it ended at the 300 s limit |
 | Wayland grab and keyboard focus | `HostEvent::Key`: keys on a popup's surface go to the runtime as the window's would, Escape closes the topmost popup. `holds_keyboard`: `Focused(false)` while a popup holds the keyboard is not a dismissal | `keys_on_a_popups_surface_reach_the_focused_element_and_escape_closes_the_popup` (fails: the focused item gets no key). Not exercised on sway: sway 1.11 did not move the keyboard to the grabbing popup (no `wl_keyboard.enter` on its surface; keys came on the parent's surface and reached the popup's focused row) |
 | No token for a popup opened by `on_press` (which runs at the release); `note_native_input` unused | The rule in section 1: a release gives its press's token back; the window records the server time or serial in each press's token on Linux, and the hosts grab with it | `a_press_handler_that_runs_at_the_release_gets_the_press_token_and_a_poll_does_not` (fails: no token). On X11 and sway every grab case now opens from a click (`from-token=true` in the trace) |
-| X11: after a drag from a popup, the parent's next press hit a stale point | A winit bug (section 5), fixed in `winit-popup.patch` | `popup_host_probe --only 5`, "a click on the anchor, without leaving the window": `window-press` without the fix (3 runs, with and without openbox), `anchor-press` with it |
+| X11: after a drag from a popup, the parent's next press hit a stale point | A winit bug (section 5), fixed in `winit-popup.patch`, which is gone: the fix is lost on `rune-window` | `popup_host_probe --only 5`, "a click on the anchor, without leaving the window": `window-press` without the fix (3 runs, with and without openbox), `anchor-press` with it |
 | sway: the first click after a grabbing popup was dismissed by a press outside the app did nothing | sway sends a keyboard leave and enter with that click. Rune's `Focused(false)` ends the pointer's hover (`cancel_pointer`), and no motion came before the press, so the press had no pointer. The window now puts the pointer back at winit's last cursor position when focus returns and the cursor never left | `popup_host_probe --only 4` on sway: the three grab cases after "press on the desktop" did not open before, and pass now |
 | Placement differed from sway in the offset | The shared function follows the protocol (section 2) | The flip tests in `place_tests.rs`; on sway and GNOME Shell `Placed` equals `place_in_window` in every row |
 
 ### X11 (Xvfb with openbox)
 
-| What | Result, step 4 | 2x (`WINIT_X11_SCALE_FACTOR=2`) |
+| What | Result, step 4 | 2x (`WINIT_X11_SCALE_FACTOR=2`; `rune-window` still reads this variable) |
 | --- | --- | --- |
 | Placement, plain | 0 px error, 5 of 5 | 0 px error |
 | Placement near 8 edges and corners, 4 popups each | 32 of 32 equal `place_in_window` | 32 of 32 |
@@ -847,7 +855,7 @@ Three things the run showed that matter for later work:
 - GNOME Shell starts in the overview. Setting `org.gnome.Shell.OverviewActive` to false on the
   private bus closes it.
 - The popup landed 31 pt above the place asked for. The parent's `xdg_surface` window geometry
-  includes winit's client-side title bar, and the positioner is relative to that geometry (the
+  includes the window's client-side title bar, and the positioner is relative to that geometry (the
   "CSD offset" row in section 6). Not fixed here.
 
 sway 1.11 has no protocol for a virtual touchscreen, so touch was not run on sway.
@@ -945,7 +953,7 @@ other six: `edit::tests::hidden_multiline_pristine_replace_and_delete`,
   GNOME Shell got no input here.
 - **Popup text ink on headless GNOME Shell.** Measured on X11 and sway only (section 8).
 - **KWin and Hyprland**: not run (section 8). **CSD on Wayland**: measured once, on GNOME Shell with
-  winit's title bar, where a popup lands 31 pt above the asked place (section 8); not fixed.
+  the window's title bar, where a popup lands 31 pt above the asked place (section 8); not fixed.
 - **A grabbing popup opened by a tap on GNOME Shell 50.1** crashes the compositor (section 8).
   Touch on sway: no virtual touchscreen there, not run.
 - **The Ruwel checks for issues 8 to 10 on Windows at 100 %**: not run.

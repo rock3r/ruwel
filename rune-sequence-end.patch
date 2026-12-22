@@ -1,81 +1,31 @@
-diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index acce266a49221d013b62d9e19af11f97cb6c3798..7401018f2e853cc428a8ae903ae35244be11caa2 100644
---- a/crates/rune-motion/src/looping.rs
-+++ b/crates/rune-motion/src/looping.rs
-@@ -177,6 +177,8 @@ pub struct LoopTrack {
-     phase: Phase,
-     phase0: f64,
-     amplitude: Animated<f32>,
-+    /// A one-shot track whose end [`LoopTrack::take_end`] reported.
-+    end_taken: bool,
- }
- 
- /// Where a track is in its play. A periodic loop only ever plays (its cooling lives on
-@@ -199,7 +201,7 @@ impl LoopTrack {
-         assert!(spec.delay.is_finite() && spec.delay >= 0.0);
-         let phase = if waits(spec) { Phase::Waiting } else { Phase::Playing { since: now + spec.delay } };
-         Self { spec, times: None, phase, phase0: 0.0,
--            amplitude: Animated::new(1.0).with_class(PropClass::Opacity) }
-+            amplitude: Animated::new(1.0).with_class(PropClass::Opacity), end_taken: false }
-     }
-     /// Starts a track whose slide loop (`LoopKind::Slide`, `LoopKind::SlideEased`, or `LoopKind::SlidePaced`) plays
-     /// `times` periods and then rests at its end pose (`to`), matching CSS
-@@ -223,7 +225,7 @@ impl LoopTrack {
-         let times = is_slide(spec.kind).then_some(times);
-         let phase = if times == Some(0) { Phase::Done } else { Phase::Playing { since: now + spec.delay } };
-         Self { spec, times, phase, phase0: 0.0,
--            amplitude: Animated::new(1.0).with_class(PropClass::Opacity) }
-+            amplitude: Animated::new(1.0).with_class(PropClass::Opacity), end_taken: false }
-     }
-     /// The spec this track was created or last retimed with.
-     pub const fn spec(&self) -> LoopSpec {
-@@ -342,6 +344,18 @@ impl LoopTrack {
-     pub fn drawn(&mut self, now: f64) {
-         if self.phase == Phase::Waiting { self.phase = Phase::Playing { since: now + self.spec.delay }; }
-     }
-+    /// True once, at or after `now` reaches the end of a one-shot sequence: it plays no more
-+    /// and rests at its last beat (landed by [`Self::finish`] too). A track that waits for its
-+    /// first draw has no end yet; a periodic loop and a slide have none.
-+    pub fn take_end(&mut self, now: f64) -> bool {
-+        if self.end_taken || !matches!(self.spec.kind, LoopKind::Sequence(frames) if !frames.is_repeating()) { return false; }
-+        self.end_taken = match self.phase {
-+            Phase::Done => true,
-+            Phase::Waiting => false,
-+            Phase::Playing { since } => now >= since + self.total_duration(),
-+        };
-+        self.end_taken
-+    }
-     pub fn active(&self, now: f64) -> bool {
-         match self.phase {
-             Phase::Waiting | Phase::Done => false,
-diff --git a/crates/rune/src/el/handler_set.rs b/crates/rune/src/el/handler_set.rs
-index d86c2ba03a421f5a71e9b5034358ad6ac4a746a7..2668dd360aee6afeb8838cae83db13497e315e6b 100644
---- a/crates/rune/src/el/handler_set.rs
-+++ b/crates/rune/src/el/handler_set.rs
-@@ -139,6 +139,8 @@ pub(crate) struct Handlers {
+diff --git a/crates/rune-el/src/el/handler_set.rs b/crates/rune-el/src/el/handler_set.rs
+index c3ff54af785f294a78487f32fd2fc9602cf43fc0..fc8b8b614dc9f7d787d70f80212195672118bd9c 100644
+--- a/crates/rune-el/src/el/handler_set.rs
++++ b/crates/rune-el/src/el/handler_set.rs
+@@ -293,6 +293,8 @@ impl DerefMut for HandlersMid {
      pub on_intersection: Option<Box<IntersectionObserver>>,
      /// `El::on_mount`: runs once when this element mounts, in the same frame before drawing.
      pub on_mount: Option<PressFn>,
 +    /// `El::on_sequence_end`: the element's one-shot sequence played out.
 +    pub on_sequence_end: Option<PressFn>,
-     /// `El::drawn_rect_into`: where each frame draws the element.
-     pub drawn_rect: Option<crate::Live<[f32; 4]>>,
-     pub on_scroll_offset: Option<ScrollOffsetFn>,
-@@ -329,6 +331,7 @@ impl Empty for Handlers {
-         on_visible: None,
+     /// `El::on_unmount`: runs once when this element logically unmounts from the live tree
+     /// (removed or entering an exit transition), in the same frame before drawing.
+     pub on_unmount: Option<PressFn>,
+@@ -719,6 +721,7 @@ impl Empty for HandlersRare {
+         on_drawn_layout: None,
          on_intersection: None,
          on_mount: None,
 +        on_sequence_end: None,
+         on_unmount: None,
          drawn_rect: None,
-         on_scroll_offset: None,
-         selection_copy: None,
-diff --git a/crates/rune/src/el/layout_watch.rs b/crates/rune/src/el/layout_watch.rs
-index a2503f8413b82f76f489ce63258677c0e2d0394d..e80c2c44893517cf5a7e76d5f52bff2588084443 100644
---- a/crates/rune/src/el/layout_watch.rs
-+++ b/crates/rune/src/el/layout_watch.rs
-@@ -473,6 +473,23 @@ impl El {
-         self.handlers.on_intersection = Some(Box::new(spec.into_observer(handler)));
-         self
+         drawn_layout_width: None,
+diff --git a/crates/rune-el/src/el/layout_watch.rs b/crates/rune-el/src/el/layout_watch.rs
+index 7a5d3f77701a9a08cb9e423362ee479524247629..269b6e739e4a580ef87aeb95fb232eee28f922e2 100644
+--- a/crates/rune-el/src/el/layout_watch.rs
++++ b/crates/rune-el/src/el/layout_watch.rs
+@@ -614,6 +614,23 @@ impl El {
+     ) -> Self {
+         self.set_on_intersection_inner(spec, Rc::new(move |_, entry, tx| f(entry, tx)))
      }
 +    /// Called once when this element's one-shot [`El::sequence`] has played out, as
 +    /// [`El::on_visible`] is: the first frame at or after the time of its last beat, or the frame
@@ -97,123 +47,203 @@ index a2503f8413b82f76f489ce63258677c0e2d0394d..e80c2c44893517cf5a7e76d5f52bff25
      /// Called once when this element mounts into the tree, in the same frame before drawing, so
      /// state changes it makes commit and render without a one-frame lag (like SwiftUI's
      /// `.onAppear` or React's `useLayoutEffect(fn, [])`).
-diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 650d4d59533a6243d439d2afdd56630cbed05b81..eaaf86136f08814c7ad858e9c314f3b8267abace 100644
---- a/crates/rune/src/runtime.rs
-+++ b/crates/rune/src/runtime.rs
-@@ -121,6 +121,7 @@ mod types;
- mod virtual_items;
- mod virtual_list;
- mod visible;
-+mod sequence_end;
- mod web;
- mod window_requests;
- mod zoom;
-diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-index 5465e568234585c0c04888582807093391bcfacc..c33130a00cddf0582be82a35a861652a67a5e01a 100644
---- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-+++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-@@ -391,7 +391,7 @@ fn same_handlers(a: &crate::cold::Cold<crate::el::Handlers>, b: &crate::cold::Co
-         gestures, on_drag, drag_out, drag_threshold, click_slop, touch_at_once, touch_drag_axis, claims_drag_axis,
-         edge_drags, long_press, keymap, press_on_down, control_click_presses, on_drag_start, on_drag_end, drop, app_drag, app_drop, on_at_bottom, on_scroll_snap,
-         on_growth_settled, on_far_from_bottom, on_visible_rows, on_layout, on_screen_layout,
--        on_drawn_layout, on_visible, on_intersection, on_mount, drawn_rect, on_scroll_offset, selection_copy,
-+        on_drawn_layout, on_visible, on_sequence_end, on_intersection, on_mount, drawn_rect, on_scroll_offset, selection_copy,
-         selection_copy_html, virtual_document_copy, on_selection_change, cursor, no_disabled_cursor, press_scale, press_offset, local_only,
-         #[cfg(debug_assertions)]
-         sites: _,
-@@ -473,6 +473,7 @@ fn same_handlers(a: &crate::cold::Cold<crate::el::Handlers>, b: &crate::cold::Co
-         && a.on_screen_layout.is_some() == on_screen_layout.is_some()
-         && a.on_drawn_layout.is_some() == on_drawn_layout.is_some()
-         && a.on_visible.is_some() == on_visible.is_some()
-+        && a.on_sequence_end.is_some() == on_sequence_end.is_some()
-         && match (&a.on_intersection, on_intersection) {
-             (None, None) => true,
-             (Some(ia), Some(ib)) => ia.same_spec(ib),
-diff --git a/crates/rune/src/runtime/commit/memo_reuse/same.rs b/crates/rune/src/runtime/commit/memo_reuse/same.rs
-index 360c8c2be8df90111a5a679c393e382905b2087d..87b5956cfa09e43251407569357733da2ecf5136 100644
---- a/crates/rune/src/runtime/commit/memo_reuse/same.rs
-+++ b/crates/rune/src/runtime/commit/memo_reuse/same.rs
-@@ -366,6 +366,7 @@ fn same_handlers(
-         on_screen_layout,
+diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
+index 9b10328d3654e892ad163a6279fc624908103185..c3940358320278aa1cd51df080668ccd9505b1c9 100644
+--- a/crates/rune-el/src/memo/verify/diff/handlers.rs
++++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
+@@ -535,6 +535,7 @@ fn diff_handlers_rare(
          on_drawn_layout,
-         on_visible,
-+        on_sequence_end,
          on_intersection,
          on_mount,
++        on_sequence_end,
+         on_unmount,
          drawn_rect,
-@@ -464,6 +465,7 @@ fn same_handlers(
-         && opt_rc_eq(&a.on_screen_layout, on_screen_layout)
-         && opt_rc_eq(&a.on_drawn_layout, on_drawn_layout)
-         && opt_rc_eq(&a.on_visible, on_visible)
-+        && opt_rc_eq(&a.on_sequence_end, on_sequence_end)
-         && match (&a.on_intersection, on_intersection) {
+         drawn_layout_width,
+@@ -660,6 +661,7 @@ fn diff_handlers_rare(
+         && a.on_drawn_layout.is_some() == on_drawn_layout.is_some()
+         && a.on_intersection.is_some() == on_intersection.is_some()
+         && a.on_mount.is_some() == on_mount.is_some()
++        && a.on_sequence_end.is_some() == on_sequence_end.is_some()
+         && a.on_unmount.is_some() == on_unmount.is_some()
+         && a.on_scroll_offset.is_some() == on_scroll_offset.is_some()
+         && a.on_scroll_offset_tx.is_some() == on_scroll_offset_tx.is_some()
+diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
+index 6269342af3d3e9000090c5e135f2ac717dba79ba..b6755b89876826663021a3f49ab3cb313f98569e 100644
+--- a/crates/rune-motion/src/looping.rs
++++ b/crates/rune-motion/src/looping.rs
+@@ -280,6 +280,8 @@ pub struct LoopTrack {
+     phase: Phase,
+     phase0: f64,
+     amplitude: Animated<f32>,
++    /// A one-shot track whose end [`LoopTrack::take_end`] reported.
++    end_taken: bool,
+ }
+ 
+ /// Where a track is in its play. A periodic loop only ever plays (its cooling lives on
+@@ -309,7 +311,7 @@ impl LoopTrack {
+         assert!(spec.delay.is_finite() && spec.delay >= 0.0);
+         let phase = if waits(spec) { Phase::Waiting } else { Phase::Playing { since: playing_since(now, spec.delay) } };
+         Self { spec, times: None, phase, phase0: 0.0,
+-            amplitude: Animated::new(1.0).with_class(PropClass::Opacity) }
++            amplitude: Animated::new(1.0).with_class(PropClass::Opacity), end_taken: false }
+     }
+     /// Starts a track whose slide loop (`LoopKind::Slide`, `LoopKind::SlideEased`, or `LoopKind::SlidePaced`) plays
+     /// `times` periods and then rests at its end pose (`to`), matching CSS
+@@ -334,7 +336,7 @@ impl LoopTrack {
+         let times = supports_times(spec.kind).then_some(times);
+         let phase = if times == Some(0) { Phase::Done } else { Phase::Playing { since: playing_since(now, spec.delay) } };
+         Self { spec, times, phase, phase0: 0.0,
+-            amplitude: Animated::new(1.0).with_class(PropClass::Opacity) }
++            amplitude: Animated::new(1.0).with_class(PropClass::Opacity), end_taken: false }
+     }
+     /// The spec this track was created or last retimed with.
+     pub const fn spec(&self) -> LoopSpec {
+@@ -541,6 +543,18 @@ impl LoopTrack {
+             self.phase = Phase::Playing { since: playing_since(now, self.spec.delay) };
+         }
+     }
++    /// True once, at or after `now` reaches the end of a one-shot sequence: it plays no more
++    /// and rests at its last beat (landed by [`Self::finish`] too). A track that waits for its
++    /// first draw has no end yet; a periodic loop and a slide have none.
++    pub fn take_end(&mut self, now: f64) -> bool {
++        if self.end_taken || !matches!(self.spec.kind, LoopKind::Sequence(frames) if !frames.is_repeating()) { return false; }
++        self.end_taken = match self.phase {
++            Phase::Done => true,
++            Phase::Waiting => false,
++            Phase::Playing { since } => now >= since + self.total_duration(),
++        };
++        self.end_taken
++    }
+     pub fn active(&self, now: f64) -> bool {
+         if !now.is_finite() {
+             return false;
+diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
+index d2273c1863b595a356888a1d7ce212cf3fd0d001..76869682c7c0cfb923a5799c41bcb219c8970367 100644
+--- a/crates/rune-runtime/src/runtime.rs
++++ b/crates/rune-runtime/src/runtime.rs
+@@ -156,6 +156,7 @@ use virtual_list::items_stub as virtual_items;
+ #[cfg(not(any(feature = "virtual-list", any(test, feature = "test-helpers"))))]
+ #[path = "runtime/virtual_list/stub.rs"]
+ #[doc(hidden)] pub mod virtual_list;
++mod sequence_end;
+ #[doc(hidden)] pub mod visible;
+ #[doc(hidden)] pub mod web;
+ #[doc(hidden)] pub mod window_requests;
+diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
+index a2c62ff90457a9cc2c41b9109f59a3bd6c8a7823..693d2703db819e869a3fdbaacb56f92a0b80b78f 100644
+--- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
++++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
+@@ -368,6 +368,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+         on_drawn_layout,
+         on_intersection,
+         on_mount,
++        on_sequence_end,
+         on_unmount,
+         drawn_rect,
+         drawn_layout_width,
+@@ -474,6 +475,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+             _ => false,
+         }
+         && a.on_mount.is_some() == on_mount.is_some()
++        && a.on_sequence_end.is_some() == on_sequence_end.is_some()
+         && a.on_unmount.is_some() == on_unmount.is_some()
+         && match (&a.drawn_rect, drawn_rect) {
              (None, None) => true,
-             (Some(ia), Some(ib)) => ia.same(ib),
-diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
-index eaa56cd27184958bb13ddbddf8193abea282b9f1..b46984e8318e4d5fb5b9cd55275ead51fc086d92 100644
---- a/crates/rune/src/runtime/frame.rs
-+++ b/crates/rune/src/runtime/frame.rs
-@@ -78,6 +78,7 @@ impl RuntimeCore {
-                     | Action::ScreenLayout(..)
-                     | Action::DrawnLayout(..)
-                     | Action::Visible(..)
-+                    | Action::SequenceEnd(..)
-                     | Action::Intersection(..)
-                     | Action::VisibleRows(..)
-                     | Action::AtBottom(..)
-@@ -185,7 +186,7 @@ impl RuntimeCore {
-                     q.action,
-                     Action::HoverChange(..) | Action::LinkHover(..) | Action::HoverFocus(..)
-                         | Action::Layout(..) | Action::ScreenLayout(..) | Action::DrawnLayout(..)
--                        | Action::Visible(..) | Action::Intersection(..) | Action::VisibleRows(..)
-+                        | Action::Visible(..) | Action::SequenceEnd(..) | Action::Intersection(..) | Action::VisibleRows(..)
-                         | Action::AtBottom(..) | Action::ScrollSnap(..) | Action::FarFromBottom(..)
-                         | Action::SelectionChange(..)
-                 ) || (!q.input && matches!(q.action, Action::Hover(..)))
-diff --git a/crates/rune/src/runtime/frame/motion.rs b/crates/rune/src/runtime/frame/motion.rs
-index 8571e8bf79ed6a117bed3743ff0cbca96ecae609..b7a6c7884bd4c793eec370a754c3df370388250f 100644
---- a/crates/rune/src/runtime/frame/motion.rs
-+++ b/crates/rune/src/runtime/frame/motion.rs
-@@ -247,7 +247,7 @@ impl RuntimeCore {
+diff --git a/crates/rune-runtime/src/runtime/commit/memo_reuse/same/handlers.rs b/crates/rune-runtime/src/runtime/commit/memo_reuse/same/handlers.rs
+index 7fbda652f4b23e801643ab30c230b4740b2b72b0..dd875b841c2d289f7beb2bee1cedde6d45262077 100644
+--- a/crates/rune-runtime/src/runtime/commit/memo_reuse/same/handlers.rs
++++ b/crates/rune-runtime/src/runtime/commit/memo_reuse/same/handlers.rs
+@@ -120,6 +120,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+         on_drawn_layout,
+         on_intersection,
+         on_mount,
++        on_sequence_end,
+         on_unmount,
+         drawn_rect,
+         drawn_layout_width,
+@@ -244,6 +245,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+             _ => false,
+         }
+         && opt_rc_eq(&a.on_mount, on_mount)
++        && opt_rc_eq(&a.on_sequence_end, on_sequence_end)
+         && opt_rc_eq(&a.on_unmount, on_unmount)
+         && match (&a.drawn_rect, drawn_rect) {
+             (None, None) => true,
+diff --git a/crates/rune-runtime/src/runtime/frame.rs b/crates/rune-runtime/src/runtime/frame.rs
+index aec04a88d999007e6da2baaa7b9b43adce7951cd..b4949a0e0db1888f2e9577e0c770b8756f76ba09 100644
+--- a/crates/rune-runtime/src/runtime/frame.rs
++++ b/crates/rune-runtime/src/runtime/frame.rs
+@@ -224,6 +224,7 @@ impl RuntimeCore {
+                         | Action::ScreenLayout(..)
+                         | Action::DrawnLayout(..)
+                         | Action::Visible(..)
++                        | Action::SequenceEnd(..)
+                         | Action::Intersection(..)
+                         | Action::VisibleRows(..)
+                         | Action::FullyVisibleRows(..)
+@@ -441,6 +442,7 @@ impl RuntimeCore {
+                         | Action::ScreenLayout(..)
+                         | Action::DrawnLayout(..)
+                         | Action::Visible(..)
++                        | Action::SequenceEnd(..)
+                         | Action::Intersection(..)
+                         | Action::VisibleRows(..)
+                         | Action::FullyVisibleRows(..)
+diff --git a/crates/rune-runtime/src/runtime/frame/drain.rs b/crates/rune-runtime/src/runtime/frame/drain.rs
+index f65b252eda914f2be4b0f30c8d4f6032ffb3d445..2cefd2e902ac92ba7aa93abaf09376f201e175e3 100644
+--- a/crates/rune-runtime/src/runtime/frame/drain.rs
++++ b/crates/rune-runtime/src/runtime/frame/drain.rs
+@@ -489,6 +489,7 @@ impl RuntimeCore {
+                     action,
+                     Action::DrawnLayout(..)
+                         | Action::Visible(..)
++                        | Action::SequenceEnd(..)
+                         | Action::Intersection(..)
+                         | Action::AtBottom(..)
+                         | Action::ScrollSnap(..)
+diff --git a/crates/rune-runtime/src/runtime/frame/motion.rs b/crates/rune-runtime/src/runtime/frame/motion.rs
+index f14e09515a49cbc9a6b0f355b2dd074fbc95dc69..060841e9da1fdafdf12f89c55bc63786c062882f 100644
+--- a/crates/rune-runtime/src/runtime/frame/motion.rs
++++ b/crates/rune-runtime/src/runtime/frame/motion.rs
+@@ -520,7 +520,7 @@ impl RuntimeCore {
          self.report_layout();
          let lock_changed = self.sync_pointer_lock();
          // A report waits for the next frame: draw one to deliver it.
--        animating |= self.report_drawn() | self.report_visible() | lock_changed;
-+        animating |= self.report_drawn() | self.report_visible() | self.report_sequence_ends() | lock_changed;
+-        post_anim |= self.report_drawn() | self.report_visible() | lock_changed;
++        post_anim |= self.report_drawn() | self.report_visible() | self.report_sequence_ends() | lock_changed;
+         animating |= post_anim;
+         non_text_fill |= post_anim;
          self.end_exit_mask();
-         // A track that `build` itself started (such as a hover let go by landing layout) is in the
-         // store now even though the tick ran before `build`: fold it into `sources` / `waits` so
-diff --git a/crates/rune/src/runtime/input/action.rs b/crates/rune/src/runtime/input/action.rs
-index 0a485fe2b81740add7cdff3623f8a9965bfd0caf..5cc604fabd96c63654a7fbd9fe3eb3ac5be94cc5 100644
---- a/crates/rune/src/runtime/input/action.rs
-+++ b/crates/rune/src/runtime/input/action.rs
-@@ -36,6 +36,8 @@ pub(in crate::runtime) enum Action {
+diff --git a/crates/rune-runtime/src/runtime/input/action.rs b/crates/rune-runtime/src/runtime/input/action.rs
+index 4c763c3c9f1385e090788823d9c5d4a933a9a331..373b1f82d2dbad4c3629b4e489f931ac6648fc9c 100644
+--- a/crates/rune-runtime/src/runtime/input/action.rs
++++ b/crates/rune-runtime/src/runtime/input/action.rs
+@@ -71,6 +71,8 @@ use queue::{handler_name_for, stall_path};
      Visible(String, bool),
      /// `El::on_intersection`: the element crossed a configured ratio threshold.
      Intersection(String, crate::IntersectionEntry),
 +    /// `El::on_sequence_end`: the element's one-shot sequence played out.
 +    SequenceEnd(String),
-     Press(String, crate::PointerButton, bool, Option<PointerEvent>), // true for a touch tap
-     DoublePress(String, bool, Option<PointerEvent>), // true for a touch double tap
+     Press(String, crate::PointerButton, bool, Option<PointerEvent>, u32), // true for a touch tap, consecutive press count
+     DoublePress(String, bool, Option<PointerEvent>, u32),                 // true for a touch double tap, consecutive press count
      /// `El::on_middle_press`.
-@@ -366,6 +368,11 @@ impl RuntimeCore {
-                 f(app.states(), entry, one);
-                 true
-             }
-+            Action::SequenceEnd(path) => {
-+                let Some(f) = self.node(&path).and_then(|n| n.handlers.on_sequence_end.clone()) else { return false };
-+                f(app.states(), one);
-+                true
-+            }
-             Action::Hover(path) => {
-                 let Some(f) = self.node(&path).and_then(|n| n.handlers.on_hover.clone()) else { return false };
-                 f(app.states(), one);
-diff --git a/crates/rune/src/runtime/input/action/queue.rs b/crates/rune/src/runtime/input/action/queue.rs
-index 1748e934f427ea9e649d5127c8595edc4127c701..01fec476abf3899f44d7db3fd7168b0821affe99 100644
---- a/crates/rune/src/runtime/input/action/queue.rs
-+++ b/crates/rune/src/runtime/input/action/queue.rs
-@@ -70,6 +70,7 @@ impl RuntimeCore {
+diff --git a/crates/rune-runtime/src/runtime/input/action/dispatch.rs b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
+index da5b1cc3fa70888e6e641ef883828d3f14d30224..39b13af7db8d451d7edbf7beb77c2576405a15e3 100644
+--- a/crates/rune-runtime/src/runtime/input/action/dispatch.rs
++++ b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
+@@ -139,6 +139,7 @@ impl RuntimeCore {
+             Action::ScreenLayout(path, rect) => node_tx!(path, on_screen_layout, rect),
+             Action::DrawnLayout(path, rect, _) => node_tx!(path, on_drawn_layout, rect),
+             Action::Visible(path, on) => node_tx!(path, on_visible, on),
++            Action::SequenceEnd(path) => node_tx!(path, on_sequence_end),
+             Action::Intersection(path, entry) => {
+                 let Some(f) = self.node(&path).and_then(|n| {
+                     n.handlers
+diff --git a/crates/rune-runtime/src/runtime/input/action/queue.rs b/crates/rune-runtime/src/runtime/input/action/queue.rs
+index d692176b2df7e42bbc76f2a67809cae135f02f11..bac8a4b11c767f46a2dd36d9d279969cb8c8bc7a 100644
+--- a/crates/rune-runtime/src/runtime/input/action/queue.rs
++++ b/crates/rune-runtime/src/runtime/input/action/queue.rs
+@@ -84,6 +84,7 @@ impl RuntimeCore {
              | Action::ScreenLayout(p, _)
              | Action::DrawnLayout(p, ..)
              | Action::Visible(p, _)
@@ -221,61 +251,59 @@ index 1748e934f427ea9e649d5127c8595edc4127c701..01fec476abf3899f44d7db3fd7168b08
              | Action::Intersection(p, _)
              | Action::Hover(p)
              | Action::HoverChange(p, _)
-@@ -123,6 +124,7 @@ impl Action {
+@@ -178,6 +179,7 @@ impl Action {
              | Action::ScreenLayout(..)
              | Action::DrawnLayout(..)
              | Action::Visible(..)
 +            | Action::SequenceEnd(..)
              | Action::Intersection(..)
              | Action::VisibleRows(..)
-             | Action::AtBottom(..)
-@@ -273,6 +275,7 @@ pub(in crate::runtime) fn live_only_handler(action: &Action) -> Option<&'static
-         Action::WindowFocus(_) => "on_window_focus",
+             | Action::FullyVisibleRows(..)
+@@ -515,6 +517,7 @@ impl IntoIterator for ActionQueue {
+         Action::AnimComplete { .. } => "on_anim_complete",
          Action::DrawnLayout(..) => "on_drawn_layout_tx",
          Action::Visible(..) => "on_visible",
 +        Action::SequenceEnd(..) => "on_sequence_end",
          Action::Intersection(..) => "on_intersection",
          Action::Layout(..) => "on_layout_tx",
          Action::ScreenLayout(..) => "on_screen_layout",
-@@ -317,7 +320,7 @@ pub(in crate::runtime) fn action_path(action: &Action) -> Option<&str> {
-     match action {
-         Action::PointerMove(path, _) | Action::PointerLockMotion(path, _) | Action::DrawnLayout(path, ..) | Action::Layout(path, _) | Action::ScreenLayout(path, _) | Action::Hover(path) | Action::HoverChange(path, _) | Action::SelectionChange(path, _) | Action::Press(path, ..) | Action::DoublePress(path, ..) | Action::MiddlePress(path, ..) | Action::AnyPress(path, ..)
-         | Action::Link(path, ..) | Action::LinkSecondary(path, ..) | Action::LinkHover(path, ..) | Action::SecondaryPress(path, _) | Action::Drag(path, ..) | Action::DragRepeat(path, ..) | Action::DragStart(path)
--        | Action::DragEnd(path, _) | Action::LongPress(path, _) | Action::LongPressDrag(path, _) | Action::EdgeDrag(path, _) | Action::Visible(path, _) | Action::Intersection(path, _) => Some(path),
-+        | Action::DragEnd(path, _) | Action::LongPress(path, _) | Action::LongPressDrag(path, _) | Action::EdgeDrag(path, _) | Action::Visible(path, _) | Action::SequenceEnd(path) | Action::Intersection(path, _) => Some(path),
-         Action::Wheel { chain, .. } => chain.as_deref().and_then(|c| c.first()).map(String::as_str),
-         Action::Gesture(chain, _) => chain.first().map(String::as_str),
-         Action::Touch(ev) => ev.path(),
-@@ -358,7 +361,7 @@ pub(super) fn handler_name(action: &Action) -> &'static str {
-         Action::FieldMenu(..) => "a field menu",
-         Action::HandleDrag(..) => "a selection handle drag",
-         Action::A11y(..) => "an accessibility action",
--        Action::WindowFocus(_) | Action::DrawnLayout(..) | Action::Visible(..) | Action::Intersection(..) | Action::Layout(..) | Action::ScreenLayout(..)
-+        Action::WindowFocus(_) | Action::DrawnLayout(..) | Action::Visible(..) | Action::SequenceEnd(..) | Action::Intersection(..) | Action::Layout(..) | Action::ScreenLayout(..)
-         | Action::PointerMove(..) | Action::PointerLockMotion(..) | Action::Hover(_) | Action::HoverChange(..)
-         | Action::SelectionChange(..) | Action::Press(..) | Action::DoublePress(..) | Action::MiddlePress(..)
-         | Action::AnyPress(..) | Action::Link(..) | Action::LinkSecondary(..) | Action::LinkHover(..)
-diff --git a/crates/rune/src/runtime/motion/tracks.rs b/crates/rune/src/runtime/motion/tracks.rs
-index 349cabafb44dd089e697136960d22b34192653f6..543ceeb2a6fdbef23331ff61a6b024b4e00114b0 100644
---- a/crates/rune/src/runtime/motion/tracks.rs
-+++ b/crates/rune/src/runtime/motion/tracks.rs
-@@ -252,6 +252,11 @@ impl MotionState {
+@@ -602,6 +605,7 @@ impl IntoIterator for ActionQueue {
+         | Action::LongPressDrag(path, _)
+         | Action::EdgeDrag(path, _)
+         | Action::Visible(path, _)
++        | Action::SequenceEnd(path)
+         | Action::Intersection(path, _) => Some(path),
+         Action::Wheel(w) => w
+             .chain
+@@ -671,6 +675,7 @@ impl IntoIterator for ActionQueue {
+         Action::WindowFocus(_)
+         | Action::DrawnLayout(..)
+         | Action::Visible(..)
++        | Action::SequenceEnd(..)
+         | Action::Intersection(..)
+         | Action::Layout(..)
+         | Action::ScreenLayout(..)
+diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
+index 9ebb77eb254fcc180367b2173af140535b0f535d..517ea0b9848e90e02ba10fff16bfd084eb75bd2e 100644
+--- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
++++ b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
+@@ -49,6 +49,11 @@ impl MotionState {
          self.loops.get(&id)
      }
  
 +    /// Whether `id`'s one-shot sequence has played out at node time `t`, true once.
-+    pub(in crate::runtime) fn take_loop_end(&mut self, id: NodeId, t: f64) -> bool {
++    #[doc(hidden)] pub fn take_loop_end(&mut self, id: NodeId, t: f64) -> bool {
 +        self.loops.get_mut(&id).is_some_and(|track| track.take_end(t))
 +    }
 +
      /// A frame draws `id` at node time `t`: its loop starts there if it waits for its first draw.
-     pub(in crate::runtime) fn loop_drawn(&mut self, id: NodeId, t: f64) {
+     #[doc(hidden)] pub fn loop_drawn(&mut self, id: NodeId, t: f64) {
          if let Some(track) = self.loops.get_mut(&id) { track.drawn(t); }
-diff --git a/crates/rune/src/runtime/sequence_end.rs b/crates/rune/src/runtime/sequence_end.rs
+diff --git a/crates/rune-runtime/src/runtime/sequence_end.rs b/crates/rune-runtime/src/runtime/sequence_end.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..e71d3b7166593616b8cfc7f4977bed454bbeaf90
+index 0000000000000000000000000000000000000000..7cd0c33a9bcfa46e980c45581c996e8f9f35a1b3
 --- /dev/null
-+++ b/crates/rune/src/runtime/sequence_end.rs
++++ b/crates/rune-runtime/src/runtime/sequence_end.rs
 @@ -0,0 +1,21 @@
 +//! `El::on_sequence_end`: telling an element that its one-shot sequence played out, so an app
 +//! lets go of what the animation no longer shows, in a window that draws nothing more.
@@ -284,7 +312,7 @@ index 0000000000000000000000000000000000000000..e71d3b7166593616b8cfc7f4977bed45
 +impl RuntimeCore {
 +    /// Queues `on_sequence_end` for each element whose one-shot sequence played out by this
 +    /// frame. True when it queued any, so a frame delivers them.
-+    pub(super) fn report_sequence_ends(&mut self) -> bool {
++    pub(crate) fn report_sequence_ends(&mut self) -> bool {
 +        if self.motion.loops_is_empty() { return false; }
 +        let mut queued = false;
 +        for n in &self.tree.nodes {
@@ -299,10 +327,10 @@ index 0000000000000000000000000000000000000000..e71d3b7166593616b8cfc7f4977bed45
 +    }
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 32b7177a34707e80c877719f3f8f559d2b031ce7..43ee4819755494c92d2cf9afb93c20bdb5692a7b 100644
+index 1b611f51c215a7c25dcf0e69a926c0d28611f7d2..a53cbd47c4c45944438f35635cef728f43208ba6 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -85,6 +85,7 @@ mod span_styles;
+@@ -112,6 +112,7 @@ mod span_styles;
  mod springs;
  mod stepped_loops;
  mod first_draw_sequence;

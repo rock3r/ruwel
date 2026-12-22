@@ -18,7 +18,11 @@ pub const CANARY_ID: &str = "ruwel-perf-canary";
 
 /// Causes one deterministic Rune warning on purpose (a memo whose root already had another key),
 /// so a check can tell that warnings reach it.
-pub fn canary() -> El { super::memo_pure(CANARY_ID, (), |_| rune::el().key("ruwel-perf-canary-root")) }
+pub fn canary() -> El {
+    // Rune installs its warning hooks on first use, and the canary can run before any runtime exists.
+    rune::ensure_el_hooks();
+    super::memo_pure(CANARY_ID, (), |_| rune::el().key("ruwel-perf-canary-root"))
+}
 
 /// What one `rune:` line is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

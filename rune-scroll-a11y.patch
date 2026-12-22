@@ -1,64 +1,23 @@
-diff --git a/Cargo.lock b/Cargo.lock
-index b71278a1e787b13d198a895b66975dbe6f09f886..8af135e6c905afd2e8315a743136d4fb212d6c92 100644
---- a/Cargo.lock
-+++ b/Cargo.lock
-@@ -4355,6 +4355,7 @@ version = "0.0.1"
- dependencies = [
-  "accesskit",
-  "accesskit_android",
-+ "accesskit_consumer",
-  "accesskit_macos",
-  "accesskit_unix",
-  "accesskit_windows",
-diff --git a/crates/rune/Cargo.toml b/crates/rune/Cargo.toml
-index 80a9e591a5de25fe5e0f7dff4aa72232b421ab9f..51b085134b8214576e02d9554975e35ec9533234 100644
---- a/crates/rune/Cargo.toml
-+++ b/crates/rune/Cargo.toml
-@@ -305,6 +305,8 @@ blake3 = { workspace = true }
- [dev-dependencies]
- # Binary16 assertions in unit tests (production f16 helpers live in `rune-paint`).
- half = { workspace = true }
-+# The filter that platform adapters apply, for the accessibility tree tests (#255).
-+accesskit_consumer = "0.39.2"
- # The HLSL wgpu generates, for the precompiled uber shader (`render/dxbc_tests.rs`).
- log = "0.4"
- # WebGL2 GLSL ES 3.00 shader translation check (`render/webgl_shader_tests.rs`).
-diff --git a/crates/rune/src/a11y/dump.rs b/crates/rune/src/a11y/dump.rs
-index 99219b8ac22859d78e0ac6c109a34448e94106b7..811fed308ee336127c61e328c1d3c90018b7cd32 100644
---- a/crates/rune/src/a11y/dump.rs
-+++ b/crates/rune/src/a11y/dump.rs
-@@ -162,7 +162,10 @@ impl Tree<'_> {
-             Some(accesskit::Live::Assertive) => states.push("live-assertive"),
-             _ => {}
-         }
--        if n.clips_children() { states.push("clips"); }
-+        // A scroll viewport clips what it scrolls, though the AccessKit node doesn't say so: a node
-+        // marked clips_children would make AccessKit's adapters drop the children scrolled out of
-+        // view (ruwel #255).
-+        if n.clips_children() || n.scroll_x().is_some() || n.scroll_y().is_some() { states.push("clips"); }
-         if !states.is_empty() { v["states"] = json!(states); }
-         let actions: Vec<&str> = ACTIONS.iter().filter(|(a, _)| n.supports_action(*a)).map(|(_, s)| *s).collect();
-         if !actions.is_empty() { v["actions"] = json!(actions); }
-diff --git a/crates/rune/src/a11y/node.rs b/crates/rune/src/a11y/node.rs
-index c7724fbdcdebd9bc63d928986c77163fe52ba8ab..a74bd7de05d33ff4eda63ab701076ccc62f18227 100644
---- a/crates/rune/src/a11y/node.rs
-+++ b/crates/rune/src/a11y/node.rs
-@@ -483,7 +483,9 @@ pub(super) fn build_node(view: SemanticView<'_>, i: usize, resolved_role: Role,
-             node.set_scroll_x_max(st.x.max);
-         }
-     }
--    if scroll.is_some() || more.is_some_and(|m| m.proxy.clip) { node.set_clips_children(); }
-+    // Not for a scroll container: AccessKit would drop every child scrolled out of the viewport but
-+    // the first, and Compose keeps them all, so a reader can reach them and scroll them in.
-+    if more.is_some_and(|m| m.proxy.clip) { node.set_clips_children(); }
-     if let Some([offset, min, max]) = scroll.map(|st| [st.offset, 0.0, st.max.max(0.0)])
-         .or_else(|| more.and_then(|m| m.proxy.scroll_y))
-     {
+diff --git a/crates/rune-a11y/src/filter.rs b/crates/rune-a11y/src/filter.rs
+index fe9d3740eea424aeacc250fc9156a1075c6906eb..847e6fb770dad59d02c44ed98c1a07005b737ce6 100644
+--- a/crates/rune-a11y/src/filter.rs
++++ b/crates/rune-a11y/src/filter.rs
+@@ -52,6 +52,10 @@ pub(crate) fn is_clipped_by_scroll_parent(
+ ) -> bool {
+     if let Some(parent) = node.filtered_parent(base_filter)
+         && parent.clips_children()
++        // A scroll viewport keeps every child, also those scrolled out of view: a reader can reach
++        // them and scroll them in, as in Compose's tree (ruwel #255).
++        && parent.scroll_x().is_none()
++        && parent.scroll_y().is_none()
+         && let Some(bbox) = node.bounding_box()
+         && let Some(parent_bbox) = parent.bounding_box()
+         && bbox.intersect(parent_bbox).is_empty()
 diff --git a/crates/rune/src/a11y/tests.rs b/crates/rune/src/a11y/tests.rs
-index c0514fed426761e51053a74402fc9c22a51ceb4f..201725ea9bcbf7308729d13687a3bac7f4675406 100644
+index 5a275ada116ddf75db8dc73333cd292240a92365..c9ae586f9e81b5efe1f71bb5872fc21cc033e6b0 100644
 --- a/crates/rune/src/a11y/tests.rs
 +++ b/crates/rune/src/a11y/tests.rs
-@@ -998,3 +998,33 @@ fn settings_notification_updates_reduced_transparency_and_queues_rebuild() {
+@@ -997,3 +997,33 @@ fn settings_notification_updates_reduced_transparency_and_queues_rebuild() {
      link.shared.push(|i| i.settings = true);
      assert!(!link.receive_core(rt.core_mut(), "Test"), "unchanged preference must not queue rebuild");
  }
@@ -80,15 +39,15 @@ index c0514fed426761e51053a74402fc9c22a51ceb4f..201725ea9bcbf7308729d13687a3bac7
 +/// viewport, so a screen reader can reach them and scroll them into view, as Compose's tree does.
 +#[test]
 +fn a_reader_reaches_every_child_of_a_scrolled_row() {
-+    use accesskit_consumer::{FilterResult, NodeRef, Tree, common_filter};
++    use rune_a11y::{A11yTree, FilterResult, NodeRef, common_filter};
 +    let mut rt = Runtime::new(Wide, wide, (300.0, 100.0), Env::new(true, 2.0));
 +    rt.frame(0.0);
-+    let tree = Tree::new(rt.accessibility_tree(), true);
++    let tree = A11yTree::new(rt.accessibility_tree(), true);
 +    fn buttons(n: &NodeRef, out: &mut Vec<String>) {
-+        if n.role() == accesskit::Role::Button && common_filter(n) == FilterResult::Include { out.push(n.label().unwrap_or_default()); }
-+        for c in n.filtered_children(&common_filter) { buttons(&c, out); }
++        if n.role() == Role::Button && common_filter(n) == FilterResult::Include { out.push(n.label().unwrap_or_default()); }
++        for c in n.filtered_children(common_filter) { buttons(&c, out); }
 +    }
 +    let mut seen = vec![];
-+    buttons(&tree.state().root(), &mut seen);
++    buttons(&tree.root(), &mut seen);
 +    assert_eq!(seen, (1..=8).map(|i| format!("Button {i}")).collect::<Vec<_>>());
 +}

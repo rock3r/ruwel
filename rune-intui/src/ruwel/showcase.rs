@@ -1861,6 +1861,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
     use rune::{Env, Runtime};
 
     /// The Buttons page's selectable and toggleable icon buttons draw their icons as Jewel's sample
@@ -2922,14 +2923,14 @@ mod tests {
             let app = App { section, ..App::default() };
             let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
             for _ in 0..5 { rt.frame(1.0 / 60.0); }
-            check_node(&format!("section:{section_name}"), &rt.accessibility_json(), &mut bad);
+            check_node(&format!("section:{section_name}"), &rt.accessibility_value(), &mut bad);
         }
         for &(name, set) in SCENES {
             let mut app = App::default();
             set(&mut app);
             let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
             for _ in 0..5 { rt.frame(1.0 / 60.0); }
-            check_node(&format!("scene:{name}"), &rt.accessibility_json(), &mut bad);
+            check_node(&format!("scene:{name}"), &rt.accessibility_value(), &mut bad);
         }
         assert!(bad.is_empty(), "showcase accessibility role issues:\n  {}", bad.join("\n  "));
     }

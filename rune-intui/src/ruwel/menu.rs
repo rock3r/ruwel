@@ -859,7 +859,10 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // The text and the keybinding are labels inside unkeyed rows, as a button's text is a label:
     // the parity run judges their pixels as text.
     // The label wraps, as Jewel's `Text` does (`softWrap`), when the window narrows the menu (#267).
-    r = r.child(row().grow(1.0).shrink().child(super::wrapping::wrapping_text(&t.default_text_style, lv.scale, label.clone()).shrink().color(content)));
+    // The text takes no `shrink` of its own: the row around it shrinks. With both, a menu of no set
+    // width is as tall as its text wraps at the narrowest width, though it is laid out wider (Rune
+    // 8d5f8571 measures an absolute box's height that way).
+    r = r.child(row().grow(1.0).shrink().child(super::wrapping::wrapping_text(&t.default_text_style, lv.scale, label.clone()).color(content)));
     let hint = match e { Entry::Item(i) => keybinding_hint(&i.keybinding), Entry::Submenu(_) => String::new() };
     super::inspector::record_component(
         &key,

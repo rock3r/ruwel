@@ -126,16 +126,16 @@ mod tests {
     /// so rune-scroll-a11y.patch keeps it: without the patch, this fails.
     #[test]
     fn a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip() {
-        use accesskit_consumer::{FilterResult, NodeRef, Tree, common_filter};
+        use rune::rune_a11y::{A11yTree, FilterResult, NodeRef, common_filter};
         let mut rt = runtime::<State>();
         settle(&mut rt);
-        let tree = Tree::new(rt.accessibility_tree(), true);
+        let tree = A11yTree::new(rt.accessibility_tree(), true);
         fn names(n: &NodeRef, out: &mut Vec<String>) {
             if common_filter(n) == FilterResult::Include && let Some(l) = n.label() { out.push(l) }
             for c in n.filtered_children(&common_filter) { names(&c, out); }
         }
         let mut seen = vec![];
-        names(&tree.state().root(), &mut seen);
+        names(&tree.root(), &mut seen);
         assert_eq!(seen.iter().filter(|n| *n == "Tab 6").count(), 2, "Tab 6 in the light and the dark strip: {seen:?}");
     }
 }

@@ -332,7 +332,16 @@ fn an_error_status_fails_with_the_status() {
 
 #[test]
 fn a_response_over_the_limit_is_an_error() {
-    let big = [&png([1, 2, 3])[..], &[0; 2000]].concat();
+    // A valid PNG of 1000 to 5000 bytes: Rune's decoder rejects bytes after the end of the image.
+    let big = {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, 30, 30);
+        encoder.set_color(png::ColorType::Rgba);
+        let noise: Vec<u8> = (0..30 * 30 * 4u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+        encoder.write_header().unwrap().write_image_data(&noise).unwrap();
+        assert!(out.len() > 1000 && out.len() < 5000, "{}", out.len());
+        out
+    };
     let server = Server::new(move |r, io| match r.target.as_str() {
         "/length" => respond(io, "200 OK", "", &big),
         _ => {
@@ -629,18 +638,31 @@ fn each_limit_stops_a_slow_server() {
     let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))));
     let loader = ImageLoader::builder().components(ComponentRegistry::new().add_decoder_factory(decoder)).event_listener(times.clone()).http(http()).build();
     for (url, at_least) in [(server.url("/head"), 1), (server.url("/body"), 1), (silent.https("/tls"), 1), (server.url("/ever"), 3)] {
-        let started = Instant::now();
-        times.0.lock().unwrap().clear();
-        let error = fetch_error(get(&loader, url.clone()));
-        let took = started.elapsed();
-        let phases: Vec<_> = times.0.lock().unwrap().iter().map(|(event, at)| format!("{event} {:?}", at.duration_since(started))).collect();
-        let late = late.take();
-        assert!(took > SECOND * at_least - Duration::from_millis(100) && took < SECOND * (at_least + 1), "{url}: {took:?}, {error:?}, {phases:?}, a 100 ms sleep woke up to {:?} late on a thread and {:?} on the client's runtime", late.0, late.1);
+        // A machine so busy that the client's runtime sleeps 0.5 s late cannot time a limit: the
+        // case runs again, up to three times, and only a case that ran on time can fail.
+        for attempt in 1..=3 {
+            let started = Instant::now();
+            times.0.lock().unwrap().clear();
+            let error = fetch_error(get(&loader, url.clone()));
+            let took = started.elapsed();
+            let phases: Vec<_> = times.0.lock().unwrap().iter().map(|(event, at)| format!("{event} {:?}", at.duration_since(started))).collect();
+            let late = late.take();
+            if attempt < 3 && (late.0 > Duration::from_millis(500) || late.1 > Duration::from_millis(500)) { continue; }
+            assert!(took > SECOND * at_least - Duration::from_millis(100) && took < SECOND * (at_least + 1), "{url}: {took:?}, {error:?}, {phases:?}, a 100 ms sleep woke up to {:?} late on a thread and {:?} on the client's runtime", late.0, late.1);
+            break;
+        }
     }
     // The body is no image, so it is the decoder that fails, after the whole body came.
-    let started = Instant::now();
-    let slow = get(&loader, server.url("/slow"));
-    assert!(matches!(slow, Err(LoadError::NoDecoder(_) | LoadError::Decode(_))), "/slow after {:?}: {slow:?}", started.elapsed());
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let started = Instant::now();
+        let slow = get(&loader, server.url("/slow"));
+        let late = late.take();
+        if attempt < 3 && (late.0 > Duration::from_millis(500) || late.1 > Duration::from_millis(500)) { continue; }
+        assert!(matches!(slow, Err(LoadError::NoDecoder(_) | LoadError::Decode(_))), "/slow after {:?}: {slow:?}, a 100 ms sleep woke up to {:?} late on a thread and {:?} on the client's runtime", started.elapsed(), late.0, late.1);
+        break;
+    }
     eventually("every socket to close", || server.open.load(SeqCst) == 0 && silent.open.load(SeqCst) == 0);
 }
 

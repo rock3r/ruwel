@@ -1,35 +1,89 @@
-diff --git a/crates/rune/src/runtime/paint/content/shape.rs b/crates/rune/src/runtime/paint/content/shape.rs
-index 7b90a204ba09fe0364d2ad3eed8366f3a216ffd4..446eb526d7e2c21fd8d885498fde6e8b865bfc9b 100644
---- a/crates/rune/src/runtime/paint/content/shape.rs
-+++ b/crates/rune/src/runtime/paint/content/shape.rs
-@@ -261,7 +261,7 @@ impl RuntimeCore {
-                 && let Some((image, next, held)) = self.images.place_at_filtered_held(
-                     pixels,
-                     mip_size,
--                    Some(now),
-+                    (!self.reduced_motion).then_some(now),
-                     n.vis.image_filter,
-                 )
-             {
-diff --git a/crates/rune/src/runtime/paint/content/text/deco.rs b/crates/rune/src/runtime/paint/content/text/deco.rs
-index b36b7486a79423fa450848fefff984f1f2effc3a..2fbc490b001c6c1b414bd65e23b0d66300e1d34b 100644
---- a/crates/rune/src/runtime/paint/content/text/deco.rs
-+++ b/crates/rune/src/runtime/paint/content/text/deco.rs
-@@ -315,7 +315,7 @@ impl RuntimeCore {
-                 && rect[0] + rect[2] > shown_x[0] && rect[0] < shown_x[1]
-                 && rect[1] + rect[3] > shown[0] && rect[1] < shown[1];
-             if visible {
--                if let Some((image, next)) = self.images.place_at(&pixels, [rect[2], rect[3]], Some(now)) {
-+                if let Some((image, next)) = self.images.place_at(&pixels, [rect[2], rect[3]], (!self.reduced_motion).then_some(now)) {
-                     if let Some(at) = next {
-                         self.paint.fast.had_unkeepable_image = true;
-                         inline_image_wake = Some(inline_image_wake.map_or(at, |prev| prev.min(at)));
-@@ -361,7 +361,7 @@ impl RuntimeCore {
-                         && rect[0] + rect[2] > shown_x[0] && rect[0] < shown_x[1]
-                         && rect[1] + rect[3] > shown[0] && rect[1] < shown[1];
-                     if visible {
--                        if let Some((image, next)) = self.images.place_at(pixels, [rect[2], rect[3]], Some(now)) {
-+                        if let Some((image, next)) = self.images.place_at(pixels, [rect[2], rect[3]], (!self.reduced_motion).then_some(now)) {
-                             if let Some(at) = next {
-                                 self.paint.fast.had_unkeepable_image = true;
-                                 inline_image_wake = Some(inline_image_wake.map_or(at, |prev| prev.min(at)));
+diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
+index 17e50a9119643d168c84f5cf2f063c65acd3ee10..9a30f8d66f6b39014cbec905cf1000267855906f 100644
+--- a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
++++ b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
+@@ -662,7 +662,7 @@ impl PaintContentShapeCoreExt for RuntimeCore {
+                 };
+             let mut span = [crop[2] - crop[0], crop[3] - crop[1]];
+             let mut placed = if rect[2] > 0.0 && rect[3] > 0.0 && span[0] > 0.0 && span[1] > 0.0 {
+-                self.images.place_at_filtered_held(pixels, mip_size, Some(now), image_filter)
++                self.images.place_at_filtered_held(pixels, mip_size, (!self.reduced_motion).then_some(now), image_filter)
+             } else {
+                 None
+             };
+diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/text/deco.rs b/crates/rune-runtime-paint/src/runtime/paint/content/text/deco.rs
+index 460e98c7887a057ddb314823488f28e449edf2e2..2ec9427f3489fe23c0d6e4d35bd72fdcd256bc62 100644
+--- a/crates/rune-runtime-paint/src/runtime/paint/content/text/deco.rs
++++ b/crates/rune-runtime-paint/src/runtime/paint/content/text/deco.rs
+@@ -30,7 +30,7 @@ fn inline_image_rect(at: [f32; 2], glide: [f32; 2], drawn: [f32; 2], size: [f32;
+ #[allow(clippy::too_many_arguments)]
+ fn place_inline_image(
+     images: &mut crate::pixels::ImageAtlas, paint: &mut paint_state::PaintState, instances: &mut Vec<Instance>,
+-    pixels: &crate::pixels::Pixels, rect: [f32; 4], radii: [f32; 4], o: f32, now: f64,
++    pixels: &crate::pixels::Pixels, rect: [f32; 4], radii: [f32; 4], o: f32, frame_at: Option<f64>,
+     clip: [f32; 4], fade: [f32; 4], shown: [f32; 2], shown_x: [f32; 2], inline_image_wake: &mut Option<f64>,
+     invert: bool,
+ ) {
+@@ -42,7 +42,7 @@ fn place_inline_image(
+         && rect[0] + rect[2] > shown_x[0] && rect[0] < shown_x[1]
+         && rect[1] + rect[3] > shown[0] && rect[1] < shown[1];
+     if visible {
+-        if let Some((image, next)) = images.place_at(pixels, [rect[2], rect[3]], Some(now)) {
++        if let Some((image, next)) = images.place_at(pixels, [rect[2], rect[3]], frame_at) {
+             if let Some(at) = next {
+                 paint.fast.or_insert().had_unkeepable_image = true;
+                 *inline_image_wake = Some(inline_image_wake.map_or(at, |prev| prev.min(at)));
+@@ -556,7 +556,7 @@ impl PaintContentTextDecoCoreExt for RuntimeCore {
+             }
+             let mut rect = inline_image_rect(at, glide, [drawn, drawn], [w as f32, h as f32], resting_image);
+             let img_o = inline(img_byte, &mut rect);
+-            place_inline_image(&mut self.images, &mut self.paint, &mut self.instances, &pixels, rect, [0.0; 4], img_o, now, clip, fade, shown, shown_x, &mut inline_image_wake, invert_inline);
++            place_inline_image(&mut self.images, &mut self.paint, &mut self.instances, &pixels, rect, [0.0; 4], img_o, (!self.reduced_motion).then_some(now), clip, fade, shown, shown_x, &mut inline_image_wake, invert_inline);
+         }
+         self.paint.pill_images_scratch = pill_images;
+         for idx in 0..self.paint.bare_all_scratch.len() {
+@@ -580,7 +580,7 @@ impl PaintContentTextDecoCoreExt for RuntimeCore {
+                     let mut rect = inline_image_rect(at, glide, drawn, [w as f32, h as f32], resting_image);
+                     let radii = [(b.radius * s * tk).min(rect[2].min(rect[3]) * 0.5); 4];
+                     let bare_o = inline(pill.start, &mut rect);
+-                    place_inline_image(&mut self.images, &mut self.paint, &mut self.instances, pixels, rect, radii, bare_o, now, clip, fade, shown, shown_x, &mut inline_image_wake, invert_inline);
++                    place_inline_image(&mut self.images, &mut self.paint, &mut self.instances, pixels, rect, radii, bare_o, (!self.reduced_motion).then_some(now), clip, fade, shown, shown_x, &mut inline_image_wake, invert_inline);
+                     continue;
+                 }
+                 self.paint.fast.or_insert().had_unkeepable_image = true;
+diff --git a/crates/rune/src/runtime/tests/animated_image_pause.rs b/crates/rune/src/runtime/tests/animated_image_pause.rs
+index 8069bc1ba24a461de87e62af61dcfc2ec910b817..268c18f90c752acaddbdd023fc20ea93df033cbf 100644
+--- a/crates/rune/src/runtime/tests/animated_image_pause.rs
++++ b/crates/rune/src/runtime/tests/animated_image_pause.rs
+@@ -337,4 +337,29 @@ fn animated_image_pause_tx_later_wins_and_sizes_preserved() {
+     b.set_animated_images_paused(false);
+     a.cold_mut().merge(*b.cold.unwrap());
+     assert_eq!(a.cold().unwrap().animated_images_paused, Some(false));
+-}
+\ No newline at end of file
++}
++#[cfg(not(target_arch = "wasm32"))]
++#[test]
++fn reduced_motion_holds_an_animated_image_on_frame_zero_with_no_wake() {
++    let img = load_three_frame_gif();
++    fn view(s: &Pixels, _: &mut Cx<Pixels>) -> El {
++        col().size(160.0, 120.0).child(el().key("a").size(16.0, 16.0).pixels(s))
++    }
++    let mut rt = Runtime::new(img.pixels().clone(), view, (160.0, 120.0), Env::new(true, 1.0));
++    rt.set_system_reduced_motion(true);
++
++    rt.frame(0.0);
++    assert_eq!(image_quad_colors(&rt), vec![[255, 0, 0, 255]]);
++    assert_eq!(rt.wake_deadline(), None, "a frozen image arms no wake");
++    for t in [0.12, 0.5, 10.0] {
++        rt.frame(t);
++        assert_eq!(image_quad_colors(&rt), vec![[255, 0, 0, 255]], "it stays on frame 0 at t = {t}");
++        assert_eq!(rt.wake_deadline(), None);
++    }
++
++    // Without reduced motion the same image plays.
++    let mut rt = Runtime::new(img.pixels().clone(), view, (160.0, 120.0), Env::new(true, 1.0));
++    rt.frame(0.0);
++    rt.frame(0.12);
++    assert_eq!(image_quad_colors(&rt), vec![[0, 255, 0, 255]], "control: it moves on to frame 1");
++}

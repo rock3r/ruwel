@@ -1,174 +1,444 @@
-diff --git a/crates/rune-taffy/src/store.rs b/crates/rune-taffy/src/store.rs
-index 62c94f251e3b5b37c8a00af9c94b8e424626b339..31fc3d37ba0d9096e97d7fc57444b1ae5ec3d1d2 100644
---- a/crates/rune-taffy/src/store.rs
-+++ b/crates/rune-taffy/src/store.rs
-@@ -217,6 +217,9 @@ pub struct LayoutStore {
-     prev_live: usize,
-     visited_existing: usize,
-     last_computed: usize,
-+    /// Each slot's first baseline from its last full layout in the current pass, NaN for none:
-+    /// what a flex row takes its own from (`row_first_baseline`).
-+    pub(crate) pass_baselines: Vec<f32>,
+diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
+index 41c36484fdfb22677aa235ccd8a7878ef8bc4055..c92546c6dc002e44c392fa3115839a5bc7b3292e 100644
+--- a/crates/rune-el/src/el.rs
++++ b/crates/rune-el/src/el.rs
+@@ -138,7 +138,7 @@ pub use selection_scope::{apply_selection_off, freeze_selected, selection_off};
+ pub use selection_style::{CaretStyle, SelectionStyle};
+ pub use shader::{ElementShader, MAX_SHADER_TEXTURES, MAX_SHADER_UNIFORM_BYTES, MAX_SHADER_UNIFORM_FLOATS, ShaderPending, ShaderSpec, ShaderStatus, ShaderUniforms};
+ #[doc(hidden)] pub use sticky::{Sticky, StickyEdge};
+-pub use text_spec::{Elide, Extract, InlineAnchor, LinkIds, RichCopySpec, TextCold, TextDir, TextDirEvent, TextFlags, TextRare, TrailingLastLine, sort_dedup_a11y_replacements, spans_already_flat, step_text_dir, wipe_links, wipe_string};
++pub use text_spec::{Elide, Extract, InlineAnchor, LinkIds, RichCopySpec, TextCold, TextLineTuning, TextDir, TextDirEvent, TextFlags, TextRare, TrailingLastLine, sort_dedup_a11y_replacements, spans_already_flat, step_text_dir, wipe_links, wipe_string};
+ pub use text_spec::{InlineTextStr, IntoTextStr, LineFill, RevealUnit, SealedSpanProof, SharedSpans, TextAnchor, TextPath, TextShadow, TextSpec, TextStr, TextStroke};
+ #[cfg(not(target_arch = "wasm32"))]
+ #[doc(hidden)] pub use tx::PreparedRequest;
+diff --git a/crates/rune-el/src/el/text.rs b/crates/rune-el/src/el/text.rs
+index e6facd4e786ed9c75791b0b349a4ca18399b192b..56f6d61f8fc279dbf0d8775fc1a0c9f29ae8d7e5 100644
+--- a/crates/rune-el/src/el/text.rs
++++ b/crates/rune-el/src/el/text.rs
+@@ -387,7 +387,7 @@ impl El {
+         /// pulled into place with margins, whose line boxes sit higher on its glyphs than Rune's
+         /// centred leading puts them: Compose's proportional leading puts more of it above the
+         /// baseline.
+-        [text(t)] line_boxes(lift: f32, top: f32, bottom: f32, min_height: f32) => t.cold.line_boxes = Some([lift, top, bottom, min_height]);
++        [text(t)] line_boxes(lift: f32, top: f32, bottom: f32, min_height: f32) => t.cold.tuning_mut().line_boxes = Some([lift, top, bottom, min_height]);
+         /// Draws this field's caret as Compose draws a text field's cursor (`SkiaParagraph
+         /// .getCursorRect`): from its line's baseline up by the font's ascent and down by its descent,
+         /// each scaled by `line_height` over the font's height as Skia scales a line, except the
+@@ -397,6 +397,18 @@ impl El {
+         /// width is odd. Without it the caret takes the middle 80% of its line box, 1.5 points wide.
+         /// `line_height` is in points, the style's own, not the pitch the text is laid out at.
+         [text(t)] compose_caret(line_height: f32) => t.cold.compose_caret = line_height;
++        /// Reports this text's first baseline (`FirstBaseline`, what [`El::items_baseline`] aligns)
++        /// `one` points below its top when it lays out one line, and `many` when it lays out several,
++        /// in place of where its first line puts it. The glyphs stay where they are. For a text laid
++        /// out at another toolkit's line pitch whose first baseline that toolkit rounds otherwise:
++        /// Compose trims one line at both ends and the first of several only above.
++        [text(t)] first_baselines(one: f32, many: f32) => t.cold.tuning_mut().first_baselines = [one, many];
++        /// Makes this text `height` points tall in layout when it lays out one line, in place of what
++        /// its line measures; several lines measure as before. The glyphs stay where they are. For a
++        /// text laid out at another toolkit's line pitch that rounds one line on its own: Skia rounds
++        /// a paragraph's single line from the font's ascent and descent, which can be a device pixel
++        /// from its first and last lines less a middle one, either way.
++        [text(t)] one_line_height(height: f32) => t.cold.tuning_mut().one_line_height = height;
+         /// Draw this text in capitals or lower case without changing its string, like SwiftUI's
+         /// `textCase`: `text("Text channels").text_case(TextCase::Uppercase)` draws "TEXT CHANNELS".
+         /// The dev tree, tools and link labels keep the authored text, and [`Span`] and [`Link`]
+diff --git a/crates/rune-el/src/el/text_spec.rs b/crates/rune-el/src/el/text_spec.rs
+index 9fb3aab16b699031eb3c8e9afcd8cd077dcc2cca..e7fa0183f74df2ec7b513f66fa4495119e59e307 100644
+--- a/crates/rune-el/src/el/text_spec.rs
++++ b/crates/rune-el/src/el/text_spec.rs
+@@ -24,7 +24,7 @@ pub use flags::{TextDir, TextDirEvent, TextFlags, step_text_dir};
+ pub use shared_spans::{SealedSpanProof, SharedSpans};
+ #[doc(hidden)] pub use shared_spans::spans_already_flat;
+ pub use rich_copy::{RichCopySpec, wipe_rich_copy_spec};
+-#[doc(hidden)] pub use storage::{InlineAnchor, TextCold, TextRare, TrailingLastLine};
++#[doc(hidden)] pub use storage::{InlineAnchor, TextCold, TextLineTuning, TextRare, TrailingLastLine};
+ pub use style_ref::StyleBox;
+ #[doc(hidden)] pub use style_ref::StyleRef;
+ pub use text_str::{InlineTextStr, IntoTextStr, TextStr};
+diff --git a/crates/rune-el/src/el/text_spec/storage.rs b/crates/rune-el/src/el/text_spec/storage.rs
+index 552927b22cb711b094aa08b32c30787cea7ad9bc..d52e9a79794bc77866265e4a6616eadcea60d60f 100644
+--- a/crates/rune-el/src/el/text_spec/storage.rs
++++ b/crates/rune-el/src/el/text_spec/storage.rs
+@@ -23,6 +23,33 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
+     #[doc(hidden)] pub child: u32,
  }
  
- impl LayoutStore {
-@@ -238,6 +241,7 @@ impl LayoutStore {
-             mutated_slots: Vec::new(),
-             prev_live: 0,
-             visited_existing: 0,
-+            pass_baselines: Vec::new(),
-             last_computed: 0,
-         }
-     }
-@@ -634,6 +638,8 @@ impl LayoutStore {
-     where
-         F: FnMut(LayoutInput, Option<usize>, &CompactStyle) -> LayoutOutput,
-     {
-+        self.pass_baselines.clear();
-+        self.pass_baselines.resize(self.slots.len(), f32::NAN);
-         let mut view = LayoutStoreView {
-             store: self,
-             measure_leaf,
-@@ -659,6 +665,9 @@ impl LayoutStore {
-             let b = self.slots[subroot.0 as usize].box_layout;
-             (b.x, b.y)
-         };
-+        // A subtree pass lays out only `subroot`'s descendants; the other slots keep their last
-+        // baselines.
-+        self.pass_baselines.resize(self.slots.len(), f32::NAN);
-         let mut view = LayoutStoreView {
-             store: self,
-             measure_leaf,
-diff --git a/crates/rune-taffy/src/view.rs b/crates/rune-taffy/src/view.rs
-index ef44ba04cb46a0ac349aa3f03828a1fa4f8f6295..03a791cf3ce713abb58bb8162a6896a56e67d1ad 100644
---- a/crates/rune-taffy/src/view.rs
-+++ b/crates/rune-taffy/src/view.rs
-@@ -282,6 +282,11 @@ where
-                                     }
-                                 }
-                                 view.in_whole_rows_col = false;
-+                                if inputs.run_mode == RunMode::PerformLayout
-+                                    && matches!(view.slot(node_id).style.flex_direction(), FlexDirection::Row | FlexDirection::RowReverse)
-+                                {
-+                                    r.baselines.first = view.row_first_baseline(node_id);
-+                                }
-                                 r
-                             }
-                             Display::Grid => compute_grid_layout(view, node_id, inputs),
-@@ -306,8 +311,28 @@ where
-         if round_for_parent && (inputs.run_mode == RunMode::ComputeSize || inputs.known_dimensions.height.is_none_or(|h| h == h.floor())) {
-             out.size.height = (out.size.height + 0.5).floor();
-         }
-+        if inputs.run_mode == RunMode::PerformLayout
-+            && let Some(b) = self.store.pass_baselines.get_mut(u64::from(node_id) as usize)
-+        {
-+            *b = out.baselines.first.unwrap_or(f32::NAN);
-+        }
-         out
-     }
++/// What [`El::line_boxes`](crate::El::line_boxes), [`El::first_baselines`](crate::El::first_baselines)
++/// and [`El::one_line_height`](crate::El::one_line_height) set. A text that sets none of them
++/// has no `TextLineTuning`. `first_baselines` and `one_line_height` are NaN until they are set.
++#[derive(Clone, Copy, Debug)]
++#[doc(hidden)] pub struct TextLineTuning {
++    /// How far the line boxes lift, in points, how far inside the text's top and bottom they
++    /// stay, and the least height the text takes.
++    pub line_boxes: Option<[f32; 4]>,
++    /// The first baseline, in points below the text's top, for one line and for several.
++    pub first_baselines: [f32; 2],
++    /// The height, in points, of the text laid out as one line.
++    pub one_line_height: f32,
++}
 +
-+    /// A flex row's first baseline as Compose's `Row` reports `FirstBaseline`: the highest of its
-+    /// in-flow children's that have one, from the row's top; none when no child has one. Taffy
-+    /// takes the first item's, and counts an item without one as its bottom edge, so a row that
-+    /// starts with an icon reports the icon's bottom. Read after the row's full layout, which
-+    /// placed its children and recorded their baselines in `pass_baselines`.
-+    fn row_first_baseline(&self, node_id: NodeId) -> Option<f32> {
-+        self.child_ids(node_id)
-+            .filter(|&c| self.slot(c).style.position() != Position::Absolute && self.slot(c).style.display() != Display::None)
-+            .filter_map(|c| {
-+                let b = *self.store.pass_baselines.get(u64::from(c) as usize)?;
-+                (!b.is_nan()).then(|| self.slot(c).box_layout.y + b)
-+            })
-+            .reduce(f32::min)
++impl TextLineTuning {
++    const UNSET: TextLineTuning = TextLineTuning { line_boxes: None, first_baselines: [f32::NAN; 2], one_line_height: f32::NAN };
++
++    /// Whether two optional settings hold the same bits. `None` is the same as all-unset, and
++    /// NaN equals NaN.
++    #[doc(hidden)] pub fn same_opt(a: Option<&TextLineTuning>, b: Option<&TextLineTuning>) -> bool {
++        let (a, b) = (a.unwrap_or(&Self::UNSET), b.unwrap_or(&Self::UNSET));
++        a.line_boxes.map(|v| v.map(f32::to_bits)) == b.line_boxes.map(|v| v.map(f32::to_bits))
++            && a.first_baselines.map(f32::to_bits) == b.first_baselines.map(f32::to_bits)
++            && a.one_line_height.to_bits() == b.one_line_height.to_bits()
 +    }
- }
- 
- impl<F> TraversePartialTree for LayoutStoreView<'_, F>
-diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index a54434120a8de80e35e4245db5b56d283806bd52..1470fad964532874fb186fbc7e8536c4e918c642 100644
---- a/crates/rune/src/el/text.rs
-+++ b/crates/rune/src/el/text.rs
-@@ -70,6 +70,28 @@ impl El {
-         }
-         self
-     }
-+    /// Reports this text's first baseline (`FirstBaseline`, what [`El::items_baseline`] aligns)
-+    /// `one` points below its top when it lays out one line, and `many` when it lays out several,
-+    /// in place of where its first line puts it. The glyphs stay where they are. For a text laid
-+    /// out at another toolkit's line pitch whose first baseline that toolkit rounds otherwise:
-+    /// Compose trims one line at both ends and the first of several only above.
-+    pub fn first_baselines(mut self, one: f32, many: f32) -> Self {
-+        if let Some(t) = &mut self.text {
-+            t.cold.first_baselines = Some([one, many]);
-+        }
-+        self
-+    }
-+    /// Makes this text `height` points tall in layout when it lays out one line, in place of what
-+    /// its line measures; several lines measure as before. The glyphs stay where they are. For a
-+    /// text laid out at another toolkit's line pitch that rounds one line on its own: Skia rounds
-+    /// a paragraph's single line from the font's ascent and descent, which can be a device pixel
-+    /// from its first and last lines less a middle one, either way.
-+    pub fn one_line_height(mut self, height: f32) -> Self {
-+        if let Some(t) = &mut self.text {
-+            t.cold.one_line_height = Some(height);
-+        }
-+        self
-+    }
-     /// Draws this field's caret as Compose draws a text field's cursor (`SkiaParagraph
-     /// .getCursorRect`): from its line's baseline up by the font's ascent and down by its descent,
-     /// each scaled by `line_height` over the font's height as Skia scales a line, except the
-@@ -724,7 +746,7 @@ mod selection_unfocused_tests {
-         let mut rt = Runtime::new(St { field, unfocused }, view, (300.0, 100.0), Env::new(true, 2.0));
-         rt.frame(0.0);
-         assert!(!rt.state.field.focused);
--        rt.instances.iter().filter(|q| q.fill == [0.0, 1.0, 0.0, 1.0]).count()
-+        rt.instances.iter().filter(|q| q.fill[0] < 0.01 && q.fill[1] > 0.99 && q.fill[2] < 0.01 && q.fill[3] > 0.99).count()
-     }
- 
-     /// An unfocused field draws its selection with the option, and not without it.
-diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
-index 7a3f1f1b818978f615bf9c23d65b0708e95e9f04..d50afd1684991de786897d3903acd5a341e0b70f 100644
---- a/crates/rune/src/el/text_spec.rs
-+++ b/crates/rune/src/el/text_spec.rs
-@@ -253,6 +253,12 @@ pub(crate) struct TextCold {
++}
++
+ /// Common cold scalars kept inline (<= 96 B) so texts that only set `selection_color`,
+ /// `copy_breaks`, `copy_prefix`, or `span_radius` avoid allocating the ~1.2 KiB [`TextRare`] tables.
+ /// Rare fields auto-deref through `rare: Cold<TextRare>` with zero allocation on reads.
+@@ -49,13 +76,13 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
+     /// See [`El::trim_lines`](crate::El::trim_lines): the leading above the first line and below
+     /// the last one is taken off.
+     #[doc(hidden)] pub trim_lines: bool,
+-    /// See [`El::line_boxes`](crate::El::line_boxes): how far the line boxes lift, in points,
+-    /// how far inside the text's top and bottom they stay, and the least height the text takes.
+-    #[doc(hidden)] pub line_boxes: Option<[f32; 4]>,
      /// See [`El::compose_caret`](crate::El::compose_caret): the line height, in points, that
-     /// scales the caret's ascent and descent.
-     pub(crate) compose_caret: Option<f32>,
-+    /// See [`El::first_baselines`](crate::El::first_baselines): the first baseline, in points
-+    /// below the text's top, for one line and for several.
-+    pub(crate) first_baselines: Option<[f32; 2]>,
-+    /// See [`El::one_line_height`](crate::El::one_line_height): the height, in points, of the
-+    /// text laid out as one line.
-+    pub(crate) one_line_height: Option<f32>,
+     /// scales the caret's ascent and descent. 0 when unset: an `Option<f32>` would take 4 more
+     /// bytes than `TextCold`'s size limit leaves.
+     #[doc(hidden)] pub compose_caret: f32,
++    /// See [`TextLineTuning`]. Boxed and allocated on the first write: a text that sets none of
++    /// its fields pays 8 bytes, and `TextCold` stays within its size limit.
++    #[doc(hidden)] pub tuning: Option<Box<TextLineTuning>>,
+     /// Set exclusively by [`TextSpec::conceal`] once `content` has been wiped and replaced with
+     /// Rune's static bullet mask; cleared on any content replacement.
+     #[doc(hidden)] pub secure_concealed: bool,
+@@ -143,6 +170,30 @@ impl std::ops::DerefMut for TextCold {
  }
  
- impl std::ops::Deref for TextCold {
-@@ -353,6 +359,8 @@ impl Empty for TextCold {
+ impl TextCold {
++    /// The line tuning, allocated on the first write.
++    #[inline]
++    #[doc(hidden)] pub fn tuning_mut(&mut self) -> &mut TextLineTuning {
++        self.tuning.get_or_insert_with(|| Box::new(TextLineTuning::UNSET))
++    }
++
++    /// The setting of [`El::line_boxes`](crate::El::line_boxes), if any.
++    #[inline]
++    #[doc(hidden)] pub fn line_boxes(&self) -> Option<[f32; 4]> {
++        self.tuning.as_deref().and_then(|t| t.line_boxes)
++    }
++
++    /// The first baselines set by [`El::first_baselines`](crate::El::first_baselines), NaN when unset.
++    #[inline]
++    #[doc(hidden)] pub fn first_baselines(&self) -> [f32; 2] {
++        self.tuning.as_deref().map_or([f32::NAN; 2], |t| t.first_baselines)
++    }
++
++    /// The height set by [`El::one_line_height`](crate::El::one_line_height), NaN when unset.
++    #[inline]
++    #[doc(hidden)] pub fn one_line_height(&self) -> f32 {
++        self.tuning.as_deref().map_or(f32::NAN, |t| t.one_line_height)
++    }
++
+     /// Whether any per-source-line layout override has a negative horizontal offset (outdent).
+     #[inline]
+     #[doc(hidden)] pub fn has_negative_line_layout(&self) -> bool {
+@@ -169,8 +220,8 @@ impl Empty for TextCold {
+         mono_tab_columns: crate::text::DEFAULT_MONO_TAB_COLUMNS,
          secure_revealed: false,
          trim_lines: false,
-         line_boxes: None,
-+        first_baselines: None,
-+        one_line_height: None,
-         compose_caret: None,
+-        line_boxes: None,
+         compose_caret: 0.0,
++        tuning: None,
+         secure_concealed: false,
+         lang: None,
      };
- }
-@@ -388,8 +396,10 @@ impl Empty for TextRare {
- // 112 bytes on 64-bit so `Rc<TextSpec>` (+16-byte header) fits cleanly in two 64-byte cache lines.
- #[cfg(target_pointer_width = "64")]
- const _: () = assert!(std::mem::size_of::<TextSpec>() == 112);
-+// Ruwel's fields (`trim_lines`, `line_boxes`, `compose_caret`, `first_baselines`,
-+// `one_line_height`) take it past upstream's 96 bytes.
- #[cfg(target_pointer_width = "64")]
--const _: () = assert!(std::mem::size_of::<TextCold>() <= 96);
-+const _: () = assert!(std::mem::size_of::<TextCold>() <= 144);
+diff --git a/crates/rune-el/src/memo/verify/diff.rs b/crates/rune-el/src/memo/verify/diff.rs
+index c6ecb5aa186701cd9db5cabd3aa21e390073ed15..05b4cc6501e09e32e8fed4f6f4caa389ad4f7bdb 100644
+--- a/crates/rune-el/src/memo/verify/diff.rs
++++ b/crates/rune-el/src/memo/verify/diff.rs
+@@ -610,8 +610,8 @@ fn same_text_cold(ta: &TextSpec, tb: &TextSpec) -> bool {
+         || a.mono_tab_columns != b.mono_tab_columns
+         || a.secure_revealed != b.secure_revealed
+         || a.trim_lines != b.trim_lines
+-        || a.line_boxes.map(|v| v.map(f32::to_bits)) != b.line_boxes.map(|v| v.map(f32::to_bits))
+         || a.compose_caret.to_bits() != b.compose_caret.to_bits()
++        || !crate::el::TextLineTuning::same_opt(a.tuning.as_deref(), b.tuning.as_deref())
+         || a.secure_concealed != b.secure_concealed
+         || a.lang != b.lang
+     {
+diff --git a/crates/rune-layout/src/flex/align.rs b/crates/rune-layout/src/flex/align.rs
+index aedc60c87f9952bc187b95557f7071176063a940..162f21eee2d908eb7ae8e6597671c0dcc60bb59c 100644
+--- a/crates/rune-layout/src/flex/align.rs
++++ b/crates/rune-layout/src/flex/align.rs
+@@ -470,6 +470,7 @@ pub(super) fn step_final_layout_pass(
+         }
+         let it = &mut solver.store.scratch.flex_items[item_idx];
+         it.baseline = baseline;
++        it.own_baseline = lo.baselines.first.map_or(f32::NAN, |b| loc.y + b);
+         it.oof_candidates = oof;
  
- impl TextSpec {
-     /// A plain text showing `content`, in the body style.
+         let advance = om + margin.main_axis_sum(dir) + size.main_axis(dir);
+diff --git a/crates/rune-layout/src/flex/fast_row.rs b/crates/rune-layout/src/flex/fast_row.rs
+index 95cb0d20b52d49fbb3476352b741fa107bba9447..72f128aabdde9bc2802543f5111dd11e6bd22a4a 100644
+--- a/crates/rune-layout/src/flex/fast_row.rs
++++ b/crates/rune-layout/src/flex/fast_row.rs
+@@ -346,8 +346,8 @@ pub(super) struct FastRowResumeState {
+     align_items: AlignItems,
+     jmode: AlignContentKeyword,
+     overflow_rect: Rect<f32>,
+-    child0_baseline: Option<f32>,
+-    participant_baseline: Option<f32>,
++    /// The highest first baseline the children that report one have (`flex::row_first_baseline`).
++    own_baseline: Option<f32>,
+     oof_candidates: OofCandidates,
+ }
+ 
+@@ -591,8 +591,7 @@ pub(super) fn try_enter_fast_row(
+         align_items,
+         jmode,
+         overflow_rect: Rect::ZERO,
+-        child0_baseline: None,
+-        participant_baseline: None,
++        own_baseline: None,
+         oof_candidates: OofCandidates::NONE,
+     };
+     match step_fast_row(solver, &mut state, None) {
+@@ -663,14 +662,10 @@ pub(super) fn step_fast_row(
+             }
+         };
+         let size = lo.size;
+-        let raw_b = lo.baselines.first.unwrap_or(size.height);
+-        let eff_b =
+-            cy + if fc.overflow.y.is_scroll_container() { raw_b.min(size.height).max(0.0) } else { raw_b };
+-        if active_k == 0 {
+-            s.child0_baseline = Some(eff_b);
+-        }
+-        if fc.aself.keyword == AlignItemsKeyword::Baseline && s.participant_baseline.is_none() {
+-            s.participant_baseline = Some(eff_b);
++        // A row's baseline comes from the children that report one (`flex::finish_flex`), at the
++        // child's box top plus its own baseline.
++        if let Some(b) = lo.baselines.first {
++            s.own_baseline = Some(s.own_baseline.map_or(cy + b, |o| o.min(cy + b)));
+         }
+         solver.store.set_box_layout(
+             cs_idx,
+@@ -713,7 +708,8 @@ pub(super) fn step_fast_row(
+         s.border,
+         s.scrollbar_gutter,
+         s.overflow_rect,
+-        s.participant_baseline.or(s.child0_baseline),
++        // A row's baseline comes from the children that have one, or is none.
++        s.own_baseline,
+         core::mem::take(&mut s.oof_candidates),
+     )
+ }
+diff --git a/crates/rune-layout/src/flex/mod.rs b/crates/rune-layout/src/flex/mod.rs
+index f9ba2d62f1086eeeb8eede6a26f3b4310df5044a..da5743127d5ceebc20284466cd1c1e8d209b6998 100644
+--- a/crates/rune-layout/src/flex/mod.rs
++++ b/crates/rune-layout/src/flex/mod.rs
+@@ -628,6 +628,20 @@ fn finish_flex(
+         }
+     });
+ 
++    // A row reports its first baseline as Compose's `Row` reports `FirstBaseline`: the highest of
++    // its in-flow children's that have one, from the row's top, and none when no child has one.
++    // Taffy takes the first item's, and counts an item without one as its bottom edge, so a row
++    // that starts with an icon reports the icon's bottom.
++    let first_baseline = if s.input.run_mode == RunMode::PerformLayout && c.is_row {
++        solver.store.scratch.flex_items[s.item_base as usize..s.item_end as usize]
++            .iter()
++            .map(|it| it.own_baseline)
++            .filter(|b| !b.is_nan())
++            .reduce(f32::min)
++    } else {
++        first_baseline
++    };
++
+     let mut candidates = OofCandidates::new();
+     align::collect_oof_candidates(solver, s.node, c, s.item_base as usize, s.item_end as usize, &mut candidates);
+ 
+diff --git a/crates/rune-layout/src/flex/setup.rs b/crates/rune-layout/src/flex/setup.rs
+index d3c4ca91a80686259e0011460c3a623264e7d797..3adaab8a3e34e8455deef4bda935733098640294 100644
+--- a/crates/rune-layout/src/flex/setup.rs
++++ b/crates/rune-layout/src/flex/setup.rs
+@@ -177,6 +177,7 @@ pub(super) fn generate_anonymous_flex_items(
+             outer_target_size: Size::ZERO,
+             content_flex_fraction: 0.0,
+             baseline: 0.0,
++            own_baseline: f32::NAN,
+             offset_main: 0.0,
+             offset_cross: 0.0,
+             oof_candidates: OofCandidates::NONE,
+diff --git a/crates/rune-layout/src/scratch/mod.rs b/crates/rune-layout/src/scratch/mod.rs
+index 669d4b771b9c50ce20f087a17eb109b5c6d428a1..1f165ef9b8ab5cdd34e7c2d32906eacc7e176f6c 100644
+--- a/crates/rune-layout/src/scratch/mod.rs
++++ b/crates/rune-layout/src/scratch/mod.rs
+@@ -65,6 +65,9 @@ pub(crate) struct FlexItem {
+     pub(crate) target_size: Size<f32>,
+     pub(crate) outer_target_size: Size<f32>,
+     pub(crate) baseline: f32,
++    /// The item's first baseline from its container's top, NaN when the item reports none: what a
++    /// flex row takes its own from (`flex::row_first_baseline`).
++    pub(crate) own_baseline: f32,
+     pub(crate) offset_main: f32,
+     pub(crate) offset_cross: f32,
+     pub(crate) oof_candidates: OofCandidates,
+diff --git a/crates/rune-runtime/src/line_trim.rs b/crates/rune-runtime/src/line_trim.rs
+index d3e3d394785c4868adb64ea87e071b768d2a25d4..0e53bd430dbed42b7fd542af583fce18ee250ef6 100644
+--- a/crates/rune-runtime/src/line_trim.rs
++++ b/crates/rune-runtime/src/line_trim.rs
+@@ -16,7 +16,7 @@ use crate::el::TextSpec;
+         let (y0, y1) = (top, l.height() - bottom);
+         (bb.y0, bb.y1) = (bb.y0.max(y0).min(y1), bb.y1.min(y1).max(y0));
+     }
+-    if let Some([lift, top, bottom, min]) = spec.cold.line_boxes {
++    if let Some([lift, top, bottom, min]) = spec.cold.line_boxes() {
+         let (lift, y0) = (lift * s, top * s);
+         let y1 = l.height().max(min * s) - bottom * s;
+         (bb.y0, bb.y1) = ((bb.y0 - lift).max(y0).min(y1), (bb.y1 - lift).min(y1).max(y0));
+diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
+index 4b2f0bb90b37537bf302e2ca8d3c7e4733ca99cc..7fd4aebab772b8d7881c428bf4b87aa41a231169 100644
+--- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
++++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
+@@ -171,7 +171,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+     }
+     let crate::el::TextCold {
+         rare, selection, copy_prefix, span_radius, text_indent, fade_em,
+-        copy_breaks, align_y, mono_tab_columns, secure_revealed, trim_lines, line_boxes, compose_caret, secure_concealed, lang,
++        copy_breaks, align_y, mono_tab_columns, secure_revealed, trim_lines, compose_caret, tuning, secure_concealed, lang,
+     } = &**b;
+     a.selection == *selection
+         && a.copy_prefix == *copy_prefix
+@@ -183,8 +183,8 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+         && a.mono_tab_columns == *mono_tab_columns
+         && a.secure_revealed == *secure_revealed
+         && a.trim_lines == *trim_lines
+-        && a.line_boxes.map(|v| v.map(f32::to_bits)) == line_boxes.map(|v| v.map(f32::to_bits))
+         && a.compose_caret.to_bits() == compose_caret.to_bits()
++        && crate::el::TextLineTuning::same_opt(a.tuning.as_deref(), tuning.as_deref())
+         && a.secure_concealed == *secure_concealed
+         && a.lang == *lang
+         && same_text_rare(&a.rare, rare)
+diff --git a/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs b/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
+index 72f41cf5ca55fe72d692515494274c1ce8141fe3..87daef54c74960a41b3fdcb1fa32b2bd884acf79 100644
+--- a/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
++++ b/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
+@@ -147,6 +147,15 @@ fn propagate_spine_first_baseline(taffy: &mut LayoutEngine, nodes: &[Node], new_
+                 pst.flex_wrap(),
+             )
+         };
++        // A row's first baseline is the highest of its in-flow children's that have one
++        // (`rune-layout`'s `finish_flex`), so any child can carry it, not only the first: take it
++        // again from all of them.
++        if !parent_suppresses && matches!(parent_dir, FlexDirection::Row | FlexDirection::RowReverse) {
++            let baseline = row_first_baseline(taffy, nodes, parent_idx);
++            taffy.set_first_baseline(parent_taffy, baseline);
++            child_idx = parent_idx;
++            continue;
++        }
+         if parent_suppresses
+             || parent_wrap != FlexWrap::NoWrap
+             || !matches!(
+@@ -180,6 +189,27 @@ fn propagate_spine_first_baseline(taffy: &mut LayoutEngine, nodes: &[Node], new_
+     }
+ }
+ 
++/// A flex row's first baseline as `rune-layout` reports it: the highest of its in-flow children's
++/// that have one, from the row's top, as each child's top plus its baseline; none when no child
++/// has one.
++fn row_first_baseline(taffy: &LayoutEngine, nodes: &[Node], row_idx: usize) -> Option<f32> {
++    let mut best: Option<f32> = None;
++    let mut c = row_idx + 1;
++    while c < nodes.len() && nodes[c].parent().is_some_and(|p| p >= row_idx) {
++        if nodes[c].parent() == Some(row_idx) {
++            let st = taffy.style(nodes[c].taffy);
++            if st.display() != Display::None && !st.position().is_out_of_flow()
++                && let Some(b) = taffy.first_baseline(nodes[c].taffy)
++            {
++                let at = taffy.box_layout(nodes[c].taffy).y + b;
++                best = Some(best.map_or(at, |o| o.min(at)));
++            }
++        }
++        c += 1;
++    }
++    best
++}
++
+ #[inline]
+ fn place_interior_node(
+     taffy: &LayoutEngine,
+diff --git a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
+index 4a211e303ee9cbe6b4d3bf508738bd8f19699e50..67ce0ec38f03f8261ea4496ab65651198cbeb348 100644
+--- a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
++++ b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
+@@ -348,7 +348,9 @@ fn compute_layout_inner(
+                 if let Some(w) = r.advance(*at, scale) {
+                     let th = crate::text::text_height(TextFlow::Single(&r.layout), spec, scale) / scale;
+                     if want_baseline
+-                        && let Some(b) = r.layout.get(0).map(|line| (line.metrics().baseline - crate::text::top_trim(TextFlow::Single(&r.layout), spec)) / scale).filter(|b| b.is_finite())
++                        && let Some(b) = compose_first_baseline(TextFlow::Single(&r.layout), spec, scale)
++                            .or_else(|| r.layout.get(0).map(|line| (line.metrics().baseline - crate::text::top_trim(TextFlow::Single(&r.layout), spec)) / scale))
++                            .filter(|b| b.is_finite())
+                     {
+                         leaf_baseline = Some((b, th));
+                     }
+@@ -546,12 +548,20 @@ fn compute_layout_inner(
+             let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
+             let text_h = text_height(spec, l, scale) / scale;
+             let measured_baseline = (want_baseline || cache_min_content)
+-                .then(|| l.first_baseline().map(|base_px| ((base_px - crate::text::top_trim(l, spec)) / scale, text_h)))
++                .then(|| {
++                    compose_first_baseline(l, spec, scale)
++                        .or_else(|| l.first_baseline().map(|base_px| (base_px - crate::text::top_trim(l, spec)) / scale))
++                        .map(|b| (b, text_h))
++                })
+                 .flatten();
+             if want_baseline {
+                 leaf_baseline = measured_baseline;
+             }
+             let mut lh = text_h;
++            // `El::one_line_height`: one line measures as the app says.
++            if let TextFlow::Single(single) = l && single.len() == 1 && !spec.cold.one_line_height().is_nan() {
++                lh = spec.cold.one_line_height();
++            }
+             if let Some(trailing) = spec.cold.trailing_last_line
+                 && matches!(l, TextFlow::Single(_) | TextFlow::Custom(_))
+                 && let Some([child_w, child_h]) = inline::trailing_size(trailing_sizes, i)
+@@ -646,6 +656,29 @@ fn compute_layout_inner(
+     }
+ }
+ 
++/// The first line's baseline of `l` below the top of its text, in points, as Compose reports a
++/// text's `FirstBaseline`: where paint places it, less the leading the line loses to
++/// [`El::trim_lines`](crate::El::trim_lines), on the nearest whole device pixel. Skia rounds a line's
++/// height to whole pixels and puts what the rounding adds or takes above the baseline, so one
++/// trimmed line on whole pixels ([`El::rounded_lines`](crate::El::rounded_lines)) has its baseline at
++/// its height less its descent: Inter 11 at 2x is 26.62 px tall, laid out 27, and its baseline is
++/// 21.69 px down, not the 21.31 of its ascent. None for a stack of paragraphs, or no line.
++fn compose_first_baseline(l: TextFlow<'_>, spec: &TextSpec, scale: f32) -> Option<f32> {
++    let TextFlow::Single(single) = l else { return None };
++    let line = single.lines().next()?;
++    let [one, many] = spec.cold.first_baselines();
++    if !one.is_nan() {
++        return Some(if single.len() == 1 { one } else { many });
++    }
++    let mut b = line.metrics().baseline - crate::text::top_trim(l, spec);
++    if spec.cold.trim_lines && !spec.exact_lines && single.len() == 1 {
++        let (top, bottom) = crate::text::line_trim(single);
++        let exact = single.height().max(spec.style.line_px() * scale) - top - bottom;
++        b += crate::text::text_height(l, spec, scale) - exact;
++    }
++    Some(b.round() / scale)
++}
++
+ /// Resolved `(top, bottom)` padding + border inset in points for a leaf node, matching
+ /// `rune_layout::compute_leaf_layout` (percentage insets resolve against the parent's width).
+ #[inline]
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 018c57b30c2fa9a998bbd4baef3ab09dc28b6a4b..650d4d59533a6243d439d2afdd56630cbed05b81 100644
+index 163388efa0b72eb24efc855902f6f1c0aa078d7b..6e3d047a7ba15f971866cf16f1a029c1c5374c80 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
-@@ -296,6 +296,8 @@ mod line_clamp_tests;
+@@ -245,6 +245,8 @@ mod any_handlers_tests;
  #[cfg(test)]
  mod line_trim_tests;
  #[cfg(test)]
@@ -298,84 +568,3 @@ index 0000000000000000000000000000000000000000..2918dbc7bed6ed24cb3b0f6677c06ccb
 +        assert_eq!(top("label"), top("check_label"), "gap: {gap}");
 +    }
 +}
-diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-index 3853712e3c13de297b087912f99b0fdd807bce60..5465e568234585c0c04888582807093391bcfacc 100644
---- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-+++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-@@ -175,7 +175,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
-     let crate::el::TextCold {
-         rare, selection, copy_prefix, span_radius, text_indent, fade_em,
-         copy_breaks, align_y, mono_tab_columns, link_cursor, secure_revealed, trim_lines,
--        line_boxes, compose_caret,
-+        line_boxes, compose_caret, first_baselines, one_line_height,
-     } = &**b;
-     a.selection == *selection
-         && a.copy_prefix == *copy_prefix
-@@ -190,6 +190,8 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
-         && a.trim_lines == *trim_lines
-         && a.line_boxes.map(|v| v.map(f32::to_bits)) == line_boxes.map(|v| v.map(f32::to_bits))
-         && a.compose_caret.map(f32::to_bits) == compose_caret.map(f32::to_bits)
-+        && a.first_baselines.map(|v| v.map(f32::to_bits)) == first_baselines.map(|v| v.map(f32::to_bits))
-+        && a.one_line_height.map(f32::to_bits) == one_line_height.map(f32::to_bits)
-         && same_text_rare(&a.rare, rare)
- }
- 
-diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index ae75987a79592e16c5fe4dc7ec8d333bfc08c773..1ff0b67507074758407e09036e0ea459897d2b68 100644
---- a/crates/rune/src/runtime/commit/text_layout.rs
-+++ b/crates/rune/src/runtime/commit/text_layout.rs
-@@ -460,7 +460,9 @@ fn compute_layout_inner(
-                 if let Some(w) = r.advance(*at, scale) {
-                     let th = crate::text::text_height(TextFlow::Single(&r.layout), spec, scale) / scale;
-                     if want_baseline
--                        && let Some(b) = r.layout.get(0).map(|line| (line.metrics().baseline - crate::text::top_trim(TextFlow::Single(&r.layout), spec)) / scale).filter(|b| b.is_finite())
-+                        && let Some(b) = compose_first_baseline(TextFlow::Single(&r.layout), spec, scale)
-+                            .or_else(|| r.layout.get(0).map(|line| (line.metrics().baseline - crate::text::top_trim(TextFlow::Single(&r.layout), spec)) / scale))
-+                            .filter(|b| b.is_finite())
-                     {
-                         leaf_baseline = Some((b, th));
-                     }
-@@ -558,10 +560,12 @@ fn compute_layout_inner(
-             // Spaces hanging past a wrapped line's end take no room, as in CSS.
-             let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
-             let text_h = text_height(spec, l, scale) / scale;
--            if want_baseline && let Some(base_px) = l.first_baseline() {
--                leaf_baseline = Some(((base_px - crate::text::top_trim(l, spec)) / scale, text_h));
-+            if want_baseline && let Some(b) = compose_first_baseline(l, spec, scale).or_else(|| l.first_baseline().map(|base_px| (base_px - crate::text::top_trim(l, spec)) / scale)) {
-+                leaf_baseline = Some((b, text_h));
-             }
-             let mut lh = text_h;
-+            // `El::one_line_height`: one line measures as the app says.
-+            if let (Some(single), Some(h)) = (laid.single(), spec.cold.one_line_height) && single.len() == 1 { lh = h; }
-             if let Some(trailing) = spec.cold.trailing_last_line
-                 && let Some(single) = laid.single()
-                 && let Some([child_w, child_h]) = inline::trailing_size(trailing_sizes, i)
-@@ -634,6 +638,28 @@ fn vertical_inset(style: &CompactStyle, parent_width: Option<f32>) -> (f32, f32)
-     (top, bottom)
- }
- 
-+/// The first line's baseline of `l` below the top of its text, in points, as Compose reports a
-+/// text's `FirstBaseline`: where paint places it, less the leading the line loses to
-+/// [`El::trim_lines`](crate::El::trim_lines), on the nearest whole device pixel. Skia rounds a line's
-+/// height to whole pixels and puts what the rounding adds or takes above the baseline, so one
-+/// trimmed line on whole pixels ([`El::rounded_lines`](crate::El::rounded_lines)) has its baseline at
-+/// its height less its descent: Inter 11 at 2x is 26.62 px tall, laid out 27, and its baseline is
-+/// 21.69 px down, not the 21.31 of its ascent. None for a stack of paragraphs, or no line.
-+fn compose_first_baseline(l: TextFlow<'_>, spec: &TextSpec, scale: f32) -> Option<f32> {
-+    let TextFlow::Single(single) = l else { return None };
-+    let line = single.lines().next()?;
-+    if let Some([one, many]) = spec.cold.first_baselines {
-+        return Some(if single.len() == 1 { one } else { many });
-+    }
-+    let mut b = line.metrics().baseline - crate::text::top_trim(l, spec);
-+    if spec.cold.trim_lines && !spec.exact_lines && single.len() == 1 {
-+        let (top, bottom) = crate::text::line_trim(single);
-+        let exact = single.height().max(spec.style.line_px() * scale) - top - bottom;
-+        b += crate::text::text_height(l, spec, scale) - exact;
-+    }
-+    Some(b.round() / scale)
-+}
-+
- /// A measured picture's size (`flatten::Picture::Measured`): the side it's given, and the other
- /// from its image's `ratio`; with neither given, as wide as its room.
- fn picture_size(known: Size<Option<f32>>, avail: Size<AvailableSpace>, ratio: f32) -> Size<f32> {

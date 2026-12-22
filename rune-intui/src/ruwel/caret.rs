@@ -98,12 +98,10 @@ mod tests {
         }
     }
 
-    /// A caret at the start of the text, or a highlight from its first character, is at 0, though
-    /// Rune measures an empty text as an empty line's placeholder.
+    /// A caret at the start of the text, or a highlight from its first character, is at 0.
     #[test]
     fn an_empty_prefix_advances_nothing() {
         let style = crate::ruwel::Theme::light().body();
-        assert!(rune::text::content_widths("", &[], style).1 > 3.0, "Rune's placeholder, which advance leaves out");
         assert_eq!(advance("", style), 0.0);
         let s = advance("s", style);
         assert!(s > 6.0 && s < 8.0, "{s}");

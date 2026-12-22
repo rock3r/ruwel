@@ -226,6 +226,7 @@ fn key_value(key: &Key, value: f32, (a, b): (f32, f32), steps: u32) -> Option<f3
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
     use crate::ruwel::Ix;
     use rune::{Cx, Env, KeyEvent, Mods, Runtime, col};
 
@@ -434,7 +435,7 @@ mod tests {
         for enabled in [true, false] {
             step(&mut rt, |rt| rt.update(|s, _| s.enabled = enabled));
             let mut nodes = Vec::new();
-            collect(&rt.accessibility_json(), &mut nodes);
+            collect(&rt.accessibility_value(), &mut nodes);
             assert_eq!(
                 nodes,
                 // The label reaches the node with the role, not the hidden element around it (#562).

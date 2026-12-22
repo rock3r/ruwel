@@ -16,7 +16,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
 | `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
-| `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes; X11 and Wayland need `winit-popup.patch` (#387). The Wayland host reads touches on its popups' surfaces (#436) |
+| `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
 | `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
@@ -41,39 +41,58 @@ A patch keeps to files of its own where it can, because that keeps it separable 
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
 made where the patches before it in `setup.sh` are applied, so it goes on only after them, and
 `tools/bump_rune.py` moves the patches to a new Rune as one stack (see "Updating Rune").
-`rune-underline.patch` and `rune-line-trim.patch` share files, as their sections describe.
-`rune-pixel-centring.patch` and
-`rune-inline-box.patch` both change `crates/rune/src/runtime/anchor.rs`, where Rune places
-elements, and the inline-box patch must go on after the pixel-centring one. `rune-line-trim.patch`
-goes on after the patches above it and changes files that earlier patches change too, because
-Rune computes where a text's lines start in each place that draws, hits or reports them (see its
-section). The popup patches go on last, in the order of `setup.sh`. Two of them change files that
-earlier patches change too, in lines of their own: `rune-popup-api.patch` changes
-`crates/rune/src/runtime.rs` (also changed by `rune-ruwel-input.patch` and `rune-line-trim.patch`)
-and `crates/rune/src/runtime/frame.rs` (also changed by `rune-ruwel-input.patch`), to declare its
-modules and to hook its input routing into the frame. `rune-popup-probe.patch` changes
-`crates/rune/src/lib.rs` (also changed by `rune-inline-box.patch`), to declare
-`rune::native_popup_probe`. Every other popup patch owns its files
-([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3). `rune-skia-pens.patch`, `rune-line-boxes.patch`,
-`rune-compose-caret.patch` and `rune-stepped-loops.patch` change files that earlier patches change
-too and go on after them, in that order; their sections say which. `rune-popup-headless.patch` and
-`rune-popup-outside-click.patch` go on last, in that order, and change files that earlier patches
-change too, in lines of their own; their sections say which. `rune-popup-images.patch` goes on
-after every other popup patch, as it changes lines of most of them, and
-`rune-popup-corners.patch` after that.
 
-Since Rune fd85a132, a text's record, `TextSpec`, keeps only the fields most texts set. The rest
-wait behind `TextSpec::cold`, a `TextCold` that is made on the first write, and Rune asserts that
-`TextSpec` is 224 bytes on 64-bit targets. The patches keep to that: every field they add to a text
-is in `TextCold` (`trim_lines` from `rune-line-trim.patch`,
-`line_boxes` from `rune-line-boxes.patch`, `compose_caret` from `rune-compose-caret.patch`). A
-setter writes `t.cold.<field>`, and a reader reads it through the same path; an unset `TextCold`
-reads as its empty value, so a text that sets none of them allocates nothing more. The size
-assertion is unchanged.
+Paths in this document are under `crates/` in `vendor/rune`. Rune 8d5f8571 split the old
+`crates/rune/src` into many crates, and the patches were ported to them: elements and their setters
+are in `rune-el`; the runtime (commit, input, selection, popups) in `rune-runtime`; painting in
+`rune-runtime-paint`; the accessibility tree in `rune-runtime-a11y` and `rune-a11y` (which replaces
+AccessKit); layout in `rune-layout` (which replaces Taffy); text in `rune-text`, `rune-text-raster`
+and `rune-text-types`; windows, popups and applications in `rune-host` and `rune-window` (which
+replaces winit); images in `rune-image`; media in `rune-media-av`; the macOS menu in `rune-shell`;
+and the tooling that runs a headless snap in `rune-devtools`. `crates/rune` keeps most unit tests,
+and re-exports the public API.
 
-Since the same rework, a text node's layout is a `TextLayout`: one Parley layout, or a stack of
+Which patches share files, in the order they go on:
+
+- `rune-line-trim.patch`, `rune-line-boxes.patch` and `rune-compose-caret.patch` change the same
+  text fields and the same places that draw, hit or report a text's lines (see their sections).
+  `rune-text-baselines.patch` adds fields to the same record (`TextLineTuning`, below).
+- `rune-popup-api.patch` changes `rune-runtime/src/runtime.rs`, which `rune-ruwel-input.patch` and
+  `rune-line-trim.patch` change too, to declare its modules. Every popup patch changes
+  `rune-host/src/window/native_popup.rs` in lines of its own, and `rune-popup-probe.patch` changes
+  `rune-host/src/lib.rs` and `crates/rune/src/lib.rs`, to declare the probe. The popup hosts own their
+  platform files ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3).
+- `rune-skia-pens.patch` and `rune-focus-fallback.patch` add a switch
+  to `RuntimeConfig` (`rune-runtime/src/runtime/api/config.rs`) and the app options
+  (`rune-host/src/app/options.rs`, `rune-host/src/window/spec.rs`).
+- `rune-popup-headless.patch` and `rune-popup-outside-click.patch` go on last among the popup
+  patches, in that order, and change files that earlier patches change too, in lines of their own;
+  their sections say which. `rune-popup-images.patch` goes on after every other popup patch, as it
+  changes lines of most of them, and `rune-popup-corners.patch` after that.
+
+A text's record, `TextSpec`, keeps only the fields most texts set. The rest wait behind
+`TextSpec::cold`, a `TextCold` that is made on the first write, and Rune asserts that `TextSpec` is
+112 bytes and `TextCold` at most 96 bytes on 64-bit targets (`rune-el/src/el/text_spec.rs`). The
+patches keep to that, and the assertions are unchanged:
+
+- `trim_lines` (`rune-line-trim.patch`) is a `bool` of `TextCold`.
+- `compose_caret` (`rune-compose-caret.patch`) is a plain `f32` of `TextCold`, in points. 0.0 means
+  unset: an `Option<f32>` would take 4 bytes more than `TextCold` has.
+- `line_boxes` (`rune-line-boxes.patch`), `first_baselines` and `one_line_height`
+  (`rune-text-baselines.patch`) live in a `TextLineTuning`
+  (`rune-el/src/el/text_spec/storage.rs`). `TextCold::tuning` is an `Option<Box<TextLineTuning>>`: the
+  box is allocated on the first write, and a text that sets none of the three pays 8 bytes. Their
+  setters (`El::line_boxes`, `El::first_baselines`, `El::one_line_height`) write
+  `t.cold.tuning_mut()`, and a reader reads through the same path. An unset field reads as its empty
+  value (`None`, or NaN for the two baselines and the height).
+
+A setter writes `t.cold.<field>` (or `t.cold.tuning_mut().<field>`), and a reader reads it through the
+same path, so a text that sets none of them allocates nothing more. The setters are in
+`rune-el/src/el/text.rs`.
+
+A text node's layout is a `TextLayout`: one Parley layout, or a stack of
 paragraph layouts for a field laid out by paragraph (`El::dir_by_paragraph`). The code that draws,
-hits and reports a text reads it through `TextFlow`. The patches that read a text's lines take a
+hits and reports a text reads it through `TextFlow` (`rune-text`). The patches that read a text's lines take a
 `TextFlow` too. Where they need one Parley layout, they take it from `TextLayout::single`, and a
 field laid out by paragraph does without them (see each section).
 
@@ -88,13 +107,17 @@ filled band of the font's underline thickness, centred the underline position be
 at fractional pixels. Inter's values are -348 and 140 on 2048 units per em. For Inter 13 at 2x,
 the band is 1.78 pixels thick and centred 4.42 pixels below the baseline.
 
-The patch adds `underline_band` in `crates/rune/src/text/underline.rs`. It reads the values from
-the run's `FontMetrics`, which Parley fills from the same table. A font without them gets Skia's
-fallback: a fourteenth of the font size for the thickness, and the thickness for the position. Two
-places use it: a span's underline (`decorations_into` in `text/decorations.rs`), and a link's
-underline while it is hovered, focused or pressed (`runtime/selection/links.rs`, where the link's
-first run on the line gives the metrics). A Rune test in `text/quality_tests.rs` checks the band for
-Inter's values and for the fallback.
+The patch adds `underline_band` in `crates/rune-text/src/layout/underline.rs`, exported from
+`rune-text` and as `rune::text::underline_band`. It reads the values from the run's `FontMetrics`,
+which Parley fills from the same table. A font without them gets Skia's fallback: a fourteenth of
+the font size for the thickness, and the thickness for the position. Two places use it: a span's
+underline (`decorations_into` in `crates/rune-text/src/layout/decorations.rs`), and a link's
+underline while it is hovered, focused or pressed (`crates/rune-runtime/src/runtime/selection/link_decos.rs`,
+where the link's first run on the line gives the metrics). A Rune test in
+`crates/rune-text/src/quality_tests.rs` checks the band for Inter's values and for the fallback. The
+patch also updates Rune's own tests that compare with the underline's place:
+`rune-text/src/layout/decorations_tests.rs`, `rune-text/src/layout/line_height_mode_tests.rs`,
+`crates/rune/src/runtime/selection/links_tests.rs` and `crates/rune/src/text/runtime_tests.rs`.
 
 Measured headless, fixture `got_it_body`, snap `gib2_rich_link_hovered`, in the column at x 516:
 Jewel's underline covers device row 164 by 74 %, row 165 fully and row 166 by 3 %. Rune's covered
@@ -104,14 +127,6 @@ lower than Jewel's, as Rune's line puts the baseline at 160.99 and Compose's at 
 glyphs, drawn on the rounded baseline, are within 0.09 pixels on both sides. The body's text mean
 went from 14.43 to 11.80, within the budget of 12.
 
-This patch changes `runtime/selection/links.rs`, which `rune-element-info.patch` also changes, and
-`text.rs`, which `rune-inline-box.patch` and `rune-ruwel-input.patch` also change (one line, to
-export `underline_band`). It goes on after them.
-
-Since Rune moved its text code into `rune-text`, `underline_band` is in
-`crates/rune-text/src/layout/underline.rs`, and the link underline is in
-`crates/rune/src/runtime/selection/link_decos.rs`. Two of Rune's link tests in
-`runtime/selection/links_tests.rs` compare with the underline's place, and the patch updates them.
 
 ## rune-on_focus_change.patch
 
@@ -125,8 +140,7 @@ In Rune, `El::on_hover_change` and `on_hover_change_any` replace the hover handl
 already has. `interactive` sets a hover handler and a focus handler, so an app that set its own on
 the same element lost one of them with no warning. With the patch, `on_hover_change`,
 `on_hover_change_any` and `on_focus_change` run the new handler after the one the element already
-has, in the order they were set. The change is live-only when both handlers say so, as Rune's
-`chain_hover_change_any` does it.
+has, in the order they were set. The change is live-only when both handlers say so.
 
 The patch does the same for `El::on_window_focus` and the pointer move handlers, `on_pointer_move`,
 `on_pointer_move_local` and `on_pointer_move_any` (#561). Rune replaces those too.
@@ -134,6 +148,14 @@ The patch does the same for `El::on_window_focus` and the pointer move handlers,
 the app's root, so an app that set either one on the root as well lost its own handler, or broke
 `Ix::window_active` and the hover kept on a blur. With the patch, both run, in the order they were
 set. Other handlers, such as `on_drag`, still replace.
+
+The code is in `rune-el`. The setters of `on_hover_change`, `on_hover_change_any`, the pointer move
+handlers (`crates/rune-el/src/el/layout/pointer.rs`) and `on_window_focus`
+(`crates/rune-el/src/el/handlers.rs`) call `chain_pointer_fn` or `chain_bool_fn`, which
+`crates/rune-el/src/el/handlers/setters.rs` defines and `handlers.rs` re-exports for the crate. Two
+macro arms in `crates/rune-el/src/el/layout.rs`, `handlers_chain_cb1` and `handlers_chain_any1`, make
+the chaining setters of the other bool handlers, and `on_focus_change` uses them
+(`crates/rune-el/src/el/focus.rs`).
 
 Measured before the change, with the tests in `rune-intui/src/ruwel/interaction.rs`: an app handler
 set before `interactive` never ran, and with one set after `interactive`, `Ix` didn't track the
@@ -146,7 +168,7 @@ patch adds, checks the order in Rune alone. The request for the hover part is
 
 ## rune-pixel-centring.patch
 
-This patch makes Rune round a centred child's position to whole device pixels, as Compose does.
+This patch makes Rune round a centred child's offset to whole device pixels, as Compose does.
 
 Compose places every node at whole device pixels. When `Alignment.Center` or `Arrangement.Center`
 centres a child, Compose rounds the offset half up, with `roundToInt`. Rune places centred
@@ -154,69 +176,72 @@ children at fractional positions, so the two could draw the same content a devic
 example, a 15.5-point link centred in a 24-point row sits at 8.5 device pixels at 2x. Compose puts
 it at 9, and unpatched Rune at 8.5, which pixel snapping then draws a pixel shorter.
 
-The patch changes `place` in `crates/rune/src/runtime/anchor.rs`, where Rune turns the layout into
-element rectangles. For a child of a flex row or column, it rounds each axis the parent centres
-the child on: across, through `align_items` or the child's `align_self`, and along, through
-`justify_content`. It rounds half up at the display scale, after Rune mirrors a right-to-left row. What it rounds is
-the child's window position, not its offset: under a parent on a fractional pixel, the offset
-moves with it. Rune's at-rest pixel snap then finds the child already on whole pixels, so its text
-draws at the same place during a press scale's last frames and at rest (Rune's
+The patch adds `centred_on_pixels` in `crates/rune-runtime/src/runtime/anchor/layout.rs`, where Rune
+turns the layout into element rectangles (`Measurement::place`). For a child of a flex row or column,
+it rounds each axis the parent centres the child on: across, through `align_items` or the child's
+`align_self`, and along, through `justify_content`. It rounds half up at the display scale, after
+Rune mirrors a right-to-left row. What it rounds is the child's offset in its parent, not the
+window position of the child or of the parent. Rune's at-rest pixel snap moves a parent and its
+children as one rigid group, so an offset on whole pixels stays on whole pixels when the parent sits
+on a fractional pixel (a scroll, an anchored overlay, a reflow). Rounding the window position instead
+made a child's offset change with the parent's position, and text drew at another place during a
+press scale's last frames than at rest (Rune's
 `motion_gate::paint_tests::a_press_scale_release_does_not_flash_text_on_the_settle_frame`, which
-failed when the patch rounded the offset).
+failed with that rule). A child placed with `absolute`, a parent that is not a flex container, and
+any axis that is not centred keep their exact position.
 
 Inside a vertical scroll viewport the patch rounds the vertical position in the row instead
-(#779): the nearest box around the child that a column stacks with others.
-There Rune moves the content by fractions of a pixel, so that rows stay put when content above them
-changes height, and the window position from the layout is not where a row is drawn. Rounding it
-moved a label up or down a pixel in a row that did not move: with a scroll that sticks to its end,
-at 1.25x, 1.5x, 1.8x and 2x. A row can also rest on a fraction of a pixel, which Rune draws rounded,
-while it lays a text out from its exact position. So in a scroll viewport the patch lays a text out
-vertically from its box as Rune draws it, as Compose does: `Parent::exact_off` in
-`crates/rune/src/runtime/paint/pixel_snap.rs`, and where `paint/build` places a text, at rest and
-while a press scale settles. At 1.25x, every
-other label in the showcase's list of pages was drawn a pixel higher in its row than the rest, and
-now they are all at the same height.
+(#779): the nearest box around the child that a column stacks with others. In Jewel's list items the
+label's box starts 1 pt down the row, 1.5 px at 1.5x, and a label rounded in that box alone landed a
+pixel below Jewel's. `y_in_scrolled_row` adds up the offsets between the child's parent and its row,
+which do not change when the content scrolls or when content above the row changes height. A row can
+also rest on a fraction of a pixel, which Rune draws rounded, while it lays a text out from its exact
+position: a label then moved up or down a pixel in a row that did not move. So in a scroll viewport the
+patch lays a text out vertically from its box as Rune draws it, as Compose does: `Parent::exact_off` in
+`crates/rune-runtime/src/runtime/paint/state/pixel_snap.rs`, and where `paint/build` in
+`rune-runtime-paint` places a text (`primitives.rs`, `primitives/cold.rs`, `snapshot/node.rs` and
+`snapshot/headless_step.rs`), at rest and while a press scale settles.
 
-The whole row counts, not only the parent: in Jewel's list items the label's box starts 1 pt down the
-row, 1.5 px at 1.5x, and a label rounded in that box alone landed a pixel below Jewel's.
-The patch works out where each node sits in its row in the same pass that places the nodes, from its
-parent's answer. For a row of 5000 centred children the pass takes 0.06 ms, against 0.05 ms without
-the scroll rule (release build, M-series Mac).
-
-A child placed with `absolute`, and any axis that is not centred, keeps its exact position.
+Every code path that places a node calls it, so a node lands at the same place however it was
+laid out: the full pass (`anchor/layout.rs`), the cut rows of an eager scroll
+(`runtime/commit/eager_scroll_cull/materialize.rs`), a live-size reflow
+(`commit/live_size/reflow.rs` and `reflow/pass.rs`), a remount boundary
+(`commit/remount/boundary/solve.rs`) and the retained solve (`commit/retained/solve.rs`), all in
+`rune-runtime`. Two of them copy the offsets of a subtree that a commit reuses (the full pass and the
+remount boundary). They place a node again when `centring_moved` says its rounding changed, as when only
+the padding around the reused subtree did.
 
 `rune-intui/src/ruwel/pixel_centring_tests.rs` checks the rounding at 1x, 1.5x, 2x and 3x, and
 that labels in a scroll viewport stay on their pixels when content above them changes height, in
-rows with and without a fill, and that a label in a padded box of a row lands where Jewel's does. No
-test here covers the press scale in a scroll: with Ruwel's text
-settings a label is drawn on whole pixels in motion too. It was measured with the button of Rune's
-test above, put in a scroll, at 1x, 1.25x, 1.5x and 2x and four positions: the label moves by at
-most 0.15 px from one frame to the next. Rune's `snap_phase_tests` pass with the patch.
+rows with and without a fill, that a label in a padded box of a row lands where Jewel's does, and that
+a reused label is centred again when its row moves around it. The
+patch also updates Rune's `crates/rune/src/runtime/tests/row_baseline.rs` for the offset rule.
 
 ## rune-scroll-a11y.patch
 
 This patch keeps every child of a scroll viewport in the accessibility tree that screen readers get,
 also the children scrolled far out of view, as Compose's tree has them.
 
-Rune marks each scroll viewport as clipping its children (AccessKit's `clips_children`). AccessKit's
-macOS adapter filters the tree with `accesskit_consumer::common_filter`, which then drops each child
-that lies outside the viewport, except the first one next to a child that shows. This is measured on
-macOS. On Windows and Linux the same filter applies, read in the source of `accesskit_consumer`
-0.39.2, not yet measured. So in the tab strips fixture, the default strip's
-Tab 6, wholly outside the strip, wasn't in the tree on macOS, while Jewel's tree has it, and a
-VoiceOver user couldn't reach it. In a row of eight 100-point buttons that scrolls in a 250-point
-viewport, the macOS tree had buttons 1 to 4 without the patch and all 8 with it.
+Rune marks each scroll viewport as clipping its children (`clips_children`). The filter that the
+platform adapters apply to the tree, `common_filter` in Rune's own `rune-a11y` crate (it replaces
+AccessKit), then drops each child that lies outside the viewport, except the first one next to a
+child that shows. This was measured on macOS with AccessKit's filter, which `rune-a11y` replaces. So
+in the tab strips fixture, the default strip's Tab 6, wholly outside the strip, wasn't in the tree on
+macOS, while Jewel's tree has it, and a VoiceOver user couldn't reach it. In a row of eight 100-point
+buttons that scrolls in a 250-point viewport, the macOS tree had buttons 1 to 4 without the patch and
+all 8 with it. Whether the new filter drops children on screen the same way was not measured on a
+screen reader: Rune's test applies the filter to the tree.
 
-The patch removes the `set_clips_children` call for scroll viewports in
-`crates/rune/src/a11y/node.rs`. A viewport keeps its scroll offsets and actions, and each child
-keeps its `scroll-into-view` action, so a reader that moves to a child out of view scrolls it in.
-Rune's tree dump (`crates/rune/src/a11y/dump.rs`) now derives the `clips` state from a node's
-scroll offsets, horizontal or vertical, as well as from `clips_children`. In the dump, `clips`
-describes the clipping of what a viewport draws, which the patch leaves in place, not AccessKit's
-flag. The parity comparator clips Rune's bounds by that state, as Jewel's tree does (#217), and
-Rune's test of it stays as it is. The patch adds
-`a_reader_reaches_every_child_of_a_scrolled_row` to Rune's accessibility tests, which applies the
-common filter to that row; it needs `accesskit_consumer` as a dev-dependency.
+The patch changes the filter, in `crates/rune-a11y/src/filter.rs`: `is_clipped_by_scroll_parent`
+skips a parent that has `scroll_x` or `scroll_y`, so a scroll viewport drops no child. A viewport
+keeps `set_clips_children` (`crates/rune-runtime-a11y/src/a11y/node.rs`), its scroll offsets and its
+actions, and each child keeps its `scroll-into-view` action, so a reader that moves to a child out of
+view scrolls it in. A parent that clips and does not scroll still drops the children outside it. Rune's tree dump (`crates/rune-runtime-a11y/src/a11y/dump.rs`) derives
+the `clips` state from `clips_children`, which scroll viewports still set, so the dump and the
+parity comparator, which clips Rune's bounds by that state as Jewel's tree does (#217), need no
+change. The patch adds `a_reader_reaches_every_child_of_a_scrolled_row` to Rune's accessibility
+tests (`crates/rune/src/a11y/tests.rs`), which applies `rune_a11y::common_filter` to that row. Ruwel
+no longer needs `accesskit_consumer` as a dev-dependency.
 
 `a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip` in
 `rune-intui/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
@@ -231,15 +256,16 @@ This patch holds separate requests to Rune, put together only because they chang
 and no two patches may. When Rune takes one of them, its files below say what to take out of the
 patch:
 
-| Request | Files under `crates/rune/src/` |
+| Request | Files under `crates/` |
 | --- | --- |
-| `El::input_press_drags` (#285) | `el/handlers.rs`, `el/input.rs`, `el/text.rs`, `runtime/input/pointer.rs`, `runtime/input/hit.rs`, `runtime/input/secondary.rs`, `runtime/input/drop.rs`, `runtime/selection/click.rs`, `runtime/input_click_tests.rs` |
-| `El::input_focus_empty_on_release` (#292) | `el/input.rs`, `el/text.rs`, `runtime/selection/click.rs`, `runtime/input/pointer.rs`, `runtime/input_click_tests.rs` |
-| `El::on_any_press_seen` (#234) | `el/focus.rs`, `runtime.rs`, `runtime/frame.rs`, `runtime/input/gesture.rs`, `runtime/input/pointer.rs`, `runtime/input/secondary.rs`, `runtime/input/press_observer.rs` (new) |
-| `El::key_layer`, `El::key_layer_up` (#225) | `el/focus.rs`, `runtime.rs`, `runtime/commit/apply.rs`, `runtime/input/app_ime.rs`, `runtime/input/gesture.rs`, `runtime/input/keys.rs`, `runtime/input/key_releases.rs`, `runtime/input/modifier_keys.rs`, `runtime/input/physical.rs`, `runtime/input/key_layer.rs` (new), `runtime/input/key_layer_tests.rs` (new) |
-| `PressSeen::text_offset`, `rune::text::word_at` (TextContextMenu) | `el.rs`, `el/handlers.rs`, `runtime/input/press_observer.rs`, `text.rs` |
-| `El::input_selection_unfocused` (TextContextMenu) | `el/input.rs`, `el/text.rs`, `runtime/paint/content.rs` |
-| `rune::window_blur_generation` (inactive-window hover) | `lib.rs`, `runtime.rs`, `runtime/cx.rs`, `runtime/frame/wakes.rs` |
+| `El::input_press_drags` (#285) | `rune-el/src/el/input.rs`, `rune-el/src/el/input/types.rs`, `rune-runtime/src/runtime/selection/click.rs`, `rune-runtime/src/runtime/input/pointer/press.rs`, `rune/src/runtime/input_click_tests.rs` |
+| `El::input_focus_empty_on_release` (#292) | the same files |
+| `El::on_any_press_seen` (#234) | `rune-el/src/el/focus.rs`, `rune-el/src/el/handlers.rs`, `rune-runtime/src/runtime.rs`, `rune-runtime/src/runtime/frame/step.rs`, `rune-runtime/src/runtime/input/{gesture,secondary,press_observer}.rs`, `rune-runtime/src/runtime/input/hit/register.rs`, `rune-runtime/src/runtime/input/pointer/press.rs`, the handler comparisons `rune-el/src/memo/verify/diff/handlers.rs` and `rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs`, `rune/src/runtime/input/press_observer_tests.rs` |
+| `El::key_layer`, `El::key_layer_up` (#225) | Rune's own since Rune 3c430c61 (`rune-el/src/el/focus/modal.rs`); the patch has none of it |
+| `El::on_window_key` (#560) | `rune-el/src/el/focus.rs`, `rune-runtime/src/runtime/input/keys.rs` |
+| `PressSeen::text_offset`, `rune::text::word_at` (TextContextMenu) | `rune-el/src/el.rs`, `rune-el/src/el/handlers.rs`, `rune-runtime/src/runtime/input/press_observer.rs`, `rune/src/text.rs` |
+| `El::input_selection_unfocused` (TextContextMenu) | `rune-el/src/el/input.rs`, `rune-el/src/el/input/types.rs`, `rune-runtime/src/runtime/input/focus/query.rs` (`input_shows_selection`), `rune/src/el/selection_unfocused_tests.rs` |
+| `rune::window_blur_generation` (inactive-window hover) | `rune-el/src/runtime/cx.rs`, `rune-el/src/runtime/mod.rs`, `rune-el/src/lib.rs`, `rune-runtime/src/runtime/cx.rs`, `rune-runtime/src/runtime/frame/wakes.rs`, `rune/src/lib.rs` |
 
 ### El::input_press_drags (#285)
 
@@ -259,10 +285,12 @@ or a selection on a field fires neither handler.
 
 The patch leaves that as it is for every field that does not ask for it. A field built with
 `.input_press_drags()` and an `on_drag` hears a `Phase::Down` when the press goes down
-(`input_down` in `crates/rune/src/runtime/selection/click.rs`) and a `Phase::Up` when it comes up
-(`release` in `crates/rune/src/runtime/input/pointer.rs`). Placing the caret and selecting go on as
+(`queue_press_drag_down`, called from `input_down_impl` in
+`crates/rune-runtime/src/runtime/selection/click.rs`) and a `Phase::Up` when it comes up (the release
+in `crates/rune-runtime/src/runtime/input/pointer/press.rs`). Placing the caret and selecting go on as
 before. The drag hears no moves, which select text, and `on_press` still never fires. The flag is
-stored in `InputSpec` (`crates/rune/src/el/input.rs`), and the method is in `crates/rune/src/el/text.rs`.
+stored in `InputSpec` (`crates/rune-el/src/el/input/types.rs`), and the method is in
+`crates/rune-el/src/el/input.rs`.
 
 A field that goes away while the button is down never hears the press come up, because its handlers
 go with it. Rune's `PointerEvent::pressing` (Rune's own since 4918969f, its #2090; this patch
@@ -294,16 +322,16 @@ another tooltip shows after the release.
 ### El::input_focus_empty_on_release (#292)
 
 Rune focuses a text field when a press goes down on it, because the same step places the caret and
-starts the selection (`input_down` in `crates/rune/src/runtime/selection/click.rs`). Jewel's
+starts the selection (`input_down_impl` in `crates/rune-runtime/src/runtime/selection/click.rs`). Jewel's
 `TextField` does that only when the field has text. In an empty field, Compose's mouse selection has
 nothing to start on, so the field's tap focuses it, and a tap ends on the release.
 
 A press on an empty, unfocused field built with the flag holds the pointer without focusing it.
-`input_up` in `click.rs`, called from `release` in `crates/rune/src/runtime/input/pointer.rs`,
-focuses the field and places the caret when the press comes up inside the field's box. A press that
+`input_up_impl` in `click.rs`, called from the release in
+`crates/rune-runtime/src/runtime/input/pointer/press.rs`, focuses the field and places the caret when the press comes up inside the field's box. A press that
 leaves the field before it comes up does not focus it. A field with text focuses on the press as
-before, so a drag still selects. The flag is stored in `InputSpec` (`crates/rune/src/el/input.rs`), and
-the method is in `crates/rune/src/el/text.rs`.
+before, so a drag still selects. The flag is stored in `InputSpec` (`crates/rune-el/src/el/input/types.rs`), and
+the method is in `crates/rune-el/src/el/input.rs`.
 
 Four scenarios of the `tooltip_text_field` fixture, whose field is empty, measure when it takes the
 focus. The field is focused after these steps in Jewel, and in Ruwel with the flag. Without the
@@ -355,7 +383,7 @@ Its contract, as the prototype on branch `agent/proto-234` measured and checked 
   as well, so the held buttons stay paired. Compose has no autoscroll, so every press reaches its
   outside listeners there.
 - **Order.** The calls run at the start of the frame's input (`run_press_observers` in
-  `runtime/frame.rs`), before the actions that frame's presses queued, the topmost observer first.
+  `runtime/input/press_observer.rs`, called from `runtime/frame/step.rs`), before the actions that frame's presses queued, the topmost observer first.
   No observer can stop another or the routing.
 - **Who observes.** An element in an inert subtree, behind an open modal, or on its way out isn't
   told. A modal's own subtree is.
@@ -366,7 +394,7 @@ Its contract, as the prototype on branch `agent/proto-234` measured and checked 
   needs it, as it hears presses anywhere (the prototype had none; Codex found the context menu
   opening on a press over the part of its area a list scrolled away, #299). Rune records each
   observer's clipped rect and place in the draw order as it registers the hit targets
-  (`register_node_hits` in `runtime/input/hit.rs`), and compares them with the topmost hit target
+  (`register_node_hits` in `runtime/input/hit/register.rs`), and compares them with the topmost hit target
   at the press.
 
 Beyond `on_self`, inside or outside is left to the observer. Ruwel's popup layer (`popup_layer` in
@@ -375,7 +403,7 @@ outside the popup's panel, and outside every popup open over it (a menu's submen
 passes as `PopupHandlers::covered_by`), dismisses it as the press goes down. The primary and middle
 buttons still reach the layer's drag.
 
-The patch's eight tests are in `runtime/input/press_observer.rs`:
+The patch's eight tests are in `crates/rune/src/runtime/input/press_observer_tests.rs`:
 `observers_hear_a_press_topmost_first_and_before_its_target`, `every_button_is_reported`,
 `a_primary_press_while_the_secondary_is_held_isnt_reported`,
 `the_observers_are_found_again_after_a_commit`, `a_press_while_another_is_held_isnt_reported`,
@@ -423,18 +451,18 @@ fill that, and the policy stays in Ruwel:
 
 - **`PressSeen::text_offset`.** When the topmost element under a press is, or is inside, a text
   input that edits text (`text_input(...).on_edit`), the byte of its text where a click there puts
-  the caret: the click's own hit rule (`hit` in `runtime/selection/click.rs`), with the field's
+  the caret: the click's own hit rule (`hit` in `rune-runtime/src/runtime/selection/click.rs`), with the field's
   inset and horizontal scroll, as `field_menu` places its caret. `None` elsewhere.
   `observe_press` already has the topmost hit target, so it finds the input from there
-  (`text_offset_at` in `runtime/input/press_observer.rs`).
+  (`press_text_offset` in `rune-runtime/src/runtime/input/press_observer.rs`).
 - **`rune::text::word_at(text, offset)`.** The word a double-click selects: the range from the
-  word segmenter that `unit_at` in `runtime/selection/selectable.rs` uses for `Unit::Word`.
+  word segmenter that `unit_at` in `rune-runtime/src/runtime/selection/selectable/units.rs` uses for `Unit::Word`.
 
 A field that wants its own menu keeps Rune's away with an `on_secondary_press` of its own: Rune then
 moves neither the focus nor the caret on a secondary press, as Jewel doesn't.
 
 The tests: `a_press_on_a_text_input_reports_the_caret_byte_there` in
-`runtime/input/press_observer.rs` (a press before the text, past its end, inside it, where a primary
+`crates/rune/src/runtime/input/press_observer_tests.rs` (a press before the text, past its end, inside it, where a primary
 click puts the caret, and off the field), and `word_at_takes_the_word_a_double_click_selects` in
 `text.rs`. All 1824 tests of Rune's library pass.
 
@@ -443,11 +471,11 @@ click puts the caret, and off the field), and `word_at_takes_the_word_a_double_c
 Compose's text field draws its selection while it is unfocused too, in the same colours: after a
 right press on a field that the press doesn't focus, Jewel's field shows the word the press selected
 (`text_context_menu` fixture, scenario `caret`). Rune draws an input's selection only while the input
-has the focus, as a browser's field does (`runtime/paint/content.rs`). `El::input_selection_unfocused()`
+has the focus, as a browser's field does (`input_shows_selection` in `rune-runtime/src/runtime/input/focus/query.rs`). `El::input_selection_unfocused()`
 is an opt-in for a text input: its selection is drawn with or without the focus; the caret still
 shows only with it. Ruwel's `text_field` turns it on.
 
-The test, `an_unfocused_field_draws_its_selection_only_with_the_option` in `el/text.rs`, paints an
+The test, `an_unfocused_field_draws_its_selection_only_with_the_option` in `crates/rune/src/el/selection_unfocused_tests.rs`, paints an
 unfocused field with a selection in a colour of its own, and finds that colour's rects with the
 option and none without it. All 1825 tests of Rune's library pass.
 
@@ -490,8 +518,7 @@ Ruwel's focusable popups (`popup_layer` in `rune-intui/src/ruwel/popup.rs`) are 
 send every key to `forward_keys`. A popup that isn't focusable, as a combo box's list or a tooltip,
 isn't one, and leaves the keys where they go.
 
-The patch's sixteen tests are in `runtime/input/key_layer_tests.rs`. All 1822 tests of Rune's
-library pass. In Ruwel, `keys_go_to_the_popup_while_a_control_behind_it_has_focus`,
+Rune's own tests of it are in `crates/rune/src/runtime/input/key_layer_tests.rs`. In Ruwel, `keys_go_to_the_popup_while_a_control_behind_it_has_focus`,
 `keys_go_to_the_popup_while_a_text_field_behind_it_has_focus` and
 `escape_in_a_text_field_inside_the_popup_closes_it` in `rune-intui/src/ruwel/popup.rs` fail
 without the layer.
@@ -516,9 +543,10 @@ The contract:
 - **Input methods.** Return and Escape during a composition stay the input method's.
 - **Releases.** Key-downs only, as `El::on_key_preview`.
 
-Its two tests are in `runtime/input/key_preview_tests.rs`:
-`a_window_key_handler_takes_escape_before_a_modal` and
-`a_window_key_handler_comes_before_a_key_layer`. In Ruwel,
+The handlers run in `el_window_key` (`crates/rune-runtime/src/runtime/input/keys.rs`). The patch's two
+Rune tests, `a_window_key_handler_takes_escape_before_a_modal` and
+`a_window_key_handler_comes_before_a_key_layer`, are not in the ported patch yet
+(`crates/rune/src/runtime/input/key_preview_tests.rs` has neither). In Ruwel,
 `escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `rune-intui/src/ruwel/inspector.rs`
 fails without the hook.
 
@@ -531,7 +559,7 @@ and the first baseline sits one ascent below the text's top. Before it, Ruwel ga
 line height for each style instead (`LINE_TRIM_SHIM`, anomalyco/rune#107).
 
 Parley still lays the text out with whole line boxes. The patch reads the trim from the first and
-last lines (`text::line_trim` in `crates/rune/src/text/line_metrics.rs`): the space between a line
+last lines (`line_trim` in `crates/rune-text/src/layout/line_metrics.rs`): the space between a line
 box and its content, which is the fonts' ascent and descent, or an inline box that is taller. It
 takes the ascent and descent from the shaped runs, unrounded, because Parley's own content box
 rounds each to whole pixels, and Skia rounds only their sum. The text's height loses both parts.
@@ -539,29 +567,29 @@ Every place that turns a text's top into the top of its lines moves up by the to
 selection and a link stay inside the trimmed lines (`text::trim_box`), as in Compose, whose trimmed
 lines bound them:
 
-| File | What it places |
+| File (under `crates/`) | What it places |
 | --- | --- |
-| `runtime/commit/text_layout.rs` | `text_extent`, for flights and inline boxes, and the measured height |
-| `runtime/paint/content.rs` | The glyphs, and which spec the selection highlights use |
-| `runtime/paint/helpers.rs` | A field's caret and IME area as painted |
-| `runtime/selection/selectable.rs` | Selection highlights, in fields and in selectable text |
-| `runtime/selection/caret.rs` | A field's caret for scrolling |
-| `runtime/selection/click.rs`, `runtime/input/secondary.rs`, `runtime/input/press_observer.rs` | Presses on a field |
-| `runtime/selection/links.rs` | Link boxes, and the boxes of a selection that the view reads |
-| `a11y/text.rs` | Text runs in the accessibility tree |
-| `runtime/elements.rs` | The text size on `ElementInfo` |
+| `rune-runtime/src/runtime/commit/text_layout.rs`, `text_layout/leaf_measure.rs`, `commit/inline.rs` | `text_extent`, for flights and inline boxes, and the measured height |
+| `rune-runtime-paint/src/runtime/paint/content/text/{mod,field}.rs`, `content/clip.rs`, `paint/build/snapshot/text.rs` and `text/field.rs`, `runtime/text_fill.rs` | The glyphs, and which spec the selection highlights use |
+| `rune-runtime-paint/src/runtime/paint/helpers.rs` | A field's caret and IME area as painted |
+| `rune-runtime/src/runtime/selection/selectable/runs.rs`, `selection/rects.rs` | Selection highlights, in fields and in selectable text |
+| `rune-runtime/src/runtime/selection/caret.rs`, `caret/reflow.rs`, `caret_browse/mod.rs`, `field_lines.rs` | A field's caret for scrolling |
+| `rune-runtime/src/runtime/selection/links.rs` | Link boxes, and the boxes of a selection that the view reads |
+| `rune-runtime/src/runtime/elements.rs` | The text size on `ElementInfo` |
+| `rune-runtime/src/runtime/motion/live_latch/latch.rs`, `selection/stub/runtime.rs` | The same top, for a live latch and for builds without selection |
 
-`runtime/types.rs` adds `Node::text_top`, which most of them use. The helpers in
-`text/line_metrics.rs` (`top_trim`, `text_height`, `trim_box`) take a `TextFlow`. The setting is
-`TextCold::trim_lines`. Several of these files are
-changed by `rune-ruwel-input.patch`, `rune-element-info.patch` or `rune-inline-box.patch` too, so
-this patch must go on after them. Without the trim a text lays out exactly as before.
+The helpers `trim_box`, `top_trim`, `text_height` and `height_to_line` are in
+`crates/rune-runtime/src/line_trim.rs` and take a `TextFlow`. They read `TextSpec` and so cannot
+live in `rune-text`. The setting is `TextCold::trim_lines` (`rune-el/src/el/text_spec/storage.rs`),
+compared in `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs` and
+`rune-el/src/memo/verify/diff.rs`. Several of these files are changed by `rune-ruwel-input.patch`
+too, so this patch must go on after it. Without the trim a text lays out exactly as before.
 
 With `El::rounded_lines`, a trimmed height rounds to the nearest device pixel, as Skia rounds a
 line, and not up. One line of Inter then has Compose's height at every common scale (see
 [THEME.md](THEME.md)).
 
-`crates/rune/src/runtime/line_trim_tests.rs` checks one line's height against the font's ascent and
+`crates/rune/src/runtime/line_trim_tests.rs` (and `crates/rune/src/runtime/text_fill.rs`) checks one line's height against the font's ascent and
 descent, the height of several lines, the rounding, the first baseline as the layout and the
 painting origin place it, the accessibility tree's first line, a link's box, a field's caret, and
 that a press on a field's second line lands on that line. That test fails when presses are mapped
@@ -576,12 +604,11 @@ first line and below the last paragraph's last line (`flow_trim`), and the field
 is trimmed too. `a_field_laid_out_by_paragraph_is_trimmed_too` checks the first baseline and the
 height of such a field; without that support the field kept its leading.
 
-Since Rune moved its text code into the `rune-text` crate, the parts of this patch that read a
-layout alone (`line_trim`, `flow_trim`, and from `rune-compose-caret.patch` `caret_line`,
-`content_top` and `content_bottom`) are in `crates/rune-text/src/layout/line_metrics.rs`, exported
-hidden from docs. The parts that read a text's `TextSpec` (`trim_box`, `top_trim`, `text_height`,
-`height_to_line`) are in `crates/rune/src/text/line_trim.rs`. Rune 4918969f places a text in its
-box with `text_y` (vertical alignment); the patch takes the trimmed leading off that place.
+The parts of this patch that read a layout alone (`line_trim`, `flow_trim`, and from
+`rune-compose-caret.patch` `caret_line`, `content_top` and `content_bottom`) are in
+`crates/rune-text/src/layout/line_metrics.rs`, exported hidden from docs, with a mirror in
+`rune-text/src/lite_api/hash.rs` for builds without `text-full`. Rune places a text in its box with
+`text_y` (vertical alignment); the patch takes the trimmed leading off that place.
 
 ## rune-popup-surface.patch
 
@@ -596,10 +623,16 @@ headless, so the drawing is tested without AppKit.
 
 The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-requests/POPUP_SURFACE.md). That draft was not filed as written; its need was filed as [anomalyco/rune#1369](https://github.com/anomalyco/rune/issues/1369).
 
-- The code is `crates/rune/src/popup_surface.rs`, declared in `runtime.rs` as
-  `runtime::popup_surface`. The hooks are in `runtime/paint/build.rs` and `runtime.rs`, and
-  `text/atlas.rs` lets the crate make an `Atlas`. `runtime.rs` belongs to
-  `rune-popup-api.patch`, so this patch needs that one.
+- The code is in two crates. The runtime part is `crates/rune-runtime/src/runtime/popup_surface.rs`
+  (`Split`, `PopupPaint`, `ScaledRun`, `PopupAtlas`, `Runtime::paint_popups_at`), declared in
+  `rune-runtime/src/runtime.rs`. `El::native_popup` is in `crates/rune-el/src/el/native_popup.rs`. The
+  paint hooks are in `crates/rune-runtime-paint/src/runtime/paint/build.rs` and
+  `build/finish/frame.rs`. The part that draws on a surface, `PopupRenderer` and `render_offscreen`,
+  is `crates/rune-host/src/popup_surface.rs`, added by `rune-popup-api.patch`; `crates/rune/src/popup_surface.rs`
+  re-exports it and mounts the tests (`popup_surface/tests.rs`). The glyph atlas and outline code that
+  the popup's atlas needs is in `rune-text-raster` (`atlas.rs`, `atlas/fill.rs`, `atlas/sparse/backing.rs`,
+  `outline/store.rs`), `rune-text` (`lite_api/atlas.rs`, `lite_api/outline.rs`) and `rune-paint`
+  (`atlas.rs`); `rune-render-core/src/upload.rs` takes a small change too.
 - The popup's glyph instances point into the window's atlas. The popup's atlas copies each mask
   they read from the window atlas's CPU pages, once, and points the instance at the copy. The
   window's atlas moves a mask only when it evicts a page, so a copy is kept by where it came from
@@ -609,14 +642,14 @@ The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-reque
   This patch alone changes nothing the window draws: the window keeps drawing the whole stream,
   popups and their exits included, clipped to the window. A host draws `window_instances`
   instead, as the native popup host does.
-- Rune copies a subtree that would paint what it painted last frame (`runtime/paint/keep.rs`)
-  instead of painting it again. A copied subtree is not visited, so a popup root in it would not
-  start its run of the stream. The patch keeps a popup root, and so every subtree that holds it,
-  from being copied (`static_ok`). Debug builds never copy, so the tests above do not see this;
+- Rune copies a subtree that would paint what it painted last frame
+  (`crates/rune-runtime-paint/src/runtime/paint/keep_scan.rs`) instead of painting it again. A copied
+  subtree is not visited, so a popup root in it would not start its run of the stream. The patch
+  keeps a popup root, and so every subtree that holds it, from being copied (`static_ok`). Debug builds never copy, so the tests above do not see this;
   release builds do.
 - Since Rune 745f98ec an atlas makes its first page's CPU copy at its first mask, and the page's
   texture is only as tall as the rows its shelves used. The popup's atlas places its copies
-  itself, so `Atlas::hold_rows` (in `text/atlas.rs`) makes the CPU copy and counts the copies'
+  itself, so `Atlas::hold_rows` (in `rune-text-raster/src/atlas.rs`, mirrored in `rune-text/src/lite_api/atlas.rs`) makes the CPU copy and counts the copies'
   rows. `the_popup_page_counts_the_rows_of_its_copies` checks the rows.
 - The popup root must be a trailing child of the window root, as Ruwel attaches popups. It takes
   part in the window's hit test like any element (`rune-popup-api.patch` routes a native
@@ -629,7 +662,7 @@ The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-reque
   the window's own paint again. `PopupRenderer::draw_scaled` draws the result
   ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 4).
 
-`cargo test -p rune --lib popup_surface` in `vendor/rune` runs its tests. One renders a popup
+`cargo test -p rune --lib popup_surface` in `vendor/rune` runs its tests (they are in `crates/rune`). One renders a popup
 with text offscreen and checks it pixel for pixel against the window's own render of it. Three
 paint a popup at another scale (1x, 2x, 1.5x) and check it pixel for pixel against a window at
 that scale.
@@ -640,11 +673,12 @@ These patches are the real popups prototype. [POPUP_HOSTS.md](POPUP_HOSTS.md) de
 the placement rules, which Rune files each patch owns, and what each platform host must do and
 measure.
 
-- `rune-popup-api.patch`: `rune::runtime::popup_api` (`place`, `PopupRequest`, `PopupEvent`,
-  the `xdg_positioner` placement in `popup_api/place.rs`), input routing from a popup's surface
-  (`Runtime::popup_input`), dismissal, the reports, and `native_popup.rs`, the one place the
-  window calls a host, with `restack`: the order in which a host closes popups when it may close only the topmost one (Wayland). `cargo test -p rune --lib popup` in `vendor/rune` runs its tests.
-- `rune-popup-macos.patch`: each popup on a borderless, non-activating `NSPanel`, a child window
+- `rune-popup-api.patch`: `rune::runtime::popup_api` (`crates/rune-runtime/src/runtime/popup_api.rs`:
+  `place`, `PopupRequest`, `PopupEvent`, the `xdg_positioner` placement in `popup_api/place.rs`),
+  input routing from a popup's surface (`Runtime::popup_input`), dismissal, the reports, and
+  `crates/rune-host/src/window/native_popup.rs`, the one place the window calls a host, with `restack`: the order in which a host closes popups when it may close only the topmost one (Wayland). `cargo test -p rune --lib popup` in `vendor/rune` runs its tests (in `crates/rune`, because the tests of
+  `rune-host` code do not build alone).
+- `rune-popup-macos.patch` (`rune-host/src/window/native_popup/macos.rs`): each popup on a borderless, non-activating `NSPanel`, a child window
   of the window, placed before its first frame shows and closed as soon as its root starts to
   leave. That follows Jewel as read in its source: `PopupContainer.kt` and `Popup.kt` (jewel-ui
   0.43.0) have no enter or exit transition, and the combo box composes its popup only
@@ -652,16 +686,18 @@ measure.
   mouse and a local event monitor routes it to the popup. A global event monitor dismisses the
   popups on a press in another app. Each panel draws at its display's scale. The request it prototypes is
   [rune-requests/NATIVE_POPUP.md](rune-requests/NATIVE_POPUP.md). That draft was not filed as written; its need was filed as [anomalyco/rune#1369](https://github.com/anomalyco/rune/issues/1369).
-  `cargo test -p rune --lib native_popup` runs its test.
-- `rune-popup-windows.patch`: the Windows host. Each popup is a window of its own that never
+  `cargo test -p rune --lib native_popup` runs its test (`crates/rune/src/native_popup_macos_tests.rs`).
+- `rune-popup-windows.patch` (`native_popup/windows.rs`): the Windows host. Each popup is a window of its own that never
   takes the keyboard (`WS_EX_NOACTIVATE`), owned by the window, and drawn at its display's scale.
   [POPUP_HOSTS.md](POPUP_HOSTS.md) section 10 says what it does and what was measured.
 - `rune-popup-x11.patch`, `rune-popup-wayland.patch`: the X11 host (override-redirect windows on a
-  libxcb connection of its own) and the Wayland host (`xdg_popup` on the parent's `xdg_surface`,
-  from `winit-popup.patch`). [POPUP_HOSTS.md](POPUP_HOSTS.md) sections 4, 5 and 8 say what they do
+  `rune-x11` connection of its own) and the Wayland host (`xdg_popup` on the parent's `xdg_surface`,
+  which `rune-window` gives through `WindowExtWayland::xdg_surface()`). The X11 patch also adds
+  `WindowExtX11::x11_timestamp` to `rune-window` and `XcbConn::get_image` to `rune-x11`. [POPUP_HOSTS.md](POPUP_HOSTS.md) sections 4, 5 and 8 say what they do
   and what was measured.
 - `rune-popup-probe.patch`: an event log, the panels' present times and a snapshot of the windows,
-  in `crates/rune/src/native_popup/probe.rs`, declared in `lib.rs` as `rune::native_popup_probe`.
+  in `crates/rune-host/src/window/native_popup/probe.rs`, declared in `rune-host/src/lib.rs` as
+  `native_popup_probe` and re-exported as `rune::native_popup_probe` (`crates/rune/src/lib.rs`).
   It watches the macOS host through `macos::WATCH` and changes nothing it does.
   `cargo run --bin popup_host_probe` in `rune-intui` measures placement, owner moves, the cost of 1
   to 3 panels and what happens when the window is made again; `--drag` adds a title-bar drag by a
@@ -681,12 +717,15 @@ A glyph after the first then lands up to half a pixel left of where Jewel draws 
 glyph_offsets fixture, the r of "Er" was 0.27 px left of Jewel's and the r's of "rrrrrrrr" 0 to
 0.53 px, in quarter steps, the same on screen and headless.
 
-`App::skia_pens(true)` (and `WindowSpec::skia_pens`) turns it on for an app's windows, headless
-runs, hot reload and the web. Since Rune 745f98ec it is a field of `RuntimeConfig`
-(`app/config.rs`), which every host applies with `Runtime::configure`, so the patch no longer
-changes each host; `Runtime::set_skia_pens` and `TextSystem::set_skia_pens` for a
-runtime or a text system of its own. `place` in `text/glyph_emit.rs` and `quarter_pens` in
-`text/windfoil.rs` then take Skia's pens in every mode. The glyphs still rasterise in the mode's
+`App::skia_pens(true)` (`crates/rune-host/src/app/options.rs`) and `WindowSpec::skia_pens`
+(`rune-host/src/window/spec.rs`) turn it on for an app's windows, headless runs, hot reload and the
+web. It is a field of `RuntimeConfig` (`crates/rune-runtime/src/runtime/api/config.rs`, applied in
+`runtime/init.rs`), which every host applies with `Runtime::configure`, so the patch does not change
+each host; `Runtime::set_skia_pens` (`rune-runtime/src/runtime/paint/blend.rs`) and
+`TextSystem::set_skia_pens` (`rune-text/src/system/pipelines.rs`) are for a runtime or a text system
+of its own. The glyph code that places pens is in `rune-text-raster`: `place`
+(`atlas/place.rs`) and `quarter_pens` (`raster/windfoil.rs`, state in `raster/state.rs`) then take
+Skia's pens in every mode. The glyphs still rasterise in the mode's
 own way, CoreText's masks with its dilation by default, each kept in the atlas under its phase.
 Off by default, so Rune draws as before.
 
@@ -697,11 +736,8 @@ Jewel's, and the text_fields allowance for "Erro" (text ink delta 8) is no longe
 the mask and pixel of a lone r at Skia's pen; without the option the third r lands a pixel left
 with another mask.
 
-The patch changes `text.rs` (the field, its setter and getter), which earlier patches change too,
-in lines of its own; it goes on after them.
-
-Since Rune moved its text code into `rune-text`, the switch is a field of `rune-text`'s
-`TextSystem` (`crates/rune-text/src/lib.rs`).
+`rune-text` keeps the switch for builds without `text-full` in `lite_api/system.rs`. Rune's test of
+the pens is `rune-text/src/raster_tests/raster/subpixel_tests.rs`.
 
 ## rune-line-boxes.patch
 
@@ -729,11 +765,14 @@ px, and one line takes a minimum height of 31 px less 3 px of margins; measured 
 `a_one_line_area_s_caret_is_compose_s_single_line_at_1_75x` and Rune's
 `line_boxes_keep_to_a_minimum_height` fail without the minimum height.
 
-The patch adds an argument for the scale to `trim_box` in `text/line_metrics.rs` and so changes
-its callers in `runtime/paint/helpers.rs`, `runtime/selection/caret.rs`,
-`runtime/selection/links.rs` and `runtime/selection/selectable.rs`, and the setting
-(`TextCold::line_boxes`) in `el/text.rs`, `el/text_spec.rs` and `runtime/line_trim_tests.rs`. `rune-line-trim.patch` changes
-all of these files too, so this patch goes on after it, last.
+The patch adds an argument for the scale to `trim_box` (`crates/rune-runtime/src/line_trim.rs`) and so
+changes its callers: `rune-runtime-paint/src/runtime/paint/helpers.rs` and
+`build/snapshot/text/field.rs`, `rune-runtime/src/runtime/selection/{caret/reflow,field_lines,links,rects}.rs`
+and `selection/selectable/runs.rs`. The setting lives in `TextLineTuning::line_boxes`
+(`rune-el/src/el/text_spec/storage.rs`), set by `El::line_boxes` in `rune-el/src/el/text.rs` and
+compared in `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs`; Rune's test is in
+`crates/rune/src/runtime/line_trim_tests.rs`. `rune-line-trim.patch` changes all of these files too,
+so this patch goes on after it.
 
 ## rune-compose-caret.patch
 
@@ -749,19 +788,22 @@ area's last line, 31.5 px on a new empty line and 31 px in a one-line field, eac
 
 `El::compose_caret(line_height)` takes the style's line height, not the pitch the text is laid
 out at, since Ruwel's wrapped text is laid out at Compose's middle line. `input_caret` in
-`runtime/paint/helpers.rs` then draws it that way; the caret that a scroll reveals keeps the line
+`rune-runtime-paint/src/runtime/paint/helpers.rs` then draws it that way; the caret that a scroll reveals keeps the line
 box. Ruwel's text fields and areas turn it on. Rune's
 `a_compose_caret_spans_the_fonts_extents_around_the_baseline` checks the span on the first, the
 middle and the last line and on a new empty one; in the text_areas fixture the caret's columns and
 rows are Jewel's to a partial pixel, and the text_areas allowance for the last line's caret goes.
 
-The setting is `TextCold::compose_caret`. `text::caret_line` in `text/line_metrics.rs` finds the
+The setting is `TextCold::compose_caret`, a plain `f32` where 0.0 means unset. `caret_line` in
+`crates/rune-text/src/layout/line_metrics.rs` finds the
 caret's line, its baseline and its font, also in a field laid out by paragraph (a text area with a
 line break): there the text's first line is the first paragraph's first line, its last line the
 last paragraph's last one, and an empty paragraph takes the field's base font. The Rune test also
-checks such a field's first line and its new empty last line. The patch changes `el/text.rs`, `el/text_spec.rs`,
-`runtime/line_trim_tests.rs`, `runtime/paint/helpers.rs`, `text.rs` and `text/line_metrics.rs`,
-which `rune-line-trim.patch` and `rune-line-boxes.patch` change too; it goes on after them.
+checks such a field's first line and its new empty last line. The patch changes `rune-el/src/el/text.rs`, `text_spec/storage.rs`,
+`rune/src/runtime/line_trim_tests.rs`, `rune-runtime-paint/src/runtime/paint/helpers.rs` (`compose_caret_span`),
+`rune-text/src/layout/line_metrics.rs` and `lite_api/hash.rs`, which `rune-line-trim.patch`
+changes too, and `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs`; it goes on after
+the line patches.
 
 ## rune-stepped-loops.patch
 
@@ -774,8 +816,8 @@ shows a new picture only every 125 ms, as Jewel's does.
 at full amplitude, the time of its next step boundary, where a frame samples the same step as a
 frame drawn on every refresh. It is `None` for every other loop, and while a stepped slide
 waits for its delay or warms up or cools down, which keep their continuous frames. Where
-`runtime/paint/build.rs` marks a visible loop active, a loop with a next change sets the loop
-wake to it instead, converted to the window clock as a pending start is, and marked as a deadline for Rune's
+`rune-runtime/src/runtime/motion/tracks.rs` marks a running loop active, a loop with a next change
+sets the loop wake to it instead, converted to the window clock as a pending start is, and marked as a deadline for Rune's
 loop-only steps as a pending start is (`paint_keep.cycles.other_deadline`), so the frame at a step
 is a full one. The visibility, hidden window, Reduce Motion and time scale checks stay as they
 were.
@@ -791,8 +833,8 @@ Measured on screen with a window holding only the spinner, at 60 Hz: 60.0 frames
 the patch, 8.0 with it. The request this patch prototypes is
 [rune-requests/STEPPED_LOOPS.md](rune-requests/STEPPED_LOOPS.md), a draft that is not filed.
 
-The patch changes `runtime/paint/build.rs`, which `rune-popup-surface.patch` changes too, and adds
-`runtime/tests/stepped_loops.rs` to `runtime/tests/mod.rs`; it goes on last.
+The patch changes `rune-motion/src/looping.rs` and `rune-runtime/src/runtime/motion/tracks.rs`, and
+adds `crates/rune/src/runtime/tests/stepped_loops.rs` to `runtime/tests/mod.rs`.
 
 ## rune-whole-pixel-widths.patch
 
@@ -807,18 +849,16 @@ popup_menus fixture's menu was 167.234 pt wide against Jewel's 167.5, and the co
 105.25 against 105.5.
 
 `rune::text::set_whole_pixel_widths(true)` sets it for the whole process, as
-`rune::text::set_pretty_wrap` does. `text_width` in `runtime/commit/text_layout.rs` then rounds up
-to a whole device pixel, and every place that sizes a text reads it. The setting is a global, not
+`rune::text::set_pretty_wrap` does. `text_width` (`crates/rune-text/src/layout/line_metrics.rs`) then
+rounds up to a whole device pixel, and every place that sizes a text reads it. The setting is a global, not
 an `App` option, because `text_width` has no runtime to ask. Ruwel calls it in
 `ruwel::fonts::compose_widths`, from `ruwel::fonts::app`, `ruwel::fonts::text_system` (and so
 `ruwel::fonts::runtime`) and the fixtures' specs. No Ruwel test measures text on a bare
-`rune::Runtime::new`, so none depends on the order tests set the flag in. The patch adds `text/whole_pixel_widths.rs` and changes `text.rs` and
-`runtime/commit/text_layout.rs`, which earlier patches change too; it goes on last. Rune's
-`a_width_rounds_up_to_a_64th_or_to_a_whole_pixel` checks the rounding; Ruwel's
+`rune::Runtime::new`, so none depends on the order tests set the flag in. The patch adds `crates/rune-text/src/whole_pixel_widths.rs` and changes `rune-text/src/layout/line_metrics.rs`,
+`lite_api/mod.rs`, `exports.rs` and `lib.rs`, and `crates/rune/src/text.rs`, which re-exports
+`set_whole_pixel_widths`. Rune's
+`a_width_rounds_up_to_a_64th_or_to_a_whole_pixel` (in `whole_pixel_widths.rs`) checks the rounding; Ruwel's
 `settings_is_as_wide_as_in_compose` and the menu fixtures' tests fail without it.
-
-Since Rune moved its text code into `rune-text`, the setting is in
-`crates/rune-text/src/whole_pixel_widths.rs`, and `rune::text::set_whole_pixel_widths` re-exports it.
 
 ## rune-focus-fallback.patch
 
@@ -831,10 +871,12 @@ The on-screen gate measured it in the search_text_fields fixture: "search_histor
 "search_decorated" and "dark_search_disabled.clear" took the focus where Jewel reports none. The
 same happened after a context menu item's click, which closes the menu.
 
-`Runtime::set_focus_fallback(false)` turns the fallback off, and `App::focus_fallback(false)`
-(also `WindowSpec::focus_fallback`, through `RuntimeConfig`) does it for an app's windows. It is on
-by default, so Rune behaves as before. `focus_fallback` in `runtime/input/focus.rs` then returns
-nothing, and the flag is part of the focus state (`runtime/input/focus_machine.rs`). This also
+`Runtime::set_focus_fallback(false)` (`crates/rune-runtime/src/runtime/input/focus/set.rs`) turns the
+fallback off, and `App::focus_fallback(false)` (`rune-host/src/app/options.rs`; also
+`WindowSpec::focus_fallback` in `window/spec.rs`, through `RuntimeConfig` in `runtime/api/config.rs`)
+does it for an app's windows. It is on by default, so Rune behaves as before. `focus_fallback` in
+`runtime/input/focus/set/fallback.rs` then returns nothing, and the flag is part of the focus state
+(`runtime/input/focus_machine.rs`). This also
 skips the fallback's search in the new tree for a focused node that only moved
 (`fallback_in_new`): Compose clears the focus of a node that leaves, moved or not. Ruwel turns it
 off in `ruwel::fonts::runtime` and `ruwel::fonts::app`, which every Ruwel app starts from.
@@ -842,38 +884,39 @@ off in `ruwel::fonts::runtime` and `ruwel::fonts::app`, which every Ruwel app st
 Rune's `focus_falls_back_to_a_neighbour_by_default` and
 `without_the_fallback_focus_goes_nowhere_as_in_compose` check both settings. Ruwel's
 `a_clear_button_that_goes_leaves_nothing_focused` (search_text_fields) and
-`the_context_menu_takes_the_steps_jewels_does` fail with the fallback on. The patch changes
-`app.rs`, `app/config.rs` and `window/spec.rs`, which `rune-skia-pens.patch` changes too, and
-`runtime/input/focus.rs`, which `rune-caret-follow.patch` changes; it goes on last.
+`the_context_menu_takes_the_steps_jewels_does` fail with the fallback on. Rune's tests are in
+`crates/rune/src/runtime/input/focus_fallback_tests.rs`. The patch changes `rune-host/src/app/options.rs`
+and `window/spec.rs`, which `rune-skia-pens.patch` changes too.
 
 ## rune-text-baselines.patch
 
 Since Rune 3c430c61 (its #4543), `El::items_baseline` and `El::self_baseline` are Rune's own. This
 patch keeps `El::first_baselines`, `El::one_line_height` and the row baseline from the children that
-have one (#570, in `crates/rune-taffy`), and raises the size assertion on `TextCold` to 144 bytes.
+have one (#570, in `rune-layout`, which replaces Taffy and `rune-taffy`). Its fields live in the boxed
+`TextLineTuning` (see above), so `TextCold` stays within 96 bytes.
 
 This patch lets a row align its children by their first baselines, as Compose's
 `Modifier.alignByBaseline()` does in a `Row` (#556). Jewel aligns a label beside a field this way,
 and a row of texts in several sizes needs it: aligned at the top, a small text sits high beside a
-big one, and aligned at the bottom it is still off by the difference of their descents. Rune lays
-out with Taffy, which already aligns flex items by baseline (`AlignItems::BASELINE`), and takes a
-box's baseline from its first child, but Rune's text leaves reported none, so Taffy aligned their
+big one, and aligned at the bottom it is still off by the difference of their descents. Rune's
+layout, `rune-layout`, already aligns flex items by baseline (`AlignItems::BASELINE`), and takes a
+box's baseline from its first child, but Rune's text leaves reported none, so it aligned their
 bottom edges.
 
 `El::items_baseline` and `El::self_baseline` set `align-items` and `align-self` to `baseline`.
-`compute_layout` in `runtime/commit/text_layout.rs` gives a text leaf its first baseline: its top
+The text leaf measure (`crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs`,
+`compose_first_baseline`) gives a text leaf its first baseline: its top
 padding and border, then its first line's baseline less the leading `El::trim_lines` takes off.
 Compose reports a text's `FirstBaseline` in whole pixels, and from Skia's line, whose height Skia
 rounds to whole pixels with what the rounding adds or takes above the baseline. So for one trimmed
 line on whole pixels (`El::rounded_lines`), the baseline is the line's rounded height less its
 descent, not the font's ascent where Rune paints it, and it goes to the nearest whole device pixel.
-The patch also makes `text::line_trim` visible in the crate, in `text.rs`, for that height.
 
 The baseline_row fixture measures it, at 2x: Jewel's small, h0 and default texts and an h2 text in a
 box with 6 points of padding above it, in a row with `alignByBaseline()` on each. Jewel puts their
 tops at 25, 12, 23.5 and 12.5 points; Compose reports first baselines of 21.69, 47.94, 24.73 and
 35.32 px, which it rounds to 22, 48, 25 and 35. Without the patch Ruwel could only align them at
-the top, all at 12, up to 13 points off; asking Taffy for baseline alignment without the baselines
+the top, all at 12, up to 13 points off; asking the layout for baseline alignment without the baselines
 aligns their bottoms instead, at 28.5, 12, 26.5 and 14. With the font's ascent as the baseline (21.31, 48.44,
 25.19 and 34.88 px), the small text came out half a point below Jewel's. With the patch all four
 match Jewel's tops.
@@ -882,20 +925,23 @@ The fixture's second row puts a text beside a default button, a text field and a
 `alignByBaseline()`: each gives its text's baseline and lands where Jewel puts it, the button and
 the field within a quarter of a point (Compose centres their text on a whole pixel before it reads
 the baseline, and Rune moves it there only as it places it). The third row puts a text beside a
-checkbox. Taffy takes a flex row's baseline from its first item, the checkbox's icon, and counts
+checkbox. Upstream's flex row takes its baseline from its first item, the checkbox's icon, and counts
 an item with none as its bottom edge, so the text there sat 7 points below Jewel's (top 105.5
 against 98.5). Compose's `Row` takes the highest `FirstBaseline` of the children that have one,
-or none. The patch does the same in `rune-taffy`'s view (#570): after a flex row's full layout it
-reports the highest baseline of its in-flow children that have one, from where each child was
-placed, and none when no child has one; each node's baseline from its full layout is kept for the
-layout pass in `LayoutStore::pass_baselines`, since Taffy's own output loses which items had one.
+or none. The patch does the same in `rune-layout` (#570): `finish_flex` in
+`crates/rune-layout/src/flex/mod.rs` reports, for a flex row, the highest baseline of its in-flow
+children that have one (`FlexItem::own_baseline`, set in `flex/{setup,align,fast_row}.rs` and
+`scratch/mod.rs`), from where each child was placed, and none when no child has one. When Rune lays
+out only a remount boundary again, `row_first_baseline` in
+`crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs` takes the row's baseline the same
+way from all its children, not only the first.
 The text beside the checkbox then sits at 98.25, a quarter of a point from Jewel's, as beside the
 button and the field.
 
 Rune's `a_baseline_row_places_its_texts_where_compose_does` checks the four tops against Jewel's
 and fails without the patch; `a_row_takes_its_baseline_from_the_children_that_have_one` checks a
-label beside a row that starts with boxes without text, and fails without the `rune-taffy` change
-(the label 2.25 points off). A stack of paragraphs (a by-paragraph text field) reports no baseline,
+label beside a row that starts with boxes without text, and fails without the `rune-layout` change
+(the label 2.25 points off). Both are in `crates/rune/src/runtime/baseline_tests.rs`. A stack of paragraphs (a by-paragraph text field) reports no baseline,
 and a text of more than one line takes its first line's baseline without Skia's rounding.
 
 ### Given first baselines (#595)
@@ -934,13 +980,11 @@ checks that one line takes the height given and several keep their lines, and fa
 patch; Ruwel's `one_line_and_several_are_compose_s_at_every_scale` and
 `rune_lays_one_line_and_several_out_at_compose_s_height` check the heights.
 
-The patch changes `runtime/commit/text_layout.rs` (also changed by `rune-line-trim.patch`,
-`rune-inline-box.patch` and `rune-whole-pixel-widths.patch`), `el/layout.rs` (also changed by
-`rune-on_focus_change.patch`), `el/text.rs` and `el/text_spec.rs` (also changed by
-`rune-line-boxes.patch`, beside whose `line_boxes` the field sits), `runtime.rs`, to declare its
-test (also changed by the popup patches, `rune-popup-headless.patch` and
-`rune-popup-outside-click.patch` among them), `text.rs`, and `rune-taffy`'s `view.rs` and
-`store.rs`, which no other patch changes; it goes on after those.
+The patch changes `rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs` (the text patches
+above change `text_layout` too), `rune-el/src/el/text.rs` and `text_spec/storage.rs` (also
+changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), `rune/src/runtime.rs`,
+to declare its test, and `rune-layout`'s `flex/*.rs` and `scratch/mod.rs`, which no other patch
+changes; it goes on after those.
 
 ## rune-keeps-motion.patch
 
@@ -954,9 +998,10 @@ stops an ancestor's `El::instant_changes`, not a commit's `instant`.
 The patch adds `El::keeps_motion()`. In a commit whose handlers asked for `instant`, and in no
 other, the elements in a `keeps_motion` subtree keep their motion:
 
-- their layout, opacity and offset move on their springs (`lands` in `runtime/commit/apply.rs`);
+- their layout, opacity and offset move on their springs (`runtime/commit/apply.rs`, with
+  `apply/finalize.rs`);
 - the elements they gain enter with their transition, and the ones they lose exit with it (the
-  `enters_at_once` flag, and the unmount of old nodes in the same file).
+  `enters_at_once` flag in `apply.rs`, and the unmount of old nodes in `apply/exits/retire.rs`).
 
 What stays as before:
 
@@ -968,9 +1013,14 @@ What stays as before:
 - Outside the subtree, the commit is instant. Mark an element that holds both the section and what
   the section pushes, or the elements below it jump while the section grows.
 
-The flag is inherited like `instant_changes`: `Node::keeps_motion` in `runtime/types.rs`, set in
-both flatten paths of `runtime/commit/flatten.rs`, and carried by `InheritedFlatten` in
-`runtime/commit/memo_reuse.rs`, so a memoised subtree is rebuilt when its parent gains or loses it.
+The flag is inherited like `instant_changes`. `El::keeps_motion` (`crates/rune-el/src/el/motion.rs`) sets
+`keeps_motion` in the element's rare record (`el/rare/mod.rs`). `Node::keeps_motion` is a `bool` field
+of `Node` itself (`crates/rune-runtime/src/runtime/types.rs`), not a bit of `NodeFlags`: every bit of
+`NodeFlags` is taken, and the byte fits in the padding, so `Node` stays 136 bytes. It is set in both
+flatten paths of `runtime/commit/flatten.rs` (and `flatten/plain_reuse*`), and carried by
+`InheritedFlatten` in `runtime/commit/memo_reuse.rs` (and `memo_reuse/same.rs`), so a memoised subtree
+is rebuilt when its parent gains or loses it. Handler comparisons that decide whether a subtree is
+the same are in `rune-el/src/memo/verify/diff/handlers.rs`.
 
 Ruwel's tests are in `rune-intui/src/ruwel/scoped_motion_tests.rs`. Its `keeps_motion` module
 drives Rune alone: a section and a footer in a `keeps_motion` column animate in an `instant`
@@ -980,16 +1030,16 @@ does the same through Ruwel's checkbox and button. Both fail without the patch: 
 does not exist. Rune's own test binary needs more memory than the cloud containers have, so the
 tests live in Ruwel.
 
-The patch changes `runtime/commit/apply.rs` (also changed by `rune-ruwel-input.patch`),
-`runtime/types.rs` (also changed by `rune-line-trim.patch`) and `runtime/commit/memo_reuse.rs`
-(also changed by `rune-on_focus_change.patch`), each in lines of its own. It goes on last.
+Rune's own test is `crates/rune/src/runtime/tests/keeps_motion.rs`. The patch changes
+`rune-runtime/src/runtime/commit/apply.rs` and `types.rs`, each in lines of its own.
 
 ## rune-keeps-enabled.patch
 
 Since Rune 4918969f, an element is disabled when it or any ancestor is `disabled` or
 `aria_disabled`, as WAI-ARIA's `aria-disabled` reaches everything inside an element
-(`node_disabled` in `runtime/input/secondary.rs`). The accessibility tree, assistive technology's
-actions, hover and the pointer all ask that function. A disabled search field marks its box
+(`node_disabled` in `crates/rune-runtime/src/runtime/input/secondary.rs`, and `node_press_disabled`
+in `runtime/input/focus/query.rs`, which the press, drag and key paths ask). The accessibility tree,
+assistive technology's actions, hover and the pointer all ask these functions. A disabled search field marks its box
 `aria_disabled`, so the clear button in the box's trailing slot read as disabled and took no
 accessibility press. In Jewel the clear button of a disabled field stays enabled, focusable and
 usable: only the field's own semantics are disabled (#669, and the finding "A disabled search
@@ -998,10 +1048,14 @@ field's clear button stays enabled" in [JEWEL_FINDINGS.md](JEWEL_FINDINGS.md)).
 The clear button has to stay inside the box: the box is the field's keyed node, with the field's
 bounds, and a press on a slot belongs to the field. So Ruwel cannot fix this by moving the button.
 
-The patch adds `El::keeps_enabled()`. Its flag lives in `A11yMore`, not in `A11y`: since Rune
-5fc94a9c, `NodeCold` must stay within 160 bytes, and one more byte in `A11y` takes it to 168. `node_disabled` walks up from an element as before, but
-above a `keeps_enabled` element only a hard `El::disabled` ancestor counts, not an
-`aria_disabled` one. The element itself, and what is between it and the node asked about, still
+The patch adds `El::keeps_enabled()` (`crates/rune-el/src/el/a11y/properties.rs`). Its flag lives
+in `A11yMore` (`A11yMoreFlags::KEEPS_ENABLED`, `rune-el/src/el/a11y.rs`), not in `A11y`: `NodeCold`
+must stay within 160 bytes (`rune-runtime/src/runtime/types/node_cold.rs`), and one more byte in
+`A11y` takes it to 168. `node_disabled` and `node_press_disabled` walk up from an element as before,
+but above a `keeps_enabled` element only a hard `El::disabled` ancestor counts, not an
+`aria_disabled` one. The patch changes both functions: `node_press_disabled` is what the press,
+drag and key activation paths ask (`input/pointer/press.rs`, `input/pointer/drag.rs`,
+`input/focus/keys.rs`), so the clear button of a disabled field is not blocked there. The element itself, and what is between it and the node asked about, still
 count with both. A hard `El::disabled` ancestor still disables everything inside it, as it also
 takes the subtree out of the focus order.
 
@@ -1012,8 +1066,8 @@ flowchart TB
     slot --> clear["clear button: enabled"]
 ```
 
-The flag is a field of `A11y` in `el/a11y.rs`, next to `disabled`, so it reaches `Node::a11y` and
-the memo comparison with no other change. Ruwel's text field marks its trailing slot with it.
+The flag is in the `A11yMore` record, so it reaches `Node::a11y` and the memo comparison with no
+other change. Ruwel's text field marks its trailing slot with it.
 
 Ruwel's test is `a_disabled_fields_clear_button_is_enabled_in_the_accessibility_tree` in
 `rune-intui/src/ruwel/search_text_field.rs`: in a disabled field the field reads as disabled, the
@@ -1021,7 +1075,9 @@ clear button does not, and an accessibility press on the button empties the fiel
 the patch. The parity tree check of the `search_text_fields` fixture no longer needs its two
 allowances for `search_disabled.clear`.
 
-The patch changes `el/a11y.rs` and `runtime/input/secondary.rs`. It goes on last.
+Rune's own test is `crates/rune/src/runtime/tests/keeps_enabled.rs`. The patch changes
+`rune-el/src/el/a11y.rs`, `a11y/properties.rs`, and `rune-runtime/src/runtime/input/secondary.rs`
+and `input/focus/query.rs`.
 
 ## Updating Rune
 
@@ -1035,7 +1091,8 @@ request it opens, and merges it like any other once the gate passes.
 1. It makes a git worktree of `vendor/rune` at the current `REV`, `out/rune-stack`, and applies each
    patch there as one commit, named after the patch, in the order of `setup.sh`.
 2. It rebases that stack of commits onto Rune's latest commit. Each commit goes on with a three-way
-   merge, on top of the commits before it, so patches that change the same file move together, as
+   merge (with git's rename limits raised and `-X find-renames=15%`, see "Moved files" below), on top
+   of the commits before it, so patches that change the same file move together, as
    they would in a rebase by hand. A commit that becomes empty is a patch that Rune already
    contains: it is deleted, and a line under "Removed patches" below records it.
 3. If any patch conflicts, the script reports each patch that needs a fix by hand, with its
@@ -1061,13 +1118,33 @@ patch conflicts, the run stops at step 3.
 
 ### Rune's vendored crates
 
-Rune vendors some crates with patches of its own (`vendor/rune/vendor`: winit, parley_engine,
-accesskit_macos, accesskit_windows, accesskit_atspi_common, wgpu-hal, naga, sctk-adwaita) and asks an app that builds it to patch them too.
-Ruwel's `.cargo/config.toml` patches all of them to the copies in `vendor/rune/vendor`, except
-winit: `setup.sh` copies Rune's winit at `REV` into `vendor/winit` and applies `winit-popup.patch`
-to it ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 5). When Rune vendors another crate, add it to
-`.cargo/config.toml`: `rune-intui/tests/clippy_ban.rs` reads that file. Without them `rune-intui`
-does not build against Rune 5fc94a9c.
+Since Rune 8d5f8571, Rune vendors no crates that an app must patch. Its `vendor/` directory and the
+`[patch.crates-io]` table that went with it are gone, and so is winit, which Rune replaced with its
+own window crates (`rune-window`, `rune-x11`, `rune-wayland`, `rune-win32`). Ruwel no longer has a
+`.cargo/config.toml`, a `vendor/winit` or `tools/make_vendor_winit.sh`, and `tools/bump_rune.py` does
+not make a winit copy. Before that, Ruwel patched Rune's vendored crates (`winit`, `parley_engine`,
+`accesskit_macos`, `accesskit_windows`, `accesskit_atspi_common`, `wgpu-hal`, `naga`,
+`sctk-adwaita`) to the copies in `vendor/rune/vendor`, and applied `winit-popup.patch` to
+winit (see "Removed patches"). A new crate that Rune asks an app to patch would need a
+`[patch.crates-io]` entry again, in a `.cargo/config.toml`.
+
+### Moved files
+
+Rune moves files between crates, often in the same commit that changes them, as when it split
+`crates/rune/src` into many crates. A patch that changes such a file then conflicts in a path that
+no longer exists, unless git finds the rename. Git finds it only when the rename limit is large
+enough and the similarity threshold is low enough, so `tools/bump_rune.py` runs every git command
+of the stack with `-c merge.renameLimit=20000 -c diff.renameLimit=20000` (`STACK_CONFIG`), and the
+rebase with `-X find-renames=15%` (`REBASE_OPTIONS`). Use the same flags when you rebase by hand:
+
+```sh
+git -c merge.renameLimit=20000 -c diff.renameLimit=20000 rebase --merge -X find-renames=15% ...
+```
+
+`tools/test_bump_rune.py` checks this: a patch carries across a move that keeps about a quarter of
+the file, which git's default of 50% would not find. Check each file that a rename put in the
+stack: git may carry an old file unchanged to its new place, and the patch's code in it can still use
+APIs that Rune removed.
 
 ### When a patch no longer applies
 
@@ -1119,6 +1196,18 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
+- `winit-popup.patch`: removed on 2026-12-18. Rune 8d5f8571 removed winit and its `vendor/`
+  directory, so the patch and `vendor/winit` have nothing to apply to. The X11 and Wayland popup
+  hosts now build on `rune-x11` and `rune-wayland`, and Rune's `rune-window` crate has the
+  `xdg_surface()` accessor that the patch added (`WindowExtWayland::xdg_surface()`). The patch's second
+  accessor, `WindowExtX11::x11_timestamp()`, is now in `rune-popup-x11.patch`. The patch's third
+  part, the `XI_Enter` fix, is lost: `rune-window` has no counterpart, so a click on the anchor after
+  a drag that started on a popup may hit-test a stale point on X11 again (see
+  [POPUP_HOSTS.md](POPUP_HOSTS.md), section 5). That is not measured on `rune-window`.
+- From `rune-linux-video.patch`, on 2026-12-18: the `Player`, the audio and the `dlopen`ed GStreamer
+  loader, which Rune 8d5f8571 has itself (a GStreamer player in
+  `rune-media-av/src/video/linux/` and audio in `audio/linux/`). The patch keeps Linux still-frame
+  thumbnails only.
 - `rune-web-video.patch`: removed on 2026-12-14. Rune 3c430c61 plays video and audio in the browser
   itself (its dad596564, #3197). Rune's web player sends no custom request headers, and Rune has no
   web `Thumbnails`; the patch had both.
@@ -1161,32 +1250,45 @@ found as applied, or as not applied, by itself.
 
 Ruwel's popups are always native windows (#389), and the parity run must place and capture them as
 the headless oracle does (#388). This patch adds `--popup-screen MARGIN` to Rune's tooling
-(`crates/rune/src/tooling/args.rs`, `headless.rs`, and a test in `tests.rs`). It goes on last.
-`rune-skia-pens.patch` also changes `tooling/headless.rs`, and `rune-popup-api.patch` owns
-`crates/rune/src/popup_api.rs`, which this patch extends in lines of its own (below).
+(`crates/rune-devtools/src/tooling/args.rs`, `events.rs`, `headless.rs`, `headless/frame/host.rs`,
+`headless/windows.rs` and `headless/windows/spec.rs`, the app flags in `crates/rune-host/src/app/{args,flags}.rs`, and a test in
+`crates/rune/src/tooling/tests.rs`). It goes on last.
+`rune-popup-api.patch` owns `crates/rune-runtime/src/runtime/popup_api.rs`, which this patch extends in
+lines of its own (below).
 
-- The run publishes a virtual screen with `Runtime::set_popup_screen`: one display whose work area
+- The run publishes a virtual screen with `Runtime::set_popup_screen`
+  (`rune-devtools/src/tooling/headless.rs`, `virtual_popup_screen`): one display whose work area
   reaches MARGIN points past each edge of the window, marked as hosted. `popup_api::place` then
   places popups against it, and they may lie past the window's edge.
 - The window draws only `Split::window_instances`: no popup, as on a native host.
-- At `--snap`, each popup is drawn on a surface of its own (`popup_surface::render_offscreen`) and
+- At `--snap`, each popup is drawn on a surface of its own (`rune_host::popup_surface::render_offscreen`) and
   written as `<snap>.popup.<name>.png`, with straight alpha, and listed in `<snap>.popups.json`
   with its rectangle in window points: the same files the on-screen oracle writes.
 - A script's focus loss (`{"focus": false}`, a scenario's `window: inactive` step) dismisses the
   open popups as `DismissReason::ParentDeactivated`, as the window does when another app takes the
-  focus (`window/events.rs`). The run first calls `Runtime::popup_turn`, which notes the popups the
-  last frame painted, as the window does after each frame: without it Rune knows no popup as open.
+  focus (`rune-host/src/window/host/events/window/keys.rs`). The run first calls
+  `Runtime::popup_turn` (in `tooling/events.rs`, through `popup_turn_with`, which this patch adds to
+  `RuntimeCore`), which notes the popups the last frame painted, as the window does after each frame: without it Rune knows no popup as open.
   Jewel closes its menus on an app switch too (#623). The test
   `a_popup_screen_run_dismisses_the_popups_when_the_focus_goes` fails without this change.
+- The run sets the virtual screen in two places: where the window is built
+  (`headless/windows/spec.rs`, the path every run takes since Rune 8d5f8571) and in
+  `headless/windows.rs`. A run that skipped the first one drew every popup inside the window, cut to
+  its width, and wrote no popup frames.
+- A scripted pointer move to a point outside the window used to reach the window. Since Rune
+  8d5f8571, `script_input` turns such a move into a pointer leave (`point_outside_viewport`). A point
+  over a popup that `--popup-screen` hosts is not outside: the popup's own surface takes it. The test
+  `a_pointer_move_over_a_popup_past_the_windows_edge_reaches_the_popup` covers this.
 - A script step aimed at a key (`{"key": ...}`) reaches an element in a hosted popup also where the
   element lies past the window's edge. Since Rune 4918969f, `script_point` aims only at the part of
   an element inside the window, and refuses the step when none is. An element of a popup that
   `--popup-screen` hosts is drawn on the popup's surface, so `script_point` then aims at the
-  element's centre when that centre is inside a popup the last frame painted (`tooling.rs`). The
+  element's centre when that centre is inside a popup the last frame painted
+  (`rune-devtools/src/tooling/events.rs`). The
   `popup_submenus` scenario `end_side` aims at a submenu item past the window's right edge.
 
 Ruwel passes `--popup-screen 1000` to every fixture run (`fixtures::run_args`).
-The patch also adds three calls to `popup_api.rs`: `popup_api::screen()`, the screen `place` uses
+The patch also adds calls to `popup_api.rs`: `popup_api::screen()`, the screen `place` uses
 while the view runs (Ruwel's position providers read it, as Jewel's get the screen's size), and
 `Runtime::popup_paints()` and `Runtime::popups_hosted()`. They are in this patch, not in
 `rune-popup-api.patch`, so that the patch can come off without touching the shared popup API.
@@ -1199,20 +1301,20 @@ that another element takes, and its hosts closed every popup on a press in the p
 patch adds both, for Ruwel's popups (#389). It goes on last, after `rune-popup-headless.patch`, and
 changes files that earlier patches change too, in lines of its own:
 
-- `El::on_any_release` (`runtime/input/press_observer.rs`, `el/focus.rs`, `runtime.rs`): an element
+- `El::on_any_release` (`rune-runtime/src/runtime/input/press_observer.rs`, `rune-el/src/el/focus.rs`,
+  `rune-runtime/src/runtime.rs`): an element
   observes each release of a button that went down in the window, without taking it. The observers
   run in the frame after the release, after that frame's input: after the click and the focus
   change it made, as Jewel's `invokeLater`. A keyed observer is found again by its key, as an
   unkeyed ancestor may have moved by then (a second popup opened by the click). `released_press` now
-  takes the release's point (`runtime/input/pointer.rs`, `gesture.rs`, `secondary.rs`), and
-  `runtime/frame.rs` runs the observers. `rune-ruwel-input.patch` owns these files, and
-  `rune-popup-api.patch` also changes `runtime.rs` and `frame.rs`. Test:
+  takes the release's point (`runtime/input/pointer/press.rs`, `gesture.rs`, `secondary.rs`), and
+  `runtime/frame/step.rs` runs the observers. `rune-ruwel-input.patch` owns these files. Test:
   `release_tests::an_observer_hears_a_release_after_its_click`.
-- `PopupInput::AfterClick` (`popup_api.rs`, which `rune-popup-api.patch` owns, and its tests):
+- `PopupInput::AfterClick` (`rune-runtime/src/runtime/popup_api.rs`, which `rune-popup-api.patch` owns, and its tests):
   `Runtime::popup_outside_press` leaves such a popup open and does not stop the press. A press in
   another app and the parent losing its focus still dismiss it. Test:
   `a_press_outside_leaves_a_popup_the_app_dismisses_itself`.
-- Escape (`Runtime::popup_escape`, and its comment in `native_popup.rs`): the host takes Escape
+- Escape (`Runtime::popup_escape`, and its comment in `rune-host/src/window/native_popup.rs`): the host takes Escape
   before the window, in the parent window and on a popup's surface, only to dismiss a grabbing
   popup (`PopupInput::Grab`). Any other popup leaves Escape to the focused element and the app's
   handlers, which dismiss it if they leave the key. This changes lines of `rune-popup-api.patch`:
@@ -1225,8 +1327,11 @@ Ruwel's focusable popups ask for `AfterClick` and dismiss themselves with the re
 ## rune-web-animated-images.patch
 
 Since Rune 3c430c61 (its #3028), Rune decodes animated images on the web itself. This patch keeps
-only the freeze on frame 0 under reduced motion, in `paint/content/shape.rs` and
-`paint/content/text/deco.rs`. The list below describes the patch before that.
+only the freeze on frame 0 under reduced motion, in
+`crates/rune-runtime-paint/src/runtime/paint/content/shape.rs` and `content/text/deco.rs`, with the
+test `crates/rune/src/runtime/tests/animated_image_pause.rs`. The list below describes the patch
+before that, and none of it is in the patch any more (only the last two bullets are about what is
+left).
 
 On the web (`wasm32`), Rune decoded raster images through `createImageBitmap`, which reads only
 frame 0 of animated GIF, WebP, APNG and AVIF files. This patch adds multi-frame decoding through
@@ -1259,27 +1364,24 @@ the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`,
 
 ## rune-linux-video.patch
 
-Rune 4918969f implements `Player` and `Thumbnails` on macOS (AVFoundation), Windows (Media
-Foundation) and, since 3c430c61, the web, leaving Linux on the `unsupported` stub. This patch
-adds Linux video playback, audio playback and still-frame thumbnail extraction via runtime-loaded
-(`dlopen`) system GStreamer 1.x (`crates/rune-media/src/video/linux/{gst.rs, still.rs, decoder.rs,
-mod.rs}`) and adds Linux to the platform lists in `video/{mod.rs, thumbnails.rs,
-tests.rs, thumbnails_tests.rs}`.
+Since Rune 8d5f8571, upstream has a GStreamer video `Player` and audio on Linux
+(`crates/rune-media-av/src/video/linux/`, `audio/linux/`). The patch is reduced to what upstream
+lacks: still-frame thumbnails on Linux. Before that, Rune implemented `Player` and `Thumbnails` on
+macOS (AVFoundation), Windows (Media Foundation) and the web, and left Linux on the `unsupported`
+stub, and the patch added video playback, audio playback and thumbnails with a `dlopen`ed GStreamer.
+Of that, the playback code (`Player`, `gst.rs`, `decoder.rs`) and the audio are dropped.
 
-- `linux/gst.rs` loads `libgstreamer-1.0.so.0`, `libgstapp-1.0.so.0`, `libgstvideo-1.0.so.0`,
-  `libgobject-2.0.so.0` and `libglib-2.0.so.0` at run time via `libc::dlopen` (zero build-time C
-  headers, zero `pkg-config` calls, zero extra crates), with compile-time layout assertions for
-  `GstMapInfo` and `GstVideoInfo`. If GStreamer or a codec plugin is absent at run time, opening a
-  clip returns a clear `PlayerState::Failed` error.
-- `linux/decoder.rs` drives live `playbin` + `appsink` (`sync=true`) playback with `videoflip`
-  auto-rotation (`video-direction = 8`), `scaletempo` pitch-preserved playback rate, `autoaudiosink`
-  with headless `fakesink` fallback, exact/keyframe seeks, single-frame stepping and looping.
-  After a clip that does not loop ends, the worker keeps the pipeline paused until a new play
-  command (the UI's `playing` going from false to true) or a seek. Set back to PLAYING, an
-  exhausted pipeline posts EOS again, so without this the worker restarts in a busy loop.
-- `linux/still.rs` decodes headless virtual-clock frames and `Thumbnails` batches via `playbin` +
-  `appsink` (`sync=false`) with `videoflip` auto-rotation, outputting NV12 `ByteFrame` for even
-  dimensions (BGRA fallback for odd dimensions).
+- `video/linux/still.rs` adds `ThumbnailDecoder` and `open_thumbnails`: a `Thumbnails` batch decodes
+  silent still frames with the existing headless `StillDecoder` (`playbin` and `appsink`,
+  `sync=false`). `StillDecoder::decode_nearest_keyframe` does the `NearestKeyframe` precision, and the
+  decoder falls back from the end of the clip to its last frame and then to the start. It turns the
+  NV12 frame into RGBA, scales it with `rune_image::downsample_rgba` and reports it in sRGB.
+- `video/linux/pipeline.rs`: a headless pipeline adds a `videoflip` with `video-direction=auto`, so a
+  still reads the clip's own rotation and a phone's portrait clip gives a portrait thumbnail, as on
+  macOS and Windows.
+- `video/thumbnails.rs` and `video/thumbnails/batch.rs` add Linux to the platforms that start the
+  batch worker, and call `open_thumbnails` there. `video/mod.rs` builds `nv12` on Linux.
+  `thumbnails_tests.rs` adds Linux to its platform lists.
 
 ## rune-image-loader.patch
 
@@ -1292,31 +1394,33 @@ height and the straight-alpha sRGB RGBA8 pixels, and returns new ones. It runs a
 orientation, ICC conversion and scaling, and before the mips. An animated source gives its first
 frame.
 
-- `lib.rs`: `Input::EncodedScaled` carries the function, and `decode_scaled` calls it. The key and
-  its length are part of the image's identity.
+- `ImageCache::load_transformed` is in `crates/rune-image/src/cache/load.rs` (with a stub in
+  `runtime_stub/cache.rs` for builds without the runtime), and `PixelTransform` is a type alias in
+  `lib.rs`. `Input::EncodedTransformed` (`image.rs`) carries the function, boxed, and `transformed`
+  in `decode.rs` calls it. The key and its length are part of the image's identity.
 - An SVG keeps its document size as the intrinsic size while the function keeps the pixel size.
 - A panic in the function fails that image on native, like a panic in a codec.
 - `from_url.rs`: on the web, `land_in_slices` calls the function on the pixels that the browser
-  decoded. It runs on the main thread.
+  decoded. It runs on the main thread. `cache/fetch.rs` passes it on.
 - `load_scaled` passes no function, so it does what it did.
-- `transform_tests.rs` is the patch's own file. `lib.rs`, `from_url.rs` and `icc_tests.rs` change in
-  lines that `rune-web-animated-images.patch` also touches or sits next to, so the patch goes on
-  after it.
+- `pixel_transform_tests.rs` is the patch's own test file (upstream has a `transform_tests.rs` of its
+  own). `decode.rs`, `from_url.rs` and `image.rs` change in lines that `rune-web-animated-images.patch`
+  sat next to, so the patch goes on after it.
 
 ## rune-sequence-first-draw.patch
 
 A one-shot `El::sequence` starts its clock in the commit that adds the element: `sync_loops` in
-`runtime/motion/tracks.rs` starts a new track at the commit's node time (`loop_start` in
+`rune-runtime/src/runtime/motion/tracks/loops.rs` starts a new track at the commit's node time (`loop_start` in
 `runtime/motion/loop_clock.rs`), whether or not anything draws the element. Coil's
 `CrossfadePainter` starts its fade in its first `onDraw` instead, so an image that loads outside
 the window, or in a part of a scroll viewport that doesn't show, fades in when it comes into view.
 On Rune it would play out unseen and first draw at full opacity (#727, for the crossfade of #635).
 
-The patch adds `Sequence::from_first_draw()`. A one-shot sequence with it starts its track in a
-new phase, `Waiting`, in `rune-motion/src/looping.rs`: the track samples its first beat, is not
+The patch adds `Sequence::from_first_draw()` (`crates/rune-motion/src/sequence.rs`). A one-shot
+sequence with it starts its track in a new phase, `Waiting`, in `rune-motion/src/looping.rs`: the track samples its first beat, is not
 active, asks for no wake, and a catch-up or a shift leaves it where it is. `LoopTrack::drawn(now)`
-moves it to `Playing` from `now` plus the sequence's delay. `runtime/paint/build.rs` calls it,
-through `Motion::loop_drawn`, where it already marks a loop that shows active: the window shows,
+moves it to `Playing` from `now` plus the sequence's delay. `crates/rune-runtime-paint/src/runtime/paint/build.rs` calls it,
+through `Motion::loop_drawn` (`rune-runtime/src/runtime/motion/tracks/loops.rs`), where it already marks a loop that shows active: the window shows,
 the element's opacity without the loop is at least one 8-bit step, Reduce Motion is off, and the
 element's box meets the window and every clip above it. That frame has drawn the first beat, so
 the fade takes its whole duration from there. Reduce Motion and an explicit settle still land the
@@ -1331,16 +1435,17 @@ in an instant commit with the square at y 500, moved into the window 300 ms late
 | Without the opt-in | 1 | 1 | 1 | 1 |
 | With `from_first_draw` | 0 | 0.25 | 0.5 | 1 |
 
-Rune's tests are in `runtime/tests/first_draw_sequence.rs`: `a_sequence_starts_in_its_commit`
+Rune's tests are in `crates/rune/src/runtime/tests/first_draw_sequence.rs`: `a_sequence_starts_in_its_commit`
 measures the first row; `a_first_draw_sequence_starts_when_it_is_drawn` the second, and that the
 waiting square asks for no frames; a square partly in the window starts at once; one in a scroll
 viewport starts in the frame that scrolls it in; Reduce Motion lands it at 1. The request this
 patch prototypes is [rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md),
 a draft that is not filed.
 
-The patch changes `rune-motion/src/looping.rs` and `runtime/paint/build.rs`, which
-`rune-stepped-loops.patch` and `rune-popup-surface.patch` change too, in other lines, and adds
-`runtime/tests/first_draw_sequence.rs` to `runtime/tests/mod.rs`. It goes on after
+The patch changes `rune-motion/src/looping.rs` and `sequence.rs`, which `rune-stepped-loops.patch`
+changes too (`looping.rs`), in other lines, `rune-runtime-paint/src/runtime/paint/build.rs`, which
+`rune-popup-surface.patch` changes too, and `rune-runtime/src/runtime/motion/tracks/loops.rs`. It adds
+`runtime/tests/first_draw_sequence.rs` to `crates/rune/src/runtime/tests/mod.rs`. It goes on after
 `rune-image-loader.patch`.
 
 ## rune-sequence-end.patch
@@ -1356,11 +1461,12 @@ point window and a linear 200 ms `Sequence::from_first_draw` fade, frames every 
 | 0, all of it in the window | 0 to 1 by 200 ms | at 16.7 ms | at 233 ms |
 | 95, a quarter of it | 0 to 1 by 200 ms | never | at 233 ms |
 
-The patch adds `El::on_sequence_end` and `El::on_sequence_end_any`, with a handler field and an
-action, `Action::SequenceEnd`, as `on_visible` has. `LoopTrack::take_end(now)` in
+The patch adds `El::on_sequence_end` and `El::on_sequence_end_any` (`crates/rune-el/src/el/layout_watch.rs`),
+with a handler field (`el/handler_set.rs`) and an action, `Action::SequenceEnd`
+(`rune-runtime/src/runtime/input/action.rs`), as `on_visible` has. `LoopTrack::take_end(now)` in
 `rune-motion/src/looping.rs` is true once, when a one-shot sequence has reached the time of its
 last beat or was landed (`Done`); a track that waits for its first draw has no end yet, and a
-periodic loop or slide has none. `report_sequence_ends` in `runtime/sequence_end.rs` runs after
+periodic loop or slide has none. `report_sequence_ends` in `rune-runtime/src/runtime/sequence_end.rs` runs after
 paint, next to `report_visible`, and queues the action for each element with the handler whose
 track has ended. Like `on_visible`, a queued call asks for one more frame, which runs it. The
 square above reaches 1 in the frame at 200 ms; float sums put that frame's clock a hair under
@@ -1368,22 +1474,24 @@ square above reaches 1 in the frame at 200 ms; float sums put that frame's clock
 plays while nothing draws, off screen or in a hidden window, is reported in the next frame the
 window draws.
 
-Rune's tests are in `runtime/tests/sequence_end.rs`: the call runs once, within two frames of the
+Rune's tests are in `crates/rune/src/runtime/tests/sequence_end.rs`: the call runs once, within two frames of the
 end, in a window stepped as an idle one is; a square a quarter in the window is reported; one
 that waits off screen only after its first draw and its 200 ms; Reduce Motion reports the frame
 that lands it; a repeating sequence never. The request is the second part of
 [rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md).
 
-The patch changes `rune-motion/src/looping.rs` and `runtime/motion/tracks.rs`, which
-`rune-sequence-first-draw.patch` changes too, and the handler and action files that every
-handler touches (`el/handler_set.rs`, `el/layout_watch.rs`, `runtime/input/action.rs`,
-`runtime/commit/memo_reuse.rs`, `runtime/frame/motion.rs`). It goes on after
+The patch changes `rune-motion/src/looping.rs` and `rune-runtime/src/runtime/motion/tracks/loops.rs`,
+which `rune-sequence-first-draw.patch` changes too, and the handler and action files that every
+handler touches (`rune-el/src/el/handler_set.rs`, `layout_watch.rs`, `rune-runtime/src/runtime/input/action.rs`,
+`input/action/{dispatch,queue}.rs`, `frame/{drain,motion}.rs`, and the three handler comparisons:
+`rune-el/src/memo/verify/diff/handlers.rs`, `commit/apply/keep_epoch/handler_eq.rs` and
+`commit/memo_reuse/same/handlers.rs`). It goes on after
 `rune-sequence-first-draw.patch`.
 
 ## rune-menu-foreign-tail.patch
 
 AppKit adds items to an app's menus by itself: a menu titled View gets **Enter Full Screen**
-(`toggleFullScreen:`) after the app's items. `Native::clear` in `native_menu/macos.rs` takes out only
+(`toggleFullScreen:`) after the app's items. `Native::clear` in `crates/rune-shell/src/native_menu/macos.rs` takes out only
 Rune's items, and `Native::set` appends the next ones with `addItem`, so the next `set_menu` puts
 AppKit's item first (#749). An app that sets its menus again to move a check mark, as the macOS menu
 bar of #540 does on every change, meets it at once.
@@ -1402,14 +1510,14 @@ at the end. `Native::clear` returns the tail of each menu before it takes the it
 `Native::set` appends the items of a named menu with `append`. Items placed with `after`, in the app
 menu or as About keep their own rules.
 
-Rune's test is `tests/menu_tail_macos.rs`, a main-thread test with real `NSMenu`s and no window, as
+Rune's test is `crates/rune/tests/macos_harness/menu_tail_macos.rs`, a main-thread test with real `NSMenu`s and no window, as
 `default_menu_macos.rs` is: a menu set with `[a, b]`, then given Enter Full Screen, keeps it last when
 it is set again with `[x, y, z]` and with `[w]`. With `tail` returning nothing, as `addItem` does, it
 fails with Enter Full Screen first. The request is
 [rune-requests/MENU_FOREIGN_TAIL.md](rune-requests/MENU_FOREIGN_TAIL.md), a draft that is not filed.
 
-The patch changes `native_menu/macos.rs` and `native_menu/mod.rs`, which no other patch changes, and
-adds a test to `crates/rune/Cargo.toml`. It goes on after `rune-sequence-end.patch`.
+The patch changes `native_menu/macos.rs` and `native_menu/mod.rs` in `rune-shell`, which no other
+patch changes, and adds its test to `crates/rune/tests/macos_harness/main.rs`. It goes on after `rune-sequence-end.patch`.
 
 ## rune-skip-dropped-decodes.patch
 
@@ -1422,23 +1530,18 @@ even one dropped at once, as when a list scrolls past its rows. A request made a
 for all of them. And `Image::wait` blocks until the decode ends, so a thread that waits for an image
 cannot let it go when the request it waits for is cancelled.
 
-The patch changes `crates/rune-image/src/lib.rs`:
+The patch keeps `Image::wait_unless(stop)` (`crates/rune-image/src/image.rs`). It waits as `wait`
+does, unless `stop` turns true first: `None` then. The thread parks; the end of the decode unparks it
+(`WAITING`, a static list of waiting threads by image id, which the code that finishes a decode in
+`lib.rs` walks), and whoever sets `stop` unparks it too. The weak job and the skip of a dropped image
+were in this patch before Rune 3c430c61 and are Rune's now.
 
-- `JobTarget::Image` keeps a weak `State`. A decoder that takes a job whose image nobody holds
-  skips it. A decode that has started still finishes.
-- `Image::wait_unless(stop)` waits as `wait` does, unless `stop` turns true first: `None` then. The
-  thread parks; the end of the decode unparks it (a static list of waiting threads, by image id),
-  and whoever sets `stop` unparks it too.
-
-Its tests are in a new file, `crates/rune-image/src/skip_tests.rs` (native only):
-`queued_jobs_whose_image_is_dropped_are_skipped` keeps the decoders busy with large images, queues
-64 small ones and drops them, and checks that all 64 are skipped while a kept one decodes. It
-failed before the patch. `wait_unless_ends_on_the_decode_or_on_stop` checks both ends of the wait,
+Its tests are in a new file, `crates/rune-image/src/skip_tests.rs` (native only). The patch's test of skipped queued jobs went with the skip.
+`wait_unless_ends_on_the_decode_or_on_stop` checks both ends of the wait,
 `wait_unless_wakes_when_the_decode_ends` that the decode's end wakes a parked thread, and
 `a_panic_in_stop_leaves_no_waiter` that a drop guard takes the thread off the list.
-The patch changes `lib.rs`, so it applies after the other patches that change that file.
-
-Measured on macOS, release, 20 runs (`skip_tests::measure`): the time from a request for a
+Measured on macOS, release, 20 runs, before Rune had the skip itself (the test, `skip_tests::measure`, is not in
+the patch any more): the time from a request for a
 2048 × 2048 PNG file (`ImageCache::file`) to its image.
 
 | | Before | After |
@@ -1474,7 +1577,8 @@ the first frame drew them as `Fit`. This patch is the prototype of
 - `crates/rune-image/src/place.rs`: `SurfaceFit` gains `FillWidth`, `FillHeight` and `Inside`, and
   `SurfaceFit::scale` gives the scale of each from the node's size and the image's.
   `image_rect` (native surfaces) uses it.
-- `crates/rune-image/src/pixels.rs`: `fit_in` takes the scale from `SurfaceFit::scale`, then places
+- `crates/rune-image/src/place.rs`: `fit_in` (also in `place.rs`, with `mips.rs`, `scaled.rs` and
+  `cache/load.rs` carrying the placed size) takes the scale from `SurfaceFit::scale`, then places
   each axis on its own. An image shorter than the node draws smaller, placed by the anchor; a
   longer one covers the node and shows the window the anchor picks. An unscaled place is the same
   at a scale of 1, as Compose's `ContentScale.None`. At unscaled rest, the size and offset are
@@ -1483,11 +1587,11 @@ the first frame drew them as `Fit`. This patch is the prototype of
   pixel, as Rune's own sub-pixel test asks, where Compose draws nothing below half a pixel. `Fit`
   draws as before: the old and the new code give the same rect and crop for 5,940 boxes, image
   sizes, anchors and snap weights.
-- `crates/rune/src/runtime/web/export.rs`: the DOM export writes `object-fit: scale-down` for
+- `crates/rune-runtime-a11y/src/runtime/web/export.rs`: the DOM export writes `object-fit: scale-down` for
   `Inside`. CSS has no fit to one axis, so for `FillWidth` and `FillHeight` it writes `contain`
   when the image shows whole at the element's size and `cover` when it is cropped.
-- `fit_in_places_compose_content_scales_on_whole_pixels` in `pixels_tests.rs` fails without the
-  patch.
+- `fit_in_places_compose_content_scales_on_whole_pixels` in `place_tests.rs` fails without the
+  patch. Its DOM export test is in `crates/rune/src/runtime/web/export/tests.rs`.
 
 A crop that starts between two texels needs `rune-crop-origin.patch` as well.
 
@@ -1505,18 +1609,19 @@ renderer draws them from the window's own textures. The draft of the request is
   and `rune-popup-api.patch` closes every popup before the window drops a lost device. So the
   popup binds the window's textures, and an image is neither copied nor uploaded twice. On the web
   Rune has no popup host, so the window draws the popups itself.
-- `Renderer::popup_images` uploads what changed in the image atlas and returns the pages'
-  textures. A host calls it after `Runtime::paint_popups_at`, since a popup painted at another
+- `Renderer::popup_images` (`crates/rune-render-core/src/upload/images.rs`) uploads what changed in
+  the image atlas and returns the pages' textures. A host calls it after `Runtime::paint_popups_at`, since a popup painted at another
   display's scale can place images the window's draw didn't upload. `Renderer::share_images` binds
   them, and makes bind groups again only when a texture changed.
 - A closed popup's renderer, kept for the next popup, lets go of the textures.
-- `popup_surface::shifted` also moves the rect of a placed or tiled image (`El::pixels_wrap`),
+- `shifted` (`rune-runtime/src/runtime/popup_surface.rs`) also moves the rect of a placed or tiled image (`El::pixels_wrap`),
   which is in window pixels.
 
 It changes lines of `rune-popup-surface.patch`, `rune-popup-api.patch`, the four hosts' patches and
 `rune-popup-headless.patch`, so it goes on after all of them.
 
-`cargo test -p rune --lib popup_surface` in `vendor/rune` runs its three tests:
+`cargo test -p rune --lib popup_surface` in `vendor/rune` runs its three tests
+(`crates/rune/src/popup_surface/tests.rs`):
 `a_popup_draws_its_images_as_the_window_would` (pixel for pixel),
 `a_popup_on_another_display_draws_its_images_at_that_scale` and
 `a_popup_shows_an_image_that_changes_and_lets_go_of_it_when_it_closes`. Each fails without the
@@ -1532,7 +1637,10 @@ read 148 and not 255 (#550). With this patch they are divided as they are. It ch
 frames of snaps, not what a window shows. The draft of the request is
 [rune-requests/POPUP_CORNERS.md](rune-requests/POPUP_CORNERS.md), not filed.
 
-It changes a line next to one of `rune-popup-images.patch`, so it goes on after it.
+It changes `crates/rune-host/src/render/surface_alpha.rs`, `crates/rune-render-core/src/surface_alpha.rs`,
+`rune-paint/src/subtree_capture.rs` and `rune-devtools/src/tooling/headless.rs`, with a test in
+`crates/rune/src/tooling/tests.rs`. It changes a line next to one of `rune-popup-images.patch`, so it
+goes on after it.
 
 `cargo test -p rune --lib a_popup_frames_corners_keep_the_popups_colour` in `vendor/rune` checks
 it, and fails without it.
@@ -1543,29 +1651,29 @@ Coil loads an image at the size Compose's constraints give it: an axis with no b
 width of an image straight inside a `horizontalScroll` row, at the source's own size, and a fixed
 size of 0 not at all until it changes. Rune 3c430c61 gives an `El::on_layout` handler the laid-out
 rect only, and the rect can't tell those cases apart: an image straight inside a 200 pt `scroll_x`
-row and an image with `w_full` in a 200 pt row are both laid out 200 wide. Taffy's available space
+row and an image with `w_full` in a 200 pt row are both laid out 200 wide. The layout's available space
 doesn't either: it gives a scroll container's children the container's own size, as a definite
 space. Ruwel can't see an element's ancestors or its scroll viewport from a view or a handler
 (#743). The draft of the request is [rune-requests/LAYOUT_BOUNDS.md](rune-requests/LAYOUT_BOUNDS.md),
 not filed.
 
-- `crates/rune/src/el/layout_watch.rs`: `LayoutBound`, `Fixed`, `Bounded` or `Unbounded`, exported
+- `crates/rune-el/src/el/layout_watch.rs`: `LayoutBound`, `Fixed`, `Bounded` or `Unbounded`, exported
   as `rune::LayoutBound`.
-- `crates/rune/src/el/tx.rs`: `Tx::layout_bounds`, the width's and the height's bound, set while an
+- `crates/rune-el/src/el/tx.rs`: `Tx::layout_bounds`, the width's and the height's bound, set while an
   `on_layout` handler runs and `Bounded` elsewhere.
-- `crates/rune/src/runtime/layout_read/reports.rs`: `layout_bounds` gives an axis `Fixed` when the
+- `crates/rune-runtime/src/runtime/layout_read/reports.rs`: `layout_bounds` gives an axis `Fixed` when the
   element's own size on it is a length, `Unbounded` when, walking up, a scroll viewport on the axis
   comes before any length size or maximum (`El::max_w`, `El::max_h`) on the element or an
   ancestor, and `Bounded` otherwise, as Compose's `widthIn(max)` gives a finite maximum. `on_layout` runs
   again when the bounds change and the rect doesn't. The walk runs only for elements with an
   `on_layout` handler, once per layout report.
-- `crates/rune/src/runtime/commit.rs` and `crates/rune/src/runtime/input/action.rs`: the bounds last
+- `crates/rune-runtime/src/runtime/commit.rs`, `commit/fired.rs` and `input/action/dispatch.rs`: the bounds last
   sent are kept next to the rect, and the `on_layout` dispatch sets them on the `Tx`.
 - `crates/rune/tests/integration/layout_bounds.rs`: `layout_bounds_follow_the_element_and_its_ancestors`
   and `on_layout_runs_again_when_the_bounds_change` fail without the patch.
 
 An element with no width of its own in a bounded row gets `Bounded` and a laid-out width of 0, as
-taffy has no width left in a row to give it. Compose gives it the width left, so Coil loads it
+the layout has no width left in a row to give it. Compose gives it the width left, so Coil loads it
 there; Ruwel loads it at the source's width (docs/image-loading.md, differences from Coil).
 
 It changes files that `rune-ruwel-input.patch`, `rune-popup-probe.patch`, `rune-popup-api.patch`
@@ -1573,14 +1681,14 @@ and `rune-sequence-end.patch` change too, in lines of its own, and goes on after
 
 ## rune-crop-origin.patch
 
-Rune's image shader samples a cropped image from a whole texel (`runtime/paint/content/shape.rs`),
+Rune's image shader samples a cropped image from a whole texel (`rune-runtime-paint`, `paint/content/shape.rs`),
 so a crop that starts between two texels moved the image by up to half a texel from where Compose
 draws it. Since Rune #4971 the shader also mixes texels in linear light, where Compose mixes them in
 sRGB. The two differences together took the cropped cells of the `async_image_scale` fixture over
 the image budget (`IMAGE_MEAN_BUDGET`, 1.0). The draft of the request is
 [rune-requests/CROP_ORIGIN.md](rune-requests/CROP_ORIGIN.md), not filed.
 
-- `crates/rune/src/runtime/paint/content/shape.rs`: a crop that starts more than 1/512 of a texel
+- `crates/rune-runtime-paint/src/runtime/paint/content/shape.rs`: a crop that starts more than 1/512 of a texel
   from a whole one draws as `El::pixels_wrap` draws an image with `PixelsWrap::Extend`: the whole
   image placed around the node, which samples at any offset. Other crops draw as before. The shaders
   don't change.
@@ -1602,7 +1710,7 @@ unwraps the error, and the app stops. The showcase's Media page did that when it
 
 Chromium makes that first frame when a `requestVideoFrameCallback` waits while the clip loads. Rune
 has the callback, but asked for it only while a clip plays. In
-`crates/rune-media/src/video/web.rs` the patch asks for it before it sets the element's `src`.
+`crates/rune-media-av/src/video/web.rs` the patch asks for it before it sets the element's `src`.
 `preload` stays `metadata`: `auto` works too, but downloaded about twice as much of a 68 MB clip. The
 measurements and the draft of the request are in
 [rune-requests/WEB_VIDEO_FIRST_FRAME.md](rune-requests/WEB_VIDEO_FIRST_FRAME.md), not filed.

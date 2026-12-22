@@ -116,6 +116,7 @@ impl Spec for State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ruwel::AccessibilityValue;
     use crate::tests::{runtime, settle};
     use rune::{Key, KeyEvent, Mods};
 
@@ -213,7 +214,7 @@ mod tests {
             if n["key"] == key { return n["role"].as_str().map(str::to_string) }
             n["children"].as_array()?.iter().find_map(|c| role_of(c, key))
         }
-        assert_eq!(role_of(&rt.accessibility_json(), "cut").as_deref(), Some("group"));
+        assert_eq!(role_of(&rt.accessibility_value(), "cut").as_deref(), Some("group"));
         let (x, y) = rt.find("cut").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); settle(&mut rt);
         assert_eq!((rt.state.ix.pressed.as_deref(), rt.state.ix.focused.as_deref()), (Some("cut"), Some("cut")));

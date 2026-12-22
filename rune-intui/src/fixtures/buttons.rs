@@ -61,6 +61,7 @@ impl Spec for State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ruwel::AccessibilityValue;
     use crate::tests::{runtime, settle};
 
     /// The OK label laid out by Rune, in device pixels, against Jewel's. At 2x, the oracle's probe of
@@ -177,10 +178,10 @@ mod tests {
             }
         }
         let mut bad = Vec::new();
-        check("buttons", &runtime::<State>().accessibility_json(), &mut bad);
-        check("segmented_controls", &runtime::<crate::fixtures::segmented_controls::State>().accessibility_json(), &mut bad);
-        check("sliders", &runtime::<crate::fixtures::sliders::State>().accessibility_json(), &mut bad);
-        check("tooltip_text_field", &runtime::<crate::fixtures::tooltip_text_field::State>().accessibility_json(), &mut bad);
+        check("buttons", &runtime::<State>().accessibility_value(), &mut bad);
+        check("segmented_controls", &runtime::<crate::fixtures::segmented_controls::State>().accessibility_value(), &mut bad);
+        check("sliders", &runtime::<crate::fixtures::sliders::State>().accessibility_value(), &mut bad);
+        check("tooltip_text_field", &runtime::<crate::fixtures::tooltip_text_field::State>().accessibility_value(), &mut bad);
         assert!(bad.is_empty(), "{bad:?}");
     }
 }

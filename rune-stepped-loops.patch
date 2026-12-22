@@ -1,8 +1,8 @@
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index fda7a1e1d8d3f69605a52f26bf96df6470eaca25..90c0ae6aecd91a449a3092988a5ae1d9a9e8df7d 100644
+index 297be5c04388b1df099b9f4a9ba5b3095d3fb66d..def255a83ce813274d5602bd4fcafd2ab73b3f06 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
-@@ -398,6 +398,19 @@ impl LoopTrack {
+@@ -601,6 +601,19 @@ impl LoopTrack {
          let eps = (self.spec.period * 1e-12).max(1e-9);
          (rem.is_finite() && rem > eps).then_some(rem)
      }
@@ -22,11 +22,11 @@ index fda7a1e1d8d3f69605a52f26bf96df6470eaca25..90c0ae6aecd91a449a3092988a5ae1d9
      /// A paced loop's timer interval. Continuous tracks use the host's frame request.
      pub fn frame_interval(&self) -> Option<f64> {
          match self.spec.kind {
-diff --git a/crates/rune/src/runtime/paint/build/pose.rs b/crates/rune/src/runtime/paint/build/pose.rs
-index c90899cc71ec5ab04feca1b7a048d48776cf86cd..7797aafa8384e5b1f81464759adfcfa23bdc6af2 100644
---- a/crates/rune/src/runtime/paint/build/pose.rs
-+++ b/crates/rune/src/runtime/paint/build/pose.rs
-@@ -610,6 +610,13 @@ impl crate::runtime::tracks::MotionState {
+diff --git a/crates/rune-runtime/src/runtime/motion/tracks.rs b/crates/rune-runtime/src/runtime/motion/tracks.rs
+index 256051d505e1f14461b06c612cb5fdadf18486f4..918fc8b3b73f4c4eac075c24741d169a988cfd68 100644
+--- a/crates/rune-runtime/src/runtime/motion/tracks.rs
++++ b/crates/rune-runtime/src/runtime/motion/tracks.rs
+@@ -1072,6 +1072,13 @@ impl MotionState {
                      let wake = clock + dt;
                      self.arm_loop_wake(wake, now + dt * time_scale as f64);
                  }
@@ -41,10 +41,10 @@ index c90899cc71ec5ab04feca1b7a048d48776cf86cd..7797aafa8384e5b1f81464759adfcfa2
                  self.mark_loops_active(active);
              }
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index c8d0e26e6c3e7665fbb83b2c91afdb2b7b711e85..d62f32231cdd6723ed08da43bf4de371bc333fcd 100644
+index b2bdf96ba38ad7e4d9157ed3250e7b949ab9125e..21bfa5cae72a05da766e9b1ad21a980d02ddf952 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -83,6 +83,7 @@ mod shimmer;
+@@ -108,6 +108,7 @@ mod shimmer;
  mod span_box_overline;
  mod span_styles;
  mod springs;

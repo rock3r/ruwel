@@ -1,11 +1,619 @@
-diff --git a/crates/rune/src/native_popup/x11.rs b/crates/rune/src/native_popup/x11.rs
+diff --git a/crates/rune-host/src/window/native_popup.rs b/crates/rune-host/src/window/native_popup.rs
+index 162210a467a3476f99cdf11d6893d0fbb20880c3..0743f38d794ddb92e57e8bd752e5454e400b2f39 100644
+--- a/crates/rune-host/src/window/native_popup.rs
++++ b/crates/rune-host/src/window/native_popup.rs
+@@ -87,6 +87,9 @@ pub fn apply<S: 'static>(events: Vec<HostEvent>, rt: &mut Runtime<S>) -> bool {
+ /// event's server time or serial in the token its handlers get (`popup_api::note_native_input`).
+ #[allow(unused_variables)]
+ pub fn note_input(host: &mut PopupHost, owner: &winit::window::Window) {
++    #[cfg(all(target_os = "linux", feature = "x11"))]
++    if let Some(native) = host.native_stamp(owner) { crate::runtime::popup_api::note_native_input(native); }
++    #[cfg(not(all(target_os = "linux", feature = "x11")))]
+     let _ = (host, owner);
+ }
+ 
+@@ -94,8 +97,10 @@ pub fn note_input(host: &mut PopupHost, owner: &winit::window::Window) {
+ /// wlroots takes it). False on every other platform.
+ #[allow(unused_variables)]
+ pub fn holds_keyboard(host: &mut PopupHost) -> bool {
+-    let _ = host;
+-    false
++    #[cfg(all(target_os = "linux", feature = "x11"))]
++    { host.holds_keyboard() }
++    #[cfg(not(all(target_os = "linux", feature = "x11")))]
++    { let _ = host; false }
+ }
+ 
+ // The platform hosts are added by the patches that own them (`rune-popup-macos.patch` and the
+@@ -110,11 +115,16 @@ pub mod windows;
+ #[cfg(target_os = "windows")]
+ pub use windows::PopupHost;
+ 
+-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
++#[cfg(all(target_os = "linux", feature = "x11"))]
++pub mod x11;
++#[cfg(all(target_os = "linux", feature = "x11"))]
++pub use linux::PopupHost;
++
++#[cfg(not(any(target_os = "macos", target_os = "windows", all(target_os = "linux", feature = "x11"))))]
+ pub use fallback::PopupHost;
+ 
+ /// The calls a host that shows no popup answers.
+-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
++#[cfg(not(any(target_os = "macos", target_os = "windows", all(target_os = "linux", feature = "x11"))))]
+ mod fallback {
+     use super::HostEvent;
+     use crate::render::{Gpu, Instance};
+@@ -139,3 +149,280 @@ mod fallback {
+         pub fn close_all(&mut self) {}
+     }
+ }
++
++/// On Linux a window is an X11 window (or, once the Wayland host is there, a Wayland one): the
++/// host picks at its first call.
++#[cfg(all(target_os = "linux", feature = "x11"))]
++mod linux {
++    use super::{HostEvent, x11};
++    use crate::render::{Gpu, Instance};
++    use crate::runtime::popup_api::ScreenGeometry;
++    use crate::runtime::popup_surface::Split;
++    use std::sync::Arc;
++    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
++    use winit::window::Window;
++
++    #[derive(Default)]
++    pub enum PopupHost {
++        #[default]
++        Unknown,
++        X11(x11::PopupHost),
++    }
++
++    macro_rules! each {
++        ($self:expr, $h:ident => $e:expr, $none:expr) => {
++            match $self {
++                PopupHost::X11($h) => $e,
++                PopupHost::Unknown => $none,
++            }
++        };
++    }
++
++    impl PopupHost {
++        fn pick(&mut self, owner: &Window) {
++            if !matches!(self, PopupHost::Unknown) { return; }
++            *self = match owner.window_handle().map(|h| h.as_raw()) {
++                Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)) => PopupHost::X11(Default::default()),
++                _ => return,
++            };
++        }
++
++        pub fn hosts(&mut self, owner: &Window) -> bool {
++            self.pick(owner);
++            each!(self, h => h.hosts(owner), false)
++        }
++        pub fn follows_parent(&self) -> bool { each!(self, h => h.follows_parent(), false) }
++        pub fn places(&self) -> bool { each!(self, h => h.places(), false) }
++        pub fn screen(&self, owner: &Window) -> Option<ScreenGeometry> { each!(self, h => h.screen(owner), None) }
++        pub fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
++            match self {
++                PopupHost::X11(h) => h.window_instances(split, all),
++                PopupHost::Unknown => all,
++            }
++        }
++        pub fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
++            each!(self, h => h.frame(owner, gpu, rt), ())
++        }
++        pub fn owner_moved(&self, owner: &Arc<Window>) { each!(self, h => h.owner_moved(owner), ()) }
++        pub fn take_input(&mut self) -> Vec<HostEvent> { each!(self, h => h.take_input(), Vec::new()) }
++        pub fn close_all(&mut self) { each!(self, h => h.close_all(), ()) }
++        /// The server time (X11) or serial (Wayland) of the input event the window reads now.
++        pub fn native_stamp(&mut self, owner: &Window) -> Option<u64> {
++            self.pick(owner);
++            each!(self, h => h.native_stamp(owner), None)
++        }
++        pub fn holds_keyboard(&mut self) -> bool { each!(self, h => h.holds_keyboard(), false) }
++    }
++}
++
++/// A pointer event that a host reads in batches (Wayland: every event since the last frame).
++/// An enter or a leave names the popup its surface shows, or `None` for a surface that shows no
++/// popup (the parent window).
++#[derive(Clone, Debug, PartialEq)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub enum Batched {
++    Enter(Option<String>, [f32; 2]),
++    Leave(Option<String>),
++    Motion([f32; 2]),
++    /// A button down (true) or up, with the press's native serial (0 for none).
++    Button(crate::input::canvas_input::PointerButton, bool, u64),
++    Wheel(f32, f32),
++}
++
++/// Where the pointer is, for a host that reads its pointer events in batches.
++#[derive(Default)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub struct BatchPointer {
++    /// The popup the pointer is over (the surface of the latest enter), and the popup a button
++    /// is held on.
++    pub over: Option<String>,
++    pub pressed: Option<String>,
++    /// The pointer's latest position on the popup it is over, in that popup's points.
++    pub at: [f32; 2],
++}
++
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++impl BatchPointer {
++    /// Turns one batch of pointer events into the events Rune gets, in `queue`.
++    ///
++    /// A leave becomes one `Leave` at the end of the batch, and only when no enter came after
++    /// it. An enter into another popup or into the parent window drops the pending leave:
++    /// `Runtime::popup_input` handles every `Leave` by clearing the hover, so a `Leave` for the
++    /// old popup after the `Move` on the new one would clear the new popup's hover. While a
++    /// button is held, the pointer stays with the popup the button went down on.
++    pub fn take(&mut self, batch: impl IntoIterator<Item = Batched>, queue: &mut Vec<HostEvent>) {
++        let mut left: Option<String> = None;
++        for e in batch {
++            match e {
++                Batched::Enter(popup, at) => {
++                    self.at = at;
++                    left = None;
++                    match popup {
++                        Some(n) => {
++                            queue.push(HostEvent::Pointer { popup: n.clone(), at, event: HostPointer::Move, native: 0 });
++                            self.over = Some(n);
++                        }
++                        // Into the parent window: its own pointer events take over, no Leave.
++                        None => self.over = None,
++                    }
++                }
++                Batched::Leave(Some(n)) => {
++                    if self.over.as_ref() == Some(&n) { self.over = None; }
++                    if self.pressed.is_none() { left = Some(n); }
++                }
++                Batched::Leave(None) => {}
++                Batched::Motion(at) => {
++                    self.at = at;
++                    if let Some(n) = self.pressed.clone().or_else(|| self.over.clone()) {
++                        queue.push(HostEvent::Pointer { popup: n, at, event: HostPointer::Move, native: 0 });
++                    }
++                }
++                Batched::Button(button, true, native) => if let Some(n) = self.over.clone() {
++                    queue.push(HostEvent::Pointer { popup: n.clone(), at: self.at, event: HostPointer::Press(button), native });
++                    self.pressed = Some(n);
++                },
++                Batched::Button(button, false, _) => if let Some(n) = self.pressed.take() {
++                    queue.push(HostEvent::Pointer { popup: n, at: self.at, event: HostPointer::Release(button), native: 0 });
++                },
++                Batched::Wheel(dx, dy) => if let Some(n) = self.over.clone() {
++                    queue.push(HostEvent::Pointer { popup: n, at: self.at, event: HostPointer::Wheel { dx, dy }, native: 0 });
++                },
++            }
++        }
++        if let Some(n) = left { queue.push(HostEvent::Pointer { popup: n, at: self.at, event: HostPointer::Leave, native: 0 }); }
++    }
++
++    /// Forgets the popups that are no longer open.
++    pub fn retain(&mut self, open: impl Fn(&str) -> bool) {
++        if self.over.as_deref().is_some_and(|n| !open(n)) { self.over = None; }
++        if self.pressed.as_deref().is_some_and(|n| !open(n)) { self.pressed = None; }
++    }
++}
++
++/// A touch event that a host reads in batches (Wayland's `wl_touch`: every event since the last
++/// frame). Only a finger's down names a surface; its motion and lift belong to the surface it went
++/// down on. `time` is in seconds on the host's clock.
++#[derive(Clone, Debug, PartialEq)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub enum BatchedTouch {
++    /// Finger `id` went down on the popup a surface shows, or on a surface that shows no popup
++    /// (`None`: the parent window, whose own touch events handle it), with the down's native
++    /// serial.
++    Down { id: u64, popup: Option<String>, at: [f32; 2], time: f64, native: u64 },
++    Motion { id: u64, at: [f32; 2], time: f64 },
++    Up { id: u64, time: f64 },
++    /// The system took every finger (a gesture of its own): nothing they pressed is clicked.
++    Cancel,
++}
++
++/// The fingers that went down on a popup, for a host that reads its touch events in batches.
++#[derive(Default)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub struct BatchTouch {
++    /// Each finger down on a popup: its id, the popup, its latest position there (in that popup's
++    /// points) and the time of its latest event.
++    fingers: Vec<(u64, String, [f32; 2], f64)>,
++}
++
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++impl BatchTouch {
++    /// Turns one batch of touch events into the events Rune gets, in `queue`: each finger down
++    /// on a popup becomes a `HostPointer::Touch` sequence on that popup, which ends at its lift
++    /// (where it last moved: a lift has no position) or at a cancel.
++    pub fn take(&mut self, batch: impl IntoIterator<Item = BatchedTouch>, queue: &mut Vec<HostEvent>) {
++        for e in batch {
++            match e {
++                BatchedTouch::Down { id, popup, at, time, native } => {
++                    // A down with an id still held: the lift was lost. The old touch ends first.
++                    if let Some(i) = self.fingers.iter().position(|f| f.0 == id) {
++                        let (_, popup, at, time) = self.fingers.remove(i);
++                        queue.push(touch(popup, at, id, TouchPhase::Cancelled, time, 0));
++                    }
++                    if let Some(popup) = popup {
++                        queue.push(touch(popup.clone(), at, id, TouchPhase::Started, time, native));
++                        self.fingers.push((id, popup, at, time));
++                    }
++                }
++                BatchedTouch::Motion { id, at, time } => if let Some(f) = self.fingers.iter_mut().find(|f| f.0 == id) {
++                    (f.2, f.3) = (at, time);
++                    queue.push(touch(f.1.clone(), at, id, TouchPhase::Moved, time, 0));
++                },
++                BatchedTouch::Up { id, time } => if let Some(i) = self.fingers.iter().position(|f| f.0 == id) {
++                    let (_, popup, at, _) = self.fingers.remove(i);
++                    queue.push(touch(popup, at, id, TouchPhase::Ended, time, 0));
++                },
++                BatchedTouch::Cancel => for (id, popup, at, time) in self.fingers.drain(..) {
++                    queue.push(touch(popup, at, id, TouchPhase::Cancelled, time, 0));
++                },
++            }
++        }
++    }
++
++    /// Ends the touches of the popups that are no longer open: each becomes a cancel, which
++    /// `Runtime::popup_input` turns into a touch that clicks nothing.
++    pub fn retain(&mut self, open: impl Fn(&str) -> bool, queue: &mut Vec<HostEvent>) {
++        let mut i = 0;
++        while i < self.fingers.len() {
++            if open(&self.fingers[i].1) { i += 1; continue; }
++            let (id, popup, at, time) = self.fingers.remove(i);
++            queue.push(touch(popup, at, id, TouchPhase::Cancelled, time, 0));
++        }
++    }
++}
++
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++fn touch(popup: String, at: [f32; 2], id: u64, phase: TouchPhase, time: f64, native: u64) -> HostEvent {
++    HostEvent::Pointer { popup, at, event: HostPointer::Touch { id, phase, time }, native }
++}
++
++
++/// What a host whose system closes popups only from the top (Wayland: `xdg_popup.destroy` on a
++/// popup that is not the topmost is the `not_the_topmost_popup` protocol error) does when the
++/// view stops painting some of its popups.
++#[derive(Debug, PartialEq, Eq)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub struct Restack {
++    /// The open popups to close, topmost first: each one that left, and every popup above the
++    /// lowest one that left.
++    pub close: Vec<String>,
++    /// The popups to make, bottom first: the closed ones the view still paints, in the order
++    /// they were open, then the new ones, in the view's order.
++    pub make: Vec<String>,
++}
++
++/// The order of closes and makes that keeps every close on the topmost popup. `open` is the
++/// host's open popups, bottom first (the order it made them); `wanted` is what the view paints.
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub fn restack(open: &[&str], wanted: &[&str]) -> Restack {
++    let lowest = open.iter().position(|n| !wanted.contains(n)).unwrap_or(open.len());
++    let close = open[lowest..].iter().rev().map(|n| (*n).to_owned()).collect();
++    let mut make: Vec<String> = open[lowest..].iter().filter(|n| wanted.contains(n)).map(|n| (*n).to_owned()).collect();
++    make.extend(wanted.iter().filter(|n| !open.contains(n)).map(|n| (*n).to_owned()));
++    Restack { close, make }
++}
++
++
++/// What a host that holds one pointer grab for all its grabbing popups (X11) does with the grab
++/// after some popups closed.
++#[derive(Debug, PartialEq, Eq)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub enum GrabAfterClose {
++    /// The popup that owns the grab is still open, or no popup owns one: nothing changes.
++    Keep,
++    /// The owner closed: this popup, the topmost open one that holds a grab, owns it now.
++    Move(String),
++    /// The owner closed and no open popup grabs: the host releases the grab.
++    Release,
++}
++
++/// Who owns the grab after a close. `open` is the popups still open, bottom first, each with
++/// whether it grabbed; `owner` is the popup that owned the grab before the close.
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub fn grab_after_close(open: &[(&str, bool)], owner: Option<&str>) -> GrabAfterClose {
++    let Some(owner) = owner else { return GrabAfterClose::Keep };
++    if open.iter().any(|(n, _)| *n == owner) { return GrabAfterClose::Keep; }
++    match open.iter().rev().find(|(_, grabs)| *grabs) {
++        Some((n, _)) => GrabAfterClose::Move((*n).to_owned()),
++        None => GrabAfterClose::Release,
++    }
++}
+diff --git a/crates/rune-host/src/window/native_popup/batch_tests.rs b/crates/rune-host/src/window/native_popup/batch_tests.rs
+deleted file mode 100644
+index 4704cfa254c5794baa161c9c88f2d6d069f80e8c..0000000000000000000000000000000000000000
+--- a/crates/rune-host/src/window/native_popup/batch_tests.rs
++++ /dev/null
+@@ -1,178 +0,0 @@
+-//! How a host that reads its pointer events in batches (Wayland) turns them into the events Rune
+-//! gets (`BatchPointer::take`), and its touch events (`BatchTouch::take`).
+-
+-use super::{BatchPointer, BatchTouch, Batched, BatchedTouch, HostEvent};
+-use crate::TouchPhase;
+-use crate::input::canvas_input::PointerButton;
+-use crate::runtime::popup_api::HostPointer;
+-
+-fn some(n: &str) -> Option<String> { Some(n.to_owned()) }
+-
+-fn take(p: &mut BatchPointer, batch: Vec<Batched>) -> Vec<(String, HostPointer)> {
+-    let mut queue = Vec::new();
+-    p.take(batch, &mut queue);
+-    queue.into_iter().map(|e| match e {
+-        HostEvent::Pointer { popup, event, .. } => (popup, event),
+-        _ => panic!("only pointer events"),
+-    }).collect()
+-}
+-
+-fn on(n: &str) -> BatchPointer {
+-    let mut p = BatchPointer::default();
+-    take(&mut p, vec![Batched::Enter(some(n), [1.0, 1.0])]);
+-    p
+-}
+-
+-#[test]
+-fn popup_a_move_from_one_popup_into_another_in_one_batch_reports_no_leave() {
+-    let mut p = on("menu");
+-    let got = take(&mut p, vec![Batched::Leave(some("menu")), Batched::Enter(some("submenu"), [2.0, 3.0])]);
+-    assert_eq!(got, vec![("submenu".to_owned(), HostPointer::Move)]);
+-    assert_eq!(p.over, some("submenu"));
+-    assert_eq!(p.at, [2.0, 3.0]);
+-}
+-
+-#[test]
+-fn popup_a_leave_with_no_enter_after_it_reports_one_leave_at_the_end() {
+-    let mut p = on("menu");
+-    let got = take(&mut p, vec![Batched::Leave(some("menu"))]);
+-    assert_eq!(got, vec![("menu".to_owned(), HostPointer::Leave)]);
+-    assert_eq!(p.over, None);
+-}
+-
+-#[test]
+-fn popup_a_leave_then_an_enter_in_the_next_batch_reports_the_leave_first() {
+-    let mut p = on("menu");
+-    assert_eq!(take(&mut p, vec![Batched::Leave(some("menu"))]), vec![("menu".to_owned(), HostPointer::Leave)]);
+-    let got = take(&mut p, vec![Batched::Enter(some("submenu"), [0.0, 0.0])]);
+-    assert_eq!(got, vec![("submenu".to_owned(), HostPointer::Move)]);
+-}
+-
+-#[test]
+-fn popup_a_move_into_the_parent_window_reports_no_leave() {
+-    let mut p = on("menu");
+-    let got = take(&mut p, vec![Batched::Leave(some("menu")), Batched::Enter(None, [5.0, 5.0])]);
+-    assert!(got.is_empty(), "the parent window's own events take over: {got:?}");
+-    assert_eq!(p.over, None);
+-}
+-
+-#[test]
+-fn popup_crossing_two_popups_and_leaving_the_second_reports_its_leave_only() {
+-    let mut p = on("menu");
+-    let got = take(&mut p, vec![
+-        Batched::Leave(some("menu")),
+-        Batched::Enter(some("submenu"), [0.0, 0.0]),
+-        Batched::Leave(some("submenu")),
+-    ]);
+-    assert_eq!(got, vec![("submenu".to_owned(), HostPointer::Move), ("submenu".to_owned(), HostPointer::Leave)]);
+-}
+-
+-#[test]
+-fn popup_a_held_button_keeps_the_pointer_on_its_popup_and_reports_no_leave() {
+-    let mut p = on("menu");
+-    let got = take(&mut p, vec![
+-        Batched::Button(PointerButton::Primary, true, 0),
+-        Batched::Leave(some("menu")),
+-        Batched::Motion([9.0, 9.0]),
+-        Batched::Button(PointerButton::Primary, false, 0),
+-    ]);
+-    assert_eq!(got, vec![
+-        ("menu".to_owned(), HostPointer::Press(PointerButton::Primary)),
+-        ("menu".to_owned(), HostPointer::Move),
+-        ("menu".to_owned(), HostPointer::Release(PointerButton::Primary)),
+-    ]);
+-}
+-
+-#[test]
+-fn popup_retain_forgets_closed_popups() {
+-    let mut p = on("menu");
+-    take(&mut p, vec![Batched::Button(PointerButton::Primary, true, 0)]);
+-    p.retain(|n| n != "menu");
+-    assert_eq!((p.over, p.pressed), (None, None));
+-}
+-
+-#[test]
+-fn popup_a_press_on_a_popup_carries_its_own_serial_and_its_release_none() {
+-    let mut p = on("menu");
+-    let mut queue = Vec::new();
+-    p.take(vec![Batched::Button(PointerButton::Primary, true, 0x1_0000_0042), Batched::Button(PointerButton::Primary, false, 0)], &mut queue);
+-    let natives: Vec<(HostPointer, u64)> = queue.into_iter().map(|e| match e {
+-        HostEvent::Pointer { event, native, .. } => (event, native),
+-        _ => panic!("only pointer events"),
+-    }).collect();
+-    assert_eq!(natives, vec![
+-        (HostPointer::Press(PointerButton::Primary), 0x1_0000_0042),
+-        (HostPointer::Release(PointerButton::Primary), 0),
+-    ], "the press's serial reaches the press, so a submenu it opens grabs with it");
+-}
+-
+-/// A batch of touch events as `(popup, phase, at, native)`.
+-fn touches(t: &mut BatchTouch, batch: Vec<BatchedTouch>) -> Vec<(String, TouchPhase, [f32; 2], u64)> {
+-    let mut queue = Vec::new();
+-    t.take(batch, &mut queue);
+-    queue.into_iter().map(|e| match e {
+-        HostEvent::Pointer { popup, at, event: HostPointer::Touch { phase, .. }, native } => (popup, phase, at, native),
+-        _ => panic!("only touch events"),
+-    }).collect()
+-}
+-
+-fn down(id: u64, popup: Option<&str>, at: [f32; 2]) -> BatchedTouch {
+-    BatchedTouch::Down { id, popup: popup.map(str::to_owned), at, time: 0.0, native: 0x1_0000_0007 }
+-}
+-
+-#[test]
+-fn popup_a_tap_on_a_popup_is_a_touch_that_starts_with_its_serial_and_ends_where_it_last_was() {
+-    let mut t = BatchTouch::default();
+-    let got = touches(&mut t, vec![
+-        down(3, Some("menu"), [30.0, 25.0]),
+-        BatchedTouch::Motion { id: 3, at: [31.0, 26.0], time: 0.01 },
+-        BatchedTouch::Up { id: 3, time: 0.02 },
+-    ]);
+-    let menu = || "menu".to_owned();
+-    assert_eq!(got, vec![
+-        (menu(), TouchPhase::Started, [30.0, 25.0], 0x1_0000_0007),
+-        (menu(), TouchPhase::Moved, [31.0, 26.0], 0),
+-        (menu(), TouchPhase::Ended, [31.0, 26.0], 0),
+-    ], "a lift has no position: it ends where the finger last moved; only the down carries the serial");
+-    assert!(touches(&mut t, vec![BatchedTouch::Up { id: 3, time: 0.03 }]).is_empty(), "the finger is gone");
+-}
+-
+-#[test]
+-fn popup_a_cancel_ends_every_finger_on_the_popups_without_a_lift() {
+-    let mut t = BatchTouch::default();
+-    let got = touches(&mut t, vec![down(1, Some("menu"), [5.0, 5.0]), BatchedTouch::Cancel, BatchedTouch::Up { id: 1, time: 0.1 }]);
+-    assert_eq!(got, vec![
+-        ("menu".to_owned(), TouchPhase::Started, [5.0, 5.0], 0x1_0000_0007),
+-        ("menu".to_owned(), TouchPhase::Cancelled, [5.0, 5.0], 0),
+-    ], "the cancel ends the touch, and no lift follows it");
+-}
+-
+-#[test]
+-fn popup_a_finger_on_the_parent_window_is_left_to_the_window() {
+-    let mut t = BatchTouch::default();
+-    let got = touches(&mut t, vec![
+-        down(2, None, [5.0, 5.0]),
+-        BatchedTouch::Motion { id: 2, at: [6.0, 6.0], time: 0.01 },
+-        BatchedTouch::Up { id: 2, time: 0.02 },
+-        BatchedTouch::Cancel,
+-    ]);
+-    assert!(got.is_empty(), "winit's own touch events handle it: {got:?}");
+-}
+-
+-#[test]
+-fn popup_a_down_with_a_held_id_ends_the_old_touch_first() {
+-    let mut t = BatchTouch::default();
+-    let got = touches(&mut t, vec![down(6, Some("menu"), [1.0, 1.0]), down(6, Some("menu"), [2.0, 2.0])]);
+-    let phases: Vec<TouchPhase> = got.iter().map(|g| g.1).collect();
+-    assert_eq!(phases, [TouchPhase::Started, TouchPhase::Cancelled, TouchPhase::Started]);
+-}
+-
+-#[test]
+-fn popup_a_finger_on_a_popup_that_closed_is_cancelled() {
+-    let mut t = BatchTouch::default();
+-    touches(&mut t, vec![down(4, Some("submenu"), [1.0, 2.0]), down(5, Some("menu"), [3.0, 4.0])]);
+-    let mut queue = Vec::new();
+-    t.retain(|n| n == "menu", &mut queue);
+-    assert!(matches!(&queue[..], [HostEvent::Pointer { popup, event: HostPointer::Touch { id: 4, phase: TouchPhase::Cancelled, .. }, .. }] if popup == "submenu"));
+-    assert_eq!(touches(&mut t, vec![BatchedTouch::Up { id: 5, time: 0.1 }]).len(), 1, "the finger on the open popup stays");
+-}
+diff --git a/crates/rune-host/src/window/native_popup/grab_tests.rs b/crates/rune-host/src/window/native_popup/grab_tests.rs
+deleted file mode 100644
+index e860271f04385666b0af25a6e94c853163cb4187..0000000000000000000000000000000000000000
+--- a/crates/rune-host/src/window/native_popup/grab_tests.rs
++++ /dev/null
+@@ -1,42 +0,0 @@
+-//! Who owns a host's one pointer grab after some of its popups closed (`grab_after_close`): the
+-//! grab moves to the topmost open popup that grabs, and goes only when none is left.
+-
+-use super::{GrabAfterClose, grab_after_close};
+-
+-#[test]
+-fn popup_grab_closing_the_top_of_two_grabbing_popups_moves_the_grab_to_the_lower() {
+-    // "menu" grabbed, then "sub" grabbed and owns the grab; "sub" closes.
+-    assert_eq!(grab_after_close(&[("menu", true)], Some("sub")), GrabAfterClose::Move("menu".into()));
+-}
+-
+-#[test]
+-fn popup_grab_closing_the_lower_of_two_grabbing_popups_keeps_the_grab_with_the_top() {
+-    assert_eq!(grab_after_close(&[("sub", true)], Some("sub")), GrabAfterClose::Keep);
+-}
+-
+-#[test]
+-fn popup_grab_closing_both_grabbing_popups_releases_the_grab() {
+-    assert_eq!(grab_after_close(&[], Some("sub")), GrabAfterClose::Release);
+-}
+-
+-#[test]
+-fn popup_grab_closing_a_popup_that_does_not_grab_on_top_keeps_the_grab() {
+-    // "menu" grabs; "tip" on top of it does not, and closes.
+-    assert_eq!(grab_after_close(&[("menu", true)], Some("menu")), GrabAfterClose::Keep);
+-}
+-
+-#[test]
+-fn popup_grab_moves_to_the_topmost_grabbing_popup_past_ones_that_do_not_grab() {
+-    let open = [("menu", true), ("sub", true), ("tip", false)];
+-    assert_eq!(grab_after_close(&open, Some("subsub")), GrabAfterClose::Move("sub".into()));
+-}
+-
+-#[test]
+-fn popup_grab_released_when_only_popups_that_do_not_grab_stay_open() {
+-    assert_eq!(grab_after_close(&[("tip", false)], Some("menu")), GrabAfterClose::Release);
+-}
+-
+-#[test]
+-fn popup_grab_with_no_owner_changes_nothing() {
+-    assert_eq!(grab_after_close(&[("menu", false)], None), GrabAfterClose::Keep);
+-}
+diff --git a/crates/rune-host/src/window/native_popup/restack_tests.rs b/crates/rune-host/src/window/native_popup/restack_tests.rs
+deleted file mode 100644
+index 2be965e63891ab2766a1d67b0c0fb160d5a581a2..0000000000000000000000000000000000000000
+--- a/crates/rune-host/src/window/native_popup/restack_tests.rs
++++ /dev/null
+@@ -1,43 +0,0 @@
+-//! The order in which a host closes and makes popups when the view stops painting some of them
+-//! (`restack`): every close is on the topmost open popup.
+-
+-use super::{Restack, restack};
+-
+-fn names(v: &[&str]) -> Vec<String> { v.iter().map(|n| (*n).to_owned()).collect() }
+-
+-#[test]
+-fn popup_removing_the_middle_of_three_closes_the_top_first_and_makes_it_again() {
+-    let r = restack(&["a", "b", "c"], &["a", "c"]);
+-    assert_eq!(r, Restack { close: names(&["c", "b"]), make: names(&["c"]) });
+-}
+-
+-#[test]
+-fn popup_removing_the_bottom_of_three_closes_all_top_down_and_makes_two_again_in_order() {
+-    let r = restack(&["a", "b", "c"], &["b", "c"]);
+-    assert_eq!(r, Restack { close: names(&["c", "b", "a"]), make: names(&["b", "c"]) });
+-}
+-
+-#[test]
+-fn popup_removing_the_top_closes_only_it() {
+-    let r = restack(&["a", "b", "c"], &["a", "b"]);
+-    assert_eq!(r, Restack { close: names(&["c"]), make: vec![] });
+-}
+-
+-#[test]
+-fn popup_made_again_keeps_its_open_order_whatever_the_view_order() {
+-    // The view paints c before b, but b was open below c.
+-    let r = restack(&["a", "b", "c"], &["c", "b"]);
+-    assert_eq!(r, Restack { close: names(&["c", "b", "a"]), make: names(&["b", "c"]) });
+-}
+-
+-#[test]
+-fn popup_new_ones_go_on_top_of_the_ones_made_again() {
+-    let r = restack(&["a", "b", "c"], &["a", "d", "c"]);
+-    assert_eq!(r, Restack { close: names(&["c", "b"]), make: names(&["c", "d"]) });
+-}
+-
+-#[test]
+-fn popup_none_left_closes_nothing() {
+-    let r = restack(&["a", "b"], &["a", "b", "c"]);
+-    assert_eq!(r, Restack { close: vec![], make: names(&["c"]) });
+-}
+diff --git a/crates/rune-host/src/window/native_popup/x11.rs b/crates/rune-host/src/window/native_popup/x11.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d8091defa96
+index 0000000000000000000000000000000000000000..71875c40d1b70a73f191605e24d8f02138941275
 --- /dev/null
-+++ b/crates/rune/src/native_popup/x11.rs
-@@ -0,0 +1,794 @@
++++ b/crates/rune-host/src/window/native_popup/x11.rs
+@@ -0,0 +1,778 @@
 +//! The X11 popup host: one override-redirect window per popup, on a libxcb connection of the
-+//! host's own, with its own wgpu surface and `PopupRenderer` on the owner's GPU device.
++//! host's own (`rune_x11::XcbConn`), with its own wgpu surface and `PopupRenderer` on the owner's GPU device.
 +//!
 +//! A window is made unmapped at the popup's place, of the `_NET_WM_WINDOW_TYPE_POPUP_MENU` type
 +//! (a popup that grabs) or `_DROPDOWN_MENU` (one that does not), with `WM_TRANSIENT_FOR` set to
@@ -26,7 +634,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +//! the server sends winit's window an enter at the release point; winit 0.30.13 reported it
 +//! without remembering it, so the next motion back to where the window last saw the pointer was
 +//! dropped and the next press hit-tested the drag's end. `winit-popup.patch` fixes that in winit
-+//! (measured on Xvfb). A `PopupInput::Grab`
++//! (measured on Xvfb; `rune-window` has the same gap: see `docs/RUNE_PATCHES.md`). A `PopupInput::Grab`
 +//! popup also grabs the pointer on the parent window (owner events on), at the server time of
 +//! the press or key that opened it (its token's native value, which the window records with
 +//! `native_stamp` from winit's latest event time), and keeps the grab until the release of a
@@ -45,7 +653,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +//! (`ParentDeactivated`) or destroyed (`ParentClosed`).
 +//!
 +//! With `RUNE_POPUP_TRACE=1` in the environment the host writes one `popup-trace` line to stderr
-+//! for each thing it does, with times from `native_popup_probe::now_ms`; with
++//! for each thing it does, with times from `now_ms`; with
 +//! `RUNE_POPUP_TRACE=2` it also reads the screen under each new popup just before and after its
 +//! map, and again 30 presents later, and says how many pixels changed. The lines go to the file
 +//! that `RUNE_POPUP_TRACE_FILE` names, or to stderr. Ruwel's `popup_host_probe` reads them.
@@ -54,9 +662,16 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +
 +use super::{GrabAfterClose, HostEvent};
 +use crate::input::canvas_input::PointerButton;
++use crate::popup_surface::PopupRenderer;
 +use crate::render::{Gpu, Instance};
 +use crate::runtime::popup_api::{DismissReason, HostPointer, Monitor, PopupInput, ScreenGeometry};
-+use crate::runtime::popup_surface::{PopupPaint, PopupRenderer, Split, surface_pixels};
++use crate::runtime::popup_surface::{PopupPaint, Split, surface_pixels};
++use rune_x11::randr::NotifyMask;
++use rune_x11::xproto::{
++    AtomEnum, ChangeWindowAttributesAux, ColormapAlloc, ConfigureWindowAux, CreateWindowAux, EventMask, GrabMode,
++    GrabStatus, ImageFormat, KeyButMask, NotifyMode, PropMode, StackMode, WindowClass,
++};
++use rune_x11::{Event, VisualClass, XcbConn};
 +use std::cell::Cell;
 +use std::num::NonZeroU32;
 +use std::os::fd::AsRawFd;
@@ -65,15 +680,12 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +use winit::platform::x11::WindowExtX11;
 +use winit::raw_window_handle::{HasWindowHandle, RawDisplayHandle, RawWindowHandle, XcbDisplayHandle, XcbWindowHandle};
 +use winit::window::Window;
-+use x11rb::connection::Connection;
-+use x11rb::protocol::Event;
-+use x11rb::protocol::randr::ConnectionExt as _;
-+use x11rb::protocol::xproto::{
-+    AtomEnum, ChangeWindowAttributesAux, ColormapAlloc, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
-+    EventMask, GrabMode, GrabStatus, ImageFormat, KeyButMask, NotifyMode, PropMode, StackMode, VisualClass, WindowClass,
-+};
-+use x11rb::wrapper::ConnectionExt as _;
-+use x11rb::xcb_ffi::XCBConnection;
++
++/// Milliseconds on the host's own clock, from the first call, for the trace lines.
++fn now_ms() -> f64 {
++    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
++    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
++}
 +
 +/// Whether to write `popup-trace` lines: 0 no, 1 events, 2 events and screen samples.
 +fn trace_level() -> u8 {
@@ -87,7 +699,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
 +    let file = FILE.get_or_init(|| std::env::var_os("RUNE_POPUP_TRACE_FILE")
 +        .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(std::sync::Mutex::new));
-+    let text = format!("popup-trace x11 t={:.2} {line}\n", crate::native_popup_probe::now_ms());
++    let text = format!("popup-trace x11 t={:.2} {line}\n", now_ms());
 +    match file {
 +        Some(f) => { let _ = f.lock().map(|mut f| f.write_all(text.as_bytes())); }
 +        None => eprint!("{text}"),
@@ -102,7 +714,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +
 +/// The host's own connection to the X server, with what it looked up once.
 +struct Conn {
-+    c: XCBConnection,
++    c: XcbConn,
 +    screen: usize,
 +    root: u32,
 +    /// A 32-bit TrueColor visual and a colormap for it, for popups with translucent corners;
@@ -118,7 +730,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +impl Conn {
 +    fn new() -> Option<Conn> {
 +        std::env::var_os("DISPLAY").filter(|d| !d.is_empty())?;
-+        let (c, screen) = XCBConnection::connect(None).ok()?;
++        let (c, screen) = XcbConn::connect(None).ok()?;
 +        let s = c.setup().roots.get(screen)?;
 +        let (root, root_visual, root_depth) = (s.root, s.root_visual, s.root_depth);
 +        let argb_visual = s.allowed_depths.iter().filter(|d| d.depth == 32).flat_map(|d| d.visuals.iter())
@@ -138,7 +750,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +        };
 +        // Work area and monitor changes come as root PropertyNotify and RandR events.
 +        let _ = c.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE));
-+        let _ = c.randr_select_input(root, x11rb::protocol::randr::NotifyMask::SCREEN_CHANGE);
++        let _ = c.randr_select_input(root, NotifyMask::SCREEN_CHANGE);
 +        c.flush().ok()?;
 +        Some(Conn { c, screen, root, argb, root_visual, root_depth, atoms })
 +    }
@@ -211,8 +823,8 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +struct Popup {
 +    name: String,
 +    /// Dropped by hand, before the window it draws into is destroyed.
-+    surface: std::mem::ManuallyDrop<wgpu::Surface<'static>>,
-+    config: wgpu::SurfaceConfiguration,
++    surface: std::mem::ManuallyDrop<rune_gpu::Surface<'static>>,
++    config: rune_gpu::SurfaceConfiguration,
 +    renderer: PopupRenderer,
 +    window: u32,
 +    /// The popup's rect in window points, as last drawn, and the window's in root pixels.
@@ -239,7 +851,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +
 +/// What the host keeps between frames.
 +#[derive(Default)]
-+pub(crate) struct PopupHost {
++pub struct PopupHost {
 +    conn: Option<Arc<Conn>>,
 +    /// Tried to connect once: a failure is not tried again.
 +    tried: bool,
@@ -266,7 +878,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +
 +impl PopupHost {
 +    /// It shows popups on every X11 window, once its own connection to the server is made.
-+    pub(crate) fn hosts(&mut self, owner: &Window) -> bool {
++    pub fn hosts(&mut self, owner: &Window) -> bool {
 +        if !self.tried {
 +            self.tried = true;
 +            self.conn = Conn::new().map(Arc::new);
@@ -280,23 +892,23 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +    /// hides, loses its surface or goes. An override-redirect window stays mapped when its parent
 +    /// unmaps, and a grab held on an unmapped parent keeps the pointer from every other client.
 +    /// A popup the view still paints is made again when the window draws next.
-+    pub(crate) fn close_all(&mut self) {
++    pub fn close_all(&mut self) {
 +        while let Some(p) = self.popups.pop() { trace!("close-all name={} presents={}", p.name, p.presents); }
 +        (self.over, self.pressed) = (None, None);
 +        self.release_pending = false;
 +        if self.grab.take().is_some() && let Some(conn) = &self.conn {
-+            let _ = conn.c.ungrab_pointer(x11rb::CURRENT_TIME);
++            let _ = conn.c.ungrab_pointer(rune_x11::CURRENT_TIME);
 +            let _ = conn.c.flush();
 +            trace!("ungrab");
 +        }
 +    }
 +
 +    /// X11 leaves popups where they are when their parent moves.
-+    pub(crate) fn follows_parent(&self) -> bool { false }
++    pub fn follows_parent(&self) -> bool { false }
 +    /// Rune places popups (`popup_api::place_in_window`).
-+    pub(crate) fn places(&self) -> bool { false }
++    pub fn places(&self) -> bool { false }
 +
-+    pub(crate) fn screen(&self, owner: &Window) -> Option<ScreenGeometry> {
++    pub fn screen(&self, owner: &Window) -> Option<ScreenGeometry> {
 +        let conn = self.conn.as_ref()?;
 +        let scale = owner.scale_factor() as f32;
 +        if self.origin.get().is_none() {
@@ -315,21 +927,21 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +        })
 +    }
 +
-+    pub(crate) fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
++    pub fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
 +        split.window_instances(all, &mut self.window)
 +    }
 +
 +    /// The parent moved: its content origin is read again.
-+    pub(crate) fn owner_moved(&self, _: &Arc<Window>) { self.origin.set(None); }
++    pub fn owner_moved(&self, _: &Arc<Window>) { self.origin.set(None); }
 +
 +    /// The server time of the event winit read last: the press or key the window handles now.
-+    pub(crate) fn native_stamp(&mut self, owner: &Window) -> Option<u64> { owner.x11_timestamp().filter(|t| *t != 0).map(u64::from) }
++    pub fn native_stamp(&mut self, owner: &Window) -> Option<u64> { owner.x11_timestamp().filter(|t| *t != 0).map(u64::from) }
 +
 +    /// The popups never take the keyboard on X11.
-+    pub(crate) fn holds_keyboard(&mut self) -> bool { false }
++    pub fn holds_keyboard(&mut self) -> bool { false }
 +
 +    /// What the server sent since the last call, as host events.
-+    pub(crate) fn take_input(&mut self) -> Vec<HostEvent> {
++    pub fn take_input(&mut self) -> Vec<HostEvent> {
 +        if let Some(conn) = self.conn.clone() {
 +            while let Ok(Some(event)) = conn.c.poll_for_event() { self.event(&conn, event); }
 +            if let Some(watch) = &self.watch { watch.turned(); }
@@ -472,7 +1084,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +        }
 +    }
 +
-+    pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
++    pub fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
 +        if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
 +        let Some(conn) = self.conn.clone() else { return };
 +        self.attach(&conn, owner);
@@ -517,7 +1129,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +                    }
 +                    GrabAfterClose::Release => {
 +                        self.grab = None;
-+                        let _ = conn.c.ungrab_pointer(x11rb::CURRENT_TIME);
++                        let _ = conn.c.ungrab_pointer(rune_x11::CURRENT_TIME);
 +                        trace!("ungrab");
 +                    }
 +                }
@@ -537,7 +1149,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +            let k = match self.popups.iter().position(|p| p.name == popup.name) {
 +                Some(k) => k,
 +                None => {
-+                    let start = crate::native_popup_probe::now_ms();
++                    let start = now_ms();
 +                    match Popup::new(&conn, &popup.name, gpu, srgb, root, grabs, self.parent) {
 +                        Ok(p) => {
 +                            trace!("made name={} start={start:.2} grabs={grabs} root={},{},{},{}", popup.name, root[0], root[1], root[2], root[3]);
@@ -572,16 +1184,16 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +                // The first frame: drawn off screen and made the window's background, so the
 +                // server paints it as it maps the window. A frame presented to an unmapped window
 +                // is lost on a server without backing store (measured on Xvfb).
-+                let first = crate::native_popup_probe::now_ms();
++                let first = now_ms();
 +                let pixels = p.offscreen(gpu, rt, popup, scale, srgb, scaled);
-+                let drawn = crate::native_popup_probe::now_ms();
++                let drawn = now_ms();
 +                let background = pixels.is_some_and(|px| p.background(&px));
 +                let under = (trace_level() > 1).then(|| { let _ = conn.c.sync(); conn.sample(p.root) });
 +                let _ = conn.c.map_window(p.window);
 +                let _ = conn.c.configure_window(p.window, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
 +                let _ = conn.c.sync();
 +                p.mapped = true;
-+                let mapped = crate::native_popup_probe::now_ms();
++                let mapped = now_ms();
 +                if let Some(under) = under {
 +                    let first = conn.sample(p.root);
 +                    trace!("sample name={} at=map changed-from-under={} of={}", p.name, changed(&under, &first), first.len());
@@ -599,9 +1211,9 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +                    // The opening press's or key's time; a press handler runs at the release,
 +                    // and the press time is still a valid grab time then.
 +                    let time = token.map(|t| t.native as u32).filter(|t| *t != 0)
-+                        .or_else(|| owner.x11_timestamp()).unwrap_or(x11rb::CURRENT_TIME);
++                        .or_else(|| owner.x11_timestamp()).unwrap_or(rune_x11::CURRENT_TIME);
 +                    let mask = EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::POINTER_MOTION | EventMask::ENTER_WINDOW | EventMask::LEAVE_WINDOW;
-+                    let status = conn.c.grab_pointer(true, self.parent.unwrap_or(conn.root), mask, GrabMode::ASYNC, GrabMode::ASYNC, x11rb::NONE, x11rb::NONE, time).ok()
++                    let status = conn.c.grab_pointer(true, self.parent.unwrap_or(conn.root), mask, GrabMode::ASYNC, GrabMode::ASYNC, rune_x11::NONE, rune_x11::NONE, time).ok()
 +                        .and_then(|r| r.reply().ok()).map(|r| r.status);
 +                    trace!("grab name={} time={time} status={status:?}", p.name);
 +                    if status == Some(GrabStatus::SUCCESS) {
@@ -614,16 +1226,16 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +            }
 +            let p = &mut self.popups[k];
 +            let texture = match p.surface.get_current_texture() {
-+                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
++                rune_gpu::CurrentSurfaceTexture::Success(t) | rune_gpu::CurrentSurfaceTexture::Suboptimal(t) => t,
 +                other => {
-+                    let lost = matches!(other, wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost);
++                    let lost = matches!(other, rune_gpu::CurrentSurfaceTexture::Outdated | rune_gpu::CurrentSurfaceTexture::Lost);
 +                    trace!("no-drawable name={} lost={lost}", p.name);
 +                    if lost { let _ = crate::window::configure(&p.surface, gpu, &p.config); }
 +                    continue;
 +                }
 +            };
 +            let target = if srgb { p.config.format.remove_srgb_suffix() } else { p.config.format };
-+            let view = texture.texture.create_view(&wgpu::TextureViewDescriptor { format: (target != p.config.format).then_some(target), ..Default::default() });
++            let view = texture.texture.create_view(&rune_gpu::TextureViewDescriptor { format: (target != p.config.format).then_some(target), ..Default::default() });
 +            let mut enc = gpu.device.create_command_encoder(&Default::default());
 +            match scaled {
 +                Some(run) => p.renderer.draw_scaled(gpu, run, &view, &mut enc),
@@ -633,7 +1245,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +            gpu.queue.present(texture);
 +            p.presents += 1;
 +            // The window's own frames are on it now: its background no longer needs the pixmap.
-+            if p.presents == 2 { let _ = conn.c.change_window_attributes(p.window, &ChangeWindowAttributesAux::new().background_pixmap(x11rb::NONE)); }
++            if p.presents == 2 { let _ = conn.c.change_window_attributes(p.window, &ChangeWindowAttributesAux::new().background_pixmap(rune_x11::NONE)); }
 +        }
 +        let _ = conn.c.flush();
 +    }
@@ -647,19 +1259,19 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +        let (w, h) = (self.config.width, self.config.height);
 +        let format = if srgb { self.config.format.remove_srgb_suffix() } else { self.config.format };
 +        let swap = match format {
-+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => false,
-+            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => true,
++            rune_gpu::TextureFormat::Bgra8Unorm | rune_gpu::TextureFormat::Bgra8UnormSrgb => false,
++            rune_gpu::TextureFormat::Rgba8Unorm | rune_gpu::TextureFormat::Rgba8UnormSrgb => true,
 +            _ => return None,
 +        };
-+        let extent = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
-+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-+            label: Some("popup first frame"), size: extent, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
-+            format, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
++        let extent = rune_gpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
++        let texture = gpu.device.create_texture(&rune_gpu::TextureDescriptor {
++            label: Some("popup first frame"), size: extent, mip_level_count: 1, sample_count: 1, dimension: rune_gpu::TextureDimension::D2,
++            format, usage: rune_gpu::TextureUsages::RENDER_ATTACHMENT | rune_gpu::TextureUsages::COPY_SRC, view_formats: &[],
 +        });
 +        let view = texture.create_view(&Default::default());
 +        let row = (w * 4).div_ceil(256) * 256;
-+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-+            label: Some("popup first frame"), size: u64::from(row * h), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
++        let buffer = gpu.device.create_buffer(&rune_gpu::BufferDescriptor {
++            label: Some("popup first frame"), size: u64::from(row * h), usage: rune_gpu::BufferUsages::MAP_READ | rune_gpu::BufferUsages::COPY_DST, mapped_at_creation: false,
 +        });
 +        let mut enc = gpu.device.create_command_encoder(&Default::default());
 +        match scaled {
@@ -667,13 +1279,13 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +            None => self.renderer.draw(gpu, &rt.text.atlas, &rt.instances, popup, scale, &view, &mut enc),
 +        }
 +        enc.copy_texture_to_buffer(
-+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
++            rune_gpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: rune_gpu::Origin3d::ZERO, aspect: rune_gpu::TextureAspect::All },
++            rune_gpu::TexelCopyBufferInfo { buffer: &buffer, layout: rune_gpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
 +            extent);
 +        self.renderer.submit(&gpu.queue, enc);
 +        let slice = buffer.slice(..);
-+        slice.map_async(wgpu::MapMode::Read, |_| {});
-+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
++        slice.map_async(rune_gpu::MapMode::Read, |_| {});
++        gpu.device.poll(rune_gpu::PollType::wait_indefinitely()).ok()?;
 +        let data = slice.get_mapped_range().ok()?;
 +        let mut out = Vec::with_capacity((w * h * 4) as usize);
 +        for y in 0..h as usize {
@@ -692,7 +1304,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +        let depth = if self.conn.argb.is_some() { 32 } else { self.conn.root_depth };
 +        let (Ok(pixmap), Ok(gc)) = (c.generate_id(), c.generate_id()) else { return false };
 +        if c.create_pixmap(depth, pixmap, self.window, w as u16, h as u16).is_err() { return false; }
-+        let _ = c.create_gc(gc, pixmap, &x11rb::protocol::xproto::CreateGCAux::new());
++        let _ = c.create_gc(gc, pixmap, &rune_x11::xproto::CreateGCAux::new());
 +        // In strips that fit a request without BIG-REQUESTS.
 +        let rows = (200_000 / (w * 4)).max(1);
 +        let mut ok = true;
@@ -712,10 +1324,10 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +        let window = c.generate_id().map_err(|e| e.to_string())?;
 +        let (depth, visual, colormap) = match conn.argb {
 +            Some((visual, colormap)) => (32, visual, colormap),
-+            None => (conn.root_depth, conn.root_visual, x11rb::COPY_FROM_PARENT),
++            None => (conn.root_depth, conn.root_visual, 0 /* CopyFromParent */),
 +        };
 +        let events = EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::POINTER_MOTION | EventMask::ENTER_WINDOW | EventMask::LEAVE_WINDOW;
-+        let aux = CreateWindowAux::new().override_redirect(1).background_pixmap(x11rb::NONE).border_pixel(0).colormap(colormap)
++        let aux = CreateWindowAux::new().override_redirect(1).background_pixmap(rune_x11::NONE).border_pixel(0).colormap(colormap)
 +            .event_mask(events);
 +        let (w, h) = (root[2].clamp(1, 32767) as u16, root[3].clamp(1, 32767) as u16);
 +        c.create_window(depth, window, conn.root, root[0] as i16, root[1] as i16, w, h, 0, WindowClass::INPUT_OUTPUT, visual, &aux)
@@ -724,7 +1336,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +        let _ = c.change_property32(PropMode::REPLACE, window, conn.atoms.window_type, AtomEnum::ATOM, &[kind]);
 +        if let Some(parent) = parent { let _ = c.change_property32(PropMode::REPLACE, window, AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW, &[parent]); }
 +        let _ = c.change_property8(PropMode::REPLACE, window, AtomEnum::WM_NAME, AtomEnum::STRING, name.as_bytes());
-+        let id = crate::tooling::app_id().unwrap_or(name);
++        let id = crate::app::app_id().unwrap_or(name);
 +        let class = [id.as_bytes(), b"\0", id.as_bytes(), b"\0"].concat();
 +        let _ = c.change_property8(PropMode::REPLACE, window, AtomEnum::WM_CLASS, AtomEnum::STRING, &class);
 +        let _ = c.flush();
@@ -735,7 +1347,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +            // SAFETY: the window and the connection it lives on (`conn`, which `Popup` holds) outlive
 +            // the surface: `Popup` drops the surface before it destroys the window.
 +            unsafe {
-+                gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
++                gpu.instance.create_surface_unsafe(rune_gpu::SurfaceTargetUnsafe::RawHandle {
 +                    raw_display_handle: Some(RawDisplayHandle::Xcb(display)),
 +                    raw_window_handle: RawWindowHandle::Xcb(handle),
 +                })
@@ -752,7 +1364,7 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +        let made = (|| {
 +            let (mut config, translucent) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend, false)
 +                .ok_or("the GPU adapter can't present to the window")?;
-+            config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
++            config.alpha_mode = translucent.unwrap_or(rune_gpu::CompositeAlphaMode::Opaque);
 +            crate::window::configure(&surface, gpu, &config)?;
 +            Ok::<_, String>(config)
 +        })();
@@ -774,27 +1386,448 @@ index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d80
 +/// A wheel button's scroll in points: buttons 4 to 7, one line a click, the line as long as the
 +/// window's (`runtime::LINE_POINTS`, 120 points on Linux, as Chromium), so a popup scrolls as far
 +/// a click as its window. The signs are winit's for the same buttons.
-+fn wheel_points(button: u8) -> Option<(f32, f32)> {
++pub fn wheel_points(button: u8) -> Option<(f32, f32)> {
 +    let line = crate::runtime::LINE_POINTS;
 +    match button { 4 => Some((0.0, line)), 5 => Some((0.0, -line)), 6 => Some((line, 0.0)), 7 => Some((-line, 0.0)), _ => None }
 +}
-+
-+#[cfg(test)]
-+mod wheel_tests {
-+    use super::wheel_points;
-+    use crate::runtime::{LINE_POINTS, wheel_delta};
-+    use winit::event::MouseScrollDelta::LineDelta;
-+
-+    /// One click scrolls the popup as far as `runtime::wheel_delta` scrolls the window for
-+    /// winit's one line from the same button.
-+    #[test]
-+    fn a_click_scrolls_as_far_as_in_the_window() {
-+        let window = |x, y| wheel_delta(LineDelta(x, y), 2.0, false, LINE_POINTS);
-+        assert_eq!(wheel_points(4), Some(window(0.0, 1.0)), "wheel up");
-+        assert_eq!(wheel_points(5), Some(window(0.0, -1.0)), "wheel down");
-+        assert_eq!(wheel_points(6), Some(window(1.0, 0.0)), "wheel left");
-+        assert_eq!(wheel_points(7), Some(window(-1.0, 0.0)), "wheel right");
-+        assert_eq!(wheel_points(5), Some((0.0, -120.0)), "120 points a click on Linux");
-+        assert_eq!(wheel_points(1), None, "not a wheel button");
+diff --git a/crates/rune-window/src/platform/x11.rs b/crates/rune-window/src/platform/x11.rs
+index ab52c2bc2b34a07977fe9a9f9d88d6fe1ef6b040..664126c42e4831444ce2aedab84e3deff3fcd7d0 100644
+--- a/crates/rune-window/src/platform/x11.rs
++++ b/crates/rune-window/src/platform/x11.rs
+@@ -205,6 +205,10 @@ pub trait WindowExtX11 {
+     fn x11_root_geometry(&self) -> Option<(i32, i32, u32, u32)>;
+     fn take_wm_state_changed(&self) -> bool;
+     fn ack_sync_request(&self) -> bool;
++    /// The latest X server timestamp of an event that this window's connection read, or
++    /// [`None`] if the window is not an X11 window. A pointer grab made in answer to an input
++    /// event uses it.
++    fn x11_timestamp(&self) -> Option<u32>;
+ }
+ 
+ impl WindowExtX11 for Window {
+@@ -291,6 +295,9 @@ impl WindowExtX11 for Window {
+     fn ack_sync_request(&self) -> bool {
+         if_x11!(as_x11_window(self).is_some_and(|w| w.inner.ack_sync_request()), else false)
+     }
++    fn x11_timestamp(&self) -> Option<u32> {
++        if_x11!(as_x11_window(self).map(|w| w.inner.xconn.timestamp()), else None)
 +    }
+ }
+ 
+ /// X11-specific methods on [`ActiveEventLoop`].
+diff --git a/crates/rune-window/src/unix/x11/connection.rs b/crates/rune-window/src/unix/x11/connection.rs
+index 6e570e55d2a1028900d121546215c3f5a61bc5b2..b1e09050881e3400418e2835e478115124ab4b42 100644
+--- a/crates/rune-window/src/unix/x11/connection.rs
++++ b/crates/rune-window/src/unix/x11/connection.rs
+@@ -223,6 +223,12 @@ impl XConnection {
+         self.xi2_opcode
+     }
+ 
++    /// The latest X server time of an event this connection read, 0 before the first.
++    #[inline]
++    pub(crate) fn timestamp(&self) -> u32 {
++        self.timestamp.load(Ordering::Relaxed)
++    }
++
+     pub(crate) fn set_timestamp(&self, ts: u32) {
+         if ts == 0 {
+             return;
+diff --git a/crates/rune-x11/src/xproto/graphics.rs b/crates/rune-x11/src/xproto/graphics.rs
+index 772683764f06114fa06df8d20f57cb7d0de1e081..4c3eb8c1a528339d62add14cd294f80dcb99981d 100644
+--- a/crates/rune-x11/src/xproto/graphics.rs
++++ b/crates/rune-x11/src/xproto/graphics.rs
+@@ -203,6 +203,29 @@ impl XcbConn {
+         self.send_void_checked(&hdr, &[data])
+     }
+ 
++    /// Opcode 73: `GetImage`.
++    pub fn get_image(
++        &self,
++        format: ImageFormat,
++        drawable: Drawable,
++        x: i16,
++        y: i16,
++        width: u16,
++        height: u16,
++        plane_mask: u32,
++    ) -> Result<ReplyCookie<'_, GetImageReply>, ConnectionError> {
++        let mut hdr = [0u8; 20];
++        hdr[0] = 73;
++        hdr[1] = format.0;
++        wr_u32(&mut hdr, 4, drawable);
++        wr_i16(&mut hdr, 8, x);
++        wr_i16(&mut hdr, 10, y);
++        wr_u16(&mut hdr, 12, width);
++        wr_u16(&mut hdr, 14, height);
++        wr_u32(&mut hdr, 16, plane_mask);
++        self.send_reply(&hdr, &[], parse_get_image)
++    }
++
+     /// Opcode 78: `CreateColormap`.
+     pub fn create_colormap(
+         &self,
+diff --git a/crates/rune-x11/src/xproto/replies.rs b/crates/rune-x11/src/xproto/replies.rs
+index d44e1a707169643ef34c897c45646d8ab6d8078f..272ac699905efbdeb5703686d158ced493c62c37 100644
+--- a/crates/rune-x11/src/xproto/replies.rs
++++ b/crates/rune-x11/src/xproto/replies.rs
+@@ -100,6 +100,13 @@ pub struct TranslateCoordinatesReply {
+     pub dst_y: i16,
+ }
+ 
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct GetImageReply {
++    pub depth: u8,
++    pub visual: Visualid,
++    pub data: Vec<u8>,
 +}
++
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct GetInputFocusReply {
+     pub revert_to: InputFocus,
+@@ -265,6 +272,19 @@ pub(super) fn parse_translate_coordinates(buf: &[u8]) -> Result<TranslateCoordin
+     })
+ }
+ 
++pub(super) fn parse_get_image(buf: &[u8]) -> Result<GetImageReply, ParseError> {
++    if buf.len() < 32 {
++        return Err(ParseError::InsufficientData);
++    }
++    let words = rd_u32(buf, 4)? as usize;
++    let end = words
++        .checked_mul(4)
++        .and_then(|n| n.checked_add(32))
++        .ok_or(ParseError::InsufficientData)?;
++    let data = buf.get(32..end).ok_or(ParseError::InsufficientData)?.to_vec();
++    Ok(GetImageReply { depth: rd_u8(buf, 1)?, visual: rd_u32(buf, 8)?, data })
++}
++
+ pub(super) fn parse_get_input_focus(buf: &[u8]) -> Result<GetInputFocusReply, ParseError> {
+     if buf.len() < 32 {
+         return Err(ParseError::InsufficientData);
+diff --git a/crates/rune/src/native_popup/batch_tests.rs b/crates/rune/src/native_popup/batch_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9a6d29aa7168219c0158265d6d1be18e8608827
+--- /dev/null
++++ b/crates/rune/src/native_popup/batch_tests.rs
+@@ -0,0 +1,178 @@
++//! How a host that reads its pointer events in batches (Wayland) turns them into the events Rune
++//! gets (`BatchPointer::take`), and its touch events (`BatchTouch::take`).
++
++use crate::window::native_popup::{BatchPointer, BatchTouch, Batched, BatchedTouch, HostEvent};
++use crate::TouchPhase;
++use crate::input::canvas_input::PointerButton;
++use crate::runtime::popup_api::HostPointer;
++
++fn some(n: &str) -> Option<String> { Some(n.to_owned()) }
++
++fn take(p: &mut BatchPointer, batch: Vec<Batched>) -> Vec<(String, HostPointer)> {
++    let mut queue = Vec::new();
++    p.take(batch, &mut queue);
++    queue.into_iter().map(|e| match e {
++        HostEvent::Pointer { popup, event, .. } => (popup, event),
++        _ => panic!("only pointer events"),
++    }).collect()
++}
++
++fn on(n: &str) -> BatchPointer {
++    let mut p = BatchPointer::default();
++    take(&mut p, vec![Batched::Enter(some(n), [1.0, 1.0])]);
++    p
++}
++
++#[test]
++fn popup_a_move_from_one_popup_into_another_in_one_batch_reports_no_leave() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![Batched::Leave(some("menu")), Batched::Enter(some("submenu"), [2.0, 3.0])]);
++    assert_eq!(got, vec![("submenu".to_owned(), HostPointer::Move)]);
++    assert_eq!(p.over, some("submenu"));
++    assert_eq!(p.at, [2.0, 3.0]);
++}
++
++#[test]
++fn popup_a_leave_with_no_enter_after_it_reports_one_leave_at_the_end() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![Batched::Leave(some("menu"))]);
++    assert_eq!(got, vec![("menu".to_owned(), HostPointer::Leave)]);
++    assert_eq!(p.over, None);
++}
++
++#[test]
++fn popup_a_leave_then_an_enter_in_the_next_batch_reports_the_leave_first() {
++    let mut p = on("menu");
++    assert_eq!(take(&mut p, vec![Batched::Leave(some("menu"))]), vec![("menu".to_owned(), HostPointer::Leave)]);
++    let got = take(&mut p, vec![Batched::Enter(some("submenu"), [0.0, 0.0])]);
++    assert_eq!(got, vec![("submenu".to_owned(), HostPointer::Move)]);
++}
++
++#[test]
++fn popup_a_move_into_the_parent_window_reports_no_leave() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![Batched::Leave(some("menu")), Batched::Enter(None, [5.0, 5.0])]);
++    assert!(got.is_empty(), "the parent window's own events take over: {got:?}");
++    assert_eq!(p.over, None);
++}
++
++#[test]
++fn popup_crossing_two_popups_and_leaving_the_second_reports_its_leave_only() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![
++        Batched::Leave(some("menu")),
++        Batched::Enter(some("submenu"), [0.0, 0.0]),
++        Batched::Leave(some("submenu")),
++    ]);
++    assert_eq!(got, vec![("submenu".to_owned(), HostPointer::Move), ("submenu".to_owned(), HostPointer::Leave)]);
++}
++
++#[test]
++fn popup_a_held_button_keeps_the_pointer_on_its_popup_and_reports_no_leave() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![
++        Batched::Button(PointerButton::Primary, true, 0),
++        Batched::Leave(some("menu")),
++        Batched::Motion([9.0, 9.0]),
++        Batched::Button(PointerButton::Primary, false, 0),
++    ]);
++    assert_eq!(got, vec![
++        ("menu".to_owned(), HostPointer::Press(PointerButton::Primary)),
++        ("menu".to_owned(), HostPointer::Move),
++        ("menu".to_owned(), HostPointer::Release(PointerButton::Primary)),
++    ]);
++}
++
++#[test]
++fn popup_retain_forgets_closed_popups() {
++    let mut p = on("menu");
++    take(&mut p, vec![Batched::Button(PointerButton::Primary, true, 0)]);
++    p.retain(|n| n != "menu");
++    assert_eq!((p.over, p.pressed), (None, None));
++}
++
++#[test]
++fn popup_a_press_on_a_popup_carries_its_own_serial_and_its_release_none() {
++    let mut p = on("menu");
++    let mut queue = Vec::new();
++    p.take(vec![Batched::Button(PointerButton::Primary, true, 0x1_0000_0042), Batched::Button(PointerButton::Primary, false, 0)], &mut queue);
++    let natives: Vec<(HostPointer, u64)> = queue.into_iter().map(|e| match e {
++        HostEvent::Pointer { event, native, .. } => (event, native),
++        _ => panic!("only pointer events"),
++    }).collect();
++    assert_eq!(natives, vec![
++        (HostPointer::Press(PointerButton::Primary), 0x1_0000_0042),
++        (HostPointer::Release(PointerButton::Primary), 0),
++    ], "the press's serial reaches the press, so a submenu it opens grabs with it");
++}
++
++/// A batch of touch events as `(popup, phase, at, native)`.
++fn touches(t: &mut BatchTouch, batch: Vec<BatchedTouch>) -> Vec<(String, TouchPhase, [f32; 2], u64)> {
++    let mut queue = Vec::new();
++    t.take(batch, &mut queue);
++    queue.into_iter().map(|e| match e {
++        HostEvent::Pointer { popup, at, event: HostPointer::Touch { phase, .. }, native } => (popup, phase, at, native),
++        _ => panic!("only touch events"),
++    }).collect()
++}
++
++fn down(id: u64, popup: Option<&str>, at: [f32; 2]) -> BatchedTouch {
++    BatchedTouch::Down { id, popup: popup.map(str::to_owned), at, time: 0.0, native: 0x1_0000_0007 }
++}
++
++#[test]
++fn popup_a_tap_on_a_popup_is_a_touch_that_starts_with_its_serial_and_ends_where_it_last_was() {
++    let mut t = BatchTouch::default();
++    let got = touches(&mut t, vec![
++        down(3, Some("menu"), [30.0, 25.0]),
++        BatchedTouch::Motion { id: 3, at: [31.0, 26.0], time: 0.01 },
++        BatchedTouch::Up { id: 3, time: 0.02 },
++    ]);
++    let menu = || "menu".to_owned();
++    assert_eq!(got, vec![
++        (menu(), TouchPhase::Started, [30.0, 25.0], 0x1_0000_0007),
++        (menu(), TouchPhase::Moved, [31.0, 26.0], 0),
++        (menu(), TouchPhase::Ended, [31.0, 26.0], 0),
++    ], "a lift has no position: it ends where the finger last moved; only the down carries the serial");
++    assert!(touches(&mut t, vec![BatchedTouch::Up { id: 3, time: 0.03 }]).is_empty(), "the finger is gone");
++}
++
++#[test]
++fn popup_a_cancel_ends_every_finger_on_the_popups_without_a_lift() {
++    let mut t = BatchTouch::default();
++    let got = touches(&mut t, vec![down(1, Some("menu"), [5.0, 5.0]), BatchedTouch::Cancel, BatchedTouch::Up { id: 1, time: 0.1 }]);
++    assert_eq!(got, vec![
++        ("menu".to_owned(), TouchPhase::Started, [5.0, 5.0], 0x1_0000_0007),
++        ("menu".to_owned(), TouchPhase::Cancelled, [5.0, 5.0], 0),
++    ], "the cancel ends the touch, and no lift follows it");
++}
++
++#[test]
++fn popup_a_finger_on_the_parent_window_is_left_to_the_window() {
++    let mut t = BatchTouch::default();
++    let got = touches(&mut t, vec![
++        down(2, None, [5.0, 5.0]),
++        BatchedTouch::Motion { id: 2, at: [6.0, 6.0], time: 0.01 },
++        BatchedTouch::Up { id: 2, time: 0.02 },
++        BatchedTouch::Cancel,
++    ]);
++    assert!(got.is_empty(), "winit's own touch events handle it: {got:?}");
++}
++
++#[test]
++fn popup_a_down_with_a_held_id_ends_the_old_touch_first() {
++    let mut t = BatchTouch::default();
++    let got = touches(&mut t, vec![down(6, Some("menu"), [1.0, 1.0]), down(6, Some("menu"), [2.0, 2.0])]);
++    let phases: Vec<TouchPhase> = got.iter().map(|g| g.1).collect();
++    assert_eq!(phases, [TouchPhase::Started, TouchPhase::Cancelled, TouchPhase::Started]);
++}
++
++#[test]
++fn popup_a_finger_on_a_popup_that_closed_is_cancelled() {
++    let mut t = BatchTouch::default();
++    touches(&mut t, vec![down(4, Some("submenu"), [1.0, 2.0]), down(5, Some("menu"), [3.0, 4.0])]);
++    let mut queue = Vec::new();
++    t.retain(|n| n == "menu", &mut queue);
++    assert!(matches!(&queue[..], [HostEvent::Pointer { popup, event: HostPointer::Touch { id: 4, phase: TouchPhase::Cancelled, .. }, .. }] if popup == "submenu"));
++    assert_eq!(touches(&mut t, vec![BatchedTouch::Up { id: 5, time: 0.1 }]).len(), 1, "the finger on the open popup stays");
++}
+diff --git a/crates/rune/src/native_popup/grab_tests.rs b/crates/rune/src/native_popup/grab_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c6d533b1871a4b011cfca61aaaff10d139e1e6f
+--- /dev/null
++++ b/crates/rune/src/native_popup/grab_tests.rs
+@@ -0,0 +1,42 @@
++//! Who owns a host's one pointer grab after some of its popups closed (`grab_after_close`): the
++//! grab moves to the topmost open popup that grabs, and goes only when none is left.
++
++use crate::window::native_popup::{GrabAfterClose, grab_after_close};
++
++#[test]
++fn popup_grab_closing_the_top_of_two_grabbing_popups_moves_the_grab_to_the_lower() {
++    // "menu" grabbed, then "sub" grabbed and owns the grab; "sub" closes.
++    assert_eq!(grab_after_close(&[("menu", true)], Some("sub")), GrabAfterClose::Move("menu".into()));
++}
++
++#[test]
++fn popup_grab_closing_the_lower_of_two_grabbing_popups_keeps_the_grab_with_the_top() {
++    assert_eq!(grab_after_close(&[("sub", true)], Some("sub")), GrabAfterClose::Keep);
++}
++
++#[test]
++fn popup_grab_closing_both_grabbing_popups_releases_the_grab() {
++    assert_eq!(grab_after_close(&[], Some("sub")), GrabAfterClose::Release);
++}
++
++#[test]
++fn popup_grab_closing_a_popup_that_does_not_grab_on_top_keeps_the_grab() {
++    // "menu" grabs; "tip" on top of it does not, and closes.
++    assert_eq!(grab_after_close(&[("menu", true)], Some("menu")), GrabAfterClose::Keep);
++}
++
++#[test]
++fn popup_grab_moves_to_the_topmost_grabbing_popup_past_ones_that_do_not_grab() {
++    let open = [("menu", true), ("sub", true), ("tip", false)];
++    assert_eq!(grab_after_close(&open, Some("subsub")), GrabAfterClose::Move("sub".into()));
++}
++
++#[test]
++fn popup_grab_released_when_only_popups_that_do_not_grab_stay_open() {
++    assert_eq!(grab_after_close(&[("tip", false)], Some("menu")), GrabAfterClose::Release);
++}
++
++#[test]
++fn popup_grab_with_no_owner_changes_nothing() {
++    assert_eq!(grab_after_close(&[("menu", false)], None), GrabAfterClose::Keep);
++}
+diff --git a/crates/rune/src/native_popup/restack_tests.rs b/crates/rune/src/native_popup/restack_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7d52151d6e64f0610dcfa4b4b2e63f3811a08d0
+--- /dev/null
++++ b/crates/rune/src/native_popup/restack_tests.rs
+@@ -0,0 +1,43 @@
++//! The order in which a host closes and makes popups when the view stops painting some of them
++//! (`restack`): every close is on the topmost open popup.
++
++use crate::window::native_popup::{Restack, restack};
++
++fn names(v: &[&str]) -> Vec<String> { v.iter().map(|n| (*n).to_owned()).collect() }
++
++#[test]
++fn popup_removing_the_middle_of_three_closes_the_top_first_and_makes_it_again() {
++    let r = restack(&["a", "b", "c"], &["a", "c"]);
++    assert_eq!(r, Restack { close: names(&["c", "b"]), make: names(&["c"]) });
++}
++
++#[test]
++fn popup_removing_the_bottom_of_three_closes_all_top_down_and_makes_two_again_in_order() {
++    let r = restack(&["a", "b", "c"], &["b", "c"]);
++    assert_eq!(r, Restack { close: names(&["c", "b", "a"]), make: names(&["b", "c"]) });
++}
++
++#[test]
++fn popup_removing_the_top_closes_only_it() {
++    let r = restack(&["a", "b", "c"], &["a", "b"]);
++    assert_eq!(r, Restack { close: names(&["c"]), make: vec![] });
++}
++
++#[test]
++fn popup_made_again_keeps_its_open_order_whatever_the_view_order() {
++    // The view paints c before b, but b was open below c.
++    let r = restack(&["a", "b", "c"], &["c", "b"]);
++    assert_eq!(r, Restack { close: names(&["c", "b", "a"]), make: names(&["b", "c"]) });
++}
++
++#[test]
++fn popup_new_ones_go_on_top_of_the_ones_made_again() {
++    let r = restack(&["a", "b", "c"], &["a", "d", "c"]);
++    assert_eq!(r, Restack { close: names(&["c", "b"]), make: names(&["c", "d"]) });
++}
++
++#[test]
++fn popup_none_left_closes_nothing() {
++    let r = restack(&["a", "b"], &["a", "b", "c"]);
++    assert_eq!(r, Restack { close: vec![], make: names(&["c"]) });
++}
+diff --git a/crates/rune/src/native_popup/x11_wheel_tests.rs b/crates/rune/src/native_popup/x11_wheel_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6591ce8efc072dc95364d921f06224ae55b74039
+--- /dev/null
++++ b/crates/rune/src/native_popup/x11_wheel_tests.rs
+@@ -0,0 +1,17 @@
++//! How the X11 popup host turns a wheel button into a scroll.
++
++use crate::runtime::{LINE_POINTS, WheelScrollDelta, wheel_delta};
++use crate::window::native_popup::x11::wheel_points;
++
++/// One click scrolls the popup as far as `runtime::wheel_delta` scrolls the window for
++/// one line from the same button.
++#[test]
++fn a_click_scrolls_as_far_as_in_the_window() {
++    let window = |x, y| wheel_delta(WheelScrollDelta::Line(x, y), 2.0, false, LINE_POINTS);
++    assert_eq!(wheel_points(4), Some(window(0.0, 1.0)), "wheel up");
++    assert_eq!(wheel_points(5), Some(window(0.0, -1.0)), "wheel down");
++    assert_eq!(wheel_points(6), Some(window(1.0, 0.0)), "wheel left");
++    assert_eq!(wheel_points(7), Some(window(-1.0, 0.0)), "wheel right");
++    assert_eq!(wheel_points(5), Some((0.0, -120.0)), "120 points a click on Linux");
++    assert_eq!(wheel_points(1), None, "not a wheel button");
++}
+diff --git a/crates/rune/src/window/mod.rs b/crates/rune/src/window/mod.rs
+index 4ba4fd951a81204a3ff6fe82c4e8c391b8828c2d..2978dc6586d3957c69a7c566846a07da4f7e3091 100644
+--- a/crates/rune/src/window/mod.rs
++++ b/crates/rune/src/window/mod.rs
+@@ -7,6 +7,18 @@ pub use rune_host::window::*;
+ #[path = "../native_popup_macos_tests.rs"]
+ mod native_popup_macos_tests;
+ #[cfg(test)]
++#[path = "../native_popup/batch_tests.rs"]
++mod native_popup_batch_tests;
++#[cfg(test)]
++#[path = "../native_popup/grab_tests.rs"]
++mod native_popup_grab_tests;
++#[cfg(test)]
++#[path = "../native_popup/restack_tests.rs"]
++mod native_popup_restack_tests;
++#[cfg(all(test, target_os = "linux", feature = "x11"))]
++#[path = "../native_popup/x11_wheel_tests.rs"]
++mod native_popup_x11_wheel_tests;
++#[cfg(test)]
+ #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+ #[allow(unused_imports)]
+ use crate::time::Instant;

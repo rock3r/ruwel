@@ -1,15 +1,38 @@
-diff --git a/crates/rune/src/render/surface_alpha.rs b/crates/rune/src/render/surface_alpha.rs
-index 3a743fd44aff070d5f72d24784f8958ff5f83ea6..95d00afcf7aa710d57311c6f1bf295db18214217 100644
---- a/crates/rune/src/render/surface_alpha.rs
-+++ b/crates/rune/src/render/surface_alpha.rs
-@@ -47,6 +47,18 @@ pub(crate) fn premul_to_straight_rgba(pixels: &mut [u8], bgra: bool, srgb_target
+diff --git a/crates/rune-devtools/src/tooling/headless.rs b/crates/rune-devtools/src/tooling/headless.rs
+index 2216920e11aed98ac14003ce8241ef35dddffe73..50c3521f358a089ec6cea471dc58eb08862140eb 100644
+--- a/crates/rune-devtools/src/tooling/headless.rs
++++ b/crates/rune-devtools/src/tooling/headless.rs
+@@ -618,7 +618,8 @@ fn write_popup_frames(gpu: &crate::render::Gpu, window: &mut crate::render::Rend
+     let popups: Vec<_> = rt.popup_paints().iter().filter(|p| !p.exiting).cloned().collect();
+     for p in &popups {
+         let (mut px, (w, h)) = crate::popup_surface::render_offscreen(gpu, rt, window, p);
+-        crate::render::surface_alpha::straight_alpha(&mut px);
++        // Blended in sRGB, the surface holds encoded premultiplied colours, divided as they are.
++        if rt.srgb_blend() { crate::render::surface_alpha::straight_alpha_encoded(&mut px) } else { crate::render::surface_alpha::straight_alpha(&mut px) }
+         let file = format!("{stem}.popup.{}.png", p.name);
+         let path = dir.join(&file);
+         write_png(&path, w, h, &px).unwrap_or_else(|e| die(&format!("{}: {e}", path.display())));
+diff --git a/crates/rune-host/src/render/surface_alpha.rs b/crates/rune-host/src/render/surface_alpha.rs
+index 22dab913c4669baf0ddc748d44a1bbef34dc14ee..db6b4bbff69c725ac8de77725085dc77ae02cc45 100644
+--- a/crates/rune-host/src/render/surface_alpha.rs
++++ b/crates/rune-host/src/render/surface_alpha.rs
+@@ -6,4 +6,4 @@
+ #[doc(hidden)] pub use rune_render_core::surface_alpha::AlphaSurface;
+ #[doc(hidden)] pub use rune_render_core::surface_alpha::premul_to_straight_rgba;
+ #[cfg(any(not(target_arch = "wasm32"), test, feature = "test-hooks"))]
+-#[doc(hidden)] pub use rune_render_core::surface_alpha::straight_alpha;
++#[doc(hidden)] pub use rune_render_core::surface_alpha::{straight_alpha, straight_alpha_encoded};
+diff --git a/crates/rune-paint/src/subtree_capture.rs b/crates/rune-paint/src/subtree_capture.rs
+index 5d74c30a87932e8c775a0af28277a0dd6dc1b31a..872b368355d7ff589e104511e2ff0bc0daee2d12 100644
+--- a/crates/rune-paint/src/subtree_capture.rs
++++ b/crates/rune-paint/src/subtree_capture.rs
+@@ -532,6 +532,17 @@ pub fn straight_alpha(pixels: &mut [u8]) {
      }
  }
  
 +/// [`straight_alpha`] for a target whose premultiplied colours are sRGB-encoded (`srgb_blend`): each
 +/// channel was multiplied by the alpha encoded, so it is divided encoded.
-+#[cfg(not(target_arch = "wasm32"))]
-+pub(crate) fn straight_alpha_encoded(pixels: &mut [u8]) {
++pub fn straight_alpha_encoded(pixels: &mut [u8]) {
 +    for pixel in pixels.chunks_exact_mut(4) {
 +        let alpha = u32::from(pixel[3]);
 +        for c in &mut pixel[..3] {
@@ -18,28 +41,27 @@ index 3a743fd44aff070d5f72d24784f8958ff5f83ea6..95d00afcf7aa710d57311c6f1bf295db
 +    }
 +}
 +
- pub(crate) struct AlphaSurface {
-     pub view: wgpu::TextureView,
-     // Keeps the backing texture alive for view/bind; resize() reads its extent on non-wasm32.
-diff --git a/crates/rune/src/tooling/headless.rs b/crates/rune/src/tooling/headless.rs
-index 5fa5c8cf0cba5f678de3eb68dfff997991d24f86..3f97c2f27663083db48b7297ff8dfb3316be2034 100644
---- a/crates/rune/src/tooling/headless.rs
-+++ b/crates/rune/src/tooling/headless.rs
-@@ -813,7 +813,8 @@ fn write_popup_frames(gpu: &Gpu, window: &mut Renderer, rt: &mut crate::runtime:
-     let popups: Vec<_> = rt.popup_paints().iter().filter(|p| !p.exiting).cloned().collect();
-     for p in &popups {
-         let (mut px, (w, h)) = crate::runtime::popup_surface::render_offscreen(gpu, rt, window, p);
--        crate::render::surface_alpha::straight_alpha(&mut px);
-+        // Blended in sRGB, the surface holds encoded premultiplied colours, divided as they are.
-+        if rt.srgb_blend() { crate::render::surface_alpha::straight_alpha_encoded(&mut px) } else { crate::render::surface_alpha::straight_alpha(&mut px) }
-         let file = format!("{stem}.popup.{}.png", p.name);
-         let path = dir.join(&file);
-         write_png(&path, w, h, &px).unwrap_or_else(|e| die(&format!("{}: {e}", path.display())));
+ /// Converts premultiplied RGBA8/BGRA8 target pixels in place into straight-alpha sRGB RGBA8
+ /// pixels suitable for `Pixels::set`.
+ pub fn premul_to_straight_rgba(pixels: &mut [u8], bgra: bool, srgb_target: bool) {
+diff --git a/crates/rune-render-core/src/surface_alpha.rs b/crates/rune-render-core/src/surface_alpha.rs
+index 25fe7ec3b46a40f8f76a0f97c6d687344077f648..12888ca87b3c164efba7720e470fad9f5fbd4755 100644
+--- a/crates/rune-render-core/src/surface_alpha.rs
++++ b/crates/rune-render-core/src/surface_alpha.rs
+@@ -3,7 +3,7 @@
+ /// The pass's shader (`surface_alpha.wgsl`).
+ pub const WGSL: &str = super::uber_wgsl::SURFACE_ALPHA;
+ 
+-pub use rune_paint::subtree_capture::{premul_to_straight_rgba, straight_alpha};
++pub use rune_paint::subtree_capture::{premul_to_straight_rgba, straight_alpha, straight_alpha_encoded};
+ 
+ pub struct AlphaSurface {
+     pub view: rune_gpu::TextureView,
 diff --git a/crates/rune/src/tooling/tests.rs b/crates/rune/src/tooling/tests.rs
-index fe75544ba52d4c981557e9c3f16edb9a85fd813d..e260a6d9ca6f2f9569d3d84b1330b8076b91ef37 100644
+index bf14df1e5553cc0e89c0f9f449265d08ba3bbd48..d89efce020c2e7f83bf46f170e564f94904fc16f 100644
 --- a/crates/rune/src/tooling/tests.rs
 +++ b/crates/rune/src/tooling/tests.rs
-@@ -1025,6 +1025,26 @@ fn a_popup_screen_run_writes_each_popup_as_a_frame_of_its_own() {
+@@ -1054,6 +1054,27 @@ fn a_pointer_move_over_a_popup_past_the_windows_edge_reaches_the_popup() {
      std::fs::remove_dir_all(dir).unwrap();
  }
  
@@ -56,10 +78,11 @@ index fe75544ba52d4c981557e9c3f16edb9a85fd813d..e260a6d9ca6f2f9569d3d84b1330b807
 +    let app = crate::App::new(AppSpec::new("popups", (40.0, 30.0), || (), view));
 +    let snap = dir.join("s.png");
 +    headless(app, Args::parse_from(["--snap", snap.to_str().unwrap(), "--popup-screen", "1000", "--scale", "2", "--at", "0.1"].map(String::from).into()));
-+    let popup = image::open(dir.join("s.popup.menu.png")).unwrap().to_rgba8();
-+    let edge: Vec<_> = popup.pixels().filter(|p| p.0[3] > 0 && p.0[3] < 255).collect();
++    let bytes = std::fs::read(dir.join("s.popup.menu.png")).unwrap();
++    let popup = rune_codecs::png::decode_rgba8(&bytes, rune_codecs::DecodeLimits::default()).expect("decode PNG");
++    let edge: Vec<_> = popup.pixels.chunks_exact(4).filter(|p| p[3] > 0 && p[3] < 255).collect();
 +    assert!(!edge.is_empty(), "the corners are anti-aliased");
-+    assert!(edge.iter().all(|p| p.0[..3] == [255; 3]), "each is white: {edge:?}");
++    assert!(edge.iter().all(|p| p[..3] == [255; 3]), "each is white: {edge:?}");
 +    std::fs::remove_dir_all(dir).unwrap();
 +}
 +

@@ -161,12 +161,61 @@ class CheckPluginTest(unittest.TestCase):
         # Missing items, private modules (`mod app;`) and `pub(crate)` items all fail.
         path.write_text(
             text
-            + "\n`rune::hex`, `rune::color::{hex, nope}`, `rune::app::App`, `rune::with_scene_clock`.\n"
+            + "\n`rune::srgb_decode`, `rune::color::{hex, nope}`, `rune::app::App`, `rune::with_scene_clock`.\n"
         )
-        self.assertProblem("rune::hex names hex")
+        self.assertProblem("rune::srgb_decode names srgb_decode")
         self.assertProblem("rune::color::{hex, nope} names nope")
         self.assertProblem("rune::app::App names app")
         self.assertProblem("rune::with_scene_clock names with_scene_clock")
+
+    @unittest.skipUnless((REPO / cp.RUNE_SOURCES / "lib.rs").is_file(), "vendor/rune is not set up")
+    def test_rune_paths_follow_glob_reexports_into_sibling_crates(self):
+        os.symlink(REPO / "vendor", self.root / "vendor")
+        path = self.root / cp.RUNE_SKILL / "SKILL.md"
+        text = path.read_text()
+        # `pub use rune_host::render::*;`, `pub use rune_el::el::*;` and `pub use rune_runtime::runtime::*;`.
+        path.write_text(
+            text
+            + "\n`rune::render::{Offscreen, OFFSCREEN_FORMAT, Renderer}`, `rune::el::PressSeen`, "
+            + "`rune::runtime::{popup_surface, popup_api}`.\n"
+        )
+        self.assertEqual(cp.check(self.root), [])
+        # A name that the sibling crate does not declare still fails.
+        path.write_text(text + "\n`rune::render::NoSuchRenderer`, `rune::el::NoSuchPress`, `rune::runtime::no_such`.\n")
+        self.assertProblem("rune::render::NoSuchRenderer names NoSuchRenderer")
+        self.assertProblem("rune::el::NoSuchPress names NoSuchPress")
+        self.assertProblem("rune::runtime::no_such names no_such")
+
+    def test_glob_reexports_follow_a_sibling_crate_in_a_fake_tree(self):
+        src = self.root / cp.RUNE_SOURCES
+        host = self.root / "vendor/rune/crates/rune-host/src"
+        src.mkdir(parents=True)
+        host.mkdir(parents=True)
+        (src / "lib.rs").write_text("pub mod render;\n")
+        (src / "render.rs").write_text("pub use rune_host::render::*;\n")
+        (host / "lib.rs").write_text("pub mod render;\n")
+        (host / "render.rs").write_text("pub struct Renderer;\nstruct Hidden;\npub(crate) struct Crate;\n")
+        self.assertIsNone(cp.missing_rust_item(self.root, "render::Renderer", f"{cp.RUNE_SOURCES}/lib.rs"))
+        self.assertEqual(cp.missing_rust_item(self.root, "render::Hidden", f"{cp.RUNE_SOURCES}/lib.rs"), "Hidden")
+        self.assertEqual(cp.missing_rust_item(self.root, "render::Crate", f"{cp.RUNE_SOURCES}/lib.rs"), "Crate")
+        # A glob into a crate that does not exist re-exports nothing.
+        (src / "render.rs").write_text("pub use rune_gone::render::*;\n")
+        self.assertEqual(cp.missing_rust_item(self.root, "render::Renderer", f"{cp.RUNE_SOURCES}/lib.rs"), "Renderer")
+
+    def test_brace_and_alias_reexports_follow_a_sibling_crate_in_a_fake_tree(self):
+        src = self.root / cp.RUNE_SOURCES
+        crates = self.root / "vendor/rune/crates"
+        for crate in ("rune-core", "rune-shape"):
+            (crates / crate / "src").mkdir(parents=True)
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text("pub use rune_core::{Other, color};\npub use rune_shape as shape;\n")
+        (crates / "rune-core/src/lib.rs").write_text("pub mod color;\n")
+        (crates / "rune-core/src/color.rs").write_text("pub fn hex() {}\n")
+        (crates / "rune-shape/src/lib.rs").write_text("pub struct LiveShape;\n")
+        entry = f"{cp.RUNE_SOURCES}/lib.rs"
+        self.assertIsNone(cp.missing_rust_item(self.root, "color::hex", entry))
+        self.assertEqual(cp.missing_rust_item(self.root, "color::nope", entry), "nope")
+        self.assertEqual(cp.missing_rust_item(self.root, "shape::Gone", entry), "Gone")
 
     def test_rune_paths_are_skipped_without_vendor(self):
         path = self.root / cp.RUNE_SKILL / "SKILL.md"

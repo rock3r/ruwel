@@ -34,7 +34,7 @@
 # on_layout (rune-layout-bounds.patch, #743).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
-REV=5fc94a9c
+REV=8d5f8571
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
 PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-menu-foreign-tail rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners rune-layout-bounds rune-crop-origin rune-web-video-first-frame"
 if [ ! -e "$H/vendor/rune/.git" ]; then
@@ -145,5 +145,3 @@ cd "$H/vendor/rune"
 git fetch -q origin
 # The patches go on through tools/apply_rune_patches.sh, which tools/test_apply_rune_patches.py tests.
 REV="$REV" PATCHES="$PATCHES" sh "$H/tools/apply_rune_patches.sh" "$H"
-# vendor/winit: Rune's vendor/winit at REV with winit-popup.patch (tools/make_vendor_winit.sh).
-REV="$REV" sh "$H/tools/make_vendor_winit.sh" "$H"

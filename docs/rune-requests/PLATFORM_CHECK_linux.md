@@ -1,5 +1,10 @@
 # Platform check on Linux: Rune requests 12 to 22
 
+> **Status since Rune 8d5f8571 (2026-12-18).** This page was measured on a Rune that used winit.
+> Rune 8d5f8571 has no winit; its windows come from `rune-window` and `rune-wayland`. The sentence
+> "winit turns them into input method events" and the other mentions of winit below describe the
+> old code. Whether `rune-window` turns the input method events the same way was not measured.
+
 This page records how the Rune requests 12 to 22 behave on Linux, on X11 and on Wayland, before
 any of them goes to Rune. It uses the method of issues 8 to 10: real input on a real compositor,
 each issue's own tests and fixtures, and the quality gate.

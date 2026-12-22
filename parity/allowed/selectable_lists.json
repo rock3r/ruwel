@@ -159,58 +159,6 @@
       "owner": "#9"
     },
     {
-      "id": "selectable-lists-dark-multi-r11-mounted",
-      "check": "tree",
-      "target": {
-        "component": "dark_multi_r11",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for dark_multi_r11, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and dark_multi_r11 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-dark-multi-r12-mounted",
-      "check": "tree",
-      "target": {
-        "component": "dark_multi_r12",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for dark_multi_r12, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and dark_multi_r12 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-dark-multi-r13-mounted",
-      "check": "tree",
-      "target": {
-        "component": "dark_multi_r13",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for dark_multi_r13, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and dark_multi_r13 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-dark-multi-r14-mounted",
-      "check": "tree",
-      "target": {
-        "component": "dark_multi_r14",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for dark_multi_r14, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and dark_multi_r14 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
       "id": "selectable-lists-dark-single-r6-mounted",
       "check": "tree",
       "target": {
@@ -224,71 +172,6 @@
       "owner": "#9"
     },
     {
-      "id": "selectable-lists-dark-single-r7-mounted",
-      "check": "tree",
-      "target": {
-        "component": "dark_single_r7",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for dark_single_r7, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and dark_single_r7 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-multi-r11-mounted",
-      "check": "tree",
-      "target": {
-        "component": "multi_r11",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for multi_r11, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and multi_r11 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-multi-r12-mounted",
-      "check": "tree",
-      "target": {
-        "component": "multi_r12",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for multi_r12, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and multi_r12 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-multi-r13-mounted",
-      "check": "tree",
-      "target": {
-        "component": "multi_r13",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for multi_r13, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and multi_r13 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-multi-r14-mounted",
-      "check": "tree",
-      "target": {
-        "component": "multi_r14",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for multi_r14, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and multi_r14 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
       "id": "selectable-lists-single-r6-mounted",
       "check": "tree",
       "target": {
@@ -299,19 +182,6 @@
         "rune": "present"
       },
       "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for single_r6, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and single_r6 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-single-r7-mounted",
-      "check": "tree",
-      "target": {
-        "component": "single_r7",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for single_r7, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and single_r7 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
       "owner": "#9"
     }
   ]

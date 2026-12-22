@@ -400,6 +400,7 @@ fn list_row<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, t:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
     use crate::ruwel::list_selection::ListSelection;
     use rune::{Cx, Env, KeyEvent, Runtime};
 
@@ -635,7 +636,7 @@ mod tests {
         key(&mut rt, Key::Tab, plain());
         key(&mut rt, Key::End, plain());
         assert!(rt.state.list.visible.start > 0, "the list scrolled");
-        let tree = rt.accessibility_json();
+        let tree = rt.accessibility_value();
         let list = rect(&rt, "list");
         let (row, clipped) = a11y_node(&tree, "row39", false).expect("row39 is in the tree");
         let b: Vec<f64> = row["bounds"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();

@@ -1,118 +1,9 @@
-diff --git a/crates/rune-text/src/atlas/glyph_emit.rs b/crates/rune-text/src/atlas/glyph_emit.rs
-index e856200fdbb0efceee289b9f60a9cc1085941428..a2ced8d116761e7dcbc5f6036e3866657a843aeb 100644
---- a/crates/rune-text/src/atlas/glyph_emit.rs
-+++ b/crates/rune-text/src/atlas/glyph_emit.rs
-@@ -256,7 +256,7 @@ impl TextSystem {
-         let windfoil = self.smoothing.look().is_some();
-         let radius = if direct_write { 0.0 } else { self.apple.radius(ink, font_size) * if windfoil { outline::TEXT_WEIGHT } else { 1.0 } };
-         let gamma = self.windows.bucket(ink);
--        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil);
-+        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil || self.skia_pens);
-         let key = GlyphKey {
-             font: font.data.id(),
-             index: font.index,
-diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index 160ce3c1b6738c9462ed825722395f9ce45a0cd2..97b387c43843b4d778c058d28d032c3d6d044795 100644
---- a/crates/rune-text/src/lib.rs
-+++ b/crates/rune-text/src/lib.rs
-@@ -464,6 +464,8 @@ pub struct TextSystem {
-     has_unresolved_fallback: bool,
-     /// The id of the layout at each address one was built or re-broken at (`layout::id`).
-     layout_ids: LayoutIds,
-+    /// Whether pens sit on Skia's quarter pixels in every mode ([`Self::set_skia_pens`]).
-+    skia_pens: bool,
-     /// The slots' families as named; `sans` and `mono` are the lists text asks for.
-     families: (String, String),
-     /// The `choose_families` change these slots follow.
-diff --git a/crates/rune-text/src/raster/windfoil.rs b/crates/rune-text/src/raster/windfoil.rs
-index f6c3b6ed546f98b06fe85c576a2567d95ceb7969..f5d035bee5e1e87c079343a7bfa5bb5b1209a288 100644
---- a/crates/rune-text/src/raster/windfoil.rs
-+++ b/crates/rune-text/src/raster/windfoil.rs
-@@ -46,7 +46,7 @@ impl TextSystem {
- 
-     /// Whether pens sit on quarter pixels (Skia's) rather than CoreGraphics' steps.
-     pub(crate) fn quarter_pens(&mut self) -> bool {
--        self.direct_write() || self.smoothing.look().is_some()
-+        self.direct_write() || self.smoothing.look().is_some() || self.skia_pens
-     }
- 
-     /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
-diff --git a/crates/rune-text/src/system/fonts.rs b/crates/rune-text/src/system/fonts.rs
-index 8e7c4df8b174a06bd984df107f540cb9ca651365..8f6cc9d6bab69e033caadee67e37c151d648bad8 100644
---- a/crates/rune-text/src/system/fonts.rs
-+++ b/crates/rune-text/src/system/fonts.rs
-@@ -230,6 +230,7 @@ impl TextSystem {
-             shaped_epoch: 0,
-             has_unresolved_fallback: false,
-             layout_ids: LayoutIds::default(),
-+            skia_pens: false,
-             families: (String::new(), String::new()),
-             chosen: 0,
-             language: None,
-diff --git a/crates/rune-text/src/system/pipelines.rs b/crates/rune-text/src/system/pipelines.rs
-index 1182a63ab2c29264447487475d9d837e642617e6..1b78574e41dc03d9fc7ca75329a882e1d77ad849 100644
---- a/crates/rune-text/src/system/pipelines.rs
-+++ b/crates/rune-text/src/system/pipelines.rs
-@@ -120,6 +120,16 @@ impl TextSystem {
-         coretext_match::coverage_exponent(self.smoothing, fill, apple, coretext_match::windows_gamma())
-     }
- 
-+    /// Places every glyph's pen on Skia's quarter pixels, as Skia draws text on every platform,
-+    /// whatever `mode` rasterises the glyphs. Off by default: CoreText's modes floor pens to the
-+    /// steps CoreGraphics quantises to at each size (halves from 16.7 to 33.3 ppem), so a glyph
-+    /// after the first can land up to half a pixel left of where Skia puts it. Masks stay the
-+    /// mode's own, keyed by their phase.
-+    pub fn set_skia_pens(&mut self, on: bool) { self.skia_pens = on; }
-+
-+    /// Whether pens sit on Skia's quarter pixels in every mode ([`Self::set_skia_pens`]).
-+    pub fn skia_pens(&self) -> bool { self.skia_pens }
-+
-     /// Rasterise and place glyphs in `mode` from the next placement on, with its CoreGraphics
-     /// stages ([`FontSmoothing::pipeline`]). Glyphs already rasterised in another mode stay
-     /// cached under their own keys.
-diff --git a/crates/rune/src/app/config.rs b/crates/rune/src/app/config.rs
-index 94a0ecc4fb8f50e98756ca44d5fd9c26b7b110c2..0da774d6add4ed49a59eedcd64a13d63b87d40c1 100644
---- a/crates/rune/src/app/config.rs
-+++ b/crates/rune/src/app/config.rs
-@@ -71,6 +71,8 @@ pub(crate) struct RuntimeConfig<S: 'static> {
-     pub(crate) wheel_line: Option<f32>,
-     pub(crate) trackpad_momentum: Option<bool>,
-     pub(crate) test_id_attribute: Option<String>,
-+    /// See `App::skia_pens`.
-+    pub(crate) skia_pens: bool,
-     pub(crate) dev_stats: Option<fn() -> String>,
-     pub(crate) scene_setup: Option<crate::SceneSetup>,
-     pub(crate) recover_panics: bool,
-@@ -167,6 +169,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
-             wheel_line: None,
-             trackpad_momentum: None,
-             test_id_attribute: None,
-+            skia_pens: false,
-             dev_stats: None,
-             scene_setup: None,
-             recover_panics: false,
-@@ -232,6 +235,7 @@ impl<S: 'static> Runtime<S> {
-             wheel_line,
-             trackpad_momentum,
-             test_id_attribute,
-+            skia_pens,
-             dev_stats,
-             scene_setup,
-             recover_panics,
-@@ -239,6 +243,7 @@ impl<S: 'static> Runtime<S> {
-             on_panic,
-         } = config;
-         self.core_mut().set_reveal_fps(reveal_fps);
-+        self.core_mut().set_skia_pens(skia_pens);
-         self.hooks.map_pointer = map_pointer;
-         self.hooks.on_focus = on_focus;
-         self.hooks.on_key_capture = on_key_capture;
-diff --git a/crates/rune/src/app/options.rs b/crates/rune/src/app/options.rs
-index 91d4a2bb752fd3546f13af0f3c76b924141fadbb..1ca949be6b534cfba033ce3c5e4c41e340eacada 100644
---- a/crates/rune/src/app/options.rs
-+++ b/crates/rune/src/app/options.rs
-@@ -55,6 +55,14 @@ impl<S: 'static> App<S> {
-         self
+diff --git a/crates/rune-host/src/app/options.rs b/crates/rune-host/src/app/options.rs
+index 4e58d2d2954113e7fae2ee4c787346f64751a351..13462fff870f18ed52d1c69adb2e03856d6dc879 100644
+--- a/crates/rune-host/src/app/options.rs
++++ b/crates/rune-host/src/app/options.rs
+@@ -312,6 +312,14 @@ impl<S: 'static> App<S> {
+         frame_latency(frames: u32) => frame_latency = Some(frames.clamp(1, 2));
      }
  
 +    /// Place glyph pens on Skia's quarter pixels in every font smoothing mode, as an app that
@@ -126,11 +17,65 @@ index 91d4a2bb752fd3546f13af0f3c76b924141fadbb..1ca949be6b534cfba033ce3c5e4c41e3
      /// How this app's windows and overlays rasterise and place glyphs (see [`crate::FontSmoothing`]):
      /// `On` by default on macOS and in a Mac's browser, `WindfoilChromium` elsewhere.
      /// `OverlaySpec::font_smoothing` overrides it per overlay, and
-diff --git a/crates/rune/src/runtime/paint/blend.rs b/crates/rune/src/runtime/paint/blend.rs
-index 0f2a027b591ddc6b14be75613d449b62d818f051..8f6969727ee903f7a4d1f90eaadba082540703e9 100644
---- a/crates/rune/src/runtime/paint/blend.rs
-+++ b/crates/rune/src/runtime/paint/blend.rs
-@@ -107,6 +107,19 @@ impl RuntimeCore {
+diff --git a/crates/rune-host/src/window/spec.rs b/crates/rune-host/src/window/spec.rs
+index aa265d83ad6c78c479295452de469954c6c66725..91ea5f8fed237a2b1981595f62db27223bbc737c 100644
+--- a/crates/rune-host/src/window/spec.rs
++++ b/crates/rune-host/src/window/spec.rs
+@@ -144,6 +144,8 @@ impl<S: 'static> WindowSpec<S> {
+         /// Mount this window onto an existing `<canvas id="…">` on web, like [`App::canvas_id`].
+         /// Ignored on native.
+         canvas_id(id: impl Into<String>);
++        /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
++        skia_pens(on: bool);
+         /// Size this window's height to its content, like `App::fit_content_height`.
+         fit_content_height();
+         /// Which edge or corner stays fixed when Rune resizes this window, like [`App::resize_anchor`].
+diff --git a/crates/rune-runtime/src/runtime/api/config.rs b/crates/rune-runtime/src/runtime/api/config.rs
+index ba626112791e2bd8e354380868d60e7669f7c8ac..cb0db4d635693e927c034280ec96f2019bd21085 100644
+--- a/crates/rune-runtime/src/runtime/api/config.rs
++++ b/crates/rune-runtime/src/runtime/api/config.rs
+@@ -193,6 +193,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+     #[doc(hidden)] pub wheel_line: Option<f32>,
+     #[doc(hidden)] pub trackpad_momentum: Option<bool>,
+     #[doc(hidden)] pub test_id_attribute: Option<String>,
++    /// See `App::skia_pens`.
++    #[doc(hidden)] pub skia_pens: bool,
+     #[doc(hidden)] pub dev_stats: Option<fn() -> String>,
+     #[doc(hidden)] pub scene_setup: Option<crate::SceneSetup>,
+     #[doc(hidden)] pub recover_panics: bool,
+@@ -293,6 +295,7 @@ fn default_core_config() -> CoreConfig {
+         wheel_line: None,
+         trackpad_momentum: None,
+         test_id_attribute: None,
++        skia_pens: false,
+         dev_stats: None,
+         scene_setup: None,
+         recover_panics: false,
+diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
+index bc901d3ca4a559a169ce9f22cf7d829863e6388c..d8b1b0280d85cceb7504b31b1e08b5f0d8d12010 100644
+--- a/crates/rune-runtime/src/runtime/init.rs
++++ b/crates/rune-runtime/src/runtime/init.rs
+@@ -110,6 +110,7 @@ impl RuntimeCore {
+             wheel_line,
+             trackpad_momentum,
+             test_id_attribute,
++            skia_pens,
+             dev_stats,
+             scene_setup,
+             recover_panics,
+@@ -128,6 +129,7 @@ impl RuntimeCore {
+         self.set_srgb_blend(srgb_blend);
+         self.set_respect_user_font_smoothing(respect_user_font_smoothing);
+         self.set_font_smoothing(font_smoothing);
++        self.set_skia_pens(skia_pens);
+         if let Some(emoji) = emoji_family {
+             self.set_emoji_family(Some(&emoji));
+         }
+diff --git a/crates/rune-runtime/src/runtime/paint/blend.rs b/crates/rune-runtime/src/runtime/paint/blend.rs
+index 193d08883501aae408ce00c6e21ba7b9d8df8285..f2cd939cd99d6414d88d16d9a7b59d3c9216fd46 100644
+--- a/crates/rune-runtime/src/runtime/paint/blend.rs
++++ b/crates/rune-runtime/src/runtime/paint/blend.rs
+@@ -135,6 +135,19 @@ impl RuntimeCore {
          }
      }
  
@@ -150,16 +95,140 @@ index 0f2a027b591ddc6b14be75613d449b62d818f051..8f6969727ee903f7a4d1f90eaadba082
      pub fn font_smoothing(&self) -> FontSmoothing {
          self.text.font_smoothing()
      }
-diff --git a/crates/rune/src/window/spec.rs b/crates/rune/src/window/spec.rs
-index ebcf75fb5570674361284011fa8931fced9c1188..5be120349c5bc5a08e4eece0cf65892ea88f4483 100644
---- a/crates/rune/src/window/spec.rs
-+++ b/crates/rune/src/window/spec.rs
-@@ -130,6 +130,8 @@ impl<S: 'static> WindowSpec<S> {
-         /// Mount this window onto an existing `<canvas id="…">` on web, like [`App::canvas_id`].
-         /// Ignored on native.
-         canvas_id(id: impl Into<String>);
-+        /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
-+        skia_pens(on: bool);
-         /// Size this window's height to its content, like `App::fit_content_height`.
-         fit_content_height();
-         /// Which edge or corner stays fixed when Rune resizes this window, like [`App::resize_anchor`].
+diff --git a/crates/rune-text-raster/src/atlas/place.rs b/crates/rune-text-raster/src/atlas/place.rs
+index 7a7792a706c618e05357392d7b630e9982b554be..ab63bfdbc11826436cefff4e32113f5268f889b3 100644
+--- a/crates/rune-text-raster/src/atlas/place.rs
++++ b/crates/rune-text-raster/src/atlas/place.rs
+@@ -52,7 +52,7 @@ impl crate::raster::RasterState {
+             self.apple.radius(ink, font_size) * if windfoil { outline::TEXT_WEIGHT } else { 1.0 }
+         };
+         let gamma = self.windows.bucket(ink);
+-        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil);
++        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil || self.skia_pens);
+         let key = GlyphKey::new(
+             font.data.id(),
+             font.index,
+@@ -412,6 +412,15 @@ impl crate::raster::RasterState {
+     pub fn set_glide(&mut self, glide: [f32; 2]) {
+         self.glide = glide;
+     }
++
++    /// Places every glyph's pen on Skia's quarter pixels, as Skia draws text on every platform,
++    /// whatever mode rasterises the glyphs. Off by default: CoreText's modes floor pens to the
++    /// steps CoreGraphics quantises to at each size (halves from 16.7 to 33.3 ppem), so a glyph
++    /// after the first can land up to half a pixel left of where Skia puts it. Masks stay the
++    /// mode's own, keyed by their phase.
++    pub fn set_skia_pens(&mut self, on: bool) {
++        self.skia_pens = on;
++    }
+ }
+ 
+ /// The glyph key tag of a DirectWrite mask (CoreGraphics' pipelines use the low bits).
+diff --git a/crates/rune-text-raster/src/raster/state.rs b/crates/rune-text-raster/src/raster/state.rs
+index 95ab1e3f573d0cb44720d05a6734a7b19d37899c..6c535cd40d6071b95bfd3f31cf01ef279165b811 100644
+--- a/crates/rune-text-raster/src/raster/state.rs
++++ b/crates/rune-text-raster/src/raster/state.rs
+@@ -62,6 +62,8 @@ pub struct RasterState {
+     pub windows: windows::Rasterizer,
+     /// Device px `[x, y]` the next glyphs glide from their resting pixel (`set_glide`).
+     pub glide: [f32; 2],
++    /// Whether pens sit on Skia's quarter pixels in every mode (`set_skia_pens`).
++    pub skia_pens: bool,
+     /// How the glyphs placed next draw (`begin_text`, `set_emit`).
+     pub emit: outline::Emit,
+     /// Whether fixed-scale translation/scroll glides may switch Windfoil text to per-pixel
+@@ -107,6 +109,7 @@ impl RasterState {
+             apple: Default::default(),
+             windows: Default::default(),
+             glide: [0.0; 2],
++            skia_pens: false,
+             emit: outline::Emit::Atlas,
+             outline_gliding: true,
+             glyph_effect: None,
+diff --git a/crates/rune-text-raster/src/raster/windfoil.rs b/crates/rune-text-raster/src/raster/windfoil.rs
+index e0c8fbfe21eec630eff8182b0057ca898af35695..9c7c15c3ea6a12016647b2c0238b9db88260ccd9 100644
+--- a/crates/rune-text-raster/src/raster/windfoil.rs
++++ b/crates/rune-text-raster/src/raster/windfoil.rs
+@@ -56,7 +56,7 @@ impl RasterState {
+ 
+     /// Whether pens sit on quarter pixels (Skia's) rather than CoreGraphics' steps.
+     pub fn quarter_pens(&mut self, smoothing: FontSmoothing) -> bool {
+-        self.direct_write(smoothing) || smoothing.look().is_some()
++        self.direct_write(smoothing) || smoothing.look().is_some() || self.skia_pens
+     }
+ 
+     /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
+diff --git a/crates/rune-text/src/lite_api/system.rs b/crates/rune-text/src/lite_api/system.rs
+index f7295e4d2c1acfe6482d82a3b5538ed4e4b4b3b0..d403dff0603a13561a4908074deaafde05a0f727 100644
+--- a/crates/rune-text/src/lite_api/system.rs
++++ b/crates/rune-text/src/lite_api/system.rs
+@@ -119,6 +119,7 @@ pub struct TextSystem {
+     subpixel: SubpixelOrder,
+     apple_pipeline: ApplePipeline,
+     outline_gliding: bool,
++    skia_pens: bool,
+     respect_user_smoothing: bool,
+     emit: Emit,
+     isolated: bool,
+@@ -155,6 +156,7 @@ impl TextSystem {
+             subpixel: SubpixelOrder::Flat,
+             apple_pipeline: ApplePipeline::UNSMOOTHED,
+             outline_gliding: false,
++            skia_pens: false,
+             respect_user_smoothing: false,
+             emit: Emit::Atlas,
+             isolated: false,
+@@ -406,6 +408,8 @@ impl TextSystem {
+     pub fn apple_pipeline(&self) -> ApplePipeline { self.apple_pipeline }
+     pub fn set_apple_pipeline(&mut self, pipeline: ApplePipeline) { self.apple_pipeline = pipeline; }
+     pub fn set_glide(&mut self, _glide: [f32; 2]) {}
++    pub fn set_skia_pens(&mut self, on: bool) { self.skia_pens = on; }
++    pub fn skia_pens(&self) -> bool { self.skia_pens }
+ 
+     pub fn draws_outlines(&self) -> bool { false }
+     pub fn keep_outline_moving(&mut self, _node: u64) {}
+diff --git a/crates/rune-text/src/raster_tests/raster/subpixel_tests.rs b/crates/rune-text/src/raster_tests/raster/subpixel_tests.rs
+index 86a5f0a99cfa237d4e49d6902337001898adfc86..f585b69eff467efd9107266f9f745a34afa0898d 100644
+--- a/crates/rune-text/src/raster_tests/raster/subpixel_tests.rs
++++ b/crates/rune-text/src/raster_tests/raster/subpixel_tests.rs
+@@ -703,3 +703,19 @@ fn flush_all_fills_on_cpu_drains_gray_and_rgb_windfoil_masks_into_sparse_gpu_atl
+         assert!(uploads > 0 && nonzero, "{smoothing:?} sparse upload must contain non-zero CPU-filled masks");
+     }
+ }
++
++/// `TextSystem::set_skia_pens` puts pens on Skia's quarter pixels in the CoreText modes too, which
++/// floor them to CoreGraphics' steps otherwise.
++#[test]
++fn skia_pens_put_pens_on_quarter_pixels_in_a_coretext_mode() {
++    let mut ts = TextSystem::default();
++    let _ = ts.set_respect_user_font_smoothing(false);
++    ts.set_font_smoothing(FontSmoothing::Off);
++    assert!(!ts.skia_pens(), "off by default");
++    assert!(!ts.quarter_pens(), "CoreText's modes floor pens to CoreGraphics' steps");
++    ts.set_skia_pens(true);
++    assert!(ts.skia_pens());
++    assert!(ts.quarter_pens(), "Skia's pens are quarter pixels in every mode");
++    ts.set_skia_pens(false);
++    assert!(!ts.quarter_pens());
++}
+diff --git a/crates/rune-text/src/system/pipelines.rs b/crates/rune-text/src/system/pipelines.rs
+index de0a8522ffe425cb1a8a0d78648578c3c40d8f27..38a2125701111b3e824a48bc2835e7346996667c 100644
+--- a/crates/rune-text/src/system/pipelines.rs
++++ b/crates/rune-text/src/system/pipelines.rs
+@@ -232,6 +232,16 @@ impl TextSystem {
+         self.raster.set_glide(glide);
+     }
+ 
++    /// Places every glyph's pen on Skia's quarter pixels, as Skia draws text on every platform,
++    /// whatever mode rasterises the glyphs. Off by default: CoreText's modes floor pens to the
++    /// steps CoreGraphics quantises to at each size (halves from 16.7 to 33.3 ppem), so a glyph
++    /// after the first can land up to half a pixel left of where Skia puts it. Masks stay the
++    /// mode's own, keyed by their phase.
++    pub fn set_skia_pens(&mut self, on: bool) { self.raster.set_skia_pens(on); }
++
++    /// Whether pens sit on Skia's quarter pixels in every mode ([`Self::set_skia_pens`]).
++    pub fn skia_pens(&self) -> bool { self.raster.skia_pens }
++
+     #[allow(clippy::too_many_arguments)]
+     #[inline]
+     pub(crate) fn push_glyph(

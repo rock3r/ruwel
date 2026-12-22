@@ -1,26 +1,26 @@
-diff --git a/crates/rune/src/render/cpu_boot/shade_tests.rs b/crates/rune/src/render/cpu_boot/shade_tests.rs
-index 31c7e28503018aff84942a42c02aa8f6b18c7bdf..9655d2cf63d426628ab2d723022e127d0f367243 100644
---- a/crates/rune/src/render/cpu_boot/shade_tests.rs
-+++ b/crates/rune/src/render/cpu_boot/shade_tests.rs
-@@ -356,8 +356,10 @@ fn sub_texel_and_degenerate_image_never_panics() {
-         );
-         rt.set_srgb_blend(true);
-         rt.frame(0.0);
-+        // The texels the node shows on an axis: all of the span, or its share of a placed image's.
-+        let shown = |i: &Instance, a: usize| if i.border[a] > 0.0 { i.uv[a] * i.rect[a] / i.border[a] } else { i.uv[a] };
-         assert!(
--            rt.instances.iter().any(|i| i.kind() == Some(Kind::Image) && (i.uv[2] < 1.0 || i.uv[3] < 1.0)),
-+            rt.instances.iter().any(|i| i.kind() == Some(Kind::Image) && (shown(i, 2) < 1.0 || shown(i, 3) < 1.0)),
-             "expected a sub-texel KIND_IMAGE crop for ({bw}, {bh})",
-         );
-         let scene = Scene::new(&rt.instances, &rt.text.atlas, &rt.images, (w, h), clear).srgb_blend(true);
-diff --git a/crates/rune/src/runtime/paint/content/shape.rs b/crates/rune/src/runtime/paint/content/shape.rs
-index 446eb526d7e2c21fd8d885498fde6e8b865bfc9b..fb345a8c887e7afd41f1c2914c6255746680f02d 100644
---- a/crates/rune/src/runtime/paint/content/shape.rs
-+++ b/crates/rune/src/runtime/paint/content/shape.rs
-@@ -285,14 +285,23 @@ impl RuntimeCore {
+diff --git a/crates/rune-image/src/place.rs b/crates/rune-image/src/place.rs
+index 67c91ecd4b9e6a026032f5de1645035911b7acba..c67c2a3cedf8c31feab06d817cde2d5a0ff5b46b 100644
+--- a/crates/rune-image/src/place.rs
++++ b/crates/rune-image/src/place.rs
+@@ -129,11 +129,6 @@ impl SurfaceFit {
+     /// letterbox/pillarbox band or outside the element), when `image_size` has a zero side, when
+     /// `element_size` is non-positive or non-finite, or when `point` is non-finite.
+     ///
+-    /// Note: when a `Pixels` image is cropped (`SurfaceFit::Fill` or oversized
+-    /// `SurfacePlace::unscaled`), the renderer starts atlas sampling at the nearest whole texel of
+-    /// the active mip level, while this function inverts the continuous crop window `[x0, y0, x1, y1]`
+-    /// produced by `fit_in`.
+-    ///
+     /// For logical layout coordinates (`PointerEvent`, `Drag`) on HiDPI displays (`Env::scale != 1.0`),
+     /// use [`Self::source_point_scaled`]. For drags that leave the image, use
+     /// [`Self::source_point_clamped`].
+diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
+index 9a30f8d66f6b39014cbec905cf1000267855906f..f73a4ff7b90878d846e355e5edc7fd8d254681fd 100644
+--- a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
++++ b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
+@@ -722,14 +722,23 @@ impl PaintContentShapeCoreExt for RuntimeCore {
+                         [0.0, 0.0, 0.0, o]
                      }
-                     None => [0.0, 0.0, 0.0, o],
                  };
 +                // The shader samples a crop from a whole texel. A crop that starts between two draws as
 +                // the whole image placed around the node, which samples at any offset.
@@ -44,19 +44,19 @@ index 446eb526d7e2c21fd8d885498fde6e8b865bfc9b..fb345a8c887e7afd41f1c2914c625574
                      clip,
                      fade: crate::render::pack_fade(fade, clip, clip),
                  });
-diff --git a/crates/rune-image/src/place.rs b/crates/rune-image/src/place.rs
-index 42aaa7f6b77178d04b006c4e69c5f6bdffec7b37..7f9cef920b1eca808ff8e3600e73838b254262c0 100644
---- a/crates/rune-image/src/place.rs
-+++ b/crates/rune-image/src/place.rs
-@@ -124,11 +124,6 @@ impl SurfaceFit {
-     /// letterbox/pillarbox band or outside the element), when `image_size` has a zero side, when
-     /// `element_size` is non-positive or non-finite, or when `point` is non-finite.
-     ///
--    /// Note: when a `Pixels` image is cropped (`SurfaceFit::Fill` or oversized
--    /// `SurfacePlace::unscaled`), the renderer starts atlas sampling at the nearest whole texel of
--    /// the active mip level, while this function inverts the continuous crop window `[x0, y0, x1, y1]`
--    /// produced by `fit_in`.
--    ///
-     /// For logical layout coordinates (`PointerEvent`, `Drag`) on HiDPI displays (`Env::scale != 1.0`),
-     /// use [`Self::source_point_scaled`]. For drags that leave the image, use
-     /// [`Self::source_point_clamped`].
+diff --git a/crates/rune/src/render/cpu_boot/shade_tests.rs b/crates/rune/src/render/cpu_boot/shade_tests.rs
+index 438fff47ba5f9e0505cb44fae99ccc03b1ef8a63..b23f94ffbe6e910785f0272025a0f7974cc922db 100644
+--- a/crates/rune/src/render/cpu_boot/shade_tests.rs
++++ b/crates/rune/src/render/cpu_boot/shade_tests.rs
+@@ -216,8 +216,10 @@ fn sub_texel_and_degenerate_image_never_panics() {
+         );
+         rt.set_srgb_blend(true);
+         rt.frame(0.0);
++        // The texels the node shows on an axis: all of the span, or its share of a placed image's.
++        let shown = |i: &Instance, a: usize| if i.border[a] > 0.0 { i.uv[a] * i.rect[a] / i.border[a] } else { i.uv[a] };
+         assert!(
+-            rt.instances.iter().any(|i| i.kind() == Some(Kind::Image) && (i.uv[2] < 1.0 || i.uv[3] < 1.0)),
++            rt.instances.iter().any(|i| i.kind() == Some(Kind::Image) && (shown(i, 2) < 1.0 || shown(i, 3) < 1.0)),
+             "expected a sub-texel KIND_IMAGE crop for ({bw}, {bh})",
+         );
+         let scene = Scene::new(&rt.instances, &rt.text.atlas, &rt.images, (w, h), clear).srgb_blend(true);

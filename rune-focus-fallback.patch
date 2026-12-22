@@ -1,54 +1,8 @@
-diff --git a/crates/rune/src/app/config.rs b/crates/rune/src/app/config.rs
-index 0da774d6add4ed49a59eedcd64a13d63b87d40c1..c90b5e6172f8dea4a9b8ded441b72cb5613e796a 100644
---- a/crates/rune/src/app/config.rs
-+++ b/crates/rune/src/app/config.rs
-@@ -73,6 +73,8 @@ pub(crate) struct RuntimeConfig<S: 'static> {
-     pub(crate) test_id_attribute: Option<String>,
-     /// See `App::skia_pens`.
-     pub(crate) skia_pens: bool,
-+    /// See `App::focus_fallback`.
-+    pub(crate) focus_fallback: bool,
-     pub(crate) dev_stats: Option<fn() -> String>,
-     pub(crate) scene_setup: Option<crate::SceneSetup>,
-     pub(crate) recover_panics: bool,
-@@ -128,6 +130,8 @@ impl<S: 'static> Clone for RuntimeConfig<S> {
-             wheel_line: self.wheel_line,
-             trackpad_momentum: self.trackpad_momentum,
-             test_id_attribute: self.test_id_attribute.clone(),
-+            skia_pens: self.skia_pens,
-+            focus_fallback: self.focus_fallback,
-             dev_stats: self.dev_stats,
-             scene_setup: self.scene_setup.clone(),
-             recover_panics: self.recover_panics,
-@@ -170,6 +174,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
-             trackpad_momentum: None,
-             test_id_attribute: None,
-             skia_pens: false,
-+            focus_fallback: true,
-             dev_stats: None,
-             scene_setup: None,
-             recover_panics: false,
-@@ -236,6 +241,7 @@ impl<S: 'static> Runtime<S> {
-             trackpad_momentum,
-             test_id_attribute,
-             skia_pens,
-+            focus_fallback,
-             dev_stats,
-             scene_setup,
-             recover_panics,
-@@ -245,6 +251,7 @@ impl<S: 'static> Runtime<S> {
-         self.core_mut().set_reveal_fps(reveal_fps);
-         self.core_mut().set_skia_pens(skia_pens);
-         self.hooks.map_pointer = map_pointer;
-+        self.core_mut().set_focus_fallback(focus_fallback);
-         self.hooks.on_focus = on_focus;
-         self.hooks.on_key_capture = on_key_capture;
-         let has_on_key_up_capture = on_key_up_capture.is_some();
-diff --git a/crates/rune/src/app/options.rs b/crates/rune/src/app/options.rs
-index 1ca949be6b534cfba033ce3c5e4c41e340eacada..95935de93c7639cd881b15f4d55d7d5a1e54833f 100644
---- a/crates/rune/src/app/options.rs
-+++ b/crates/rune/src/app/options.rs
-@@ -63,6 +63,13 @@ impl<S: 'static> App<S> {
+diff --git a/crates/rune-host/src/app/options.rs b/crates/rune-host/src/app/options.rs
+index 13462fff870f18ed52d1c69adb2e03856d6dc879..efcf737512c88580c9ab37b86c0846575fef3fd7 100644
+--- a/crates/rune-host/src/app/options.rs
++++ b/crates/rune-host/src/app/options.rs
+@@ -320,6 +320,13 @@ impl<S: 'static> App<S> {
          self
      }
  
@@ -62,50 +16,81 @@ index 1ca949be6b534cfba033ce3c5e4c41e340eacada..95935de93c7639cd881b15f4d55d7d5a
      /// How this app's windows and overlays rasterise and place glyphs (see [`crate::FontSmoothing`]):
      /// `On` by default on macOS and in a Mac's browser, `WindfoilChromium` elsewhere.
      /// `OverlaySpec::font_smoothing` overrides it per overlay, and
-diff --git a/crates/rune/src/runtime/api/settings.rs b/crates/rune/src/runtime/api/settings.rs
-index 06803ab61f8f93a615681f7f26892a19f4405f12..dea058a1d8e3fc4d77057d0e86615b900b9632ad 100644
---- a/crates/rune/src/runtime/api/settings.rs
-+++ b/crates/rune/src/runtime/api/settings.rs
-@@ -563,6 +563,18 @@ impl<S: 'static> Runtime<S> {
- 
-     #[inline(always)]
-     pub fn font_smoothing(&self) -> crate::FontSmoothing { self.core().font_smoothing() }
-+    /// Places glyph pens on Skia's quarter pixels from the next frame, as `App::skia_pens` does
-+    /// for a window ([`crate::text::TextSystem::set_skia_pens`]).
-+    #[inline(always)]
-+    pub fn set_skia_pens(&mut self, on: bool) { self.core_mut().set_skia_pens(on); }
-+    /// Whether glyph pens sit on Skia's quarter pixels ([`Runtime::set_skia_pens`]).
-+    #[inline(always)]
-+    pub fn skia_pens(&self) -> bool { self.core().skia_pens() }
-+    /// Whether focus whose element leaves the tree, with nothing asking for it, goes to a
-+    /// neighbour of that element (on, the default) or nowhere (off), as Compose clears the focus
-+    /// of a node that leaves its composition. An app that matches Compose turns it off.
-+    #[inline(always)]
-+    pub fn set_focus_fallback(&mut self, on: bool) { self.core_mut().set_focus_fallback(on); }
- 
-     #[inline(always)]
-     pub fn set_subpixel_order(&mut self, order: crate::SubpixelOrder) { self.core_mut().set_subpixel_order(order); }
-diff --git a/crates/rune/src/runtime/input/focus/mod.rs b/crates/rune/src/runtime/input/focus/mod.rs
-index ca8bf8b9de7bedaf842249a4fd730d705d1b2a83..7a9586323e87b1c493cab057d4018005ed0d7d5c 100644
---- a/crates/rune/src/runtime/input/focus/mod.rs
-+++ b/crates/rune/src/runtime/input/focus/mod.rs
-@@ -670,6 +670,10 @@ mod tab_always_tests;
- 
- #[cfg(test)]
- mod type_select_tests;
-+#[cfg(test)]
-+#[path = "../focus_fallback_tests.rs"]
-+mod focus_fallback_tests;
-+
- #[cfg(test)]
- #[path = "../focus_tests.rs"]
- mod tests;
-diff --git a/crates/rune/src/runtime/input/focus/set.rs b/crates/rune/src/runtime/input/focus/set.rs
-index 1226fdd57845aa362252b9a51e4b8ef9d4b60367..705f69f5504aed4884b1ee3058132389aebc7300 100644
---- a/crates/rune/src/runtime/input/focus/set.rs
-+++ b/crates/rune/src/runtime/input/focus/set.rs
-@@ -3,6 +3,13 @@
- use super::*;
+diff --git a/crates/rune-host/src/window/spec.rs b/crates/rune-host/src/window/spec.rs
+index 91ea5f8fed237a2b1981595f62db27223bbc737c..bc33a4fcf8ccdf92316b44db919f97b8730c64f4 100644
+--- a/crates/rune-host/src/window/spec.rs
++++ b/crates/rune-host/src/window/spec.rs
+@@ -146,6 +146,8 @@ impl<S: 'static> WindowSpec<S> {
+         canvas_id(id: impl Into<String>);
+         /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
+         skia_pens(on: bool);
++        /// Where this window's focus goes when its element leaves (`App::focus_fallback`).
++        focus_fallback(on: bool);
+         /// Size this window's height to its content, like `App::fit_content_height`.
+         fit_content_height();
+         /// Which edge or corner stays fixed when Rune resizes this window, like [`App::resize_anchor`].
+diff --git a/crates/rune-runtime/src/runtime/api/config.rs b/crates/rune-runtime/src/runtime/api/config.rs
+index cb0db4d635693e927c034280ec96f2019bd21085..01f0dc92e06cdb834be5eee8ba3f5f4afbce9afc 100644
+--- a/crates/rune-runtime/src/runtime/api/config.rs
++++ b/crates/rune-runtime/src/runtime/api/config.rs
+@@ -195,6 +195,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+     #[doc(hidden)] pub test_id_attribute: Option<String>,
+     /// See `App::skia_pens`.
+     #[doc(hidden)] pub skia_pens: bool,
++    /// See `App::focus_fallback`.
++    #[doc(hidden)] pub focus_fallback: bool,
+     #[doc(hidden)] pub dev_stats: Option<fn() -> String>,
+     #[doc(hidden)] pub scene_setup: Option<crate::SceneSetup>,
+     #[doc(hidden)] pub recover_panics: bool,
+@@ -296,6 +298,7 @@ fn default_core_config() -> CoreConfig {
+         trackpad_momentum: None,
+         test_id_attribute: None,
+         skia_pens: false,
++        focus_fallback: true,
+         dev_stats: None,
+         scene_setup: None,
+         recover_panics: false,
+diff --git a/crates/rune-runtime/src/runtime/api/settings.rs b/crates/rune-runtime/src/runtime/api/settings.rs
+index 4fe259003fefde5ef891e1f821b9c271d698ef5e..b665ded190af87c12d95c169af7a8e6f82ad288f 100644
+--- a/crates/rune-runtime/src/runtime/api/settings.rs
++++ b/crates/rune-runtime/src/runtime/api/settings.rs
+@@ -563,6 +563,10 @@ impl<S: 'static> Runtime<S> {
+         /// ```
+         pub fn set_reveal_fps(fps: f32);
+         pub fn set_font_smoothing(mode: crate::FontSmoothing);
++        /// Whether focus whose element leaves the tree, with nothing asking for it, goes to a
++        /// neighbour of that element (on, the default) or nowhere (off), as Compose clears the focus
++        /// of a node that leaves its composition. An app that matches Compose turns it off.
++        pub fn set_focus_fallback(on: bool);
+         /// Controls whether fixed-scale translation/scroll glides may switch Windfoil text to
+         /// per-pixel outlines (`true` by default). Setting this to `false` keeps fixed-scale glides
+         /// on cached atlas quads while actual scale animations still emit per-pixel outlines.
+diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
+index d8b1b0280d85cceb7504b31b1e08b5f0d8d12010..e02bc24eb3130a3316e32ee9526c6bd3dfde14f6 100644
+--- a/crates/rune-runtime/src/runtime/init.rs
++++ b/crates/rune-runtime/src/runtime/init.rs
+@@ -111,6 +111,7 @@ impl RuntimeCore {
+             trackpad_momentum,
+             test_id_attribute,
+             skia_pens,
++            focus_fallback,
+             dev_stats,
+             scene_setup,
+             recover_panics,
+@@ -130,6 +131,7 @@ impl RuntimeCore {
+         self.set_respect_user_font_smoothing(respect_user_font_smoothing);
+         self.set_font_smoothing(font_smoothing);
+         self.set_skia_pens(skia_pens);
++        self.set_focus_fallback(focus_fallback);
+         if let Some(emoji) = emoji_family {
+             self.set_emoji_family(Some(&emoji));
+         }
+diff --git a/crates/rune-runtime/src/runtime/input/focus/set.rs b/crates/rune-runtime/src/runtime/input/focus/set.rs
+index 9c628321b4da754db195c78a99136e9db1d7f7f8..edc960c4ee369bd74a6c8e42324bef1f1170ad52 100644
+--- a/crates/rune-runtime/src/runtime/input/focus/set.rs
++++ b/crates/rune-runtime/src/runtime/input/focus/set.rs
+@@ -5,6 +5,13 @@ use super::*;
+ #[doc(hidden)] pub mod fallback;
  
  impl RuntimeCore {
 +    /// Whether focus whose element leaves the tree, with nothing asking for it, goes to a
@@ -118,16 +103,49 @@ index 1226fdd57845aa362252b9a51e4b8ef9d4b60367..705f69f5504aed4884b1ee3058132389
      /// Whether `path` is inside an open menu (`role("menu")` on a modal or its child), and isn't
      /// a text field there.
      fn menu_item(&self, path: &str) -> bool {
-@@ -408,6 +415,9 @@ impl RuntimeCore {
-     /// opt out with [`Cx::no_focus_rescue`](crate::Cx::no_focus_rescue). A modal's own focus is
-     /// left to the modal machine, which returns it where it was.
-     pub(super) fn focus_fallback(&self, nodes: &[Node]) -> Option<String> {
+diff --git a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
+index 8fd493c98c763a2a1e4fba873d98090c9c850e74..29b2be2e7f95de1ff48a586b213e27fdbc4d6e57 100644
+--- a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
++++ b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
+@@ -28,6 +28,11 @@ impl RuntimeCore {
+         &self,
+         nodes: &[Node],
+     ) -> Option<String> {
 +        // `Runtime::set_focus_fallback(false)`: nothing takes it, as Compose clears the focus of a
 +        // node that leaves its tree.
-+        if self.kbd.focus.no_fallback { return None; }
++        if self.kbd.focus.no_fallback {
++            return None;
++        }
          // A field that Escape blurred and that then closed (a comment box cancelled, gone once
          // its exit ends) counts as focused: the keyboard was on it, and nothing took focus since.
-         let gone = self.kbd.focus.path().or_else(|| self.kbd.focus.now_or_blurred().or(self.kbd.focus.tab_start()).filter(|_| self.kbd.focus.keyboard()))?;
+         let gone = self.kbd.focus.path().or_else(|| {
+diff --git a/crates/rune-runtime/src/runtime/input/focus_machine.rs b/crates/rune-runtime/src/runtime/input/focus_machine.rs
+index 6efaa3718575bc83b55a79b9fb4910a6397464b6..364bd2d5ec603b3c68e8563081bec40def3f13c9 100644
+--- a/crates/rune-runtime/src/runtime/input/focus_machine.rs
++++ b/crates/rune-runtime/src/runtime/input/focus_machine.rs
+@@ -108,6 +108,9 @@ impl Default for Focus {
+     /// Per landmark (by path), the element focused last inside it, most recent first: where F6
+     /// lands when it comes back to that pane.
+     scopes: Vec<(String, String)>,
++    /// See [`Runtime::set_focus_fallback`](crate::Runtime::set_focus_fallback): with it off, focus
++    /// whose element leaves the tree goes nowhere, as in Compose.
++    pub(crate) no_fallback: bool,
+ }
+ 
+ /// How many panes F6 remembers a focus for.
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index e3940f75683144fb8fca37a6a5b31718b1d4519d..163388efa0b72eb24efc855902f6f1c0aa078d7b 100644
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -1688,6 +1688,8 @@ pub mod input {
+         mod group_config_tests;
+         #[path = "input/focus/group_ring_tests.rs"]
+         mod group_ring_tests;
++        #[path = "input/focus_fallback_tests.rs"]
++        mod fallback_tests;
+         #[path = "input/focus_key_tests.rs"]
+         mod key_tests;
+         #[path = "input/focus/keyboard_only_tests.rs"]
 diff --git a/crates/rune/src/runtime/input/focus_fallback_tests.rs b/crates/rune/src/runtime/input/focus_fallback_tests.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..22a3b579a6c365eae0c7cae02e67dd4428ee236a
@@ -176,30 +194,3 @@ index 0000000000000000000000000000000000000000..22a3b579a6c365eae0c7cae02e67dd44
 +fn without_the_fallback_focus_goes_nowhere_as_in_compose() {
 +    assert_eq!(focus_after_clear(false), None);
 +}
-diff --git a/crates/rune/src/runtime/input/focus_machine.rs b/crates/rune/src/runtime/input/focus_machine.rs
-index 88d2f69135c0aa96a1dd907c6901591ea3816e6b..609c8dca80401831be82f58a48896d3281bfc86b 100644
---- a/crates/rune/src/runtime/input/focus_machine.rs
-+++ b/crates/rune/src/runtime/input/focus_machine.rs
-@@ -90,6 +90,9 @@ pub(crate) struct FocusState {
-     /// Per landmark (by path), the element focused last inside it, most recent first: where F6
-     /// lands when it comes back to that pane.
-     scopes: Vec<(String, String)>,
-+    /// See [`Runtime::set_focus_fallback`](crate::Runtime::set_focus_fallback): with it off, focus
-+    /// whose element leaves the tree goes nowhere, as in Compose.
-+    pub(crate) no_fallback: bool,
- }
- 
- /// How many panes F6 remembers a focus for.
-diff --git a/crates/rune/src/window/spec.rs b/crates/rune/src/window/spec.rs
-index 5be120349c5bc5a08e4eece0cf65892ea88f4483..0f54e116b4db5a8b6bb8ae596b882000faf2b331 100644
---- a/crates/rune/src/window/spec.rs
-+++ b/crates/rune/src/window/spec.rs
-@@ -132,6 +132,8 @@ impl<S: 'static> WindowSpec<S> {
-         canvas_id(id: impl Into<String>);
-         /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
-         skia_pens(on: bool);
-+        /// Where this window's focus goes when its element leaves (`App::focus_fallback`).
-+        focus_fallback(on: bool);
-         /// Size this window's height to its content, like `App::fit_content_height`.
-         fit_content_height();
-         /// Which edge or corner stays fixed when Rune resizes this window, like [`App::resize_anchor`].

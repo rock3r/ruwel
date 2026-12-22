@@ -1,41 +1,90 @@
-diff --git a/crates/rune/src/el/a11y.rs b/crates/rune/src/el/a11y.rs
-index 51662b9917a3ec029c96c404a4ceadec61728d94..7f1cd9ff6db6431835893aad1ea0f7d6810806dd 100644
---- a/crates/rune/src/el/a11y.rs
-+++ b/crates/rune/src/el/a11y.rs
-@@ -217,6 +217,9 @@ pub(crate) struct A11yMore {
-     pub described_by: Option<Cow<'static, str>>,
-     /// `El::busy`.
-     pub busy: bool,
-+    /// `El::keeps_enabled`: an ancestor's `El::aria_disabled` stops here. Here, and not in `A11y`,
-+    /// so that `A11y` stays the size `NodeCold` is held to.
-+    pub keeps_enabled: bool,
-     /// Total rows in a `table`, `grid` or `treegrid` (`El::row_count`).
-     pub row_count: Option<usize>,
-     /// Total columns in a `table`, `grid` or `treegrid` (`El::column_count`).
-@@ -531,6 +534,19 @@ impl El {
-         }
-         self
+diff --git a/crates/rune-el/src/el/a11y.rs b/crates/rune-el/src/el/a11y.rs
+index 06751388c8995aa559b76f6e91027d736eed7840..7e60146a9cb0ab3aa125346906468b310e696d85 100644
+--- a/crates/rune-el/src/el/a11y.rs
++++ b/crates/rune-el/src/el/a11y.rs
+@@ -194,6 +194,8 @@ impl A11yMoreFlags {
+     pub const DISABLED_PRESSABLE: u8 = 1 << 3;
+     #[doc(hidden)] pub const BUSY: u8 = 1 << 4;
+     pub const READ_ONLY: u8 = 1 << 5;
++    /// `El::keeps_enabled`: an ancestor's `El::aria_disabled` stops here.
++    pub const KEEPS_ENABLED: u8 = 1 << 6;
+ 
+     #[inline]
+     #[doc(hidden)] pub const fn has(self, bit: u8) -> bool {
+@@ -223,7 +225,7 @@ impl A11yMoreFlags {
+     pub shortcut: Option<String>,
+     /// `El::active_descendant`'s key.
+     pub active: Option<String>,
+-    /// Packed boolean flags (`invalid`, `multiselectable`, `required`, `disabled_pressable`, `busy`, `read_only`).
++    /// Packed boolean flags (`invalid`, `multiselectable`, `required`, `disabled_pressable`, `busy`, `read_only`, `keeps_enabled`).
+     pub flags: A11yMoreFlags,
+     /// `El::sorted`: ascending or descending.
+     pub sorted: Option<bool>,
+@@ -327,6 +329,16 @@ impl A11yMore {
+     #[doc(hidden)] pub fn set_read_only(&mut self, on: bool) {
+         self.flags.set(A11yMoreFlags::READ_ONLY, on);
      }
-+    /// Keep this element and what it holds enabled inside an [`El::aria_disabled`] ancestor: the
-+    /// ancestor's state stops here, in the accessibility tree, in assistive technology's actions
-+    /// and in the pointer's and hover's checks. Its own `disabled` or `aria_disabled`, and those
-+    /// below it, still count, and so does a hard [`El::disabled`] ancestor, which also takes the
-+    /// subtree out of the focus order.
-+    ///
-+    /// A control inside a disabled composite that stays usable, as the clear button in a
-+    /// disabled search field: mark the box `aria_disabled` and the control's slot
-+    /// `keeps_enabled`.
-+    pub fn keeps_enabled(mut self) -> Self {
-+        self.cold_mut().a11y.more().keeps_enabled = true;
-+        self
++
++    #[inline]
++    #[doc(hidden)] pub const fn keeps_enabled(&self) -> bool {
++        self.flags.has(A11yMoreFlags::KEEPS_ENABLED)
 +    }
-     /// Whether users may select more than one item in a `listbox`, `tree`, `grid`, or
-     /// `tablist` (ARIA `aria-multiselectable`).
-     ///
-diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
-index 60061fadf1e83a535d66605314c302470e0e1f71..9abe08c07c516fdd9082a2d9984128312573d127 100644
---- a/crates/rune/src/runtime/input/secondary.rs
-+++ b/crates/rune/src/runtime/input/secondary.rs
++
++    #[inline]
++    #[doc(hidden)] pub fn set_keeps_enabled(&mut self, on: bool) {
++        self.flags.set(A11yMoreFlags::KEEPS_ENABLED, on);
++    }
+ }
+ 
+ #[cfg(target_pointer_width = "64")]
+diff --git a/crates/rune-el/src/el/a11y/properties.rs b/crates/rune-el/src/el/a11y/properties.rs
+index e989248cc2b4088b2e7b263c9ec59385eaa99c6d..4806a946f7b0e946575d9352b5634f593994d5a3 100644
+--- a/crates/rune-el/src/el/a11y/properties.rs
++++ b/crates/rune-el/src/el/a11y/properties.rs
+@@ -109,6 +109,16 @@ impl El {
+         [el(e)] aria_disabled_pressable(pressable: bool) => if pressable || e.cold.a11y.more.is_some() {
+             e.cold_mut().a11y.more().set_disabled_pressable(pressable);
+         };
++        /// Keep this element and what it holds enabled inside an [`El::aria_disabled`] ancestor: the
++        /// ancestor's state stops here, in the accessibility tree, in assistive technology's actions
++        /// and in the pointer's and hover's checks. Its own `disabled` or `aria_disabled`, and those
++        /// below it, still count, and so does a hard [`El::disabled`] ancestor, which also takes the
++        /// subtree out of the focus order.
++        ///
++        /// A control inside a disabled composite that stays usable, as the clear button in a
++        /// disabled search field: mark the box `aria_disabled` and the control's slot
++        /// `keeps_enabled`.
++        [el(e)] keeps_enabled() => e.cold_mut().a11y.more().set_keeps_enabled(true);
+         /// Whether users may select more than one item in a `listbox`, `tree`, `grid`, or
+         /// `tablist` (ARIA `aria-multiselectable`).
+         ///
+diff --git a/crates/rune-runtime/src/runtime/input/focus/query.rs b/crates/rune-runtime/src/runtime/input/focus/query.rs
+index 2e732492a373ee4906be18026f9a77c5b3ed50b9..4bb3cdb267018cdd1f65bff5246305d18a595222 100644
+--- a/crates/rune-runtime/src/runtime/input/focus/query.rs
++++ b/crates/rune-runtime/src/runtime/input/focus/query.rs
+@@ -322,11 +322,15 @@ impl RuntimeCore {
+     /// Whether press activation is disabled on node `i`: true when `i` or an ancestor is
+     /// hard-disabled (`El::disabled`) or marked `El::aria_disabled(true)` without opting into
+     /// `El::aria_disabled_pressable(true)`.
++    /// Above an `El::keeps_enabled` element, only a hard `El::disabled` ancestor counts.
+     #[doc(hidden)] pub fn node_press_disabled(&self, i: usize) -> bool {
+-        ancestor_indices(&self.tree.nodes, Some(i)).any(|k| {
++        let mut kept = false;
++        for k in ancestor_indices(&self.tree.nodes, Some(i)) {
+             let n = &self.tree.nodes[k];
+-            n.focus.disabled || (n.a11y.disabled && !n.a11y.disabled_pressable())
+-        })
++            if n.focus.disabled || (!kept && n.a11y.disabled && !n.a11y.disabled_pressable()) { return true; }
++            kept |= n.a11y.more.as_deref().is_some_and(|m| m.keeps_enabled());
++        }
++        false
+     }
+ 
+     /// `El::focusable`, or under `Cx::web_focus` a pressable control that didn't opt out.
+diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
+index 52bcd1af15fd539f38ac0ff9ff74aa71da640f87..364281b037bc74452f2d5a4e5d6a676eccc2d540 100644
+--- a/crates/rune-runtime/src/runtime/input/secondary.rs
++++ b/crates/rune-runtime/src/runtime/input/secondary.rs
 @@ -73,10 +73,16 @@ impl capture::PointerState {
  
  impl RuntimeCore {
@@ -43,16 +92,104 @@ index 60061fadf1e83a535d66605314c302470e0e1f71..9abe08c07c516fdd9082a2d998412831
 -    /// `El::aria_disabled`).
 +    /// `El::aria_disabled`). Above an `El::keeps_enabled` element, only a hard `El::disabled`
 +    /// ancestor counts.
-     pub(crate) fn node_disabled(&self, i: usize) -> bool {
--        std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent())
+     #[doc(hidden)] pub fn node_disabled(&self, i: usize) -> bool {
+-        focus::ancestor_indices(&self.tree.nodes, Some(i))
 -            .any(|k| self.tree.nodes[k].a11y.disabled)
 +        let mut kept = false;
-+        for k in std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent()) {
++        for k in focus::ancestor_indices(&self.tree.nodes, Some(i)) {
 +            let n = &self.tree.nodes[k];
 +            if if kept { n.focus.get().is_some_and(|f| f.disabled) } else { n.a11y.disabled } { return true; }
-+            kept |= n.a11y.more.as_deref().is_some_and(|m| m.keeps_enabled);
++            kept |= n.a11y.more.as_deref().is_some_and(|m| m.keeps_enabled());
 +        }
 +        false
      }
  
      /// Whether node `i` is an enabled editable text field eligible for its own field menu.
+diff --git a/crates/rune/src/runtime/tests/keeps_enabled.rs b/crates/rune/src/runtime/tests/keeps_enabled.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c6a303cb490a9fc0eb728da14e38a81164e8976b
+--- /dev/null
++++ b/crates/rune/src/runtime/tests/keeps_enabled.rs
+@@ -0,0 +1,70 @@
++//! `El::keeps_enabled`: an `El::aria_disabled` ancestor stops disabling at that element. A hard
++//! `El::disabled` ancestor, and the element's own state, still count.
++use super::*;
++
++#[derive(Default)]
++struct App {
++    keeps: bool,
++    hard: bool,
++}
++
++/// A box that is `aria_disabled` (or `disabled`, when `hard`), with a slot, and a button in the
++/// slot. The slot keeps its enabled state when `keeps`.
++fn view(s: &App, _: &mut Cx<App>) -> El {
++    let mut slot = col().key("slot").size(40.0, 20.0).child(el().key("button").size(20.0, 20.0));
++    if s.keeps {
++        slot = slot.keeps_enabled();
++    }
++    let outer = col().key("box").size(100.0, 40.0).child(slot).child(el().key("plain").size(20.0, 20.0));
++    col().size(200.0, 100.0).child(if s.hard { outer.disabled(true) } else { outer.aria_disabled(true) })
++}
++
++fn disabled(rt: &Runtime<App>, key: &str) -> bool {
++    let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some(key)).expect(key);
++    rt.core().node_disabled(i)
++}
++
++fn runtime(s: App) -> Runtime<App> {
++    let mut rt = Runtime::new(s, view, (200.0, 100.0), Env::new(false, 1.0));
++    rt.frame(0.0);
++    rt
++}
++
++#[test]
++fn an_aria_disabled_ancestor_disables_everything_inside_without_it() {
++    let rt = runtime(App::default());
++    assert!(disabled(&rt, "box"));
++    assert!(disabled(&rt, "slot"));
++    assert!(disabled(&rt, "button"));
++    assert!(disabled(&rt, "plain"));
++}
++
++#[test]
++fn a_keeps_enabled_slot_and_what_it_holds_stay_enabled_inside_an_aria_disabled_box() {
++    let rt = runtime(App { keeps: true, hard: false });
++    assert!(disabled(&rt, "box"), "the box itself stays disabled");
++    assert!(disabled(&rt, "plain"), "its other children stay disabled");
++    assert!(!disabled(&rt, "slot"), "the marked slot is enabled");
++    assert!(!disabled(&rt, "button"), "and so is what it holds");
++}
++
++#[test]
++fn a_hard_disabled_ancestor_still_disables_a_keeps_enabled_slot() {
++    let rt = runtime(App { keeps: true, hard: true });
++    assert!(disabled(&rt, "slot"));
++    assert!(disabled(&rt, "button"));
++}
++
++fn press_disabled(rt: &Runtime<App>, key: &str) -> bool {
++    let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some(key)).expect(key);
++    rt.core().node_press_disabled(i)
++}
++
++#[test]
++fn a_keeps_enabled_slot_stays_pressable_inside_an_aria_disabled_box() {
++    let rt = runtime(App { keeps: true, hard: false });
++    assert!(press_disabled(&rt, "plain"), "the box's other children cannot be pressed");
++    assert!(!press_disabled(&rt, "slot") && !press_disabled(&rt, "button"), "the marked slot and what it holds can");
++    let rt = runtime(App { keeps: true, hard: true });
++    assert!(press_disabled(&rt, "button"), "a hard disabled ancestor still stops presses");
++}
+diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
+index 8ef1a66befd5af75d9d90a0cd0b009d4242a86eb..05ce64fb1b6dd985bbef23b48a9715bbec6a52c0 100644
+--- a/crates/rune/src/runtime/tests/mod.rs
++++ b/crates/rune/src/runtime/tests/mod.rs
+@@ -38,6 +38,7 @@ mod inline_box;
+ mod input_clipboard;
+ mod input_ctrl_insert;
+ mod instant_entrances;
++mod keeps_enabled;
+ mod keeps_motion;
+ mod lang;
+ mod layout_hover;

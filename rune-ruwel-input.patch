@@ -1,31 +1,41 @@
-diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index e6e407593af3a1354c579b859fff2aa4d221a07a..2405d1c0e428d4ccfcbf39ead2c479ef1a36b040 100644
---- a/crates/rune/src/el.rs
-+++ b/crates/rune/src/el.rs
-@@ -92,7 +92,7 @@ pub use handlers::{
-     FieldMenuPickHandler, InputCopyHandler, InputPasteHandler, InputPressHandler, IntoPressHandler, KeyHandler,
-     LayoutHandler, LinkHandler, LinkHoverHandler, LinkSecondaryHandler, MagnifyHandler,
-     PasteContentHandler, PasteHandler, PayloadDragEndHandler, PayloadDragStartHandler,
--    PayloadDropHandler, PayloadHoverHandler, Phase, PhysicalInputHandler, PillPressHandler,
-+    PayloadDropHandler, PayloadHoverHandler, Phase, PhysicalInputHandler, PressSeen, PillPressHandler,
-     PointerEvent, PointerHandler, PointerKind, PointerMetrics, PointerPress, RotateHandler, ScrollBoolHandler, ScrollSnapHandler,
-     SelectionChangeHandler, SmartMagnifyHandler, SpellcheckLanguagesHandler, StepHandler, SwipeEdge,
-     TouchHandler, TxHandler, ValueHandler, VisibleRowsHandler, WheelHandler,
-diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
-index 8d1bf8576cb28cbf1e1b7994238af2b85ccd80fe..c07c2c0f4327fcf3e70be4a6dfd3fc8ed6a6dabd 100644
---- a/crates/rune/src/el/focus.rs
-+++ b/crates/rune/src/el/focus.rs
-@@ -9,6 +9,9 @@ use crate::color::Color;
- use crate::el::{El, InputKeyFn, Outline, PressFn, RoleTag, SetValueFn, StepFn, StepLimitFn, Tx};
+diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
+index f3d7f0e0c85c7f49716977a61dd30dd7bc94e042..74a34f5d934708580df9621c61e8f0366b76f5d8 100644
+--- a/crates/rune-el/src/el.rs
++++ b/crates/rune-el/src/el.rs
+@@ -90,7 +90,7 @@ pub use direction::Direction;
+ pub use drop::{DropDescription, DropDescriptionKind, DropFeedback, DropInfo, FileDragId};
+ #[doc(hidden)] pub use drop::{DropHoverFn, DropSpec};
+ pub use focus::{FocusGroupAxis, FocusGroupMove};
+-#[doc(hidden)] pub use focus::{FocusFollows, FocusSpec, ModalSpec, PressFocus};
++#[doc(hidden)] pub use focus::{FocusFollows, FocusSpec, ModalSpec, PressFocus, PressObserver};
+ pub use handler_set::{CustomA11yAction, FarFromBottomBasis, Handlers, HandlersMid, HandlersRare, IntersectionObserver, ModifiedPress};
+ pub use grid::{GridRow, grid};
+ pub use handlers::{
+@@ -102,7 +102,7 @@ pub use handlers::{
+     KeyHandler, LayoutHandler, LinkFocusHandler, LinkHandler, LinkHoverHandler,
+     LinkSecondaryHandler, MagicTapHandler, MagnifyHandler, PasteContentHandler, PasteHandler,
+     PayloadDragEndHandler, PayloadDragStartHandler, PayloadDropHandler, PayloadHoverHandler, Phase,
+-    PhysicalInputHandler, PillPressHandler, PointerEvent, PointerHandler, PointerKind,
++    PhysicalInputHandler, PillPressHandler, PressSeen, PointerEvent, PointerHandler, PointerKind,
+     PointerLockHandler, PointerMetrics, PointerPress, RotateHandler, ScrollBoolHandler,
+     ScrollSnapHandler, SecretEditLens, SelectionChangeHandler, SelectionMenuBuildHandler,
+     SelectionMenuPickHandler, SmartMagnifyHandler, SpellcheckLanguagesHandler, StepHandler,
+diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
+index 0f1bbccfccdf08311bb95a7899386f2948651f8e..078f5668cce7bf934121d8da64ec820884b292b5 100644
+--- a/crates/rune-el/src/el/focus.rs
++++ b/crates/rune-el/src/el/focus.rs
+@@ -16,6 +16,10 @@ use crate::el::{
+ };
  use crate::states::downcast;
  
 +/// An [`crate::El::on_any_press_seen`] handler: what the press was and where it landed.
-+pub(crate) type PressObserver = std::rc::Rc<dyn Fn(crate::states::States<'_>, crate::el::PressSeen, &mut crate::Tx)>;
++#[doc(hidden)] pub type PressObserver =
++    Rc<dyn Fn(crate::states::States<'_>, crate::el::PressSeen, &mut crate::Tx)>;
 +
  /// Per-element pointer-press focus policy (overrides [`crate::Cx::keyboard_focus_only`]).
  #[derive(Clone, Copy, PartialEq, Eq)]
- pub(crate) enum PressFocus { Default, KeyboardOnly, OnPress }
-@@ -18,6 +21,8 @@ pub(crate) struct FocusSpec {
+ #[doc(hidden)] pub enum PressFocus {
+@@ -43,6 +47,8 @@ use crate::states::downcast;
      pub physical: Option<crate::input::physical_input::Handler>,
      /// [`crate::El::on_focus_lost`]: observes `PhysicalInput::FocusLost` without taking it.
      pub focus_lost: Option<crate::input::physical_input::FocusLostFn>,
@@ -34,7 +44,7 @@ index 8d1bf8576cb28cbf1e1b7994238af2b85ccd80fe..c07c2c0f4327fcf3e70be4a6dfd3fc8e
      pub enabled: bool,
      /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
      pub opt_out: bool,
-@@ -95,12 +100,15 @@ pub(crate) struct FocusSpec {
+@@ -137,12 +143,15 @@ use crate::states::downcast;
      /// `selection_group(true).caret_browsing(true)` host, interleaved with each row's focusable
      /// controls and inline links.
      pub caret_row_stops: bool,
@@ -50,18 +60,33 @@ index 8d1bf8576cb28cbf1e1b7994238af2b85ccd80fe..c07c2c0f4327fcf3e70be4a6dfd3fc8e
          enabled: false,
          opt_out: false,
          disabled: false,
-@@ -141,6 +149,7 @@ impl crate::cold::Empty for FocusSpec {
-         key_preview: None,
+@@ -193,6 +202,7 @@ impl crate::cold::Empty for FocusSpec {
          caret_browsing: false,
+         caret_on_pointer_focus: false,
          caret_row_stops: false,
 +        window: None,
      };
  }
  
-@@ -598,6 +607,18 @@ impl El {
-         self.handlers.on_focus_change = Some(super::layout::chain_observer(prev, Rc::new(move |_, focused, tx| f(focused, tx))));
+@@ -795,6 +805,33 @@ impl El {
          self
      }
+ 
++    /// Observes each press in the window, of any button, without taking it: `f` gets a
++    /// [`PressSeen`](crate::el::PressSeen), the button, the press's window point, and whether the
++    /// press lands on this element by the hit test (inside its part its ancestors' clips leave
++    /// visible, and not on something drawn over it outside it). It is told of a press that starts a new gesture, not of one
++    /// while another press is held. The calls run at the start of the frame's input, before the
++    /// actions that frame's presses queued (their focus change, a modal's outside dismissal, their
++    /// press, drag and secondary handlers), the topmost observer first. The press then goes where it
++    /// was routed when it came in. An observer in an inert subtree, behind an open modal, or on its
++    /// way out isn't told.
++    pub fn on_any_press_seen<S: 'static>(mut self, f: impl Fn(&mut S, crate::el::PressSeen, &mut crate::Tx) + 'static) -> Self {
++        self.cold_mut().focus.press_observer = Some(Rc::new(move |state, seen, tx| {
++            f(downcast::<S>(state), seen, tx)
++        }));
++        self
++    }
 +    /// Every key-down of the window, wherever the focus is, before an active key layer, a modal's
 +    /// Escape and the focused element's handlers, as AWT's `KeyEventDispatcher` sees a window's
 +    /// keys before its focus owner. A tool around the whole view, such as an inspector in pick mode,
@@ -74,14 +99,14 @@ index 8d1bf8576cb28cbf1e1b7994238af2b85ccd80fe..c07c2c0f4327fcf3e70be4a6dfd3fc8e
 +        self
 +    }
 +
-     /// Called with `true` when focus enters this element or any descendant and `false` when focus
-     /// leaves the subtree (DOM `focusin`/`focusout` / CSS `:focus-within`), across keyboard,
-     /// pointer, assistive technology, programmatic moves, text-field blur, modal autofocus/return,
-diff --git a/crates/rune/src/el/handlers.rs b/crates/rune/src/el/handlers.rs
-index cfbd09505a1ae798815d14b6996e1e5b4e7e8def..adb761d356494f77f69080746711e3f4674454e1 100644
---- a/crates/rune/src/el/handlers.rs
-+++ b/crates/rune/src/el/handlers.rs
-@@ -352,6 +352,22 @@ pub enum Phase {
+     /// A slider's or spin button's keyboard, as NSSlider's: while this element is focused, Left
+     /// and Down call `f` with -1, Right and Up with +1, Page Down with -10 and Page Up with +10,
+     /// repeating while held. On a text field, Left and Right stay with the caret while Up, Down,
+diff --git a/crates/rune-el/src/el/handlers.rs b/crates/rune-el/src/el/handlers.rs
+index caed39d9191bd666cc902d9e81b444b9fbfd74eb..f0a1fca164d66dec0088c4f459946b700ad900ab 100644
+--- a/crates/rune-el/src/el/handlers.rs
++++ b/crates/rune-el/src/el/handlers.rs
+@@ -87,6 +87,22 @@ pub enum Phase {
      Up,
  }
  
@@ -104,35 +129,11 @@ index cfbd09505a1ae798815d14b6996e1e5b4e7e8def..adb761d356494f77f69080746711e3f4
  /// A pointer gesture on an element. `x`, `y`, `start_x`, `start_y`, `w` and `h` are in the
  /// element's own layout points: from its top-left as drawn (after scrolling and live
  /// offsets), divided by any scale it draws at, so they hold on a zoomed canvas.
-diff --git a/crates/rune/src/el/input.rs b/crates/rune/src/el/input.rs
-index 3ae10015430a82af0acc19315b81a0cd791b2a9e..b0c311aa9a30db52b6cc8af994fcdb2b5adcc310 100644
---- a/crates/rune/src/el/input.rs
-+++ b/crates/rune/src/el/input.rs
-@@ -234,6 +234,13 @@ impl TextGeometryLine {
- /// A text field bound to a [`TextEdit`] in app state.
- #[derive(Clone)]
- pub struct InputSpec {
-+    /// `El::input_press_drags`: a press on the field goes to its `on_drag` too, down and up.
-+    pub(crate) press_drags: bool,
-+    /// `El::input_focus_empty_on_release`: a press on the field while it is empty and unfocused
-+    /// focuses it when the press comes up inside it, not when it goes down.
-+    pub(crate) empty_focus_on_release: bool,
-+    /// `El::input_selection_unfocused`: the field draws its selection while it is unfocused too.
-+    pub(crate) selection_unfocused: bool,
-     /// Text edits are immediate, but dependent layout (e.g. filtered results) may animate.
-     pub animate_layout: bool,
-     pub edit: TextEdit,
-@@ -415,6 +422,9 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
-         on_input_press: None,
-         access: None,
-         submit: None,
-+        press_drags: false,
-+        empty_focus_on_release: false,
-+        selection_unfocused: false,
-         key: None,
-         change: None,
-         selection_change: None,
-@@ -457,6 +467,32 @@ pub fn edit_access<S, F: for<'a> Fn(&'a mut S) -> &'a mut TextEdit>(f: F) -> F {
+diff --git a/crates/rune-el/src/el/input.rs b/crates/rune-el/src/el/input.rs
+index 55cbffd9e58fd052a3fb314328479cf79c1cf176..b12b851868c5e2aa761efe52b2f572fd3c1a4968 100644
+--- a/crates/rune-el/src/el/input.rs
++++ b/crates/rune-el/src/el/input.rs
+@@ -176,6 +176,32 @@ pub fn edit_access<S, F: for<'a> Fn(&'a mut S) -> &'a mut TextEdit>(f: F) -> F {
  }
  
  impl El {
@@ -165,95 +166,62 @@ index 3ae10015430a82af0acc19315b81a0cd791b2a9e..b0c311aa9a30db52b6cc8af994fcdb2b
      /// The most characters this text field takes (Unicode scalar values, as PDF's `MaxLen`
      /// counts them), kept by the field itself as HTML's `maxlength`: typing past it does
      /// nothing, and a paste or an input method's commit is cut to fit, at a grapheme's edge. A
-diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index ab28c969e84b718dff8b66e9d8e85e86f77af691..2887724466844dfeecd5afcd954f759ed4b0cf2a 100644
---- a/crates/rune/src/el/text.rs
-+++ b/crates/rune/src/el/text.rs
-@@ -662,3 +662,35 @@ impl El {
- #[cfg(test)]
- #[path = "text_tests.rs"]
- mod tests;
-+
-+#[cfg(test)]
-+mod selection_unfocused_tests {
-+    use crate::{Color, Cx, El, Env, Runtime, TextEdit, TextStyle, col, text_input};
-+
-+    struct St { field: TextEdit, unfocused: bool }
-+
-+    /// A field whose selection is pure green, with `input_selection_unfocused` when `unfocused`.
-+    fn view(s: &St, _: &mut Cx<St>) -> El {
-+        let green = Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 };
-+        let f = text_input(&s.field, TextStyle::new(14.0, 400.0)).single_line().key("field").size(200.0, 24.0)
-+            .on_edit(|s: &mut St| &mut s.field).caret(Color::BLACK, green);
-+        col().w_full().h_full().child(if s.unfocused { f.input_selection_unfocused() } else { f })
-+    }
-+
-+    /// The pure green rects drawn: the selection's.
-+    fn selection_rects(unfocused: bool) -> usize {
-+        let mut field = TextEdit::new("Hello brave world");
-+        field.set_selection(6, 11);
-+        let mut rt = Runtime::new(St { field, unfocused }, view, (300.0, 100.0), Env::new(true, 2.0));
-+        rt.frame(0.0);
-+        assert!(!rt.state.field.focused);
-+        rt.instances.iter().filter(|q| q.fill == [0.0, 1.0, 0.0, 1.0]).count()
-+    }
-+
-+    /// An unfocused field draws its selection with the option, and not without it.
-+    #[test]
-+    fn an_unfocused_field_draws_its_selection_only_with_the_option() {
-+        assert_eq!(selection_rects(false), 0);
-+        assert!(selection_rects(true) > 0);
-+    }
-+}
-diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index d22b2dc9ffe3723a99bb121febc778fbb7ddc475..718b0ff6b7cde01b1472ebaf22acdde7489610cc 100644
---- a/crates/rune/src/lib.rs
-+++ b/crates/rune/src/lib.rs
-@@ -724,6 +724,7 @@ pub use runtime::{TouchHandleAnchor, TouchPhase, TouchSelectionHandle, TouchSele
- pub use runtime::{VirtualDocumentCopyRange, VirtualDocumentEndpoint, VirtualEdgeScrollStatus, VirtualEndpointGeometry, VirtualEndpointState, VirtualRangeGeometry, VirtualSelectionAffinity, VirtualSelectionEndpoint, VirtualSelectionHit, VirtualSelectionQuery, VirtualSelectionRange, VirtualSelectionRect};
- pub use runtime::Waker;
- pub use runtime::WheelCurve;
-+pub use runtime::window_blur_generation;
- #[doc(hidden)]
- pub use runtime::child_path;
- pub use runtime::{commit_generation, provided};
-diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 9786e9f0ca85c23a61158bd671c79b74d8d93738..491b5c483f2efac0e6c0dd7696db7f8227cc1c20 100644
---- a/crates/rune/src/runtime.rs
-+++ b/crates/rune/src/runtime.rs
-@@ -240,7 +240,7 @@ pub(crate) use web::runtime as web_runtime;
- pub(crate) use anchor::anchor_position;
- use anchor::{anchor_ancestors, anchor_index, anchor_index_live, anchor_index_live_in, step_up};
- pub(crate) use cx::CxCore;
--pub use cx::{Cx, Env, Waker, commit_generation};
-+pub use cx::{Cx, Env, Waker, commit_generation, window_blur_generation};
- pub use cx::display_features::{DISPLAY_FEATURES_ENV, DisplayFeature, DisplayFeatureKind, DisplayFeatureOcclusion, DisplayFeatureOrientation, DisplayFeatureState};
- pub use cx::edr_headroom::EdrHeadroom;
- pub use cx::provided::{Provided, provided};
-@@ -621,6 +621,12 @@ runtime_core_fields! {
-     /// AppKit's own tooltips, unless the view sets its own look (`Cx::help_look`), whose delay
-     /// may replace this one.
-     pub help_delay: f64,
-+    /// Ruwel's input requests (`rune-ruwel-input.patch`).
-+    /// Presses `El::on_any_press_seen` observers are told of, before this frame's other input.
-+    pub(crate) observed_presses: Vec<(String, crate::el::PressSeen, Option<String>)>,
-+    /// Each `El::on_any_press_seen` observer's rect, clipped by its ancestors as a hit target's is,
-+    /// and the number of hit targets registered before it, drawn under it: whether a press lands on it.
-+    pub(crate) press_observer_hits: Vec<(NodeId, [f32; 4], usize)>,
- }
- 
- // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
-diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-index 8dcad4879da386d93552b2429d5210c650311bda..7e8ccbad1c2967fe993730759e14f0875fcbbc08 100644
---- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-+++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-@@ -228,10 +228,12 @@ fn same_focus(a: &crate::cold::Cold<crate::el::FocusSpec>, b: &crate::cold::Cold
-         directional, selected, reveal_selected, selected_row, preserve_on_press, ring, ring_radius,
-         within, ring_off, flat_within, within_keyboard, ring_for, ring_always, ring_except, default, press_on_return, highlight,
-         fill, border, follows, return_to, below, hover_below, wheel_dismiss, set_value, step,
--        step_limit, key_up, key, key_preview, caret_browsing, caret_row_stops,
-+        step_limit, key_up, key, key_preview, caret_browsing, caret_row_stops, press_observer, window,
-     } = &**b;
+diff --git a/crates/rune-el/src/el/input/types.rs b/crates/rune-el/src/el/input/types.rs
+index e6448592dcd4b0479ef8e413129fbf528e0dc58b..b3dc46a82fe4ef6633d216d0894dcf21182efa9c 100644
+--- a/crates/rune-el/src/el/input/types.rs
++++ b/crates/rune-el/src/el/input/types.rs
+@@ -320,6 +320,13 @@ impl TextGeometryLine {
+ /// A text field bound to a [`TextEdit`] in app state.
+ #[derive(Clone)]
+ pub struct InputSpec {
++    /// `El::input_press_drags`: a press on the field goes to its `on_drag` too, down and up.
++    pub press_drags: bool,
++    /// `El::input_focus_empty_on_release`: a press on the field while it is empty and unfocused
++    /// focuses it when the press comes up inside it, not when it goes down.
++    pub empty_focus_on_release: bool,
++    /// `El::input_selection_unfocused`: the field draws its selection while it is unfocused too.
++    pub selection_unfocused: bool,
+     /// Text edits are immediate, but dependent layout (e.g. filtered results) may animate.
+     pub animate_layout: bool,
+     pub edit: TextEdit,
+@@ -613,6 +620,9 @@ impl InputSpec {
+             on_pill_press: None,
+             on_pill_secondary: None,
+             on_input_press: None,
++            press_drags: false,
++            empty_focus_on_release: false,
++            selection_unfocused: false,
+             access: None,
+             submit: None,
+             key: None,
+diff --git a/crates/rune-el/src/lib.rs b/crates/rune-el/src/lib.rs
+index 43ab727a8c2b8120564d05fa0a899f059d9f58c6..8959e214e89b1f3b62156b930263b86caddb74de 100644
+--- a/crates/rune-el/src/lib.rs
++++ b/crates/rune-el/src/lib.rs
+@@ -309,7 +309,7 @@ pub use runtime::{
+     VirtualDocumentEndpoint, VirtualEndpointGeometry, VirtualEndpointState, VirtualRangeGeometry,
+     VirtualSelectionAffinity, VirtualSelectionEndpoint, VirtualSelectionHit, VirtualSelectionQuery,
+     VirtualSelectionRange, VirtualSelectionRect, WheelCurve, commit_generation, gesture_arena,
+-    provided,
++    provided, window_blur_generation,
+ };
+ #[doc(hidden)] pub use runtime::{child_path, path_segment, scroll_watch_state};
+ pub use share::{Share, ShareError, ShareResult};
+diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
+index f2d82c4ba1b4532fcf23763039b7e117ca371ed4..8cbc03d1ab90a2bc4d21d668db62f7624eac38e2 100644
+--- a/crates/rune-el/src/memo/verify/diff/handlers.rs
++++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
+@@ -10,6 +10,8 @@ use super::{MemoDiff, diff, f32_eq, opt_box_eq, opt_f32_eq, snippet};
+     let FocusSpec {
+         physical,
+         focus_lost,
++        press_observer,
++        window,
+         enabled,
+         opt_out,
+         disabled,
+@@ -60,6 +62,8 @@ use super::{MemoDiff, diff, f32_eq, opt_box_eq, opt_f32_eq, snippet};
+     } = b;
      a.physical.is_some() == physical.is_some()
          && a.focus_lost.is_some() == focus_lost.is_some()
 +        && a.press_observer.is_some() == press_observer.is_some()
@@ -261,15 +229,15 @@ index 8dcad4879da386d93552b2429d5210c650311bda..7e8ccbad1c2967fe993730759e14f087
          && a.enabled == *enabled
          && a.opt_out == *opt_out
          && a.disabled == *disabled
-diff --git a/crates/rune/src/runtime/cx.rs b/crates/rune/src/runtime/cx.rs
-index 0b4e4559ea491d60c7e1ef821c7641ac82d1e787..21361d7de0a261b5480c98de732d4c16f2df0f01 100644
---- a/crates/rune/src/runtime/cx.rs
-+++ b/crates/rune/src/runtime/cx.rs
-@@ -58,6 +58,14 @@ pub use rune_core::Waker;
+diff --git a/crates/rune-el/src/runtime/cx.rs b/crates/rune-el/src/runtime/cx.rs
+index b040d389bbcec7991908178c37c20d5513b997ca..1e63f8da52c23fa43b9e081ff6b33141deb16aad 100644
+--- a/crates/rune-el/src/runtime/cx.rs
++++ b/crates/rune-el/src/runtime/cx.rs
+@@ -57,6 +57,14 @@ pub use rune_core::Waker;
  
  thread_local! {
-     pub(super) static COMMITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-+    pub(super) static WINDOW_BLURS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+     #[doc(hidden)] pub static COMMITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
++    #[doc(hidden)] pub static WINDOW_BLURS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 +}
 +
 +/// How many times a window on this thread has lost its focus; 0 before the first. Rune counts a
@@ -280,24 +248,103 @@ index 0b4e4559ea491d60c7e1ef821c7641ac82d1e787..21361d7de0a261b5480c98de732d4c16
  }
  
  /// How many commits (runs of a view that go on to the screen) have started on this thread,
-diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
-index 03d20f03386df53348e28c686e1d9d8a416a7d19..5f9045c0c3a68a391ed0fc68ccfa282412f156ef 100644
---- a/crates/rune/src/runtime/frame.rs
-+++ b/crates/rune/src/runtime/frame.rs
-@@ -335,6 +335,8 @@ impl RuntimeCore {
-         if self.commit.commits == 0 && self.frame.queue.iter().any(|a| matches!(a, Action::WindowFocus(_))) {
+diff --git a/crates/rune-el/src/runtime/mod.rs b/crates/rune-el/src/runtime/mod.rs
+index 1387519b0df407d1ddbf9c3d79f0377815aa0e14..02bea3ffb2b403abee1ee74d675a9e0265124b46 100644
+--- a/crates/rune-el/src/runtime/mod.rs
++++ b/crates/rune-el/src/runtime/mod.rs
+@@ -33,10 +33,10 @@
+ pub use cx::{
+     Cx, DISPLAY_FEATURES_ENV, DisplayFeature, DisplayFeatureKind, DisplayFeatureOcclusion, DisplayFeatureOrientation,
+     DisplayFeatureState, EdrHeadroom, Env, KeyboardCurve, Provided, Waker, commit_generation,
+-    provided,
++    provided, window_blur_generation,
+ };
+ #[doc(hidden)] pub use cx::{
+-    APP_DRAG_READ_POINTER, APP_DRAG_READ_STATE, COMMITS, CxCore, PrimaryPointer, ScopeNode,
++    APP_DRAG_READ_POINTER, APP_DRAG_READ_STATE, COMMITS, CxCore, PrimaryPointer, ScopeNode, WINDOW_BLURS,
+     ShaderStatusCell, ViewDefaults, ViewportMetrics, WindowSizeRead, capture_provided, caret_of,
+     note_shader_read, safe_area_insets, with_provided,
+ };
+diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
+index 2b0b0ca1d2b998915d537bea1bcfc2a54329a522..3b02a8c55316019623ccf44f539760f3bbbdd94f 100644
+--- a/crates/rune-runtime/src/runtime.rs
++++ b/crates/rune-runtime/src/runtime.rs
+@@ -281,7 +281,7 @@ pub use web::export::{
+ 
+ #[doc(hidden)] pub use anchor::anchor_position;
+ use anchor::{anchor_ancestors, anchor_index, anchor_index_live, anchor_index_live_in, step_up};
+-pub use cx::{Cx, Env, Waker, commit_generation};
++pub use cx::{Cx, Env, Waker, commit_generation, window_blur_generation};
+ pub use cx::display_features::{DISPLAY_FEATURES_ENV, DisplayFeature, DisplayFeatureKind, DisplayFeatureOcclusion, DisplayFeatureOrientation, DisplayFeatureState};
+ pub use cx::edr_headroom::EdrHeadroom;
+ pub use cx::keyboard_inset::KeyboardCurve;
+@@ -420,6 +420,12 @@ runtime_core_fields! {
+     /// AppKit's own tooltips, unless the view sets its own look (`Cx::help_look`), whose delay
+     /// may replace this one.
+     pub help_delay: f64,
++    /// Ruwel's input requests (`rune-ruwel-input.patch`).
++    /// Presses `El::on_any_press_seen` observers are told of, before this frame's other input.
++    #[doc(hidden)] pub observed_presses: Vec<(String, rune_el::el::PressSeen, Option<String>)>,
++    /// Each `El::on_any_press_seen` observer's rect, clipped by its ancestors as a hit target's is,
++    /// and the number of hit targets registered before it, drawn under it: whether a press lands on it.
++    #[doc(hidden)] pub press_observer_hits: Vec<(NodeId, [f32; 4], usize)>,
+ }
+ 
+ // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
+diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
+index 21d6a4b9fa07fcfa56118a68e77c47e61542ea17..0caeacac38a06389d0136bb7b09a6556187207b3 100644
+--- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
++++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
+@@ -12,6 +12,8 @@ use super::*;
+     let crate::el::FocusSpec {
+         physical,
+         focus_lost,
++        press_observer,
++        window,
+         enabled,
+         opt_out,
+         disabled,
+@@ -62,6 +64,8 @@ use super::*;
+     } = &**b;
+     a.physical.is_some() == physical.is_some()
+         && a.focus_lost.is_some() == focus_lost.is_some()
++        && a.press_observer.is_some() == press_observer.is_some()
++        && a.window.is_some() == window.is_some()
+         && a.enabled == *enabled
+         && a.opt_out == *opt_out
+         && a.disabled == *disabled
+diff --git a/crates/rune-runtime/src/runtime/cx.rs b/crates/rune-runtime/src/runtime/cx.rs
+index b2ef8cf410ed4efb318d9242e4dbf2060afd0020..0470b0ba9890ff58eeeacc17be6611764d198b78 100644
+--- a/crates/rune-runtime/src/runtime/cx.rs
++++ b/crates/rune-runtime/src/runtime/cx.rs
+@@ -1,7 +1,7 @@
+ #[cfg(any(test, feature = "test-helpers"))] #[allow(unused_imports)] use crate::{El, el, col, row, text};
+ pub use rune_el::runtime::cx::{
+-    APP_DRAG_READ_POINTER, COMMITS, Cx, CxCore, Env, PrimaryPointer, ViewDefaults, Waker,
+-    WindowSizeRead, commit_generation, display_features, provided, safe_area_insets,
++    APP_DRAG_READ_POINTER, COMMITS, Cx, CxCore, Env, PrimaryPointer, ViewDefaults, WINDOW_BLURS, Waker,
++    WindowSizeRead, commit_generation, window_blur_generation, display_features, provided, safe_area_insets,
+ };
+ #[cfg(any(test, feature = "test-helpers"))]
+ #[doc(hidden)] pub use rune_el::runtime::cx::{
+diff --git a/crates/rune-runtime/src/runtime/frame/step.rs b/crates/rune-runtime/src/runtime/frame/step.rs
+index 906405cb1b15b3b63376eb607303e183b16ba49e..f2134a5586792ecf095947c7345963460315c851 100644
+--- a/crates/rune-runtime/src/runtime/frame/step.rs
++++ b/crates/rune-runtime/src/runtime/frame/step.rs
+@@ -177,6 +177,8 @@ impl RuntimeCore {
+         {
              self.commit(app, &Tx::default());
          }
 +        // `El::on_any_press_seen` observers, before the actions this frame's presses queued.
 +        if self.run_press_observers(app, &mut tx) { ran = true; why |= CommitWhy::INPUT; }
          let mut ran_layout = false;
-         self.report_visible_rows();
-         // Hosts take a drag-out inside the move that asked for it; by now nothing will.
-diff --git a/crates/rune/src/runtime/frame/wakes.rs b/crates/rune/src/runtime/frame/wakes.rs
-index 791a0190aaeec78680bdc5e3b341dde734e55ab5..b17ff31a4c415440c3024fd502cb6199392e11ea 100644
---- a/crates/rune/src/runtime/frame/wakes.rs
-+++ b/crates/rune/src/runtime/frame/wakes.rs
-@@ -112,6 +112,7 @@ impl RuntimeCore {
+         if !self.commit.virtuals.is_empty() {
+             let _commit = stage_if(self.commit.commits != commits0, FrameStage::Commit);
+diff --git a/crates/rune-runtime/src/runtime/frame/wakes.rs b/crates/rune-runtime/src/runtime/frame/wakes.rs
+index c78a6a4c428060fba15a5ed9c76a433c6c09e0d9..b19f0721a244bccf447ead200fb133c10e7101b5 100644
+--- a/crates/rune-runtime/src/runtime/frame/wakes.rs
++++ b/crates/rune-runtime/src/runtime/frame/wakes.rs
+@@ -168,6 +168,7 @@ impl RuntimeCore {
                  self.commit.dirty = true;
              }
              self.host.window_focused = Some(focused);
@@ -305,11 +352,50 @@ index 791a0190aaeec78680bdc5e3b341dde734e55ab5..b17ff31a4c415440c3024fd502cb6199
              if app.has_on_focus() {
                  let (mut one, stall) = self.begin_update(app);
                  if self.panic_recovery_enabled() {
-diff --git a/crates/rune/src/runtime/init.rs b/crates/rune/src/runtime/init.rs
-index 395ad6cedf45f05e71e8a5623ed7c024bbf0328d..1382e0a735cf98f6e59987bb761a857d6f214571 100644
---- a/crates/rune/src/runtime/init.rs
-+++ b/crates/rune/src/runtime/init.rs
-@@ -47,6 +47,8 @@ impl RuntimeCore {
+diff --git a/crates/rune-runtime/src/runtime/hooks/edit.rs b/crates/rune-runtime/src/runtime/hooks/edit.rs
+index 4c175c23ff97411eb575563f0562482cd43240a6..90addb27082366415fb96550e383e9b87019000c 100644
+--- a/crates/rune-runtime/src/runtime/hooks/edit.rs
++++ b/crates/rune-runtime/src/runtime/hooks/edit.rs
+@@ -154,6 +154,7 @@ pub const DEFAULT_EDIT_PAINT_HOOKS: EditPaintHooks = EditPaintHooks {
+         bool,
+         Option<crate::PressActivation>,
+     ),
++    #[doc(hidden)] pub input_up: fn(&mut RuntimeCore, &str, f32, f32),
+     #[doc(hidden)] pub input_touch_down:
+         fn(&mut RuntimeCore, usize, (f32, f32), f64, bool, Option<usize>),
+     #[doc(hidden)] pub input_drag: fn(&mut RuntimeCore, f32, f32, bool),
+@@ -334,6 +335,7 @@ fn register_edit_cold() {
+         run_keyboard_edit: RuntimeCore::run_keyboard_edit_impl,
+         run_keyboard_closed: RuntimeCore::run_keyboard_closed_impl,
+         input_down: RuntimeCore::input_down_impl,
++        input_up: RuntimeCore::input_up_impl,
+         input_touch_down: RuntimeCore::input_touch_down_impl,
+         input_drag: RuntimeCore::input_drag_impl,
+         focus_input: RuntimeCore::focus_input_impl,
+diff --git a/crates/rune-runtime/src/runtime/hooks/edit/runtime.rs b/crates/rune-runtime/src/runtime/hooks/edit/runtime.rs
+index 37ccf833a69af5f3b73f1bc6dbd2c3ffbf7dcbea..8a8d07a9d3bfd866009ffbf72cc70ac8e134eb33 100644
+--- a/crates/rune-runtime/src/runtime/hooks/edit/runtime.rs
++++ b/crates/rune-runtime/src/runtime/hooks/edit/runtime.rs
+@@ -302,6 +302,14 @@ impl RuntimeCore {
+         (h.input_down)(self, ji, at, down_at, second, link, direct, activation);
+     }
+ 
++    /// A held press on a text field came up: an empty field that waited for it takes the focus.
++    #[inline]
++    #[doc(hidden)] pub fn input_up(&mut self, path: &str, x: f32, y: f32) {
++        if let Some(h) = edit() {
++            (h.input_up)(self, path, x, y);
++        }
++    }
++
+     #[inline]
+     #[doc(hidden)] pub fn input_touch_down(
+         &mut self,
+diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
+index c7c6b6c8893e8f8638a1b42322748e3936186bf2..81881adb2d554e127e334a6304eba235a287d331 100644
+--- a/crates/rune-runtime/src/runtime/init.rs
++++ b/crates/rune-runtime/src/runtime/init.rs
+@@ -68,6 +68,8 @@ impl RuntimeCore {
              ambient: None,
              double_click_interval: 0.5,
              help_delay: 0.5,
@@ -318,23 +404,43 @@ index 395ad6cedf45f05e71e8a5623ed7c024bbf0328d..1382e0a735cf98f6e59987bb761a857d
              _core_end: CoreEnd,
          }
      }
-diff --git a/crates/rune/src/runtime/input.rs b/crates/rune/src/runtime/input.rs
-index 997a8d29adc8466e3bb281d46b1b7ea37297e30b..1dbc3caf896df73670a518b918bd4e376ee75733 100644
---- a/crates/rune/src/runtime/input.rs
-+++ b/crates/rune/src/runtime/input.rs
-@@ -33,6 +33,7 @@ pub(super) mod pointer;
- pub(super) mod pointer_lock;
- pub(super) mod popup;
- pub(super) mod popup_fallback;
-+pub(super) mod press_observer;
- pub(super) mod press_repeat;
- pub(super) mod press_run;
- #[cfg(any(target_os = "linux", test))]
-diff --git a/crates/rune/src/runtime/input/gesture.rs b/crates/rune/src/runtime/input/gesture.rs
-index b630f353122e79a60167b778616057aa00e63ca9..458d9ecafd74f27158e98a502d99186c440c7267 100644
---- a/crates/rune/src/runtime/input/gesture.rs
-+++ b/crates/rune/src/runtime/input/gesture.rs
-@@ -590,6 +590,9 @@ impl RuntimeCore {
+diff --git a/crates/rune-runtime/src/runtime/input.rs b/crates/rune-runtime/src/runtime/input.rs
+index 78d7bdef0fb817f3b985ead51bf1c4fada08f764..705654990a1d1d51fe1f687aaa018eaa377639b0 100644
+--- a/crates/rune-runtime/src/runtime/input.rs
++++ b/crates/rune-runtime/src/runtime/input.rs
+@@ -41,6 +41,7 @@ pub use hit::LargeContentItem;
+ #[doc(hidden)] pub mod pointer_lock;
+ #[doc(hidden)] pub mod popup;
+ #[doc(hidden)] pub mod popup_fallback;
++#[doc(hidden)] pub mod press_observer;
+ #[doc(hidden)] pub mod press_repeat;
+ #[doc(hidden)] pub mod press_run;
+ #[cfg(any(target_os = "linux", any(test, feature = "test-helpers")))]
+diff --git a/crates/rune-runtime/src/runtime/input/focus/query.rs b/crates/rune-runtime/src/runtime/input/focus/query.rs
+index 08ca27b5e8fd1c761a3e148e794d38c78611cdf3..2e732492a373ee4906be18026f9a77c5b3ed50b9 100644
+--- a/crates/rune-runtime/src/runtime/input/focus/query.rs
++++ b/crates/rune-runtime/src/runtime/input/focus/query.rs
+@@ -575,11 +575,13 @@ impl RuntimeCore {
+             .then_some(i)
+     }
+ 
+-    /// Whether unfocused text field `i` keeps its selection highlight visible while a menu opened
+-    /// from it is open.
++    /// Whether unfocused text field `i` keeps its selection highlight visible: while a menu opened
++    /// from it is open, or always for a field that asked for it
++    /// ([`El::input_selection_unfocused`](crate::El::input_selection_unfocused)).
+     #[inline]
+     #[doc(hidden)] pub fn input_shows_selection(&self, i: usize) -> bool {
+         self.menu_held_input() == Some(i)
++            || self.tree.nodes[i].input.as_ref().is_some_and(|inp| inp.selection_unfocused)
+     }
+ }
+ 
+diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
+index 9db6ef0ed3cf66dc96ad30b7ce9d229a43e3ab41..f655dd0d705414cfd26284f5a22cf198d10ec060 100644
+--- a/crates/rune-runtime/src/runtime/input/gesture.rs
++++ b/crates/rune-runtime/src/runtime/input/gesture.rs
+@@ -695,6 +695,9 @@ impl RuntimeCore {
          self.interrupt_scroll_coast(None);
          let starts_gesture = !self.pointer.any_button_down() && !self.pointer.captured();
          self.pointer.note_button_down(button);
@@ -342,33 +448,35 @@ index b630f353122e79a60167b778616057aa00e63ca9..458d9ecafd74f27158e98a502d99186c
 +        // middle-click autoscroll is reported too.
 +        if starts_gesture { self.observe_press(x, y, button); }
          self.queue_press_finish_ime();
-         if self.pointer.autoscroll_press(button) { self.pointer.clear_press_clicks(); self.pointer.pos = Some((x, y)); return; }
+         if self.pointer.autoscroll_press(button) { let _ = self.disarm_space_for_pointer(None); self.pointer.clear_press_clicks(); self.pointer.pos = Some((x, y)); return; }
          if self.pointer.press.is_held() { self.pointer.clear_press_clicks(); return; }
-diff --git a/crates/rune/src/runtime/input/hit/register.rs b/crates/rune/src/runtime/input/hit/register.rs
-index a046a285e100b0146329204f54f35872e7ae7b33..a2806f96e7d38e66e5379dc551031dd6c3f9b340 100644
---- a/crates/rune/src/runtime/input/hit/register.rs
-+++ b/crates/rune/src/runtime/input/hit/register.rs
-@@ -11,6 +11,14 @@ impl RuntimeCore {
-         (press_k, press_anchor, press_off): (f32, [f32; 2], [f32; 2]),
+diff --git a/crates/rune-runtime/src/runtime/input/hit/register.rs b/crates/rune-runtime/src/runtime/input/hit/register.rs
+index 04e3cec4b49a78cf0035e801977fc300e15137a7..0d468fa82658a0f74bcc353148c386691dd0535f 100644
+--- a/crates/rune-runtime/src/runtime/input/hit/register.rs
++++ b/crates/rune-runtime/src/runtime/input/hit/register.rs
+@@ -11,6 +11,16 @@ impl RuntimeCore {
+         rect_pt: [f32; 4],
+         (press_k, press_xy, press_anchor, press_off): (f32, Option<[f32; 2]>, [f32; 2], [f32; 2]),
      ) {
-         let s = self.env.scale;
++        // A bare observer takes no hits, so its rect is noted before the early returns.
++        let s = self.env.scale;
 +        // `El::on_any_press_seen` observers: their clipped rect and place in the draw order, rebuilt
 +        // with the hits, which the root starts.
 +        if self.tree.nodes[i].parent().is_none() { self.press_observer_hits.clear(); }
 +        if self.tree.nodes[i].focus.get().is_some_and(|f| f.press_observer.is_some()) && !self.subtree_exiting(i) && self.allowed(i) && visible {
-+            let c = if self.tree.nodes[i].parent().is_some() { pinh_clip } else { self.paint.inh_scratch[0].clip };
++            let c = if self.tree.nodes[i].parent().is_some() { pinh_clip } else { self.paint.inh_clip_of(&self.paint.inh_scratch[0]) };
 +            let r = [rect_pt[0].max(c[0] / s), rect_pt[1].max(c[1] / s), rect_pt[2].min(c[2] / s), rect_pt[3].min(c[3] / s)];
 +            self.press_observer_hits.push((self.tree.nodes[i].id, r, self.hit.hits_len()));
 +        }
-         let n = &self.tree.nodes[i];
-         let hits_before = self.hit.hits_len();
-         if (n.vis_flags.hit() || n.handlers.get().is_some_and(crate::el::Handlers::takes_hit) || n.input.is_some() || n.role() == "textbox" || n.window_drag() != crate::el::WindowDrag::None || n.focus.get().is_some_and(|f| f.enabled)
-diff --git a/crates/rune/src/runtime/input/keys.rs b/crates/rune/src/runtime/input/keys.rs
-index a94e3854e658cb61b4f4fb4a2098c8dd75891144..27ef6f19e0bd952bd3c192b4fb6472fadccc977c 100644
---- a/crates/rune/src/runtime/input/keys.rs
-+++ b/crates/rune/src/runtime/input/keys.rs
-@@ -11,6 +11,17 @@ impl RuntimeCore {
-         outcome
+         if !visible || effective_opacity <= 0.001 {
+             return;
+         }
+diff --git a/crates/rune-runtime/src/runtime/input/keys.rs b/crates/rune-runtime/src/runtime/input/keys.rs
+index b934cbc0b3767b5d646d1b1bb76d41265d4ff4bc..fa62b038e27c20cb2d50a29cab6f65a1562dc465 100644
+--- a/crates/rune-runtime/src/runtime/input/keys.rs
++++ b/crates/rune-runtime/src/runtime/input/keys.rs
+@@ -107,6 +107,17 @@ impl RuntimeCore {
+         if self.run_focused_edit_commands(app, &commands.cmds, read_only, one) { Handled } else { Ignored }
      }
  
 +    /// `El::on_window_key` handlers, in tree order: every element mounted and outside an inert
@@ -376,85 +484,72 @@ index a94e3854e658cb61b4f4fb4a2098c8dd75891144..27ef6f19e0bd952bd3c192b4fb6472fa
 +    fn el_window_key(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, tx: &mut Tx) -> bool {
 +        let handlers: Vec<_> = (0..self.tree.nodes.len())
 +            .filter_map(|i| Some((i, self.tree.nodes[i].focus.get()?.window.clone()?)))
-+            .filter(|&(i, _)| !self.tree.nodes[i].inert && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
++            .filter(|&(i, _)| !self.tree.nodes[i].inert() && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
 +            .map(|(_, f)| f)
 +            .collect();
 +        handlers.into_iter().any(|f| Tx::took(f(app.states(), ev, tx), tx))
 +    }
 +
-     fn route_key_inner(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, repeat: bool, one: &mut Tx) -> input::KeyOutcome {
-         use input::KeyOutcome::{Handled, Ignored};
-         one.by_keys = true;
-@@ -34,6 +45,9 @@ impl RuntimeCore {
-             self.cancel_pending_keymap();
+     fn route_key_inner(
+         &mut self,
+         app: &mut dyn AppDriver,
+@@ -144,6 +155,9 @@ impl RuntimeCore {
              return Handled;
          }
+         if !repeat && !composing && !app.playground_typing() && self.dispatch_menu_shortcut(app, ev, one, false) { self.cancel_pending_keymap(); return Handled; }
 +        // `El::on_window_key`: before the key layers, the previews, the focused element and a
 +        // modal's Escape (Return and Escape mid-composition stay the input method's, above).
 +        if self.el_window_key(app, ev, one) { self.cancel_pending_keymap(); return Handled; }
          let active_layer = self.active_key_layer();
          let layer_scope = active_layer.filter(|&l| self.focus_inside_layer(l));
          if let Some(layer) = active_layer && layer_scope.is_none() && self.run_key_layer(app, layer, ev, one) {
-diff --git a/crates/rune/src/runtime/input/pointer/press.rs b/crates/rune/src/runtime/input/pointer/press.rs
-index 0847e8cfa5dab00a2790a61d5c928cff3a557732..a661e0a5e2f49fa07ed6731fe96f23df17e9d3f9 100644
---- a/crates/rune/src/runtime/input/pointer/press.rs
-+++ b/crates/rune/src/runtime/input/pointer/press.rs
-@@ -120,6 +120,9 @@ impl RuntimeCore {
-         if !touch { self.interrupt_scroll_coast(None); }
+diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
+index 0c40ee789b52b3889a932d8786f28832c276c2f1..2c78a79a835c3b5b58b62a9113f38194d4b98d2e 100644
+--- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
++++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
+@@ -125,6 +125,9 @@ impl RuntimeCore {
+         }
          let starts_gesture = !self.pointer.any_button_down() && !self.pointer.captured();
-         self.pointer.note_button_down(crate::PointerButton::Primary);
+         self.pointer.note_primary_down(touch);
 +        // `El::on_any_press_seen`: noted before any early return, so a press that only ends a
 +        // middle-click autoscroll is reported too.
 +        if starts_gesture { self.observe_press(x, y, crate::PointerButton::Primary); }
          // A press ends a middle-click autoscroll, and does nothing else.
          if self.pointer.autoscroll_press(crate::PointerButton::Primary) {
-             if !touch { self.queue_press_finish_ime(); }
-@@ -428,6 +431,15 @@ impl RuntimeCore {
+             let _ = self.disarm_space_for_pointer(None);
+@@ -626,6 +629,21 @@ impl RuntimeCore {
              {
-                 self.link_up(&path, k, x, y, button, activation);
+                 self.link_up(&path, k, x, y, button, held.touch, press_clicks, activation);
              }
 +            self.input_up(&path, x, y);
 +            // `El::input_press_drags`: the field's drag hears the press it heard go down come up.
-+            if let Some(i) = self.live_index(&path)
-+                .filter(|&i| self.tree.nodes[i].input.as_ref().is_some_and(|inp| inp.press_drags) && self.tree.nodes[i].handlers.on_drag.is_some())
++            if self.live_index(&path)
++                .is_some_and(|i| self.tree.nodes[i].input.as_ref().is_some_and(|inp| inp.press_drags) && self.tree.nodes[i].handlers.on_drag.is_some())
 +            {
-+                let [lx, ly] = self.to_local(i, x, y);
 +                let (dx, dy) = (x - at.0, y - at.1);
-+                self.frame.queue.push(Action::Drag(path, Drag { phase: Phase::Up, x: lx, y: ly, dx, dy, window: [x, y], screen: self.screen_at(x, y), ..d }, button));
++                self.frame.queue.push_press(
++                    Action::Drag(
++                        path.clone(),
++                        Drag { phase: Phase::Up, x: d.start_x + dx, y: d.start_y + dy, dx, dy, window: [x, y], screen: self.screen_at(x, y), velocity: self.sample_drag_velocity(&vel), time: self.sample_drag_time(&vel), frame_id: self.frame.active_frame_id(), telemetry: self.pointer.drag_telemetry(d.telemetry), ..d },
++                        button,
++                    ),
++                    activation,
++                );
 +            }
              if sync_hover && !left { self.refresh_hover(x, y); }
              return moved;
          }
-diff --git a/crates/rune/src/runtime/input/press_observer.rs b/crates/rune/src/runtime/input/press_observer.rs
+diff --git a/crates/rune-runtime/src/runtime/input/press_observer.rs b/crates/rune-runtime/src/runtime/input/press_observer.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..d21eceb086c1722afcc8e7c0262cb19332eadfa7
+index 0000000000000000000000000000000000000000..e35fe62c3ec6203f1e5dc46d4dbaaff52d9daff7
 --- /dev/null
-+++ b/crates/rune/src/runtime/input/press_observer.rs
-@@ -0,0 +1,316 @@
++++ b/crates/rune-runtime/src/runtime/input/press_observer.rs
+@@ -0,0 +1,73 @@
 +//! `El::on_any_press_seen`: an element observes each press in the window without taking it, so an
 +//! in-window popup that isn't focusable can close on a press outside it while the press still
 +//! reaches what it lands on, as Compose's outside listener does (`CanvasLayersComposeScene.skiko.kt`
 +//! 364-383).
 +use super::*;
-+use crate::el::El;
-+
-+impl El {
-+    /// Observes each press in the window, of any button, without taking it: `f` gets a
-+    /// [`PressSeen`](crate::el::PressSeen), the button, the press's window point, and whether the
-+    /// press lands on this element by the hit test (inside its part its ancestors' clips leave
-+    /// visible, and not on something drawn over it outside it). It is told of a press that starts a new gesture, not of one
-+    /// while another press is held. The calls run at the start of the frame's input, before the
-+    /// actions that frame's presses queued (their focus change, a modal's outside dismissal, their
-+    /// press, drag and secondary handlers), the topmost observer first. The press then goes where it
-+    /// was routed when it came in. An observer in an inert subtree, behind an open modal, or on its
-+    /// way out isn't told.
-+    pub fn on_any_press_seen<S: 'static>(mut self, f: impl Fn(&mut S, crate::el::PressSeen, &mut crate::Tx) + 'static) -> Self {
-+        self.cold_mut().focus.press_observer = Some(std::rc::Rc::new(move |state, seen, tx| {
-+            f(crate::states::downcast::<S>(state), seen, tx)
-+        }));
-+        self
-+    }
-+}
 +
 +impl RuntimeCore {
 +    /// Notes a press at (x, y) that starts a new gesture for each observer that may hear it,
@@ -484,11 +579,11 @@ index 0000000000000000000000000000000000000000..d21eceb086c1722afcc8e7c0262cb193
 +    /// caret.
 +    fn press_text_offset(&self, app: &mut dyn AppDriver, top: &str, x: f32, y: f32) -> Option<usize> {
 +        let t = self.live_index(top)?;
-+        let i = std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent)
++        let i = std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent())
 +            .find(|&j| self.tree.nodes[j].input.as_deref().is_some_and(|input| input.access.is_some()))?;
 +        let input = self.tree.nodes[i].input.as_deref()?;
 +        let (access, single) = (input.access.clone()?, input.single_line);
-+        let layout = self.tree.nodes[i].text_layout.clone()?;
++        let layout = self.tree.nodes[i].text_layout()?.clone();
 +        let [tx, ty] = self.input_text_point(i, x, y)?;
 +        let s = self.env.scale;
 +        let e = access(app.states())?;
@@ -504,7 +599,7 @@ index 0000000000000000000000000000000000000000..d21eceb086c1722afcc8e7c0262cb193
 +        let Some(&(_, r, before)) = self.press_observer_hits.iter().find(|h| h.0 == id) else { return false };
 +        if !(x >= r[0] && y >= r[1] && x < r[2] && y < r[3]) { return false }
 +        match top {
-+            Some((k, t)) if k >= before => std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent).any(|j| j == i),
++            Some((k, t)) if k >= before => std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent()).any(|j| j == i),
 +            _ => true,
 +        }
 +    }
@@ -523,187 +618,371 @@ index 0000000000000000000000000000000000000000..d21eceb086c1722afcc8e7c0262cb193
 +        ran
 +    }
 +}
+diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
+index d1f21562731f6b8ec7b91cfa3a06173172c0333f..cd7bf1a9422d2370e6a8c72016af9c16210225b7 100644
+--- a/crates/rune-runtime/src/runtime/input/secondary.rs
++++ b/crates/rune-runtime/src/runtime/input/secondary.rs
+@@ -311,6 +311,9 @@ impl RuntimeCore {
+         self.interrupt_scroll_coast(None);
+         let starts_gesture = !self.pointer.any_button_down() && !self.pointer.captured();
+         self.pointer.note_button_down(crate::PointerButton::Secondary);
++        // `El::on_any_press_seen`: noted before any early return, so a press that only ends a
++        // middle-click autoscroll is reported too.
++        if starts_gesture { self.observe_press(x, y, crate::PointerButton::Secondary); }
+         let prev_pos = self.pointer.pos;
+         self.pointer.pos = Some((x, y));
+         self.queue_press_finish_ime();
+diff --git a/crates/rune-runtime/src/runtime/selection/click.rs b/crates/rune-runtime/src/runtime/selection/click.rs
+index d6d57fc89a766364355c6b6dc17b1baacefbd11f..260b5180cc94bd71aab08ff795805f2ae4fa12b1 100644
+--- a/crates/rune-runtime/src/runtime/selection/click.rs
++++ b/crates/rune-runtime/src/runtime/selection/click.rs
+@@ -52,6 +52,9 @@ use super::*;
+     #[doc(hidden)] pub capture: Capture,
+     /// Queued press/drag steps paired with `Action::Focus` entries in `Runtime::queue`.
+     #[doc(hidden)] pub steps: VecDeque<(String, Step)>,
++    /// The empty field a held press focuses when it comes up inside it
++    /// (`El::input_focus_empty_on_release`).
++    #[doc(hidden)] pub focus_on_release: Option<String>,
+ }
+ 
+ impl InputClick {
+@@ -76,6 +79,7 @@ impl InputClick {
+         self.presses.clear();
+         self.gesture_id = 0;
+         self.capture = Capture::Free;
++        self.focus_on_release = None;
+         self.cancel_drag_steps();
+     }
+ 
+@@ -490,20 +494,65 @@ impl RuntimeCore {
+     #[doc(hidden)] pub fn input_down_impl(&mut self, ji: usize, (x, y): (f32, f32), down_at: f64, second: bool, link: Option<usize>, direct: bool, activation: Option<crate::PressActivation>) {
+         let shift = self.kbd.held_mods.shift;
+         let additive = self.is_additive_multi_caret_down(ji, false);
++        // `El::input_focus_empty_on_release`: an empty, unfocused field waits for the release.
++        let jn = &self.tree.nodes[ji];
++        let path = jn.path.to_string();
++        let defer = jn.input.as_deref().is_some_and(|i| i.empty_focus_on_release && i.edit.text.is_empty())
++            && self.kbd.focus.path() != Some(path.as_str());
++        if defer {
++            self.edit.input_click.presses.clear();
++            self.edit.input_click.capture = Capture::Held { dragging: None };
++            self.edit.input_click.focus_on_release = Some(path);
++            self.queue_press_drag_down(ji, (x, y), 1);
++            let link = link.filter(|_| !shift && !additive);
++            self.hold_input_press(ji, (x, y), down_at, second, link, 1, false, activation);
++            return;
++        }
++        self.edit.input_click.focus_on_release = None;
+         let clicks = self.record_input_clicks(ji, (x, y), shift, false);
+         if self.try_arm_text_drag(ji, (x, y), direct, clicks, shift, additive) {
+             self.edit.input_click.hold_for_text_drag();
+             self.edit.caret_blink.activity();
++            self.queue_press_drag_down(ji, (x, y), clicks);
+             let link = link.filter(|_| !shift && !additive && clicks == 1);
+             self.hold_input_press(ji, (x, y), down_at, second, link, u32::from(clicks), false, activation);
+             return;
+         }
+         self.edit.text_drag.cancel();
+         self.queue_input_focus_step_with(ji, (x, y), direct, false, clicks);
++        self.queue_press_drag_down(ji, (x, y), clicks);
+         let link = link.filter(|_| !shift && !additive && clicks == 1);
+         self.hold_input_press(ji, (x, y), down_at, second, link, u32::from(clicks), false, activation);
+     }
+ 
++    /// `El::input_press_drags`: the field's drag hears the press go down.
++    fn queue_press_drag_down(&mut self, ji: usize, (x, y): (f32, f32), clicks: u8) {
++        let n = &self.tree.nodes[ji];
++        if n.input.as_deref().is_some_and(|i| i.press_drags) && n.handlers.on_drag.is_some() {
++            let path = n.path.to_string();
++            let d = self.down_drag(ji, x, y, u32::from(clicks), false);
++            self.frame.queue.push(Action::Drag(path, d, crate::PointerButton::Primary));
++        }
++    }
 +
++    /// A held press on a text field came up at (x, y): an empty field waiting for it
++    /// (`El::input_focus_empty_on_release`) takes the focus and the caret there when (x, y) is
++    /// inside it.
++    #[doc(hidden)] pub fn input_up_impl(&mut self, path: &str, x: f32, y: f32) {
++        let Some(waiting) = self.edit.input_click.focus_on_release.take() else { return };
++        if waiting != path {
++            return;
++        }
++        let Some(ji) = self.live_index(path).filter(|&i| self.tree.nodes[i].input.is_some()) else { return };
++        let [lx, ly] = self.to_local(ji, x, y);
++        let r = self.tree.nodes[ji].target;
++        if lx < 0.0 || ly < 0.0 || lx > r[2] - r[0] || ly > r[3] - r[1] {
++            return;
++        }
++        self.edit.input_click.steps.push_back((waiting.clone(), Step::Down { clicks: 1, mods: crate::Mods::default(), direct: true, touch: false }));
++        self.frame.queue.push(Action::Focus(waiting, x, y));
++    }
++
+     /// Touch down on text field `ji`: holds the press for active feedback and link tracking
+     /// without moving focus, caret or selection until the finger lifts as a tap.
+     #[doc(hidden)] pub fn input_touch_down_impl(&mut self, ji: usize, (x, y): (f32, f32), down_at: f64, second: bool, link: Option<usize>) {
+diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
+index 9ca02c4b8a5560603db36ab42497232186352b5d..bfdbd73234e621b0aa79734ebf11a101b49cedf8 100644
+--- a/crates/rune/src/el.rs
++++ b/crates/rune/src/el.rs
+@@ -11,6 +11,8 @@ mod observer_chain_tests;
+ #[cfg(test)]
+ mod pool_tests;
+ #[cfg(test)]
++mod selection_unfocused_tests;
 +#[cfg(test)]
-+mod tests {
-+    use super::*;
-+    use crate::{col, el, PointerButton};
+ #[path = "el"]
+ mod t_el_effect {
+     #[allow(unused_imports)] use rune_el::el::effect::*;
+diff --git a/crates/rune/src/el/selection_unfocused_tests.rs b/crates/rune/src/el/selection_unfocused_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b24532ec9a0d95fc083174cac52e8b4a86328ac
+--- /dev/null
++++ b/crates/rune/src/el/selection_unfocused_tests.rs
+@@ -0,0 +1,28 @@
++use crate::{Color, Cx, El, Env, Runtime, TextEdit, TextStyle, col, text_input};
 +
-+    #[derive(Default)]
-+    struct St { log: Vec<String>, modal: bool }
++struct St { field: TextEdit, unfocused: bool }
 +
-+    fn observer(name: &'static str) -> impl Fn(&mut St, crate::el::PressSeen, &mut Tx) + 'static {
-+        move |s, p, _| s.log.push(format!("{name} {:?} {:.0},{:.0}", p.button, p.at[0], p.at[1]))
++/// A field whose selection is pure green, with `input_selection_unfocused` when `unfocused`.
++fn view(s: &St, _: &mut Cx<St>) -> El {
++    let green = Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 };
++    let f = text_input(&s.field, TextStyle::new(14.0, 400.0)).single_line().key("field").size(200.0, 24.0)
++        .on_edit(|s: &mut St| &mut s.field).caret(Color::BLACK, green);
++    col().w_full().h_full().child(if s.unfocused { f.input_selection_unfocused() } else { f })
++}
++
++/// The pure green rects drawn: the selection's.
++fn selection_rects(unfocused: bool) -> usize {
++    let mut field = TextEdit::new("Hello brave world");
++    field.set_selection(6, 11);
++    let mut rt = Runtime::new(St { field, unfocused }, view, (300.0, 100.0), Env::new(true, 2.0));
++    rt.frame(0.0);
++    assert!(!rt.state.field.focused);
++    rt.instances.iter().filter(|q| q.fill[0].abs() < 1e-3 && (q.fill[1] - 1.0).abs() < 1e-3 && q.fill[2].abs() < 1e-3 && (q.fill[3] - 1.0).abs() < 1e-3).count()
++}
++
++/// An unfocused field draws its selection with the option, and not without it.
++#[test]
++fn an_unfocused_field_draws_its_selection_only_with_the_option() {
++    assert_eq!(selection_rects(false), 0);
++    assert!(selection_rects(true) > 0);
++}
+diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
+index b2970e030a2c7176a50452d55b5740f821f88867..f514a3eb9ea5a26b22bdba8c81cc95614717b77f 100644
+--- a/crates/rune/src/lib.rs
++++ b/crates/rune/src/lib.rs
+@@ -949,7 +949,7 @@ pub use runtime::{
+     VirtualSelectionRange, VirtualSelectionRect, Waker, WheelCurve, commit_generation,
+     gesture_arena, is_live_commit, provided, register_thread_rest_hook, register_thread_trim_hook,
+     runtime_commit_generation, runtime_slot, runtime_slot_with_trim, scene_clock, scene_focus,
+-    scene_hover,
++    scene_hover, window_blur_generation,
+ };
+ #[cfg(feature = "full-runtime")]
+ #[doc(hidden)]
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index 20802dbf46caefac4205ba35f5ceee39dec2ca69..504f5e8898cc27141264d8256d6e096d990f0b8a 100644
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -2093,6 +2093,16 @@ pub mod input {
+     }
+     #[doc(hidden)]
+     #[path = "."]
++    pub mod press_observer {
++        #[allow(unused_imports)]
++        use super::*;
++        #[allow(unused_imports)]
++        pub use rune_runtime::runtime::input::press_observer::*;
++        #[path = "input/press_observer_tests.rs"]
++        mod tests;
 +    }
++    #[doc(hidden)]
++    #[path = "."]
+     pub mod press_repeat {
+         #[allow(unused_imports)]
+         use super::*;
+diff --git a/crates/rune/src/runtime/input/press_observer_tests.rs b/crates/rune/src/runtime/input/press_observer_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f7003d6d5c43dfb962d420acd2f2ad6b7cd81ec7
+--- /dev/null
++++ b/crates/rune/src/runtime/input/press_observer_tests.rs
+@@ -0,0 +1,219 @@
++use super::*;
++use crate::{col, el, PointerButton};
 +
-+    /// A button that logs its drag's phases, two observers (the later one draws on top), an inert
-+    /// one, and, when `modal` is set, a modal with an observer inside it.
-+    fn view(s: &St, _: &mut Cx<St>) -> El {
-+        let mut root = col().w_full().h_full()
-+            .child(el().key("button").size(40.0, 40.0).pointer_buttons([PointerButton::Primary, PointerButton::Middle])
-+                .on_drag(|s: &mut St, d, _| s.log.push(format!("button {:?}", d.phase)))
-+                .on_secondary_press(|s: &mut St, _, _| s.log.push("button secondary".into())))
-+            .child(el().key("lower").size(10.0, 10.0).on_any_press_seen(observer("lower")))
-+            .child(el().key("upper").size(10.0, 10.0).on_any_press_seen(observer("upper")))
-+            .child(el().key("inert").size(10.0, 10.0).inert().on_any_press_seen(observer("inert")));
-+        if s.modal {
-+            root = root.child(col().key("modal").size(50.0, 50.0).modal(false, |_: &mut St| {})
-+                .child(el().key("in_modal").size(5.0, 5.0).on_any_press_seen(observer("in_modal"))));
-+        }
-+        root
++#[derive(Default)]
++struct St { log: Vec<String>, modal: bool }
++
++fn observer(name: &'static str) -> impl Fn(&mut St, crate::el::PressSeen, &mut Tx) + 'static {
++    move |s, p, _| s.log.push(format!("{name} {:?} {:.0},{:.0}", p.button, p.at[0], p.at[1]))
++}
++
++/// A button that logs its drag's phases, two observers (the later one draws on top), an inert
++/// one, and, when `modal` is set, a modal with an observer inside it.
++fn view(s: &St, _: &mut Cx<St>) -> El {
++    let mut root = col().w_full().h_full()
++        .child(el().key("button").size(40.0, 40.0).pointer_buttons([PointerButton::Primary, PointerButton::Middle])
++            .on_drag(|s: &mut St, d, _| s.log.push(format!("button {:?}", d.phase)))
++            .on_secondary_press(|s: &mut St, _, _| s.log.push("button secondary".into())))
++        .child(el().key("lower").size(10.0, 10.0).on_any_press_seen(observer("lower")))
++        .child(el().key("upper").size(10.0, 10.0).on_any_press_seen(observer("upper")))
++        .child(el().key("inert").size(10.0, 10.0).inert().on_any_press_seen(observer("inert")));
++    if s.modal {
++        root = root.child(col().key("modal").size(50.0, 50.0).modal(false, |_: &mut St| {})
++            .child(el().key("in_modal").size(5.0, 5.0).on_any_press_seen(observer("in_modal"))));
 +    }
++    root
++}
 +
-+    fn runtime(modal: bool) -> Runtime<St> {
-+        let mut rt = Runtime::new(St { modal, ..St::default() }, view, (200.0, 200.0), Env::new(true, 2.0));
-+        rt.frame(0.0);
-+        rt
-+    }
++fn runtime(modal: bool) -> Runtime<St> {
++    let mut rt = Runtime::new(St { modal, ..St::default() }, view, (200.0, 200.0), Env::new(true, 2.0));
++    rt.frame(0.0);
++    rt
++}
 +
-+    /// Each observer hears the press, the topmost first, before the press's own handler, and the
-+    /// press still reaches the button it lands on. The inert observer hears nothing.
-+    #[test]
-+    fn observers_hear_a_press_topmost_first_and_before_its_target() {
-+        let mut rt = runtime(false);
-+        rt.pointer_move(20.0, 20.0);
-+        rt.pointer_down(20.0, 20.0);
++/// Each observer hears the press, the topmost first, before the press's own handler, and the
++/// press still reaches the button it lands on. The inert observer hears nothing.
++#[test]
++fn observers_hear_a_press_topmost_first_and_before_its_target() {
++    let mut rt = runtime(false);
++    rt.pointer_move(20.0, 20.0);
++    rt.pointer_down(20.0, 20.0);
++    rt.frame(0.016);
++    rt.pointer_up(20.0, 20.0);
++    rt.frame(0.032);
++    assert_eq!(rt.state.log, ["upper Primary 20,20", "lower Primary 20,20", "button Down", "button Up"]);
++}
++
++/// Every button is reported, from the secondary and the other buttons' paths too.
++#[test]
++fn every_button_is_reported() {
++    let mut rt = runtime(false);
++    for b in [PointerButton::Secondary, PointerButton::Middle] {
++        rt.button_down(150.0, 150.0, b);
 +        rt.frame(0.016);
-+        rt.pointer_up(20.0, 20.0);
++        rt.button_up(150.0, 150.0, b);
 +        rt.frame(0.032);
-+        assert_eq!(rt.state.log, ["upper Primary 20,20", "lower Primary 20,20", "button Down", "button Up"]);
 +    }
++    assert_eq!(rt.state.log, ["upper Secondary 150,150", "lower Secondary 150,150", "upper Middle 150,150", "lower Middle 150,150"]);
++}
 +
-+    /// Every button is reported, from the secondary and the other buttons' paths too.
-+    #[test]
-+    fn every_button_is_reported() {
-+        let mut rt = runtime(false);
-+        for b in [PointerButton::Secondary, PointerButton::Middle] {
-+            rt.button_down(150.0, 150.0, b);
++/// A primary press while the secondary button is held starts no new gesture and isn't
++/// reported: `pointer_down` reaches the observers' check, which stops it.
++#[test]
++fn a_primary_press_while_the_secondary_is_held_isnt_reported() {
++    let mut rt = runtime(false);
++    rt.secondary_down(150.0, 150.0);
++    rt.frame(0.016);
++    rt.pointer_down(20.0, 20.0);
++    rt.frame(0.032);
++    assert_eq!(rt.state.log, ["upper Secondary 150,150", "lower Secondary 150,150", "button Down"]);
++}
++
++/// A tree without observers is told of nothing, and a commit that mounts one is: whether the
++/// tree has one is cached per commit.
++#[test]
++fn the_observers_are_found_again_after_a_commit() {
++    fn bare(s: &St, _: &mut Cx<St>) -> El {
++        let root = col().w_full().h_full().child(el().key("button").size(40.0, 40.0).on_drag(|s: &mut St, d, _| s.log.push(format!("button {:?}", d.phase))));
++        if s.modal { root.child(el().key("late").size(10.0, 10.0).on_any_press_seen(observer("late"))) } else { root }
++    }
++    let mut rt = Runtime::new(St::default(), bare, (200.0, 200.0), Env::new(true, 2.0));
++    rt.frame(0.0);
++    rt.pointer_down(150.0, 150.0); rt.frame(0.016); rt.pointer_up(150.0, 150.0); rt.frame(0.032);
++    assert!(rt.state.log.is_empty());
++    rt.update(|s, _| s.modal = true);
++    rt.frame(0.048);
++    rt.pointer_down(150.0, 150.0); rt.frame(0.064);
++    assert_eq!(rt.state.log, ["late Primary 150,150"]);
++}
++
++/// A press while another is held starts no new gesture and isn't reported. (`button_down`
++/// returns before the observers' check here: see the test above for that check.)
++#[test]
++fn a_press_while_another_is_held_isnt_reported() {
++    let mut rt = runtime(false);
++    rt.pointer_down(20.0, 20.0);
++    rt.button_down(150.0, 150.0, PointerButton::Middle);
++    rt.frame(0.016);
++    assert_eq!(rt.state.log, ["upper Primary 20,20", "lower Primary 20,20", "button Down"]);
++}
++
++/// A button pressed while another one holds a capture isn't reported, but it is still down:
++/// for each button that holds a capture on the button, and each other one pressed under it,
++/// releasing the first and pressing the third starts no new gesture either, so no observer
++/// hears it. Every entry point (`pointer_down`, `button_down`, `secondary_down`) notes its
++/// button before any early return.
++#[test]
++fn a_button_pressed_under_a_capture_still_counts_as_down() {
++    use PointerButton::{Middle, Primary, Secondary};
++    let all = [Primary, Secondary, Middle];
++    for holder in all {
++        for under in all.into_iter().filter(|&b| b != holder) {
++            let third = all.into_iter().find(|&b| b != holder && b != under).unwrap();
++            let mut rt = runtime(false);
++            rt.button_down(20.0, 20.0, holder);
 +            rt.frame(0.016);
-+            rt.button_up(150.0, 150.0, b);
++            rt.button_down(150.0, 150.0, under);
 +            rt.frame(0.032);
++            rt.button_up(20.0, 20.0, holder);
++            rt.frame(0.048);
++            rt.state.log.clear();
++            rt.button_down(150.0, 150.0, third);
++            rt.frame(0.064);
++            assert!(rt.state.log.iter().all(|l| !l.starts_with("upper") && !l.starts_with("lower")),
++                "{holder:?} held, {under:?} pressed under it, {holder:?} up, {third:?} down: no observer hears it, got {:?}", rt.state.log);
 +        }
-+        assert_eq!(rt.state.log, ["upper Secondary 150,150", "lower Secondary 150,150", "upper Middle 150,150", "lower Middle 150,150"]);
-+    }
-+
-+    /// A primary press while the secondary button is held starts no new gesture and isn't
-+    /// reported: `pointer_down` reaches the observers' check, which stops it.
-+    #[test]
-+    fn a_primary_press_while_the_secondary_is_held_isnt_reported() {
-+        let mut rt = runtime(false);
-+        rt.secondary_down(150.0, 150.0);
-+        rt.frame(0.016);
-+        rt.pointer_down(20.0, 20.0);
-+        rt.frame(0.032);
-+        assert_eq!(rt.state.log, ["upper Secondary 150,150", "lower Secondary 150,150", "button Down"]);
-+    }
-+
-+    /// A tree without observers is told of nothing, and a commit that mounts one is: whether the
-+    /// tree has one is cached per commit.
-+    #[test]
-+    fn the_observers_are_found_again_after_a_commit() {
-+        fn bare(s: &St, _: &mut Cx<St>) -> El {
-+            let root = col().w_full().h_full().child(el().key("button").size(40.0, 40.0).on_drag(|s: &mut St, d, _| s.log.push(format!("button {:?}", d.phase))));
-+            if s.modal { root.child(el().key("late").size(10.0, 10.0).on_any_press_seen(observer("late"))) } else { root }
-+        }
-+        let mut rt = Runtime::new(St::default(), bare, (200.0, 200.0), Env::new(true, 2.0));
-+        rt.frame(0.0);
-+        rt.pointer_down(150.0, 150.0); rt.frame(0.016); rt.pointer_up(150.0, 150.0); rt.frame(0.032);
-+        assert!(rt.state.log.is_empty());
-+        rt.update(|s, _| s.modal = true);
-+        rt.frame(0.048);
-+        rt.pointer_down(150.0, 150.0); rt.frame(0.064);
-+        assert_eq!(rt.state.log, ["late Primary 150,150"]);
-+    }
-+
-+    /// A press while another is held starts no new gesture and isn't reported. (`button_down`
-+    /// returns before the observers' check here: see the test above for that check.)
-+    #[test]
-+    fn a_press_while_another_is_held_isnt_reported() {
-+        let mut rt = runtime(false);
-+        rt.pointer_down(20.0, 20.0);
-+        rt.button_down(150.0, 150.0, PointerButton::Middle);
-+        rt.frame(0.016);
-+        assert_eq!(rt.state.log, ["upper Primary 20,20", "lower Primary 20,20", "button Down"]);
-+    }
-+
-+    /// A button pressed while another one holds a capture isn't reported, but it is still down:
-+    /// for each button that holds a capture on the button, and each other one pressed under it,
-+    /// releasing the first and pressing the third starts no new gesture either, so no observer
-+    /// hears it. Every entry point (`pointer_down`, `button_down`, `secondary_down`) notes its
-+    /// button before any early return.
-+    #[test]
-+    fn a_button_pressed_under_a_capture_still_counts_as_down() {
-+        use PointerButton::{Middle, Primary, Secondary};
-+        let all = [Primary, Secondary, Middle];
-+        for holder in all {
-+            for under in all.into_iter().filter(|&b| b != holder) {
-+                let third = all.into_iter().find(|&b| b != holder && b != under).unwrap();
-+                let mut rt = runtime(false);
-+                rt.button_down(20.0, 20.0, holder);
-+                rt.frame(0.016);
-+                rt.button_down(150.0, 150.0, under);
-+                rt.frame(0.032);
-+                rt.button_up(20.0, 20.0, holder);
-+                rt.frame(0.048);
-+                rt.state.log.clear();
-+                rt.button_down(150.0, 150.0, third);
-+                rt.frame(0.064);
-+                assert!(rt.state.log.iter().all(|l| !l.starts_with("upper") && !l.starts_with("lower")),
-+                    "{holder:?} held, {under:?} pressed under it, {holder:?} up, {third:?} down: no observer hears it, got {:?}", rt.state.log);
-+            }
-+        }
-+    }
-+
-+    /// `on_self` follows Rune's hit test: a press on the part of an observer that a scrolling
-+    /// viewport hides isn't on it, and neither is one on a sibling drawn over it; one on its own
-+    /// visible part, or on a child of it, is.
-+    #[test]
-+    fn on_self_is_the_hit_test_s() {
-+        use crate::ScrollSpec;
-+        #[derive(Default)]
-+        struct O { seen: Vec<(&'static str, bool)> }
-+        fn v(_: &O, _: &mut Cx<O>) -> El {
-+            let watch = |name: &'static str| move |s: &mut O, p: crate::el::PressSeen, _: &mut Tx| s.seen.push((name, p.on_self));
-+            col().w(200.0).h(200.0)
-+                // A 100 pt viewport at y 40, scrolled 60, over a 200 pt observer with a button inside.
-+                .child(el().key("hdr").w_full().h(40.0).on_press(|_: &mut O| {}))
-+                .child(col().key("list").w_full().h(100.0).scroll(ScrollSpec { stick_bottom: false })
-+                    .child(col().key("area").w_full().h(200.0).on_any_press_seen(watch("area"))
-+                        .child(el().key("inner").w(40.0).h(200.0).on_press(|_: &mut O| {}))))
-+                // An observer at the bottom, with a sibling drawn over its left half.
-+                .child(el().w_full().h(60.0)
-+                    .child(el().key("under").w_full().h(60.0).on_any_press_seen(watch("under")))
-+                    .child(el().key("over").w(100.0).h(60.0).absolute(0.0, 0.0).on_press(|_: &mut O| {})))
-+        }
-+        let mut rt = Runtime::new(O::default(), v, (200.0, 200.0), Env::new(true, 2.0));
-+        rt.frame(0.0);
-+        rt.pointer_move(150.0, 90.0);
-+        rt.wheel_xy(150.0, 90.0, 0.0, -60.0);
-+        for _ in 0..30 { rt.frame(1.0 / 60.0); }
-+        let press = |rt: &mut Runtime<O>, x: f32, y: f32| {
-+            rt.state.seen.clear();
-+            rt.pointer_move(x, y); rt.button_down(x, y, PointerButton::Middle); rt.frame(1.0 / 60.0);
-+            rt.button_up(x, y, PointerButton::Middle); rt.frame(1.0 / 60.0);
-+            rt.state.seen.clone()
-+        };
-+        assert!(press(&mut rt, 150.0, 20.0).contains(&("area", false)), "the header, over the part the list scrolled away");
-+        assert!(press(&mut rt, 150.0, 90.0).contains(&("area", true)), "the area's visible part");
-+        assert!(press(&mut rt, 20.0, 90.0).contains(&("area", true)), "a child of the area");
-+        assert!(press(&mut rt, 50.0, 170.0).contains(&("under", false)), "a sibling drawn over it");
-+        assert!(press(&mut rt, 150.0, 170.0).contains(&("under", true)), "its uncovered part");
-+    }
-+
-+    /// Behind an open modal only the observer inside it hears a press.
-+    #[test]
-+    fn behind_a_modal_only_the_modal_s_observers_hear_a_press() {
-+        let mut rt = runtime(true);
-+        rt.pointer_down(150.0, 150.0);
-+        rt.frame(0.016);
-+        assert_eq!(rt.state.log, ["in_modal Primary 150,150"]);
 +    }
 +}
 +
-+#[cfg(test)]
++/// `on_self` follows Rune's hit test: a press on the part of an observer that a scrolling
++/// viewport hides isn't on it, and neither is one on a sibling drawn over it; one on its own
++/// visible part, or on a child of it, is.
++#[test]
++fn on_self_is_the_hit_test_s() {
++    use crate::ScrollSpec;
++    #[derive(Default)]
++    struct O { seen: Vec<(&'static str, bool)> }
++    fn v(_: &O, _: &mut Cx<O>) -> El {
++        let watch = |name: &'static str| move |s: &mut O, p: crate::el::PressSeen, _: &mut Tx| s.seen.push((name, p.on_self));
++        col().w(200.0).h(200.0)
++            // A 100 pt viewport at y 40, scrolled 60, over a 200 pt observer with a button inside.
++            .child(el().key("hdr").w_full().h(40.0).on_press(|_: &mut O| {}))
++            .child(col().key("list").w_full().h(100.0).scroll(ScrollSpec { stick_bottom: false })
++                .child(col().key("area").w_full().h(200.0).on_any_press_seen(watch("area"))
++                    .child(el().key("inner").w(40.0).h(200.0).on_press(|_: &mut O| {}))))
++            // An observer at the bottom, with a sibling drawn over its left half.
++            .child(el().w_full().h(60.0)
++                .child(el().key("under").w_full().h(60.0).on_any_press_seen(watch("under")))
++                .child(el().key("over").w(100.0).h(60.0).absolute(0.0, 0.0).on_press(|_: &mut O| {})))
++    }
++    let mut rt = Runtime::new(O::default(), v, (200.0, 200.0), Env::new(true, 2.0));
++    rt.frame(0.0);
++    rt.pointer_move(150.0, 90.0);
++    rt.wheel_xy(150.0, 90.0, 0.0, -60.0);
++    for _ in 0..30 { rt.frame(1.0 / 60.0); }
++    let press = |rt: &mut Runtime<O>, x: f32, y: f32| {
++        rt.state.seen.clear();
++        rt.pointer_move(x, y); rt.button_down(x, y, PointerButton::Middle); rt.frame(1.0 / 60.0);
++        rt.button_up(x, y, PointerButton::Middle); rt.frame(1.0 / 60.0);
++        rt.state.seen.clone()
++    };
++    assert!(press(&mut rt, 150.0, 20.0).contains(&("area", false)), "the header, over the part the list scrolled away");
++    assert!(press(&mut rt, 150.0, 90.0).contains(&("area", true)), "the area's visible part");
++    assert!(press(&mut rt, 20.0, 90.0).contains(&("area", true)), "a child of the area");
++    assert!(press(&mut rt, 50.0, 170.0).contains(&("under", false)), "a sibling drawn over it");
++    assert!(press(&mut rt, 150.0, 170.0).contains(&("under", true)), "its uncovered part");
++}
++
++/// Behind an open modal only the observer inside it hears a press.
++#[test]
++fn behind_a_modal_only_the_modal_s_observers_hear_a_press() {
++    let mut rt = runtime(true);
++    rt.pointer_down(150.0, 150.0);
++    rt.frame(0.016);
++    assert_eq!(rt.state.log, ["in_modal Primary 150,150"]);
++}
++
 +mod text_offset_tests {
 +    use super::*;
 +    use crate::{PointerButton, TextEdit, TextStyle, col, text_input};
@@ -747,22 +1026,8 @@ index 0000000000000000000000000000000000000000..d21eceb086c1722afcc8e7c0262cb193
 +        assert_eq!(rt.state.field.range(), (17, 17), "a secondary press moves no caret by itself");
 +    }
 +}
-diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
-index 0f72a5e071b8f1057694641c223c9655fa7d1927..28a35bed55d91ffa2ba83690a72bff5ee83ef28a 100644
---- a/crates/rune/src/runtime/input/secondary.rs
-+++ b/crates/rune/src/runtime/input/secondary.rs
-@@ -203,6 +203,9 @@ impl RuntimeCore {
-         self.interrupt_scroll_coast(None);
-         let starts_gesture = !self.pointer.any_button_down() && !self.pointer.captured();
-         self.pointer.note_button_down(crate::PointerButton::Secondary);
-+        // `El::on_any_press_seen`: noted before any early return, so a press that only ends a
-+        // middle-click autoscroll is reported too.
-+        if starts_gesture { self.observe_press(x, y, crate::PointerButton::Secondary); }
-         let prev_pos = self.pointer.pos;
-         self.pointer.pos = Some((x, y));
-         self.queue_press_finish_ime();
 diff --git a/crates/rune/src/runtime/input_click_tests.rs b/crates/rune/src/runtime/input_click_tests.rs
-index 24923b19345ffb36404c9d395aaba6777efec315..ea18d6d446fe683436a824d85e17fc648a4ed82b 100644
+index e097a1e257b1b97fb7f4acb875fce7a7b32a62aa..ac4c1fdadcae914417fe47c6697c2c001f4874b5 100644
 --- a/crates/rune/src/runtime/input_click_tests.rs
 +++ b/crates/rune/src/runtime/input_click_tests.rs
 @@ -14,6 +14,8 @@ struct Form {
@@ -804,7 +1069,7 @@ index 24923b19345ffb36404c9d395aaba6777efec315..ea18d6d446fe683436a824d85e17fc64
      };
      let mut rt = Runtime::new(state, view, (320.0, 300.0), Env::new(true, 1.0));
      rt.frame(0.0);
-@@ -423,6 +430,60 @@ fn input_press_and_drag_selection_do_not_fire_on_press_or_on_drag() {
+@@ -424,6 +431,60 @@ fn input_press_and_drag_selection_do_not_fire_on_press_or_on_drag() {
      assert!(rt.state.drags.is_empty());
  }
  
@@ -865,7 +1130,7 @@ index 24923b19345ffb36404c9d395aaba6777efec315..ea18d6d446fe683436a824d85e17fc64
  #[test]
  fn focus_loss_and_input_removal_clear_active_drag_and_drop_queued_drag_steps() {
      let mut rt = runtime();
-@@ -677,3 +738,73 @@ fn clicking_centered_end_aligned_rtl_and_multiline_inputs_hits_drawn_glyphs() {
+@@ -678,3 +739,73 @@ fn clicking_centered_end_aligned_rtl_and_multiline_inputs_hits_drawn_glyphs() {
      rt.frame(1.0 / 60.0);
      assert_eq!(rt.state.multi.focus, 2, "multi-line input click must ignore single-line input_scroll");
  }
@@ -939,116 +1204,14 @@ index 24923b19345ffb36404c9d395aaba6777efec315..ea18d6d446fe683436a824d85e17fc64
 +    rt.frame(1.0 / 60.0);
 +    assert!(rt.state.full.anchor != rt.state.full.focus, "the drag selected");
 +}
-diff --git a/crates/rune/src/runtime/paint/build/snapshot/text/field.rs b/crates/rune/src/runtime/paint/build/snapshot/text/field.rs
-index 19aa39bf2be97af938c5bb0232cad62a2c0a02e0..76c8379c810ef97e8c137967d3b6c5653345d3b0 100644
---- a/crates/rune/src/runtime/paint/build/snapshot/text/field.rs
-+++ b/crates/rune/src/runtime/paint/build/snapshot/text/field.rs
-@@ -166,7 +166,9 @@ impl RuntimeCore {
-             }),
-         };
- 
--        if e.focused && !departing {
-+        // `El::input_selection_unfocused`: the selection shows without the focus too, the caret not.
-+        if (e.focused || inp.selection_unfocused) && !departing {
-+            let input_caret = if e.focused { input_caret } else { None };
-             let (a, b) = e.range();
-             let (highlight, ink) = inp
-                 .selection_style
-diff --git a/crates/rune/src/runtime/paint/content/text/field.rs b/crates/rune/src/runtime/paint/content/text/field.rs
-index 2aee7aacfdc146e598524b1a50c60f646fe74e1c..109cd29ca27cd69c7e9f52186512f5c0aa7b90a0 100644
---- a/crates/rune/src/runtime/paint/content/text/field.rs
-+++ b/crates/rune/src/runtime/paint/content/text/field.rs
-@@ -110,7 +110,9 @@ impl RuntimeCore {
-                 );
-             }
-         }
--        if e.focused && !departing {
-+        // `El::input_selection_unfocused`: the selection shows without the focus too, the caret not.
-+        if (e.focused || inp.selection_unfocused) && !departing {
-+            let input_caret = if e.focused { input_caret } else { None };
-             let (a, b) = e.range();
-             let (highlight, ink) = inp
-                 .selection_style
-diff --git a/crates/rune/src/runtime/selection/click.rs b/crates/rune/src/runtime/selection/click.rs
-index ddc9b3e94cba1aafe476744950f9d966d977455f..bb43a5d18c171baa147e58402dbe8c5f071caeab 100644
---- a/crates/rune/src/runtime/selection/click.rs
-+++ b/crates/rune/src/runtime/selection/click.rs
-@@ -47,6 +47,9 @@ pub(in crate::runtime) struct InputClick {
-     capture: Capture,
-     /// Queued press/drag steps paired with `Action::Focus` entries in `Runtime::queue`.
-     steps: VecDeque<(String, Step)>,
-+    /// The empty field a held press focuses when it comes up inside it
-+    /// (`El::input_focus_empty_on_release`).
-+    focus_on_release: Option<String>,
- }
- 
- impl InputClick {
-@@ -63,6 +66,7 @@ impl InputClick {
-     pub(in crate::runtime) fn clear(&mut self) {
-         self.presses.clear();
-         self.capture = Capture::Free;
-+        self.focus_on_release = None;
-         self.cancel_drag_steps();
-     }
- 
-@@ -364,11 +368,48 @@ impl RuntimeCore {
-     #[allow(clippy::too_many_arguments)]
-     pub(in crate::runtime) fn input_down(&mut self, ji: usize, (x, y): (f32, f32), down_at: f64, second: bool, link: Option<usize>, direct: bool, activation: Option<crate::PressActivation>) {
-         let shift = self.kbd.held_mods.shift;
--        let clicks = self.queue_input_focus_step(ji, (x, y), direct, false);
-+        // `El::input_focus_empty_on_release`: an empty, unfocused field waits for the release.
-+        let jn = &self.tree.nodes[ji];
-+        let path = jn.path.to_string();
-+        let defer = jn.input.as_deref().is_some_and(|i| i.empty_focus_on_release && i.edit.text.is_empty())
-+            && self.kbd.focus.path() != Some(path.as_str());
-+        let press_drags = jn.input.as_deref().is_some_and(|i| i.press_drags) && jn.handlers.on_drag.is_some();
-+        let clicks = if defer {
-+            self.edit.input_click.presses.clear();
-+            self.edit.input_click.capture = Capture::Held { dragging: None };
-+            self.edit.input_click.focus_on_release = Some(path.clone());
-+            1
-+        } else {
-+            self.edit.input_click.focus_on_release = None;
-+            self.queue_input_focus_step(ji, (x, y), direct, false)
-+        };
-+        // `El::input_press_drags`: the field's drag hears the press go down.
-+        if press_drags {
-+            let d = self.down_drag(ji, x, y, u32::from(clicks), false);
-+            self.frame.queue.push(Action::Drag(path.into(), d, crate::PointerButton::Primary));
-+        }
-         let link = link.filter(|_| !shift && clicks == 1);
-         self.hold_input_press(ji, (x, y), down_at, second, link, u32::from(clicks), false, activation);
-     }
- 
-+    /// A held press on a text field came up at (x, y): an empty field waiting for it
-+    /// (`El::input_focus_empty_on_release`) takes the focus and the caret there when (x, y) is
-+    /// inside it.
-+    pub(in crate::runtime) fn input_up(&mut self, path: &str, x: f32, y: f32) {
-+        let Some(waiting) = self.edit.input_click.focus_on_release.take() else { return };
-+        if waiting != path {
-+            return;
-+        }
-+        let Some(ji) = self.live_index(path).filter(|&i| self.tree.nodes[i].input.is_some()) else { return };
-+        let [lx, ly] = self.to_local(ji, x, y);
-+        let r = self.tree.nodes[ji].target;
-+        if lx < 0.0 || ly < 0.0 || lx > r[2] - r[0] || ly > r[3] - r[1] {
-+            return;
-+        }
-+        self.edit.input_click.steps.push_back((waiting.clone(), Step::Down { clicks: 1, mods: crate::Mods::default(), direct: true, touch: false }));
-+        self.frame.queue.push(Action::Focus(waiting, x, y));
-+    }
-+
-     /// Touch down on text field `ji`: holds the press for active feedback and link tracking
-     /// without moving focus, caret or selection until the finger lifts as a tap.
-     pub(in crate::runtime) fn input_touch_down(&mut self, ji: usize, (x, y): (f32, f32), down_at: f64, second: bool, link: Option<usize>) {
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index 5c553c631719f01589c3cff6fe391e47064cb300..e6b0f7d34b89d30a1a9647f0f1014ba9fe29748a 100644
+index a829a0b3286108be868767f2b44ead86b80ddb7f..d752930be63285afdbcc2fbfecffb729c745ebf7 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
-@@ -13,3 +13,26 @@ pub mod pixel_compare;
- mod measurer_tests;
- #[cfg(test)]
- mod runtime_tests;
+@@ -34,3 +34,26 @@ pub mod pixel_compare {
+     #[path = "pixel_compare_tests.rs"]
+     mod tests;
+ }
 +
 +/// The word of `text` around byte `offset`, as a double-click selects it in a text input: Unicode
 +/// word boundaries (ICU's word segmenter), so a click on a space or punctuation takes that run.

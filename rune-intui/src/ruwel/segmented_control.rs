@@ -120,6 +120,7 @@ fn radius(size: super::theme::CornerSize, key: &str, min_h: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
     use crate::ruwel::{Ix, theme::CornerSize};
     use rune::{Cx, Env, col};
 
@@ -198,7 +199,7 @@ mod tests {
         let mut rt = crate::ruwel::fonts::runtime(S { ix: Ix::default(), theme: Theme::light() }, view, (240.0, 80.0), Env::new(false, 2.0));
         rt.frame(0.0);
         let mut roles = Vec::new();
-        collect(&rt.accessibility_json(), &mut roles);
+        collect(&rt.accessibility_value(), &mut roles);
         assert!(!roles.iter().any(|(r, _, _)| r == "button" || r == "default-button"), "{roles:?}");
         assert!(roles.iter().any(|(r, k, _)| r == "group" && k.as_deref() == Some("seg")), "{roles:?}");
         let radios: Vec<&str> = roles.iter().filter(|(r, _, _)| r == "radio-button").filter_map(|(_, _, l)| l.as_deref()).collect();

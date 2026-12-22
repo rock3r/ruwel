@@ -573,6 +573,7 @@ fn is_blank(s: &str) -> bool { s.chars().all(char::is_whitespace) }
 #[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
     use rune::Mods;
 
     fn key(k: Key) -> KeyEvent { KeyEvent { key: k, mods: Mods::default() } }
@@ -796,7 +797,7 @@ mod tests {
         let paints = |rt: &rune::Runtime<list::St>| rt.popup_paints().iter().filter(|p| !p.exiting).map(|p| p.name.clone()).collect::<Vec<_>>();
         assert_eq!(paints(&rt).len(), 1, "one native popup");
         let name = paints(&rt)[0].clone();
-        let tree = rt.accessibility_json();
+        let tree = rt.accessibility_value();
         let root = list::a11y_node(&tree, &format!("rune.native_popup/{name}")).expect("the native root");
         assert!(list::a11y_node(root, &search_input_key("files")).is_some(), "the field is in it");
         list::press(&mut rt, Key::Escape);
@@ -928,7 +929,7 @@ mod tests {
         list::typed(&mut rt, "s");
         assert_eq!(list::focused(&rt).as_deref(), Some(search_input_key("files").as_str()));
         // Out of the Tab order, the list stays in the accessibility tree, with its rows.
-        let tree = rt.accessibility_json();
+        let tree = rt.accessibility_value();
         let node = list::a11y_node(&tree, "files").expect("the list is in the accessibility tree while the search shows");
         assert_eq!(node["role"], "group");
         assert!(list::a11y_node(&tree, "r0").is_some());

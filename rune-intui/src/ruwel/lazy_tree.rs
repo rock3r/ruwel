@@ -435,6 +435,7 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
     use rune::{Cx, Env, KeyEvent, Runtime};
 
     struct St { ix: crate::ruwel::Ix, tree: LazyTree, icons: Icons, clicks: Vec<String>, doubles: Vec<String> }
@@ -622,7 +623,7 @@ mod tests {
         key(&mut rt, Key::Tab);
         key(&mut rt, Key::End);
         assert!(rt.state.tree.visible.start > 0, "the tree scrolled");
-        let (row, clipped) = find(&rt.accessibility_json(), "l39", false).expect("l39 is in the tree");
+        let (row, clipped) = find(&rt.accessibility_value(), "l39", false).expect("l39 is in the tree");
         let (y, h) = (row["bounds"][1].as_f64().unwrap(), row["bounds"][3].as_f64().unwrap());
         assert!(y >= 0.0 && y + h <= 240.0 + 0.5, "l39 at y {y}, height {h}, inside the tree");
         assert!(clipped, "the rows sit under a node that clips");

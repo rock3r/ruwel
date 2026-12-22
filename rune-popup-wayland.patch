@@ -1,9 +1,111 @@
-diff --git a/crates/rune/src/native_popup/wayland.rs b/crates/rune/src/native_popup/wayland.rs
+diff --git a/crates/rune-host/src/window/native_popup.rs b/crates/rune-host/src/window/native_popup.rs
+index 0743f38d794ddb92e57e8bd752e5454e400b2f39..69f2adeb8f7168646902e48725ccf0a5e2e2a3f3 100644
+--- a/crates/rune-host/src/window/native_popup.rs
++++ b/crates/rune-host/src/window/native_popup.rs
+@@ -87,9 +87,9 @@ pub fn apply<S: 'static>(events: Vec<HostEvent>, rt: &mut Runtime<S>) -> bool {
+ /// event's server time or serial in the token its handlers get (`popup_api::note_native_input`).
+ #[allow(unused_variables)]
+ pub fn note_input(host: &mut PopupHost, owner: &winit::window::Window) {
+-    #[cfg(all(target_os = "linux", feature = "x11"))]
++    #[cfg(target_os = "linux")]
+     if let Some(native) = host.native_stamp(owner) { crate::runtime::popup_api::note_native_input(native); }
+-    #[cfg(not(all(target_os = "linux", feature = "x11")))]
++    #[cfg(not(target_os = "linux"))]
+     let _ = (host, owner);
+ }
+ 
+@@ -97,9 +97,9 @@ pub fn note_input(host: &mut PopupHost, owner: &winit::window::Window) {
+ /// wlroots takes it). False on every other platform.
+ #[allow(unused_variables)]
+ pub fn holds_keyboard(host: &mut PopupHost) -> bool {
+-    #[cfg(all(target_os = "linux", feature = "x11"))]
++    #[cfg(target_os = "linux")]
+     { host.holds_keyboard() }
+-    #[cfg(not(all(target_os = "linux", feature = "x11")))]
++    #[cfg(not(target_os = "linux"))]
+     { let _ = host; false }
+ }
+ 
+@@ -117,14 +117,16 @@ pub use windows::PopupHost;
+ 
+ #[cfg(all(target_os = "linux", feature = "x11"))]
+ pub mod x11;
+-#[cfg(all(target_os = "linux", feature = "x11"))]
++#[cfg(target_os = "linux")]
++pub mod wayland;
++#[cfg(target_os = "linux")]
+ pub use linux::PopupHost;
+ 
+-#[cfg(not(any(target_os = "macos", target_os = "windows", all(target_os = "linux", feature = "x11"))))]
++#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+ pub use fallback::PopupHost;
+ 
+ /// The calls a host that shows no popup answers.
+-#[cfg(not(any(target_os = "macos", target_os = "windows", all(target_os = "linux", feature = "x11"))))]
++#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+ mod fallback {
+     use super::HostEvent;
+     use crate::render::{Gpu, Instance};
+@@ -150,11 +152,12 @@ mod fallback {
+     }
+ }
+ 
+-/// On Linux a window is an X11 window (or, once the Wayland host is there, a Wayland one): the
+-/// host picks at its first call.
+-#[cfg(all(target_os = "linux", feature = "x11"))]
++/// On Linux a window is either an X11 or a Wayland window: the host picks at its first call.
++#[cfg(target_os = "linux")]
+ mod linux {
+-    use super::{HostEvent, x11};
++    use super::{HostEvent, wayland};
++    #[cfg(feature = "x11")]
++    use super::x11;
+     use crate::render::{Gpu, Instance};
+     use crate::runtime::popup_api::ScreenGeometry;
+     use crate::runtime::popup_surface::Split;
+@@ -166,13 +169,17 @@ mod linux {
+     pub enum PopupHost {
+         #[default]
+         Unknown,
++        #[cfg(feature = "x11")]
+         X11(x11::PopupHost),
++        Wayland(wayland::PopupHost),
+     }
+ 
+     macro_rules! each {
+         ($self:expr, $h:ident => $e:expr, $none:expr) => {
+             match $self {
++                #[cfg(feature = "x11")]
+                 PopupHost::X11($h) => $e,
++                PopupHost::Wayland($h) => $e,
+                 PopupHost::Unknown => $none,
+             }
+         };
+@@ -182,6 +189,8 @@ mod linux {
+         fn pick(&mut self, owner: &Window) {
+             if !matches!(self, PopupHost::Unknown) { return; }
+             *self = match owner.window_handle().map(|h| h.as_raw()) {
++                Ok(RawWindowHandle::Wayland(_)) => PopupHost::Wayland(Default::default()),
++                #[cfg(feature = "x11")]
+                 Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)) => PopupHost::X11(Default::default()),
+                 _ => return,
+             };
+@@ -196,7 +205,9 @@ mod linux {
+         pub fn screen(&self, owner: &Window) -> Option<ScreenGeometry> { each!(self, h => h.screen(owner), None) }
+         pub fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
+             match self {
++                #[cfg(feature = "x11")]
+                 PopupHost::X11(h) => h.window_instances(split, all),
++                PopupHost::Wayland(h) => h.window_instances(split, all),
+                 PopupHost::Unknown => all,
+             }
+         }
+diff --git a/crates/rune-host/src/window/native_popup/wayland.rs b/crates/rune-host/src/window/native_popup/wayland.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f58f9740fe
+index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e5fa42898
 --- /dev/null
-+++ b/crates/rune/src/native_popup/wayland.rs
-@@ -0,0 +1,986 @@
++++ b/crates/rune-host/src/window/native_popup/wayland.rs
+@@ -0,0 +1,974 @@
 +//! The Wayland popup host: one `xdg_popup` per popup, on the parent window's `xdg_surface`
 +//! (from winit, with `winit-popup.patch`), in a private event queue on winit's own display
 +//! connection, as `platform/layer_shell.rs` does for overlays. Each popup has its own
@@ -70,34 +172,41 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +#![allow(unsafe_code)]
 +
 +use super::{BatchPointer, BatchTouch, Batched, BatchedTouch, HostEvent};
++use crate::popup_surface::PopupRenderer;
 +use crate::input::canvas_input::PointerButton;
 +use crate::render::{Gpu, Instance};
 +use crate::runtime::popup_api::{Adjust, AskedPopup, DismissReason, Edge, Placement, PopupInput, ScreenGeometry};
-+use crate::runtime::popup_surface::{PopupPaint, PopupRenderer, Split, surface_pixels};
++use crate::runtime::popup_surface::{PopupPaint, Split, surface_pixels};
 +use std::os::fd::AsRawFd;
 +use std::ptr::NonNull;
 +use std::sync::{Arc, Weak};
-+use wayland_backend::client::{Backend, ObjectId};
-+use wayland_client::globals::{GlobalListContents, registry_queue_init};
-+use wayland_client::protocol::wl_compositor::WlCompositor;
-+use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
-+use wayland_client::protocol::wl_pointer::{self, WlPointer};
-+use wayland_client::protocol::wl_registry::WlRegistry;
-+use wayland_client::protocol::wl_seat::{self, WlSeat};
-+use wayland_client::protocol::wl_surface::{self, WlSurface};
-+use wayland_client::protocol::wl_touch::{self, WlTouch};
-+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
-+use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
-+use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{self, WpFractionalScaleV1};
-+use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
-+use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
-+use wayland_protocols::xdg::shell::client::xdg_popup::{self, XdgPopup};
-+use wayland_protocols::xdg::shell::client::xdg_positioner::{self, XdgPositioner};
-+use wayland_protocols::xdg::shell::client::xdg_surface::{self, XdgSurface};
-+use wayland_protocols::xdg::shell::client::xdg_wm_base::{self, XdgWmBase};
++use rune_wayland::backend::{Backend, ObjectId};
++use rune_wayland::globals::{GlobalListContents, registry_queue_init};
++use rune_wayland::protocol::wl_compositor::WlCompositor;
++use rune_wayland::protocol::wl_keyboard::{self, WlKeyboard};
++use rune_wayland::protocol::wl_pointer::{self, WlPointer};
++use rune_wayland::protocol::wl_registry::WlRegistry;
++use rune_wayland::protocol::wl_seat::{self, WlSeat};
++use rune_wayland::protocol::wl_surface::{self, WlSurface};
++use rune_wayland::protocol::wl_touch::{self, WlTouch};
++use rune_wayland::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
++use rune_wayland::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
++use rune_wayland::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{self, WpFractionalScaleV1};
++use rune_wayland::wp::viewporter::client::wp_viewport::WpViewport;
++use rune_wayland::wp::viewporter::client::wp_viewporter::WpViewporter;
++use rune_wayland::xdg::shell::client::xdg_popup::{self, XdgPopup};
++use rune_wayland::xdg::shell::client::xdg_positioner::{self, XdgPositioner};
++use rune_wayland::xdg::shell::client::xdg_surface::{self, XdgSurface};
++use rune_wayland::xdg::shell::client::xdg_wm_base::{self, XdgWmBase};
 +use winit::platform::wayland::WindowExtWayland;
 +use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle};
 +use winit::window::Window;
++
++/// Milliseconds on the host's own clock, from the first call, for the trace lines.
++fn now_ms() -> f64 {
++    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
++    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
++}
 +
 +fn trace_level() -> u8 {
 +    static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
@@ -110,7 +219,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
 +    let file = FILE.get_or_init(|| std::env::var_os("RUNE_POPUP_TRACE_FILE")
 +        .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(std::sync::Mutex::new));
-+    let text = format!("popup-trace wayland t={:.2} {line}\n", crate::native_popup_probe::now_ms());
++    let text = format!("popup-trace wayland t={:.2} {line}\n", now_ms());
 +    match file {
 +        Some(f) => { let _ = f.lock().map(|mut f| f.write_all(text.as_bytes())); }
 +        None => eprint!("{text}"),
@@ -145,7 +254,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +}
 +
 +/// A Wayland serial as a token's native value: bit 32 says there is one (a serial may be 0).
-+fn native_of(serial: u32) -> u64 { (1 << 32) | u64::from(serial) }
++#[doc(hidden)] pub fn native_of(serial: u32) -> u64 { (1 << 32) | u64::from(serial) }
 +fn serial_of(native: u64) -> Option<u32> { (native >> 32 == 1).then_some(native as u32) }
 +
 +fn anchor_of(e: Edge) -> xdg_positioner::Anchor {
@@ -193,13 +302,15 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +    Axis(f32, f32),
 +}
 +
++/// The host's protocol state; public only for `native_popup/wayland_touch_tests.rs`.
++#[doc(hidden)]
 +#[derive(Default)]
-+struct State {
++pub struct State {
 +    protos: Vec<Proto>,
 +    seen: Vec<Seen>,
 +    /// The latest press (pointer button, key or touch down) on any surface of the app: its
 +    /// serial, and whether it was on one of the popups.
-+    serial: Option<(u32, bool)>,
++    #[doc(hidden)] pub serial: Option<(u32, bool)>,
 +    /// Pointer axis values since the last frame, in logical px, and in wheel clicks (`value120`).
 +    axis: [f64; 2],
 +    clicks: [i32; 2],
@@ -409,7 +520,8 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +/// surface). The seam between the protocol objects and what the host does with a touch, which the
 +/// tests drive without a compositor (`native_popup/wayland_touch_tests.rs`).
 +#[derive(Clone, Debug)]
-+enum TouchIn {
++#[doc(hidden)]
++pub enum TouchIn {
 +    Down { serial: u32, time: u32, id: i32, x: f64, y: f64, popup: Option<String> },
 +    Motion { time: u32, id: i32, x: f64, y: f64 },
 +    Up { time: u32, id: i32 },
@@ -419,7 +531,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +impl State {
 +    /// One `wl_touch` event: a down is the latest press (its serial, for a grab), and every event
 +    /// waits in `touches` for the next `take_input`.
-+    fn touch_event(&mut self, event: TouchIn) {
++    #[doc(hidden)] pub fn touch_event(&mut self, event: TouchIn) {
 +        // Seconds from the event's millisecond time: the runtime measures a fling's speed with it.
 +        let secs = |time: u32| f64::from(time) / 1000.0;
 +        let finger = |id: i32| id as u32 as u64;
@@ -444,7 +556,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +
 +    /// The touches since the last frame, as the runtime's events, in `queue`. Winit sees none of
 +    /// the touches on the popups' surfaces, as the surfaces are the host's.
-+    fn take_touches(&mut self, fingers: &mut BatchTouch, queue: &mut Vec<HostEvent>) {
++    #[doc(hidden)] pub fn take_touches(&mut self, fingers: &mut BatchTouch, queue: &mut Vec<HostEvent>) {
 +        fingers.take(std::mem::take(&mut self.touches), queue);
 +    }
 +}
@@ -454,31 +566,9 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +/// Chromium), so a popup scrolls as far a click as its window; without clicks the axis value is
 +/// already in logical pixels. Wayland's axis is positive down and right, Rune's wheel positive up
 +/// and left.
-+fn axis_points(clicks: i32, px: f64) -> f32 {
++#[doc(hidden)] pub fn axis_points(clicks: i32, px: f64) -> f32 {
 +    if clicks != 0 { -(clicks as f32) / 120.0 * crate::runtime::LINE_POINTS } else { -(px as f32) }
 +}
-+
-+#[cfg(test)]
-+mod wheel_tests {
-+    use super::axis_points;
-+    use crate::runtime::{LINE_POINTS, wheel_delta};
-+    use winit::event::MouseScrollDelta::LineDelta;
-+
-+    /// One click scrolls the popup as far as `runtime::wheel_delta` scrolls the window for
-+    /// winit's one line; a trackpad's pixels pass through.
-+    #[test]
-+    fn a_click_scrolls_as_far_as_in_the_window() {
-+        let window = wheel_delta(LineDelta(0.0, -1.0), 2.0, false, LINE_POINTS).1;
-+        assert_eq!(axis_points(120, 10.0), window, "one click down");
-+        assert_eq!(axis_points(120, 10.0), -120.0, "120 points a click on Linux");
-+        assert_eq!(axis_points(-60, 0.0), 60.0, "half a click up (a high-resolution wheel)");
-+        assert_eq!(axis_points(0, 7.5), -7.5, "a trackpad's pixels");
-+    }
-+}
-+
-+#[cfg(test)]
-+#[path = "wayland_touch_tests.rs"]
-+mod wayland_touch_tests;
 +
 +fn key_mods(state: &crate::platform::layer_shell::xkb::State) -> crate::Mods {
 +    use crate::platform::layer_shell::xkb;
@@ -574,8 +664,8 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +struct Popup {
 +    name: String,
 +    /// Dropped by hand, before the protocol objects it draws into.
-+    surface: std::mem::ManuallyDrop<wgpu::Surface<'static>>,
-+    config: wgpu::SurfaceConfiguration,
++    surface: std::mem::ManuallyDrop<rune_gpu::Surface<'static>>,
++    config: rune_gpu::SurfaceConfiguration,
 +    renderer: PopupRenderer,
 +    /// What its positioner was made from, and the popup's rect as last drawn (window points).
 +    asked: Positioner,
@@ -596,7 +686,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +
 +/// What the host keeps between frames.
 +#[derive(Default)]
-+pub(crate) struct PopupHost {
++pub struct PopupHost {
 +    wl: Option<Wl>,
 +    tried: bool,
 +    popups: Vec<Popup>,
@@ -612,7 +702,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +
 +impl PopupHost {
 +    /// It shows popups on a Wayland window whose `xdg_surface` the patched winit gives.
-+    pub(crate) fn hosts(&mut self, owner: &Window) -> bool {
++    pub fn hosts(&mut self, owner: &Window) -> bool {
 +        if !self.tried {
 +            self.tried = true;
 +            self.wl = owner.xdg_surface().and_then(|_| Wl::new(owner));
@@ -621,27 +711,27 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +        self.wl.is_some()
 +    }
 +    /// The compositor keeps popups where they are relative to their parent.
-+    pub(crate) fn follows_parent(&self) -> bool { true }
++    pub fn follows_parent(&self) -> bool { true }
 +    /// The compositor places popups; the host reports where.
-+    pub(crate) fn places(&self) -> bool { true }
++    pub fn places(&self) -> bool { true }
 +    /// A Wayland client does not know where its window or the outputs are.
-+    pub(crate) fn screen(&self, _: &Window) -> Option<ScreenGeometry> { None }
++    pub fn screen(&self, _: &Window) -> Option<ScreenGeometry> { None }
 +
-+    pub(crate) fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
++    pub fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
 +        split.window_instances(all, &mut self.window)
 +    }
 +
-+    pub(crate) fn owner_moved(&self, _: &Arc<Window>) {}
++    pub fn owner_moved(&self, _: &Arc<Window>) {}
 +
 +    /// The serial of the latest press the host's own seat saw: winit's surface's too.
-+    pub(crate) fn native_stamp(&mut self, _: &Window) -> Option<u64> {
++    pub fn native_stamp(&mut self, _: &Window) -> Option<u64> {
 +        let wl = self.wl.as_mut()?;
 +        wl.turn();
 +        wl.state.serial.map(|(serial, _)| native_of(serial))
 +    }
 +
 +    /// The keyboard is on one of the popups, or a grabbing popup is about to take it.
-+    pub(crate) fn holds_keyboard(&mut self) -> bool {
++    pub fn holds_keyboard(&mut self) -> bool {
 +        let Some(wl) = self.wl.as_mut() else { return false };
 +        wl.turn();
 +        let held = wl.state.keyboard_on_popup || (wl.state.grab_pending && !wl.state.protos.is_empty());
@@ -649,7 +739,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +        held
 +    }
 +
-+    pub(crate) fn take_input(&mut self) -> Vec<HostEvent> {
++    pub fn take_input(&mut self) -> Vec<HostEvent> {
 +        let Some(wl) = self.wl.as_mut() else { return Vec::new() };
 +        wl.turn();
 +        let seen = std::mem::take(&mut wl.state.seen);
@@ -716,7 +806,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +        std::mem::take(&mut self.queue)
 +    }
 +
-+    pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
++    pub fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
 +        if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
 +        let Some(wl) = self.wl.as_mut() else { return };
 +        self.owner = Arc::downgrade(owner);
@@ -783,7 +873,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +                            let target = if srgb { config.format.remove_srgb_suffix() } else { config.format };
 +                            let renderer = PopupRenderer::new(&gpu.device, target, srgb);
 +                            self.popups.push(Popup { name: popup.name.clone(), surface: std::mem::ManuallyDrop::new(surface), config, renderer, asked,
-+                                rect: popup.rect, reported: None, grabs, presents: 0, made_ms: crate::native_popup_probe::now_ms(), flipped,
++                                rect: popup.rect, reported: None, grabs, presents: 0, made_ms: now_ms(), flipped,
 +                                fallback: whole.is_none(), waits: 0 });
 +                            self.popups.len() - 1
 +                        }
@@ -837,16 +927,16 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +                }
 +            }
 +            let texture = match p.surface.get_current_texture() {
-+                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
++                rune_gpu::CurrentSurfaceTexture::Success(t) | rune_gpu::CurrentSurfaceTexture::Suboptimal(t) => t,
 +                other => {
-+                    let lost = matches!(other, wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost);
++                    let lost = matches!(other, rune_gpu::CurrentSurfaceTexture::Outdated | rune_gpu::CurrentSurfaceTexture::Lost);
 +                    trace!("no-drawable name={} lost={lost}", p.name);
 +                    if lost { let _ = crate::window::configure(&p.surface, gpu, &p.config); }
 +                    continue;
 +                }
 +            };
 +            let target = if srgb { p.config.format.remove_srgb_suffix() } else { p.config.format };
-+            let view = texture.texture.create_view(&wgpu::TextureViewDescriptor { format: (target != p.config.format).then_some(target), ..Default::default() });
++            let view = texture.texture.create_view(&rune_gpu::TextureViewDescriptor { format: (target != p.config.format).then_some(target), ..Default::default() });
 +            let mut enc = gpu.device.create_command_encoder(&Default::default());
 +            match scaled {
 +                Some(run) => p.renderer.draw_scaled(gpu, run, &view, &mut enc),
@@ -867,7 +957,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +    /// Makes popup `name`'s protocol objects and wgpu surface, and commits it without a buffer.
 +    #[allow(clippy::too_many_arguments)]
 +    fn make(wl: &mut Wl, owner: &Window, gpu: &Gpu, srgb: bool, name: &str, size: (u32, u32), asked: &Positioner, token: Option<crate::runtime::popup_api::InputToken>)
-+        -> Result<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration), String> {
++        -> Result<(rune_gpu::Surface<'static>, rune_gpu::SurfaceConfiguration), String> {
 +        let qh = wl.queue.handle();
 +        let parent_ptr = owner.xdg_surface().ok_or("the window has no xdg_surface")?;
 +        // SAFETY: the pointer is the live `xdg_surface` proxy winit made for this window, which
@@ -879,7 +969,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +        // SAFETY: the `wl_surface` and the display outlive the wgpu surface: `Popup` drops it before
 +        // the host destroys the protocol objects.
 +        let wgpu_surface = unsafe {
-+            gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
++            gpu.instance.create_surface_unsafe(rune_gpu::SurfaceTargetUnsafe::RawHandle {
 +                raw_display_handle: Some(RawDisplayHandle::Wayland(WaylandDisplayHandle::new(wl.display))),
 +                raw_window_handle: RawWindowHandle::Wayland(handle),
 +            })
@@ -887,10 +977,10 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +        let made = wgpu_surface.map_err(|e| format!("could not create its surface: {e}")).and_then(|wgpu_surface| {
 +            let (mut config, translucent) = crate::window::surface_config(&wgpu_surface, &gpu.adapter, size, srgb, false)
 +                .ok_or("the GPU adapter can't present to the popup's surface")?;
-+            config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
++            config.alpha_mode = translucent.unwrap_or(rune_gpu::CompositeAlphaMode::Opaque);
 +            // A present must never wait for a frame callback the compositor may not send.
 +            let modes = wgpu_surface.get_capabilities(&gpu.adapter).present_modes;
-+            if let Some(mode) = [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate].into_iter().find(|m| modes.contains(m)) {
++            if let Some(mode) = [rune_gpu::PresentMode::Mailbox, rune_gpu::PresentMode::Immediate].into_iter().find(|m| modes.contains(m)) {
 +                config.present_mode = mode;
 +            }
 +            trace!("present-mode name={name} mode={:?}", config.present_mode);
@@ -959,7 +1049,7 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +    /// `not_the_topmost_popup` protocol error, which ends the connection that every window of the
 +    /// app shares. The runtime reports the dismissal (`DismissReason::ParentClosed`); a popup the
 +    /// view still paints is made again when the window draws next.
-+    pub(crate) fn close_all(&mut self) {
++    pub fn close_all(&mut self) {
 +        let Some(wl) = self.wl.as_mut() else { self.popups.clear(); return };
 +        if self.popups.is_empty() && wl.state.protos.is_empty() { return; }
 +        let open: Vec<&str> = self.popups.iter().map(|p| p.name.as_str()).collect();
@@ -992,15 +1082,17 @@ index 0000000000000000000000000000000000000000..c9e596adfcc334876447a09b030413f5
 +}
 diff --git a/crates/rune/src/native_popup/wayland_touch_tests.rs b/crates/rune/src/native_popup/wayland_touch_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..b9fb107fec232540eaed50c68f308468a1e0b142
+index 0000000000000000000000000000000000000000..06e2c6ee24b3a4d068f3696ad0d443ef6d799748
 --- /dev/null
 +++ b/crates/rune/src/native_popup/wayland_touch_tests.rs
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,85 @@
 +//! The Wayland host's touch path, from its `wl_touch` handling to the runtime, without a
 +//! compositor: `State::touch_event` gets what `Dispatch<WlTouch>` makes of each event (the down's
 +//! surface already resolved to its popup), `State::take_touches` makes the host's events, and
 +//! `native_popup::apply` hands them to a runtime whose view shows a menu as a native popup.
-+use super::*;
++use crate::runtime::popup_api::ScreenGeometry;
++use crate::window::native_popup::wayland::{State, TouchIn, native_of};
++use crate::window::native_popup::{BatchTouch, apply};
 +use crate::runtime::popup_api::{self, Anchor, InputToken, Monitor, PopupPosition, PopupRequest};
 +use crate::runtime::{Env, Runtime};
 +use crate::{Cx, El, el};
@@ -1040,7 +1132,7 @@ index 0000000000000000000000000000000000000000..b9fb107fec232540eaed50c68f308468
 +    for e in events { state.touch_event(e); }
 +    let mut queue = Vec::new();
 +    state.take_touches(fingers, &mut queue);
-+    super::super::apply(queue, rt);
++    apply(queue, rt);
 +    rt.frame(at);
 +}
 +
@@ -1079,3 +1171,41 @@ index 0000000000000000000000000000000000000000..b9fb107fec232540eaed50c68f308468
 +    assert_eq!(state.serial, Some((9, false)), "its serial is still the latest press");
 +    assert!(rt.state.picked.is_empty() && !rt.touching(), "the host routes nothing: winit's own touch events handle it");
 +}
+diff --git a/crates/rune/src/native_popup/wayland_wheel_tests.rs b/crates/rune/src/native_popup/wayland_wheel_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7081b3c105720f305da9342174bffa0493498bf8
+--- /dev/null
++++ b/crates/rune/src/native_popup/wayland_wheel_tests.rs
+@@ -0,0 +1,15 @@
++//! How the Wayland popup host turns a wheel axis into a scroll.
++
++use crate::runtime::{LINE_POINTS, WheelScrollDelta, wheel_delta};
++use crate::window::native_popup::wayland::axis_points;
++
++/// One click scrolls the popup as far as `runtime::wheel_delta` scrolls the window for one
++/// line; a trackpad's pixels pass through.
++#[test]
++fn a_click_scrolls_as_far_as_in_the_window() {
++    let window = wheel_delta(WheelScrollDelta::Line(0.0, -1.0), 2.0, false, LINE_POINTS).1;
++    assert_eq!(axis_points(120, 10.0), window, "one click down");
++    assert_eq!(axis_points(120, 10.0), -120.0, "120 points a click on Linux");
++    assert_eq!(axis_points(-60, 0.0), 60.0, "half a click up (a high-resolution wheel)");
++    assert_eq!(axis_points(0, 7.5), -7.5, "a trackpad's pixels");
++}
+diff --git a/crates/rune/src/window/mod.rs b/crates/rune/src/window/mod.rs
+index 2978dc6586d3957c69a7c566846a07da4f7e3091..b6574ea720c5a718e90d7b4b08e10c56f69b7076 100644
+--- a/crates/rune/src/window/mod.rs
++++ b/crates/rune/src/window/mod.rs
+@@ -18,6 +18,12 @@ mod native_popup_restack_tests;
+ #[cfg(all(test, target_os = "linux", feature = "x11"))]
+ #[path = "../native_popup/x11_wheel_tests.rs"]
+ mod native_popup_x11_wheel_tests;
++#[cfg(all(test, target_os = "linux"))]
++#[path = "../native_popup/wayland_wheel_tests.rs"]
++mod native_popup_wayland_wheel_tests;
++#[cfg(all(test, target_os = "linux"))]
++#[path = "../native_popup/wayland_touch_tests.rs"]
++mod native_popup_wayland_touch_tests;
+ #[cfg(test)]
+ #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+ #[allow(unused_imports)]

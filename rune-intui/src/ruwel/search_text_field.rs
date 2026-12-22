@@ -206,6 +206,7 @@ impl<S: HasIx + 'static> SearchTextField<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
     use crate::ruwel::Ix;
     use rune::{Cx, Env, Mods, Runtime, col};
     use std::sync::Arc;
@@ -453,13 +454,13 @@ mod tests {
                       history_open: false, in_popup: false, log: Log::default() };
         let mut rt = crate::ruwel::fonts::runtime(st, disabled, (240.0, 120.0), Env::new(false, 2.0));
         settle(&mut rt);
-        let tree = rt.accessibility_json();
+        let tree = rt.accessibility_value();
         let field = states(&tree, "q").expect("the field is in the tree");
         assert!(field.iter().any(|s| s == "disabled"), "the field reads as disabled: {field:?}");
         let clear = states(&tree, "q.clear").expect("the clear button is in the tree");
         assert!(!clear.iter().any(|s| s == "disabled"), "the clear button reads as enabled: {clear:?}");
         // Assistive technology's press reaches the button and empties the field.
-        assert!(rt.accessibility_action("q.clear", rune::accesskit::Action::Click, None), "the clear button takes the accessibility press");
+        assert!(rt.accessibility_action("q.clear", rune::rune_a11y::Action::Click, None), "the clear button takes the accessibility press");
         settle(&mut rt);
         assert_eq!((rt.state.edit.text.as_str(), rt.state.log.clears), ("", 1));
     }

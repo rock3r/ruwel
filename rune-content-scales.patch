@@ -1,5 +1,152 @@
+diff --git a/crates/rune-el/src/web_image.rs b/crates/rune-el/src/web_image.rs
+index 05b7b8e21be2862576c0d484b9bf3f9c24c9ab16..eda13d0ae2f0c2b971ea8132ef51faa073bde923 100644
+--- a/crates/rune-el/src/web_image.rs
++++ b/crates/rune-el/src/web_image.rs
+@@ -130,7 +130,8 @@ impl El {
+ 
+ 
+ #[inline]
+-#[doc(hidden)] pub fn css_fit(fit: Option<crate::SurfaceFit>, unscaled: bool) -> &'static str {
++/// `sizes` is the element's size and the image's (`[w, h]` each), when known.
++#[doc(hidden)] pub fn css_fit(fit: Option<crate::SurfaceFit>, unscaled: bool, sizes: Option<([f32; 2], [f32; 2])>) -> &'static str {
+     if unscaled {
+         "none"
+     } else {
+@@ -138,6 +139,15 @@ impl El {
+             None | Some(crate::SurfaceFit::Stretch) => "fill",
+             Some(crate::SurfaceFit::Fit) => "contain",
+             Some(crate::SurfaceFit::Fill) => "cover",
++            Some(crate::SurfaceFit::Inside) => "scale-down",
++            // CSS has no fit to one axis. At this size the image either shows whole or covers
++            // the element, which `contain` or `cover` say; `cover` while its size is unknown.
++            Some(fit @ (crate::SurfaceFit::FillWidth | crate::SurfaceFit::FillHeight)) => {
++                let whole = sizes.is_some_and(|(node, image)| {
++                    image[0] > 0.0 && image[1] > 0.0 && fit.scale(node, image) <= crate::SurfaceFit::Fit.scale(node, image)
++                });
++                if whole { "contain" } else { "cover" }
++            }
+         }
+     }
+ }
+diff --git a/crates/rune-host/src/web_image.rs b/crates/rune-host/src/web_image.rs
+index b4a877a62ada6bef50c93fc989a6f2acb4a2f4f3..6b067c6a91b66e431c05a3a2475b0222afc4f65d 100644
+--- a/crates/rune-host/src/web_image.rs
++++ b/crates/rune-host/src/web_image.rs
+@@ -43,7 +43,7 @@ fn round4(v: f32) -> f64 {
+             }).collect();
+             obj.push(("rc".into(), Value::Array(clips)));
+         }
+-        let fit = css_fit(d.fit, d.unscaled);
++        let fit = css_fit(d.fit, d.unscaled, None);
+         if fit != "fill" {
+             obj.push(("f".into(), Value::String(fit.into())));
+         }
+diff --git a/crates/rune-image/src/cache/load.rs b/crates/rune-image/src/cache/load.rs
+index e9d7bec5698bdecb65dd44189e9d208a89282af5..5f747fd13e348dc3cafa305095c505d2b11eee06 100644
+--- a/crates/rune-image/src/cache/load.rs
++++ b/crates/rune-image/src/cache/load.rs
+@@ -13,6 +13,9 @@ const fn fit_tag(fit: SurfaceFit) -> u8 {
+         SurfaceFit::Fit => 0,
+         SurfaceFit::Fill => 1,
+         SurfaceFit::Stretch => 2,
++        SurfaceFit::FillWidth => 3,
++        SurfaceFit::FillHeight => 4,
++        SurfaceFit::Inside => 5,
+     }
+ }
+ 
+diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
+index d4776530060226a3364fa64a1d563555c4e2851c..c577baef8533153ad20c066f459ddf1b4d9311fa 100644
+--- a/crates/rune-image/src/decode.rs
++++ b/crates/rune-image/src/decode.rs
+@@ -73,12 +73,6 @@ use crate::from_url;
+ #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+ static DECODING: Mutex<DecodeQueue> = Mutex::new(DecodeQueue::new());
+ 
+-/// How many decoders run now, for tests that need none to be left over from an earlier job.
+-#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+-pub(crate) fn running_decoders_for_test() -> usize {
+-    DECODING.lock().unwrap_or_else(|e| e.into_inner()).workers
+-}
+-
+ #[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+ #[allow(dead_code)]
+ pub(crate) fn reset_aging_if_empty_for_test() {
+diff --git a/crates/rune-image/src/decode_tests.rs b/crates/rune-image/src/decode_tests.rs
+index b85ca24debf569d1a4494d5801d84f0eefbd5f4e..9a24ca565c90202fb3d673d08e56d98f54f1f450 100644
+--- a/crates/rune-image/src/decode_tests.rs
++++ b/crates/rune-image/src/decode_tests.rs
+@@ -24,7 +24,7 @@ impl Drop for DropSignal {
+ /// Occupies every decoder worker slot deterministically so subsequent jobs sit in `DECODING`.
+ /// Retries if another parallel test temporarily holds a worker waiting on the queue.
+ #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+-struct BlockedDecoders {
++pub(crate) struct BlockedDecoders {
+     _serial: std::sync::MutexGuard<'static, ()>,
+     _handles: Vec<Image>,
+     releases: Vec<mpsc::Sender<()>>,
+@@ -32,7 +32,7 @@ struct BlockedDecoders {
+ 
+ #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+ impl BlockedDecoders {
+-    fn acquire() -> Self {
++    pub(crate) fn acquire() -> Self {
+         let serial = WORKER_BARRIER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+         let most = DECODERS.min(std::thread::available_parallelism().map_or(1, |n| n.get()));
+         let cache = ImageCache::new(Arc::new(|| {}));
+@@ -81,7 +81,13 @@ impl BlockedDecoders {
+         panic!("could not occupy all {most} decoder workers");
+     }
+ 
+-    fn release(mut self) {
++    /// Hands over the senders that free the decoders, for a thread that frees them later; the
++    /// decoders stay blocked until it sends.
++    pub(crate) fn take_releases(&mut self) -> Vec<mpsc::Sender<()>> {
++        std::mem::take(&mut self.releases)
++    }
++
++    pub(crate) fn release(mut self) {
+         for tx in self.releases.drain(..) {
+             tx.send(()).ok();
+         }
+diff --git a/crates/rune-image/src/mips.rs b/crates/rune-image/src/mips.rs
+index 532d8f848f2427e9d5fb9c2492ba6665afd3eb12..86189a57f92d70761518ed52eb6f96b41ec87629 100644
+--- a/crates/rune-image/src/mips.rs
++++ b/crates/rune-image/src/mips.rs
+@@ -361,7 +361,8 @@ pub(crate) fn resized_dimensions(
+         return (w, h);
+     }
+     match fit {
+-        crate::place::SurfaceFit::Fit => {
++        // `Inside` never draws larger than one texel per pixel, and this never upscales: as `Fit`.
++        crate::place::SurfaceFit::Fit | crate::place::SurfaceFit::Inside => {
+             if w <= target_w && h <= target_h {
+                 return (w, h);
+             }
+@@ -394,6 +395,21 @@ pub(crate) fn resized_dimensions(
+             }
+         }
+         crate::place::SurfaceFit::Stretch => (w.min(target_w), h.min(target_h)),
++        // One axis decides the size, and the image never grows.
++        crate::place::SurfaceFit::FillWidth => {
++            if w <= target_w {
++                return (w, h);
++            }
++            let nh = ((f64::from(h) * f64::from(target_w)) / f64::from(w)).round().max(1.0) as u32;
++            (target_w, nh)
++        }
++        crate::place::SurfaceFit::FillHeight => {
++            if h <= target_h {
++                return (w, h);
++            }
++            let nw = ((f64::from(w) * f64::from(target_h)) / f64::from(h)).round().max(1.0) as u32;
++            (nw, target_h)
++        }
+     }
+ }
+ 
 diff --git a/crates/rune-image/src/place.rs b/crates/rune-image/src/place.rs
-index fc78bb323630d842d0e82e179be3e10a03b922c7..42aaa7f6b77178d04b006c4e69c5f6bdffec7b37 100644
+index 50d722b41507b0f9ce649a2620965c5417772c78..67c91ecd4b9e6a026032f5de1645035911b7acba 100644
 --- a/crates/rune-image/src/place.rs
 +++ b/crates/rune-image/src/place.rs
 @@ -24,6 +24,32 @@ pub enum SurfaceFit {
@@ -35,7 +182,7 @@ index fc78bb323630d842d0e82e179be3e10a03b922c7..42aaa7f6b77178d04b006c4e69c5f6bd
  }
  
  impl SurfaceFit {
-@@ -297,11 +323,12 @@ impl SurfacePlace {
+@@ -307,11 +333,12 @@ impl SurfacePlace {
  }
  
  /// Where an image of `size` texels draws in `rect` ([x, y, w, h], device pixels) and which window
@@ -53,7 +200,7 @@ index fc78bb323630d842d0e82e179be3e10a03b922c7..42aaa7f6b77178d04b006c4e69c5f6bd
  #[doc(hidden)]
  pub fn fit(
      fit: Option<SurfaceFit>,
-@@ -357,18 +384,10 @@ pub fn fit_in_exact(
+@@ -367,18 +394,11 @@ pub fn fit_in_exact(
              std::array::from_fn(|i| exact[i] + (snapped[i] - exact[i]) * u)
          }
      };
@@ -65,7 +212,9 @@ index fc78bb323630d842d0e82e179be3e10a03b922c7..42aaa7f6b77178d04b006c4e69c5f6bd
 -        let snapped = [x + ((w - dw) * kx).round(), y + ((h - dh) * ky).round(), dw, dh];
 -        return (blend(exact, snapped), [x0, y0, x1, y1]);
 -    }
-     if fit == Some(SurfaceFit::Stretch) {
+-    if fit == Some(SurfaceFit::Stretch) {
++    // An unscaled place draws one texel per pixel, whatever the fit.
++    if fit == Some(SurfaceFit::Stretch) && !place.unscaled {
          return (rect, whole);
      }
 -    if fit == Some(SurfaceFit::Fit) {
@@ -73,7 +222,7 @@ index fc78bb323630d842d0e82e179be3e10a03b922c7..42aaa7f6b77178d04b006c4e69c5f6bd
          let (we, he) = if exact_size[0].is_finite()
              && exact_size[1].is_finite()
              && exact_size[0] > 0.0
-@@ -397,18 +416,33 @@ pub fn fit_in_exact(
+@@ -407,18 +427,33 @@ pub fn fit_in_exact(
          let snapped = [x + ((w - sw) * kx).round(), y + ((h - sh) * ky).round(), sw, sh];
          return (blend(exact, snapped), whole);
      }
@@ -117,8 +266,8 @@ index fc78bb323630d842d0e82e179be3e10a03b922c7..42aaa7f6b77178d04b006c4e69c5f6bd
 +    (blend(exact.0, snapped.0), crop)
  }
  
- /// Device-pixel placement `(rect, crop)` for `element_size` logical points at display scale
-@@ -500,13 +534,9 @@ pub fn image_rect(node: [f32; 4], source: [u32; 2], fit: SurfaceFit, place: Surf
+ /// Quantizes a device-pixel extent onto the 1/64 px grid, matching the runtime's
+@@ -584,13 +619,9 @@ pub fn image_rect(node: [f32; 4], source: [u32; 2], fit: SurfaceFit, place: Surf
      let scale = if place.unscaled {
          1.0
      } else {
@@ -136,10 +285,10 @@ index fc78bb323630d842d0e82e179be3e10a03b922c7..42aaa7f6b77178d04b006c4e69c5f6bd
      let [kx, ky] = place.share();
      let (w, h) = (sw * scale, sh * scale);
 diff --git a/crates/rune-image/src/place_tests.rs b/crates/rune-image/src/place_tests.rs
-index a2ddbfd9ee6978b7d8de71cafde94af9b5ded1d0..ae6607904b73576b0f5c4b16e0314e54b7896da5 100644
+index 127738b37c0b2286cf5c722c28a14e122d8aa7b5..68e707e28c212c5146e594f935db3f7f0a26355d 100644
 --- a/crates/rune-image/src/place_tests.rs
 +++ b/crates/rune-image/src/place_tests.rs
-@@ -560,4 +560,35 @@ fn fit_in_exact_eliminates_snap_slivers_and_jitter() {
+@@ -691,4 +691,35 @@ fn fit_in_exact_eliminates_snap_slivers_and_jitter() {
              ([10.0, 35.0, 40.0, 10.0], whole),
          );
      }
@@ -177,11 +326,93 @@ index a2ddbfd9ee6978b7d8de71cafde94af9b5ded1d0..ae6607904b73576b0f5c4b16e0314e54
 +    near(at(Inside, [0.0, 0.0, 192.0, 128.0]), ([16.0, 16.0, 160.0, 96.0], full), "inside, larger box");
 +    near(at(Inside, [0.0, 0.0, 144.0, 80.0]), at(Fit, [0.0, 0.0, 144.0, 80.0]), "inside, smaller box");
 +}
-diff --git a/crates/rune/src/runtime/web/export.rs b/crates/rune/src/runtime/web/export.rs
-index 900fcf8fd9474c14ee5a406cfa0d7cc8167a430b..9c4a0425d45bb592e5dd0fc3d5302224f5693c06 100644
---- a/crates/rune/src/runtime/web/export.rs
-+++ b/crates/rune/src/runtime/web/export.rs
-@@ -301,9 +301,10 @@ impl RuntimeCore {
+diff --git a/crates/rune-image/src/scaled.rs b/crates/rune-image/src/scaled.rs
+index 1e4de645f35ed031a847540253fe68434c36ea00..1d2a146149c3142991109f6d8db1211329c1978d 100644
+--- a/crates/rune-image/src/scaled.rs
++++ b/crates/rune-image/src/scaled.rs
+@@ -576,9 +576,12 @@ fn svg_target_px(bytes: &[u8], target: crate::mips::ResizeTarget, limits: ImageL
+     let (twf, thf) = (f64::from(target.width), f64::from(target.height));
+     let scale = match target.fit {
+         crate::place::SurfaceFit::Fit => (twf / iwf).min(thf / ihf),
++        crate::place::SurfaceFit::Inside => (twf / iwf).min(thf / ihf).min(1.0),
+         crate::place::SurfaceFit::Fill | crate::place::SurfaceFit::Stretch => {
+             (twf / iwf).max(thf / ihf)
+         }
++        crate::place::SurfaceFit::FillWidth => twf / iwf,
++        crate::place::SurfaceFit::FillHeight => thf / ihf,
+     };
+     (iwf.max(ihf) * scale).round().clamp(1.0, f64::from(crate::MAX_SIDE)) as u32
+ }
+diff --git a/crates/rune-image/src/skip_tests.rs b/crates/rune-image/src/skip_tests.rs
+index 0ef889c9d629d648ab293067c033697576e91aeb..367ba1a28b165f15315c0884e9eaa73bcdb46cf6 100644
+--- a/crates/rune-image/src/skip_tests.rs
++++ b/crates/rune-image/src/skip_tests.rs
+@@ -1,6 +1,6 @@
+ //! `Image::wait_unless`: a wait that a cancelled request can end (#638).
+ use super::*;
+-use crate::decode::DECODERS;
++use crate::decode_tests::BlockedDecoders;
+ use crate::image::WAITING;
+ use std::sync::mpsc;
+ use std::time::{Duration, Instant};
+@@ -10,31 +10,13 @@ fn small_png(seed: u32) -> Vec<u8> {
+     crate::test_fixtures::encode_png_solid(16, 16, [seed as u8, (seed >> 8) as u8, 7, 255])
+ }
+ 
+-/// Holds every decoder on a gated job until the returned senders release them. The images must
+-/// stay held, or a decoder skips their jobs.
+-fn busy_decoders(cache: &ImageCache, seed: u8) -> (Vec<Image>, Vec<mpsc::Sender<()>>) {
+-    // A decoder that just finished a job still counts until it leaves, and a job gated behind it
+-    // would run on it: wait for the decoders to go first.
+-    let deadline = Instant::now() + Duration::from_secs(2);
+-    while crate::decode::running_decoders_for_test() > 0 && Instant::now() < deadline {
+-        std::thread::sleep(Duration::from_millis(1));
+-    }
+-    (0..DECODERS as u8)
+-        .map(|i| {
+-            let (release, gate) = mpsc::channel();
+-            let input = Input::Rgba(128, 128, vec![128; 128 * 128 * 4].into());
+-            (cache.request([seed.wrapping_add(i); 32], Input::Gated(Box::new(input), gate)), release)
+-        })
+-        .unzip()
+-}
+-
+ /// `wait_unless` returns the size once the image decodes, and `None` at once when `stop` turns
+ /// true and the thread that set it unparks the waiter, while the image still queues.
+ #[test]
+ fn wait_unless_ends_on_the_decode_or_on_stop() {
+     let cache = ImageCache::new(Arc::new(|| {}));
+     assert_eq!(cache.load(small_png(70_000)).wait_unless(|| false).map(|r| r.ok()), Some(Some([16, 16])));
+-    let (busy, release) = busy_decoders(&cache, 20);
++    let busy = BlockedDecoders::acquire();
+     let queued = cache.load(small_png(70_001));
+     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+     let waiter = std::thread::current();
+@@ -51,8 +33,7 @@ fn wait_unless_ends_on_the_decode_or_on_stop() {
+     assert!(t.elapsed() < Duration::from_millis(500), "it ended when told, not when the image decoded");
+     assert!(!queued.is_ready(), "the image still queues behind the gated decoders");
+     stopper.join().unwrap();
+-    for r in release { r.send(()).ok(); }
+-    drop(busy);
++    busy.release();
+ }
+ 
+ /// A thread parked in `wait_unless` wakes when its image decodes: the image queues behind gated
+@@ -60,7 +41,8 @@ fn wait_unless_ends_on_the_decode_or_on_stop() {
+ #[test]
+ fn wait_unless_wakes_when_the_decode_ends() {
+     let cache = ImageCache::new(Arc::new(|| {}));
+-    let (busy, release) = busy_decoders(&cache, 40);
++    let mut busy = BlockedDecoders::acquire();
++    let release = busy.take_releases();
+     let queued = cache.load(small_png(70_002));
+     assert!(!queued.is_ready(), "it waits behind the gated jobs");
+     let opener = std::thread::spawn(move || {
+diff --git a/crates/rune-runtime-a11y/src/runtime/web/export.rs b/crates/rune-runtime-a11y/src/runtime/web/export.rs
+index 7623ccbdd3ae839a294d52f91b9d79dd9f635b5b..06e95f65fe4ffd887c108cc3a7fdd8b53171c88f 100644
+--- a/crates/rune-runtime-a11y/src/runtime/web/export.rs
++++ b/crates/rune-runtime-a11y/src/runtime/web/export.rs
+@@ -587,9 +587,10 @@ impl WebExportHelpers for RuntimeCore {
          }
          if tag == "img" {
              let fit = if let Some(w) = web_img {
@@ -192,15 +423,15 @@ index 900fcf8fd9474c14ee5a406cfa0d7cc8167a430b..9c4a0425d45bb592e5dd0fc3d5302224
 +                let sizes = pixels.map(|p| p.size()).map(|(iw, ih)| ([x1 - x0, y1 - y0], [iw as f32, ih as f32]));
 +                crate::web_image::css_fit(n.vis.cold.pixels_fit, n.vis.cold.surface_place.unscaled, sizes)
              };
-             decls.push(("object-fit", fit.into()));
+             decls.push(("object-fit", Cow::Borrowed(fit)));
              let pos = crate::web_image::css_position(n.vis.cold.surface_place.anchor);
 diff --git a/crates/rune/src/runtime/web/export/tests.rs b/crates/rune/src/runtime/web/export/tests.rs
-index 5f890299b4bc1b23d0cc27275a082f9fc7c39306..5a5184e97769210a4a3dac799257e23dfd1fb49c 100644
+index afc74b44f3b2378c6fdb9fa773918b878bb229b2..890543bdcaf674461ad7c830a81407a462ee4b48 100644
 --- a/crates/rune/src/runtime/web/export/tests.rs
 +++ b/crates/rune/src/runtime/web/export/tests.rs
-@@ -820,3 +820,35 @@ fn html_export_preserves_inert_layout_box_for_non_secure_text_fields() {
-     let opened = base_body.matches('<').count() - base_body.matches("</").count();
-     assert_eq!(opened, base_body.matches("</").count(), "every element closes: {base_body}");
+@@ -898,3 +898,35 @@ fn html_export_writes_intrinsic_and_minmax_grid_tracks() {
+         "{decls:?}"
+     );
  }
 +
 +/// `FillWidth` and `FillHeight` have no `object-fit` of their own: at the element's size the image
@@ -208,7 +439,7 @@ index 5f890299b4bc1b23d0cc27275a082f9fc7c39306..5a5184e97769210a4a3dac799257e23d
 +#[test]
 +fn html_export_writes_contain_or_cover_for_a_fit_to_one_axis() {
 +    // 64 by 64 px.
-+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/input/cursor/copy.png");
++    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../rune-el/src/input/cursor/copy.png");
 +    let cache = crate::ImageCache::new(std::sync::Arc::new(|| {}));
 +    let image = cache.url(path, 64.0, 1.0);
 +    let mut rt = Runtime::new(
@@ -234,42 +465,3 @@ index 5f890299b4bc1b23d0cc27275a082f9fc7c39306..5a5184e97769210a4a3dac799257e23d
 +    let fit = |key: &str| nodes.iter().find(|n| n.path.ends_with(key)).expect(key).decls.iter().find(|d| d.0 == "object-fit").map(|d| d.1.clone());
 +    assert_eq!([fit("wide"), fit("tall"), fit("high")], [Some("cover".into()), Some("contain".into()), Some("cover".into())]);
 +}
-diff --git a/crates/rune/src/web_image.rs b/crates/rune/src/web_image.rs
-index 8203b763bc15af4fdea79685bf288d22bba4ba7d..8517babd1f87e5f95077ed7b12e87d706b19d6b3 100644
---- a/crates/rune/src/web_image.rs
-+++ b/crates/rune/src/web_image.rs
-@@ -150,7 +150,8 @@ fn round4(v: f32) -> f64 {
- }
- 
- #[inline]
--pub(crate) fn css_fit(fit: Option<crate::SurfaceFit>, unscaled: bool) -> &'static str {
-+/// `sizes` is the element's size and the image's (`[w, h]` each), when known.
-+pub(crate) fn css_fit(fit: Option<crate::SurfaceFit>, unscaled: bool, sizes: Option<([f32; 2], [f32; 2])>) -> &'static str {
-     if unscaled {
-         "none"
-     } else {
-@@ -158,6 +159,15 @@ pub(crate) fn css_fit(fit: Option<crate::SurfaceFit>, unscaled: bool) -> &'stati
-             None | Some(crate::SurfaceFit::Stretch) => "fill",
-             Some(crate::SurfaceFit::Fit) => "contain",
-             Some(crate::SurfaceFit::Fill) => "cover",
-+            Some(crate::SurfaceFit::Inside) => "scale-down",
-+            // CSS has no fit to one axis. At this size the image either shows whole or covers
-+            // the element, which `contain` or `cover` say; `cover` while its size is unknown.
-+            Some(fit @ (crate::SurfaceFit::FillWidth | crate::SurfaceFit::FillHeight)) => {
-+                let whole = sizes.is_some_and(|(node, image)| {
-+                    image[0] > 0.0 && image[1] > 0.0 && fit.scale(node, image) <= crate::SurfaceFit::Fit.scale(node, image)
-+                });
-+                if whole { "contain" } else { "cover" }
-+            }
-         }
-     }
- }
-@@ -203,7 +213,7 @@ pub(crate) fn to_json(draws: &[WebImageDraw]) -> String {
-             }).collect();
-             obj.insert("rc".into(), Value::Array(clips));
-         }
--        let fit = css_fit(d.fit, d.unscaled);
-+        let fit = css_fit(d.fit, d.unscaled, None);
-         if fit != "fill" {
-             obj.insert("f".into(), Value::String(fit.into()));
-         }

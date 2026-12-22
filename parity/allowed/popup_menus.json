@@ -11,9 +11,9 @@
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.0323
+        "max": 0.0256
       },
-      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in run 49287903523: chrome_ratio 0.0293.",
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in run 49287903523: chrome_ratio 0.0293. Re-measured on screen at 2x for the Rune 8d5f8571 update (#777): chrome_ratio 0.0232.",
       "owner": "#388"
     },
     {
@@ -25,65 +25,9 @@
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.0323
+        "max": 0.0256
       },
-      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in run 49287903523: chrome_ratio 0.0293.",
-      "owner": "#388"
-    },
-    {
-      "id": "dark-cut-real-dark-menu-open-copy-selected-chrome-ratio",
-      "check": "pixels",
-      "target": {
-        "component": "dark_cut",
-        "scene": "real_dark_menu_open_copy_selected",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.0278
-      },
-      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in run 49287903523: chrome_ratio 0.0252.",
-      "owner": "#388"
-    },
-    {
-      "id": "dark-cut-real-dark-menu-reopened-copy-selected-chrome-ratio",
-      "check": "pixels",
-      "target": {
-        "component": "dark_cut",
-        "scene": "real_dark_menu_reopened_copy_selected",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.0278
-      },
-      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in run 49287903523: chrome_ratio 0.0252.",
-      "owner": "#388"
-    },
-    {
-      "id": "dark-cut-real-dark-menu-select-all-focused-chrome-ratio",
-      "check": "pixels",
-      "target": {
-        "component": "dark_cut",
-        "scene": "real_dark_menu_select_all_focused",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.0278
-      },
-      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in run 49287903523: chrome_ratio 0.0252.",
-      "owner": "#388"
-    },
-    {
-      "id": "dark-cut-real-dark-menu-select-all-hovered-chrome-ratio",
-      "check": "pixels",
-      "target": {
-        "component": "dark_cut",
-        "scene": "real_dark_menu_select_all_hovered",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.0278
-      },
-      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in run 49287903523: chrome_ratio 0.0252.",
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in run 49287903523: chrome_ratio 0.0293. Re-measured on screen at 2x for the Rune 8d5f8571 update (#777): chrome_ratio 0.0232.",
       "owner": "#388"
     },
     {
@@ -225,6 +169,34 @@
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03004.",
       "owner": "#388"
+    },
+    {
+      "id": "dark-select-all-real-dark-menu-open-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_select_all",
+        "scene": "real_dark_menu_open_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0225
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform 1 pt Popup.borderColor border (popup::native_border), which falls in this control pixels or its margin. Measured on screen at 2x in a report made 2026-12-19T09:06:57Z: chrome_ratio 0.02038.",
+      "owner": "rock3r/ruwel#388"
+    },
+    {
+      "id": "dark-select-all-real-dark-menu-reopened-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_select_all",
+        "scene": "real_dark_menu_reopened_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0225
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform 1 pt Popup.borderColor border (popup::native_border), which falls in this control pixels or its margin. Measured on screen at 2x in a report made 2026-12-19T09:06:57Z: chrome_ratio 0.02038.",
+      "owner": "rock3r/ruwel#388"
     }
   ]
 }

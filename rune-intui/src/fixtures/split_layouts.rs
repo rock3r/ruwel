@@ -92,6 +92,7 @@ impl Spec for State {
 #[cfg(test)]
 mod keyboard {
     use super::State;
+    use ruwel::AccessibilityValue;
     use serde_json::{Value, json};
 
     fn first_px(steps: Value, key: &str) -> Vec<i64> {
@@ -139,7 +140,7 @@ mod keyboard {
             if v["key"] == key { return Some(v.clone()); }
             v["children"].as_array()?.iter().find_map(|c| find(c, key))
         }
-        find(&rt.accessibility_json(), key).unwrap_or_else(|| panic!("no {key} in the tree"))
+        find(&rt.accessibility_value(), key).unwrap_or_else(|| panic!("no {key} in the tree"))
     }
 
     /// The handle is a separator named by its label, whose value is the first pane's share in
@@ -154,7 +155,7 @@ mod keyboard {
         // 415 of 830 px; the minimums allow 160 to 590 px.
         let r: Vec<f64> = h["range"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
         assert!((r[0] - 50.0).abs() < 1e-6 && (r[1] - 160.0 / 8.3).abs() < 1e-6 && (r[2] - 590.0 / 8.3).abs() < 1e-6, "{r:?}");
-        assert!(rt.accessibility_action("h_split_handle", rune::accesskit::Action::Increment, None));
+        assert!(rt.accessibility_action("h_split_handle", rune::rune_a11y::Action::Increment, None));
         crate::tests::settle(&mut rt);
         assert!((handle(&rt, "h_split_handle")["range"][0].as_f64().unwrap() - 431.0 / 8.3).abs() < 1e-6);
     }

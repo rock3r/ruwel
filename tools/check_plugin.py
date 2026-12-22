@@ -21,7 +21,9 @@ skills from there, through a manifest or through a symbolic link. This check mak
      or re-export with `pub` (rune-intui/src/ruwel/), and every `rune::` path names an item that
      the patched vendored Rune declares or re-exports with `pub` (vendor/rune/crates/rune/src/),
      skipping either check cleanly when its source folder is absent. The check follows public
-     modules down to the first segment that is not a module, such as a type, and stops there.
+     modules down to the first segment that is not a module, such as a type, and stops there. It
+     also follows `pub use rune_host::render::*;` and `pub use rune_core::color;` re-exports into the
+     sibling crates under vendor/rune/crates/.
 
 Usage: python3 tools/check_plugin.py [--root DIR]
 Exits 1 and prints each problem; exits 0 when the plugin is consistent.
@@ -153,25 +155,58 @@ def declares(root, file, name):
         child_file = module_file(file, child, source)
         if child_file is not None and declares(root, child_file, name):
             return True
+    for target in glob_crate_files(root, source):
+        if declares(root, target, name):
+            return True
     build = root / BUILD_SCRIPT
     return 'env!("OUT_DIR")' in source and build.is_file() and f'"{name}"' in build.read_text(encoding="utf-8")
 
 
-def reexported_module_file(root, file, name):
-    """The file of module `name` when `file` re-exports it from a sibling workspace crate, as
-    `pub use rune_core::color;` in Rune's lib.rs, or None."""
-    source = strip_comments(file.read_text(encoding="utf-8"))
-    m = re.search(rf"\bpub\s+use\s+(\w+)((?:::\w+)*)::{name}\s*;", source)
-    if not m:
-        return None
-    module = root / RUNE_SOURCES / ".." / ".." / m.group(1).replace("_", "-") / "src" / "lib.rs"
+def crate_module_file(root, crate, segments):
+    """The file of module `segments` (a list of names) in the sibling workspace crate `crate`
+    (`rune_host`), or None when the crate or a public module on the way is absent."""
+    module = root / RUNE_SOURCES / ".." / ".." / crate.replace("_", "-") / "src" / "lib.rs"
     if not exact_file(module):
         return None
-    for seg in [s for s in m.group(2).split("::") if s] + [name]:
+    for seg in segments:
         module = public_module_file(module, seg)
         if module is None:
             return None
     return module
+
+
+def glob_crate_files(root, source):
+    """The files that `pub use <sibling_crate>::path::*;` lines at the top level of `source` (not inside a nested module) re-export in full, as
+    `pub use rune_host::render::*;` in Rune's render.rs."""
+    files = []
+    for m in re.finditer(r"^pub\s+use\s+(?!self\b|crate\b|super\b)(\w+)((?:::\w+)*)::\*\s*;", source, re.M):
+        target = crate_module_file(root, m.group(1), [s for s in m.group(2).split("::") if s])
+        if target is not None:
+            files.append(target)
+    return files
+
+
+def reexported_module_file(root, file, name):
+    """The file of module `name` when `file` re-exports it from a sibling workspace crate, as
+    `pub use rune_core::color;`, `pub use rune_core::{a, color, b};` or `pub use rune_shape as shape;`
+    in Rune's lib.rs, or when a glob re-export of a sibling crate does. None when there is none."""
+    source = strip_comments(file.read_text(encoding="utf-8"))
+    m = re.search(rf"\bpub\s+use\s+(\w+)((?:::\w+)*)::{name}\s*;", source)
+    if m:
+        return crate_module_file(root, m.group(1), [s for s in m.group(2).split("::") if s] + [name])
+    for m in re.finditer(r"\bpub\s+use\s+(\w+)((?:::\w+)*)::\{([^}]*)\}\s*;", source):
+        if any(re.fullmatch(rf"(?:\w+\s+as\s+)?{name}", item.strip()) for item in m.group(3).split(",")):
+            segments = [s for s in m.group(2).split("::") if s]
+            alias = re.search(rf"(\w+)\s+as\s+{name}\b", m.group(3))
+            return crate_module_file(root, m.group(1), segments + [alias.group(1) if alias else name])
+    m = re.search(rf"\bpub\s+use\s+(\w+)\s+as\s+{name}\s*;", source)
+    if m:
+        return crate_module_file(root, m.group(1), [])
+    for target in glob_crate_files(root, source):
+        found = public_module_file(target, name) or reexported_module_file(root, target, name)
+        if found is not None:
+            return found
+    return None
 
 
 def missing_rust_item(root, path, entry=f"{SOURCES}/mod.rs"):

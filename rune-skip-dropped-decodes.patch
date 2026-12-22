@@ -1,11 +1,28 @@
+diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
+index c577baef8533153ad20c066f459ddf1b4d9311fa..d4776530060226a3364fa64a1d563555c4e2851c 100644
+--- a/crates/rune-image/src/decode.rs
++++ b/crates/rune-image/src/decode.rs
+@@ -73,6 +73,12 @@ use crate::from_url;
+ #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+ static DECODING: Mutex<DecodeQueue> = Mutex::new(DecodeQueue::new());
+ 
++/// How many decoders run now, for tests that need none to be left over from an earlier job.
++#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
++pub(crate) fn running_decoders_for_test() -> usize {
++    DECODING.lock().unwrap_or_else(|e| e.into_inner()).workers
++}
++
+ #[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+ #[allow(dead_code)]
+ pub(crate) fn reset_aging_if_empty_for_test() {
 diff --git a/crates/rune-image/src/image.rs b/crates/rune-image/src/image.rs
-index 3f3da94c461e01a2dc120656b2815c3ad43bb730..95dcbb44966fc83db3ff8f23b7c9b645273019dc 100644
+index 1495974f1cc4d62caf3691a3ce3abf13474bc876..812855cfb2fbcd464f6cae46bf0901faf0cf3808 100644
 --- a/crates/rune-image/src/image.rs
 +++ b/crates/rune-image/src/image.rs
-@@ -147,6 +147,31 @@ impl Image {
-         self.decoded().and_then(Result::ok).map_or(crate::ColorGamut::Srgb, |d| d.gamut)
+@@ -246,6 +246,31 @@ impl Image {
+     pub fn is_resident_on(&self, device_key: u64) -> bool {
+         self.0.gpu.is_resident_on(device_key)
      }
-     pub fn is_ready(&self) -> bool { self.0.decoded.get().is_some() }
 +    /// Waits for the decode, as [`Image::wait`] does, unless `stop` says to give up first: `None`
 +    /// then. The thread parks between checks: the decode's end unparks it, and whoever makes
 +    /// `stop` true unparks it too ([`std::thread::Thread::unpark`]), so a request cancelled while
@@ -34,16 +51,7 @@ index 3f3da94c461e01a2dc120656b2815c3ad43bb730..95dcbb44966fc83db3ff8f23b7c9b645
      pub fn error(&self) -> Option<&ImageError> { self.0.decoded.get()?.as_ref().err().map(|f| &f.error) }
      /// Returns `true` when this image finished resolving and failed specifically because the
      /// requested icon or file was not found (as opposed to still pending, decoded, or failing
-@@ -203,9 +228,20 @@ impl Image {
-         if self.0.decoded.set(decoded).is_ok() && has_mips {
-             self.0.pixels.notify_all();
-         }
-+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-+        for (id, thread) in WAITING.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-+            if *id == self.0.id {
-+                thread.unpark();
-+            }
-+        }
+@@ -417,6 +442,11 @@ impl Drop for crate::State {
      }
  }
  
@@ -54,26 +62,57 @@ index 3f3da94c461e01a2dc120656b2815c3ad43bb730..95dcbb44966fc83db3ff8f23b7c9b645
 +
  pub(crate) enum Input {
      Encoded(Arc<[u8]>),
-     EncodedLimited(Arc<[u8]>, ImageLimits),
+     EncodedLimited(Arc<[u8]>, Box<ImageLimits>),
 diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
-index 29d61456c28c2e2628d9687f62099bb0fadc1404..89b3522d36481122e19abdfc52496fa3809adaf6 100644
+index 672fc9ff4b3da955ec61039bf3dc2b968dc913ac..16cbec427fe5aac6a741b1e1b9af357e814f1d9e 100644
 --- a/crates/rune-image/src/lib.rs
 +++ b/crates/rune-image/src/lib.rs
-@@ -46,6 +46,8 @@ mod svg;
- #[cfg(test)]
- mod tests;
- #[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+@@ -333,6 +333,8 @@ mod webp {
+         Err(ImageError("WebP encoding needs rune's `webp` feature".into()))
+     }
+ }
++#[cfg(all(test, feature = "runtime", feature = "png", not(all(target_arch = "wasm32", target_os = "unknown"))))]
 +mod skip_tests;
-+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
- mod transform_tests;
  
  pub use animated::AnimationControl;
+ pub use app_icon::app_icon_rgba;
+@@ -749,6 +751,13 @@ impl State {
+         }
+         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+         {
++            // Wake the threads in `Image::wait_unless`: they see the image ready and wait for the
++            // notification below to finish.
++            for (id, thread) in crate::image::WAITING.lock().unwrap_or_else(|e| e.into_inner()).iter() {
++                if *id == self.id {
++                    thread.unpark();
++                }
++            }
+             let ready_wait = Arc::clone(&self.ready_wait);
+             let ptr = Arc::as_ptr(&ready_wait).addr();
+             ACTIVE_READY_NOTIFY.try_with(|stack| stack.borrow_mut().push(ptr)).ok();
+diff --git a/crates/rune-image/src/runtime_stub/cache.rs b/crates/rune-image/src/runtime_stub/cache.rs
+index ce6215240951d8f29009d0f5c2f32c63256cc9e7..c8ebf27df871e265830dd71e659374ecad0b9f15 100644
+--- a/crates/rune-image/src/runtime_stub/cache.rs
++++ b/crates/rune-image/src/runtime_stub/cache.rs
+@@ -571,6 +571,12 @@ pub(crate) mod image {
+             Err(runtime_disabled_error_ref())
+         }
+ 
++        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
++        #[inline]
++        pub fn wait_unless(&self, _stop: impl Fn() -> bool) -> Option<Result<[u32; 2], &ImageError>> {
++            Some(Err(runtime_disabled_error_ref()))
++        }
++
+         #[inline]
+         pub fn to_rgba(&self) -> Option<(u32, u32, Vec<u8>)> {
+             None
 diff --git a/crates/rune-image/src/skip_tests.rs b/crates/rune-image/src/skip_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..fefc53407202fcec41d9a940161a60a5e7f03580
+index 0000000000000000000000000000000000000000..0ef889c9d629d648ab293067c033697576e91aeb
 --- /dev/null
 +++ b/crates/rune-image/src/skip_tests.rs
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,86 @@
 +//! `Image::wait_unless`: a wait that a cancelled request can end (#638).
 +use super::*;
 +use crate::decode::DECODERS;
@@ -83,14 +122,18 @@ index 0000000000000000000000000000000000000000..fefc53407202fcec41d9a940161a60a5
 +
 +/// A small PNG, different for each `seed`.
 +fn small_png(seed: u32) -> Vec<u8> {
-+    let mut out = Vec::new();
-+    ::image::RgbaImage::from_pixel(16, 16, ::image::Rgba([seed as u8, (seed >> 8) as u8, 7, 255])).write_to(&mut std::io::Cursor::new(&mut out), ::image::ImageFormat::Png).unwrap();
-+    out
++    crate::test_fixtures::encode_png_solid(16, 16, [seed as u8, (seed >> 8) as u8, 7, 255])
 +}
 +
 +/// Holds every decoder on a gated job until the returned senders release them. The images must
 +/// stay held, or a decoder skips their jobs.
 +fn busy_decoders(cache: &ImageCache, seed: u8) -> (Vec<Image>, Vec<mpsc::Sender<()>>) {
++    // A decoder that just finished a job still counts until it leaves, and a job gated behind it
++    // would run on it: wait for the decoders to go first.
++    let deadline = Instant::now() + Duration::from_secs(2);
++    while crate::decode::running_decoders_for_test() > 0 && Instant::now() < deadline {
++        std::thread::sleep(Duration::from_millis(1));
++    }
 +    (0..DECODERS as u8)
 +        .map(|i| {
 +            let (release, gate) = mpsc::channel();

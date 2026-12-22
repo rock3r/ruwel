@@ -79,58 +79,6 @@
       },
       "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for ss_files_r15, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and ss_files_r15 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
       "owner": "#9"
-    },
-    {
-      "id": "speed-search-lists-ss-files-r16-mounted",
-      "check": "tree",
-      "target": {
-        "component": "ss_files_r16",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for ss_files_r16, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and ss_files_r16 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "speed-search-lists-ss-files-r17-mounted",
-      "check": "tree",
-      "target": {
-        "component": "ss_files_r17",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for ss_files_r17, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and ss_files_r17 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "speed-search-lists-ss-files-r18-mounted",
-      "check": "tree",
-      "target": {
-        "component": "ss_files_r18",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for ss_files_r18, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and ss_files_r18 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "speed-search-lists-ss-files-r19-mounted",
-      "check": "tree",
-      "target": {
-        "component": "ss_files_r19",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "present"
-      },
-      "reason": "Jewel's lazy column composes only the rows that show, so Jewel's tree has no node for ss_files_r19, a row below the viewport. Rune 3c430c61 mounts more rows beyond the viewport with El::virtual_rows than Rune 4918969f did, and ss_files_r19 is one of the rows it now mounts too. It is the same case as the other mounted rows in this file: a real node that a screen reader can reach. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
     }
   ]
 }

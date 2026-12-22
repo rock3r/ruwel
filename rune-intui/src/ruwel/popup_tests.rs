@@ -2,6 +2,7 @@
 //! (`fonts::runtime` calls [`headless_host`]): popups are placed on a virtual screen around the
 //! window, and the window draws none of them.
 use super::*;
+use crate::ruwel::AccessibilityValue;
 use crate::ruwel::{ButtonKind, Ix, Theme, button};
 use rune::{Align, Env, KeyEvent, Mods, Runtime, Side, col, row, text};
 
@@ -64,7 +65,7 @@ fn the_popup_is_a_native_popup_window() {
     click(&mut rt, "open");
     let r = rect(&rt, "popup");
     assert_eq!(painted(&rt), vec![("popup".to_string(), r)], "one native popup, at the panel's rect");
-    let tree = rt.accessibility_json();
+    let tree = rt.accessibility_value();
     fn find<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
         if v["key"] == key { return Some(v) }
         v["children"].as_array()?.iter().find_map(|c| find(c, key))

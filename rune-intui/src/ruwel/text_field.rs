@@ -531,6 +531,7 @@ fn collapse_to_end(edit: &mut TextEdit) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
     use crate::ruwel::Ix;
     use rune::{Cx, Env, Key, KeyEvent, Mods, col};
 
@@ -670,7 +671,7 @@ mod tests {
             for c in node.get("children").and_then(|v| v.as_array()).into_iter().flatten() { named(c, out); }
         }
         let mut roles = Vec::new();
-        named(&rt.accessibility_json(), &mut roles);
+        named(&rt.accessibility_value(), &mut roles);
         assert_eq!(roles, ["group"], "only the field's node is named by the placeholder");
     }
 
@@ -1064,7 +1065,7 @@ mod tests {
         let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (200.0, 60.0), Env::new(false, 2.0));
         rt.frame(0.0);
         let mut roles = Vec::new();
-        collect_roles(&rt.accessibility_json(), &mut roles);
+        collect_roles(&rt.accessibility_value(), &mut roles);
         assert!(roles.iter().any(|r| r == "text-input"), "{roles:?}");
         assert!(!roles.iter().any(|r| r == "multiline-text-input"), "{roles:?}");
 

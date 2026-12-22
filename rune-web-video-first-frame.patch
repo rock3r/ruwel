@@ -1,22 +1,23 @@
-diff --git a/crates/rune-media/src/video/web.rs b/crates/rune-media/src/video/web.rs
-index 5d6cf285c06768101bce10728728c6a832a37f1a..1d485edf18f8688751b485fc0e5266d59da82dd6 100644
---- a/crates/rune-media/src/video/web.rs
-+++ b/crates/rune-media/src/video/web.rs
-@@ -198,6 +198,11 @@ impl WebElement {
-             None
-         };
+diff --git a/crates/rune-media-av/src/video/web.rs b/crates/rune-media-av/src/video/web.rs
+index e76d9adc7da05dea03b116be0d7ff1a89dbe0e2d..0004cd261358fe8577ee54fc3116d069d05da0ab 100644
+--- a/crates/rune-media-av/src/video/web.rs
++++ b/crates/rune-media-av/src/video/web.rs
+@@ -234,6 +234,12 @@ impl WebElement {
+             })
+         });
  
 +        // Chromium decodes no frame for a paused `preload="metadata"` clip unless a frame callback
 +        // waits when it loads, yet reports it ready: copying that clip to the GPU then panics.
++        #[cfg(feature = "web-video")]
 +        if let (Some(video), Some(cb)) = (&video, &rvfc_cb) {
 +            arm_rvfc(video, cb, &rvfc_handle);
 +        }
          media.set_src(url);
  
          // A stalled load may emit no more events, and audio has no surface to pull it.
-@@ -232,19 +237,8 @@ impl WebElement {
-     }
+@@ -279,19 +285,8 @@ impl WebElement {
  
+     #[cfg(feature = "web-video")]
      fn arm_rvfc(&self) {
 -        if self.rvfc_handle.get().is_some() {
 -            return;
@@ -34,8 +35,8 @@ index 5d6cf285c06768101bce10728728c6a832a37f1a..1d485edf18f8688751b485fc0e5266d5
 +        arm_rvfc(video, cb, &self.rvfc_handle);
      }
  
-     fn cancel_rvfc(&self) {
-@@ -319,6 +313,23 @@ impl Drop for WebElement {
+     #[cfg(feature = "web-video")]
+@@ -380,6 +375,23 @@ impl Drop for WebElement {
      }
  }
  
@@ -56,6 +57,6 @@ index 5d6cf285c06768101bce10728728c6a832a37f1a..1d485edf18f8688751b485fc0e5266d5
 +    }
 +}
 +
- #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "web-video"))]
+ #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "web-audio"))]
  fn set_playback_rate(media: &web_sys::HtmlMediaElement, rate: f32) {
      // Browsers can throw for a rate outside their supported range. Try the requested rate

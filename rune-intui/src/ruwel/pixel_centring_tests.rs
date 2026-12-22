@@ -89,3 +89,29 @@ fn a_label_in_a_padded_box_of_a_scrolled_row_lands_on_whole_pixels() {
         assert!((top - (36.0 * i as f32 + 6.0)).abs() < 0.05, "label {i} is {top} px down");
     }
 }
+
+/// A row whose top padding grows as much as the content above it shrinks, so the memoised box in it
+/// stays where it is in the window while the row moves.
+fn row_around_a_memo(s: &Above, _: &mut Cx<Above>) -> El {
+    fn boxed(_: &()) -> El { row().w_full().h(22.0).center_y().child(el().key("label").w(20.0).h(16.0)) }
+    let holder = row().w_full().h(22.0).child(crate::ruwel::memo::memo_pure("box", (), boxed));
+    let content = col().w_full().child(el().w_full().h(41.0 - s.0))
+        .child(row().key("row").w_full().h(26.0).pt(s.0).child(holder))
+        .child(el().w_full().h(200.0));
+    col().w_full().h_full().child(col().w_full().grow(1.0).shrink().scroll(ScrollSpec::default()).child(content))
+}
+
+/// A label that a commit reuses is centred again when its row moves around it: its place in the row
+/// decides how it rounds (#779).
+#[test]
+fn a_reused_label_in_a_scrolled_row_is_centred_again_when_its_row_moves() {
+    let mut rt = Runtime::new(Above(1.0, false), row_around_a_memo, (200.0, 150.0), Env::new(true, 1.5));
+    rt.frame(0.0);
+    for (top, down) in [(1.4, 7.0), (1.2, 6.0), (1.0, 6.0)] {
+        rt.update(move |s, tx| { tx.instant(); s.0 = top });
+        rt.frame(1.0 / 60.0);
+        let y = |key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[1] * 1.5;
+        let y = y("label") - y("row");
+        assert!((y - down).abs() < 0.05, "the label is {y} px down its row with {top} pt of padding");
+    }
+}
