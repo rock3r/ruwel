@@ -1,0 +1,10 @@
+# Finding: a disabled Markdown link has the text's colour, not the disabled link's
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+The same words with and without a link, in a Markdown(enabled = false), light theme.
+
+Text colour: #00000000, linkDisabled's colour: #FFA8ADBD
+Pixels that differ: 0
+
+Result: linkDisabled's colour never shows. Reproduced.

@@ -1,0 +1,12 @@
+{
+  "name": "links",
+  "doc": "The links of a paragraph: the pointer on one underlines it, a click opens it, and a click on the disabled document's link or on plain text opens nothing.",
+  "steps": [
+    {"op": "move", "key": "document_2.link_0", "snap": "link_hovered"},
+    {"op": "click", "key": "document_2.link_0"},
+    {"op": "click", "key": "dark_document_2.link_1"},
+    {"op": "click", "at": [175, 199]},
+    {"op": "click", "key": "document_0"},
+    {"op": "move", "key": "document_0", "snap": "link_left"}
+  ]
+}

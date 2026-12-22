@@ -273,7 +273,8 @@ let request = ImageRequest::new(ImageData::Widths(widths)).size(SizeSpec::FromLa
 
 A Markdown image names its source as text: `![A cat](images/cat.png)`. An `ImageSourceResolver`
 turns that text into `ImageData` for the loader, or `None`, as Jewel's `ImageSourceResolver` does.
-Ruwel has no Markdown renderer yet (#422); it will take a resolver.
+Ruwel's Markdown component ([markdown.md](markdown.md)) does not draw images yet (#422); it will take a
+resolver.
 
 ```rust
 let resources = ResourceFetcherFactory::new().add("logo.svg", &include_bytes!("../assets/logo.svg")[..]);

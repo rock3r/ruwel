@@ -73,9 +73,9 @@ fn main() {
 /// The Inter faces Jewel's Int UI standalone ships (`fonts/inter/`), which Ruwel draws with so its
 /// text has the same advances and kerning as Jewel's (#172). Rune bundles a later Inter that lacks
 /// some kerning pairs.
-const JEWEL_INTER: &[&str] = &["Regular", "Italic", "Medium", "SemiBold", "Bold"];
+const JEWEL_INTER: &[&str] = &["Regular", "Italic", "Medium", "SemiBold", "SemiBoldItalic", "Bold", "BoldItalic"];
 /// The JetBrains Mono faces it ships (`fonts/jetbrains-mono/`), its editor text style's family.
-const JEWEL_MONO: &[&str] = &["Regular", "Italic", "Bold"];
+const JEWEL_MONO: &[&str] = &["Regular", "Italic", "SemiBold", "Bold"];
 
 /// Extracts [`JEWEL_INTER`] and [`JEWEL_MONO`] from `jar` into `out` and returns the code that
 /// includes them: `JEWEL_INTER`, `JEWEL_MONO`, and `JEWEL_FONTS` with both.

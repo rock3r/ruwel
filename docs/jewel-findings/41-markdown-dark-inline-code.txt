@@ -1,0 +1,11 @@
+# Finding: Markdown's inline code in the dark theme has the light theme's background
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Inline code's background in a paragraph, from ProvideMarkdownStyling, as ARGB.
+
+Light: #3FD4DEE7
+Dark:  #3FD4DEE7
+
+Result: the dark theme's is the light theme's. The source has an inlineCodeBackgroundColorDark
+with an alpha of 25, not 63. Reproduced.

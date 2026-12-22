@@ -62,6 +62,94 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Markdown headings in the dark theme have the light theme's link and line colours
+
+- **Status:** open
+- **Found:** 2026-12-22, while working on #422 (Markdown text and headings)
+- **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
+- **Source:** `markdown/int-ui-standalone-styling/src/main/kotlin/org/jetbrains/jewel/intui/markdown/standalone/styling/IntUiMarkdownStyling.kt`: `Heading.Companion.dark` (line 158) builds `h1` to `h6` with `Heading.H1.light` to `Heading.H6.light`.
+- **Certainty:** measured in a headless Compose test on macOS.
+
+**What happens.** In the dark theme, a link in a heading has the light theme's blue, which is hard to
+read on the dark background, and the line under H1 and H2 has the light theme's light grey.
+
+**What should happen.** A dark heading should have the dark link colour that dark paragraphs have, and a line
+that suits the dark background. `Heading.Companion.dark` should call the `dark` builders.
+
+**How we found it.** The dark pane of the oracle's `markdown_headings` fixture.
+
+**Minimal repro.** `MarkdownFindingsTest.darkHeadingsHaveTheLightStyle` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/40-markdown-dark-headings.txt`. It reads both themes' colours from
+`ProvideMarkdownStyling`.
+
+**Effect on Ruwel.** Ruwel copies it (`HeadingStyle::new` in `rune-intui/src/ruwel/markdown/style.rs`).
+
+### Inline code in dark Markdown has the light theme's background
+
+- **Status:** open
+- **Found:** 2026-12-22, while working on #422 (Markdown text and headings)
+- **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
+- **Source:** `markdown/int-ui-standalone-styling/src/main/kotlin/org/jetbrains/jewel/intui/markdown/standalone/styling/IntUiMarkdownStyling.kt`: `InlinesStyling.Companion.dark` (line 972) uses `inlineCodeBackgroundColorLight`. `inlineCodeBackgroundColorDark` (line 1061) is used only by an overload that is deprecated and hidden (line 1018).
+- **Certainty:** measured in a headless Compose test on macOS.
+
+**What happens.** In the dark theme the background of inline code has the light theme's alpha, 63 of
+255, and stands out more than the dark constant, whose alpha is 25, would.
+
+**What should happen.** The dark styling should use `inlineCodeBackgroundColorDark`, which exists for it.
+
+**How we found it.** The dark pane of the oracle's `markdown_text` fixture.
+
+**Minimal repro.** `MarkdownFindingsTest.darkInlineCodeHasTheLightBackground` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/41-markdown-dark-inline-code.txt`. It reads both themes' backgrounds
+from `ProvideMarkdownStyling`.
+
+**Effect on Ruwel.** Ruwel copies it (`InlineStyle::new` in `rune-intui/src/ruwel/markdown/style.rs`).
+
+### A disabled Markdown link looks like the text around it
+
+- **Status:** open
+- **Found:** 2026-12-22, while working on #422 (Markdown text and headings)
+- **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
+- **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/rendering/DefaultInlineMarkdownRenderer.kt`: a disabled link merges `linkDisabled` with `smartMerge(…, enabled = false)` (line 162), which sets the colour to `Color.Unspecified`.
+- **Certainty:** measured in a headless Compose test on macOS.
+
+**What happens.** In a `Markdown(enabled = false)`, a link is drawn in the text's colour. The grey of
+`InlinesStyling.linkDisabled` never shows.
+
+**What should happen.** A disabled link should have `linkDisabled`'s colour, which has no other use.
+
+**How we found it.** The disabled document of the oracle's `markdown_text` fixture.
+
+**Minimal repro.** `MarkdownFindingsTest.aDisabledLinkLooksLikeText` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/42-markdown-disabled-link.txt`. A disabled text with a link
+and the same text without one have the same pixels.
+
+**Effect on Ruwel.** Ruwel copies it: a disabled document draws its links as text.
+
+### The keyboard cannot reach a link in a Markdown heading
+
+- **Status:** open
+- **Found:** 2026-12-22, while working on #422 (Markdown text and headings)
+- **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
+- **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/rendering/DefaultMarkdownBlockRenderer.kt`: the text of a heading has `Modifier.focusProperties { canFocus = false }`.
+- **Certainty:** measured in a headless Compose test on macOS.
+
+**What happens.** Tab goes past a link in a heading, so only the pointer can open it. Links in paragraphs
+take the focus.
+
+**What should happen.** Tab should stop at a link in a heading as it does at one in a paragraph: a control that
+works with the pointer should work with the keyboard too (WCAG 2.1.1).
+
+**How we found it.** The `tab` scenario of the oracle's `markdown_headings` fixture.
+
+**Minimal repro.** `MarkdownFindingsTest.theKeyboardSkipsALinkInAHeading` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/43-markdown-heading-link.txt`. A heading that is a
+link comes before a paragraph that is one. Tab and Enter open the paragraph's, and a click opens the
+heading's.
+
+**Effect on Ruwel.** Ruwel does not copy it: Tab stops at a heading's links. The difference is recorded in
+`parity/allowed/markdown_headings.json`.
+
 ### A tooltip that a press hid comes back while the pointer rests
 
 - **Status:** open

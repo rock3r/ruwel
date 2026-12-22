@@ -75,4 +75,6 @@ val FIXTURES: List<Fixture> = listOf(
     BaselineRowFixture,
     TypographyFixture,
     OnOffButtonsFixture,
+    MarkdownTextFixture,
+    MarkdownHeadingsFixture,
 )

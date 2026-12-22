@@ -23,6 +23,8 @@ if (jewelCommit.isNotEmpty()) {
                 "jewel-decorated-window" to ":decorated-window",
                 "jewel-int-ui-standalone" to ":int-ui:int-ui-standalone",
                 "jewel-int-ui-decorated-window" to ":int-ui:int-ui-decorated-window",
+                "jewel-markdown-core" to ":markdown:core",
+                "jewel-markdown-int-ui-standalone-styling" to ":markdown:int-ui-standalone-styling",
             )) substitute(module("org.jetbrains.jewel:$artifact")).using(project(path))
         }
     }

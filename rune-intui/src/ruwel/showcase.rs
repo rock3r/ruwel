@@ -22,12 +22,13 @@ pub mod animated_section;
 pub mod icons;
 pub mod image_loading;
 pub mod images;
+pub mod markdown;
 pub mod media;
 #[cfg(target_arch = "wasm32")]
 pub mod media_web_check;
 pub mod typography;
 
-const SECTIONS: [&str; 34] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images"];
+const SECTIONS: [&str; 35] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -186,6 +187,7 @@ struct App {
     /// The Image loading page: its loader, three slots and event log.
     image_loading: image_loading::ImageLoadingState,
     images: images::ImagesState,
+    markdown: markdown::MarkdownPage,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: super::inspector::Inspector,
 }
@@ -216,6 +218,7 @@ impl Default for App {
               options_open: false, options_list: ListComboState::default(), options_menu: Default::default(), options_picked: None,
               image_loading: Default::default(),
               images: Default::default(),
+              markdown: Default::default(),
               inspector: super::inspector::Inspector::default() }
     }
 }
@@ -508,6 +511,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         MEDIA => body.child(media::page(s, s.media.as_ref(), t, icons, scale, |s: &mut App| s.media.as_mut())),
         IMAGE_LOADING => body.child(image_loading::page(s, &s.image_loading, t, |s: &mut App| &mut s.image_loading)),
         IMAGES => body.child(images::page(s, &s.images, t, icons, scale, |s: &mut App| &mut s.images)),
+        MARKDOWN => body.child(markdown::page(&s.markdown, t, scale, |s: &mut App| &mut s.markdown)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -602,7 +606,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -1626,6 +1630,7 @@ const SCENES: &[Scene] = &[
     ("media", |s| s.section = MEDIA),
     ("media-dark", |s| { s.section = MEDIA; s.mode = Mode::Dark }),
     ("images", |s| { s.section = IMAGES; s.images.stage(false) }),
+    ("markdown", |s| s.section = MARKDOWN), ("markdown-dark", |s| { s.section = MARKDOWN; s.mode = Mode::Dark }),
     ("images-loading", |s| { s.section = IMAGES; s.images.stage(true) }),
     ("images-dark", |s| { s.section = IMAGES; s.mode = Mode::Dark; s.images.stage(false) }),
     #[cfg(not(target_arch = "wasm32"))]
@@ -1808,6 +1813,8 @@ const IMAGE_LOADING: usize = 31;
 const ANIMATED_SECTION: usize = 32;
 /// The Images page's section.
 const IMAGES: usize = 33;
+/// The Markdown page's section.
+const MARKDOWN: usize = 34;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(

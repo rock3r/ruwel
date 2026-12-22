@@ -1,0 +1,7 @@
+{
+  "name": "tab",
+  "doc": "Tab reaches the link in the third heading. Jewel's headings take no focus, so it does not reach it there (docs/JEWEL_FINDINGS.md).",
+  "steps": [
+    {"op": "key", "name": "Tab"}
+  ]
+}

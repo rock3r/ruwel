@@ -1,0 +1,9 @@
+{
+  "name": "link",
+  "doc": "The link in the third heading: the pointer on it underlines it, and a click opens it. In the dark pane it keeps the light theme's colour.",
+  "steps": [
+    {"op": "move", "key": "headings_2.link_0", "snap": "link_hovered"},
+    {"op": "click", "key": "headings_2.link_0"},
+    {"op": "move", "key": "dark_headings_2.link_0", "snap": "dark_link_hovered"}
+  ]
+}

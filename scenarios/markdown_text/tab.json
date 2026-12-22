@@ -1,0 +1,11 @@
+{
+  "name": "tab",
+  "doc": "Tab goes through the links in order, and skips the disabled document's link; Enter opens the focused one.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "guide_focused"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Tab", "snap": "list_focused"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Tab", "snap": "dark_guide_focused"}
+  ]
+}

@@ -61,6 +61,9 @@ configurations.matching { !it.name.startsWith("unaligned") }.configureEach {
 dependencies {
     implementation(compose.desktop.currentOs) { exclude(group = "org.jetbrains.compose.material") }
     implementation("org.jetbrains.jewel:jewel-int-ui-standalone:$jewelVersion")
+    // Jewel's Markdown and its Int UI styling, for the markdown fixtures (#422).
+    implementation("org.jetbrains.jewel:jewel-markdown-core:$jewelVersion")
+    implementation("org.jetbrains.jewel:jewel-markdown-int-ui-standalone-styling:$jewelVersion")
     // The IntelliJ Platform icons JAR (setup.sh fetches it), for the icons fixture.
     implementation(files("../vendor/icons/icons-263.7307.200.jar"))
     @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)

@@ -86,6 +86,30 @@ pub fn boxed_shifts(style: &TextStyle, scale: f32, lines: usize, boxes: &[(usize
     boxes.iter().map(|&(i, _)| (b.baselines.get(i).copied().unwrap_or(0.0) - rune_baseline(i)) / scale).collect()
 }
 
+/// How much taller Compose makes a paragraph of `lines` lines in `style` because some of its lines hold
+/// a run in another font, `run`, such as Markdown's inline code: in points, to add below the text.
+/// `mixed` says whether a line, from 0, holds such a run; `run` has the paragraph's line height.
+///
+/// Skia scales each run's ascent and descent to the line height, but not those the trims cut (the
+/// first line's ascent and the last line's descent), and a line takes the largest of each. JetBrains
+/// Mono 11.05 has less above the baseline than Inter 13 and more below it, so at 2x on a 17 sp line it
+/// adds a pixel to a paragraph's first line, or to its only line, and nothing to the others. Zero for a
+/// family whose metrics Ruwel does not know.
+pub fn mixed_growth(style: &TextStyle, run: &TextStyle, scale: f32, lines: usize, mixed: impl Fn(usize) -> bool) -> f32 {
+    let (Some(c), Some((ascent, descent)), Some((run_ascent, run_descent))) = (style.compose_lines(scale), style.font_extents(scale), run.font_extents(scale)) else { return 0.0 };
+    // A middle line's ascent over the font's own: how much the line height stretches the text.
+    let Some((_, middle_ascent)) = style.compose_box_line(scale, false, false, 0.0) else { return 0.0 };
+    let stretch = middle_ascent / ascent;
+    let run_stretch = run.line_height * scale / (run_ascent + run_descent);
+    (0..lines).filter(|&i| mixed(i)).map(|i| {
+        let (first, last) = (i == 0, i + 1 == lines);
+        let plain = match (first, last) { (true, true) => c.single, (true, false) => c.first, (false, true) => c.last, (false, false) => c.middle };
+        let above = if first { ascent.max(run_ascent) } else { (ascent * stretch).max(run_ascent * run_stretch) };
+        let below = if last { descent.max(run_descent) } else { (descent * stretch).max(run_descent * run_stretch) };
+        ((above + below).round() - plain).max(0.0)
+    }).sum::<f32>() / scale
+}
+
 /// A text with boxes in its lines as Compose lays it out, in device pixels: its middle line, what
 /// comes off above and below Rune's lines, and each line's baseline below the text's top.
 struct BoxedLines { middle: f32, top: f32, bottom: f32, baselines: Vec<f32> }

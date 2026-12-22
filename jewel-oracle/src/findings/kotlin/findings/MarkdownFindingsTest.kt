@@ -1,0 +1,137 @@
+// Findings in Jewel's Markdown (jewel-markdown-core and its Int UI standalone styling): the dark
+// theme's headings and inline code take the light theme's colours, a disabled link loses its colour,
+// and the keyboard cannot reach a link in a heading.
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
+
+package findings
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.runSkikoComposeUiTest
+import androidx.compose.ui.unit.Density
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.intui.markdown.standalone.ProvideMarkdownStyling
+import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
+import org.jetbrains.jewel.markdown.Markdown
+import org.jetbrains.jewel.markdown.extensions.markdownProcessor
+import org.jetbrains.jewel.markdown.extensions.markdownStyling
+import org.jetbrains.jewel.markdown.rendering.MarkdownStyling
+import org.jetbrains.jewel.ui.component.Text
+
+class MarkdownFindingsTest {
+    @Composable
+    private fun Document(markdown: String, enabled: Boolean = true, onUrlClick: (String) -> Unit = {}) {
+        val processor = JewelTheme.markdownProcessor
+        val blocks = remember(processor, markdown) { processor.processMarkdownDocument(markdown) }
+        Markdown(blocks, markdown, Modifier.testTag("document"), enabled = enabled, onUrlClick = onUrlClick)
+    }
+
+    /** The styling that `ProvideMarkdownStyling` gives an app. */
+    private fun styling(dark: Boolean): MarkdownStyling {
+        lateinit var styling: MarkdownStyling
+        renderCompose(10, 10) { IntUiTheme(isDark = dark) { ProvideMarkdownStyling { styling = JewelTheme.markdownStyling; Text("a") } } }
+        return styling
+    }
+
+    private fun Color.show() = hex(toArgb())
+
+    @Test
+    fun darkHeadingsHaveTheLightStyle() = evidence("40-markdown-dark-headings.txt",
+        "Finding: Markdown headings in the dark theme have the light theme's link and underline colours") {
+        val (light, dark) = styling(false) to styling(true)
+        fun links(s: MarkdownStyling) = with(s.heading) { listOf(h1.inlinesStyling, h2.inlinesStyling, h3.inlinesStyling, h4.inlinesStyling, h5.inlinesStyling, h6.inlinesStyling) }
+            .map { it.textLinkStyles.style!!.color.show() }
+        line("Colours of ProvideMarkdownStyling, as ARGB.")
+        line()
+        line("Link in H1 to H6, light: ${links(light)}")
+        line("Link in H1 to H6, dark:  ${links(dark)}")
+        val paragraph = dark.paragraph.inlinesStyling.textLinkStyles.style!!.color.show()
+        line("Link in a paragraph, dark: $paragraph")
+        line("Underline of H1 and H2, light: ${light.heading.h1.underlineColor.show()}, ${light.heading.h2.underlineColor.show()}")
+        line("Underline of H1 and H2, dark:  ${dark.heading.h1.underlineColor.show()}, ${dark.heading.h2.underlineColor.show()}")
+        assertEquals(links(light), links(dark), "a dark heading's link has the light colour")
+        assertNotEquals(paragraph, links(dark).first(), "a dark paragraph's link has a colour of its own")
+        assertEquals(light.heading.h1.underlineColor, dark.heading.h1.underlineColor)
+        assertEquals(light.heading.h2.underlineColor, dark.heading.h2.underlineColor)
+        line()
+        line("Result: every level of the dark headings has the light colours. Reproduced.")
+    }
+
+    @Test
+    fun darkInlineCodeHasTheLightBackground() = evidence("41-markdown-dark-inline-code.txt",
+        "Finding: Markdown's inline code in the dark theme has the light theme's background") {
+        val (light, dark) = listOf(false, true).map { styling(it).paragraph.inlinesStyling.inlineCode.background.show() }
+        line("Inline code's background in a paragraph, from ProvideMarkdownStyling, as ARGB.")
+        line()
+        line("Light: $light")
+        line("Dark:  $dark")
+        assertEquals(light, dark)
+        assertNotEquals(0x19, dark.removePrefix("#").take(2).toInt(16), "inlineCodeBackgroundColorDark has an alpha of 25")
+        line()
+        line("Result: the dark theme's is the light theme's. The source has an inlineCodeBackgroundColorDark")
+        line("with an alpha of 25, not 63. Reproduced.")
+    }
+
+    @Test
+    fun aDisabledLinkLooksLikeText() = evidence("42-markdown-disabled-link.txt",
+        "Finding: a disabled Markdown link has the text's colour, not the disabled link's") {
+        fun draw(markdown: String) = renderCompose(200, 40, 2f) { IntUiTheme(isDark = false) { ProvideMarkdownStyling { Document(markdown, enabled = false) } } }
+        val link = draw("Read [the guide](https://example.com)")
+        val text = draw("Read the guide")
+        val differing = (0 until link.height).sumOf { y -> (0 until link.width).count { x -> link.getRGB(x, y) != text.getRGB(x, y) } }
+        val inlines = styling(false).paragraph.inlinesStyling
+        line("The same words with and without a link, in a Markdown(enabled = false), light theme.")
+        line()
+        line("Text colour: ${inlines.textStyle.color.show()}, linkDisabled's colour: ${inlines.linkDisabled.color.show()}")
+        line("Pixels that differ: $differing")
+        assertNotEquals(inlines.textStyle.color, inlines.linkDisabled.color)
+        assertEquals(0, differing)
+        line()
+        line("Result: linkDisabled's colour never shows. Reproduced.")
+    }
+
+    @Test
+    fun theKeyboardSkipsALinkInAHeading() = evidence("43-markdown-heading-link.txt",
+        "Finding: the keyboard cannot reach a link in a Markdown heading") {
+        val opened = mutableListOf<String>()
+        runSkikoComposeUiTest(size = Size(400f, 300f), density = Density(1f)) {
+            setContent {
+                IntUiTheme(isDark = false) {
+                    ProvideMarkdownStyling { Column { Document("### [heading](heading)\n\n[paragraph](paragraph)") { opened += it } } }
+                }
+            }
+            waitForIdle()
+            onRoot().performKeyInput { pressKey(Key.Tab); pressKey(Key.Enter) }
+            waitForIdle()
+            line("A heading that is a link, then a paragraph that is a link.")
+            line()
+            line("Opened by Tab and Enter: $opened")
+            assertEquals(listOf("paragraph"), opened, "the first Tab goes past the heading's link")
+            opened.clear()
+            // 24 dp above the heading's text.
+            onNodeWithTag("document").performMouseInput { click(Offset(20f, 34f)) }
+            waitForIdle()
+            line("Opened by a click on the heading's link: $opened")
+            assertEquals(listOf("heading"), opened, "a click opens it")
+        }
+        line()
+        line("Result: only the pointer can open a heading's link. Reproduced.")
+    }
+}

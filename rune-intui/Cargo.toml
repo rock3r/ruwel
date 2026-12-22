@@ -30,6 +30,8 @@ png = "0.17"
 serde_json = "1"
 rune = { path = "../vendor/rune/crates/rune" }
 quick-xml = "0.42.0"
+# The Markdown parser (#422), CommonMark only. The version Rune's own rune-kit uses.
+pulldown-cmark = { version = "0.13", default-features = false }
 # The same SVG rasterizer as Rune's ImageCache, to tint and fade icon pixels before drawing them.
 resvg = { version = "0.45", default-features = false }
 # The image loader reads each source's size and EXIF orientation from its header, on the fetch

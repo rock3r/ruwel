@@ -1,0 +1,194 @@
+//! Markdown, as Jewel's `Markdown` draws it with the Int UI standalone styling (#422): paragraphs and
+//! headings, with emphasis, strong text, inline code, links and line breaks. The app parses a source
+//! into a [`MarkdownDocument`] once and draws it with [`markdown`]. See docs/markdown.md.
+mod parse;
+mod style;
+
+pub use parse::MarkdownDocument;
+use parse::{Block, Inlines};
+use style::{BLOCK_SPACING, HEADING_PADDING, HeadingStyle, InlineStyle};
+
+use super::divider::{DividerLook, Orientation, divider_with};
+use super::wrapping::{mixed_growth, wrapping};
+use super::{Theme, UiKey};
+use rune::text::{Link, LinkPaint, Span};
+use rune::{El, col, el};
+
+/// `doc` as a column `width` points wide. `width` decides where the lines break, which the height of
+/// a line with code depends on.
+///
+/// Block `i` is keyed `<key>_<i>`, and its link `n` `<key>_<i>.link_<n>`. A press on a link, or Enter
+/// on a focused one, calls `on_url_click` with its destination: nothing opens by itself. With
+/// `enabled` false the links are plain text, as in Jewel.
+pub fn markdown<S: 'static>(t: &Theme, scale: f32, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
+                            on_url_click: impl Fn(&mut S, &str) + Clone + 'static) -> El {
+    let key = key.into();
+    let blocks = doc.blocks.iter().enumerate().map(|(i, block)| {
+        let draw = |style: &InlineStyle, inlines: &Inlines| text_block(t, scale, format!("{key}_{i}"), style, inlines, width, enabled, on_url_click.clone());
+        match block {
+            Block::Paragraph(inlines) => draw(&InlineStyle::paragraph(t), inlines),
+            Block::Heading(level, inlines) => {
+                let style = HeadingStyle::new(t, *level);
+                let text = draw(&style.inlines, inlines);
+                let heading = col().w(width).items_start().pt(HEADING_PADDING.0).pb(HEADING_PADDING.1).child(text);
+                match style.underline {
+                    Some(u) => heading.child(el().h(u.gap))
+                        .child(divider_with(t, Orientation::Horizontal, DividerLook { color: Some(u.color), thickness: Some(u.width), start_indent: None }).w(width)),
+                    None => heading,
+                }
+            }
+        }
+    });
+    col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).children(blocks)
+}
+
+/// One block's text. A paragraph that wraps is as wide as the document, and one that doesn't as wide
+/// as its longest line, as Compose sizes them.
+#[allow(clippy::too_many_arguments)]
+fn text_block<S: 'static>(t: &Theme, scale: f32, key: String, style: &InlineStyle, inlines: &Inlines, width: f32, enabled: bool,
+                          on_url_click: impl Fn(&mut S, &str) + 'static) -> El {
+    let code = style.code(t);
+    let spans = spans(style, code.font_size, inlines, enabled);
+    let lines = Lines { text: &inlines.text, spans: &spans, style: rune::TextStyle { line_height: 100.0, ..style.text.to_rune() }, width };
+    let backgrounds = lines.code_backgrounds(inlines, style.code_bg);
+    let mut text = rune::rich(inlines.text.clone(), backgrounds).color(style.color).span_radius(0.0);
+    if enabled && !inlines.links.is_empty() {
+        let on = LinkPaint::new().color(style.link).underline(style.link);
+        let urls: Vec<(String, String)> = inlines.links.iter().enumerate().map(|(n, l)| (format!("{key}.link_{n}"), l.url.clone())).collect();
+        for (l, (id, _)) in inlines.links.iter().zip(&urls) {
+            text = text.link(Link::new(l.range.clone(), id.as_str()).hover(on).focused(on.bg(style.link_focused_bg)).pressed(on.bg(style.link_pressed_bg)));
+        }
+        text = text.on_link(move |s: &mut S, id: &str, tx| {
+            tx.instant();
+            if let Some((_, url)) = urls.iter().find(|(k, _)| k == id) { on_url_click(s, url) }
+        });
+    }
+    let count = lines.count(inlines.text.len());
+    // Measured once: `mixed_growth` asks about every line.
+    let coded: Vec<_> = inlines.runs.iter().filter(|r| r.code).map(|r| lines.of(r.range.clone())).collect();
+    let growth = mixed_growth(&style.text, &code, scale, count, |i| coded.iter().any(|on| on.contains(&i)));
+    let block = col().items_start().key(key).label(inlines.text.clone()).pb(growth).child(wrapping(&style.text, scale, text));
+    if count > inlines.text.matches('\n').count() + 1 { block.w(width) } else { block }
+}
+
+/// The runs of `inlines` as Rune's spans.
+fn spans(style: &InlineStyle, code_size: f32, inlines: &Inlines, enabled: bool) -> Vec<Span> {
+    inlines.runs.iter().map(|r| {
+        let mut span = Span::new(r.range.start, r.range.end);
+        if r.emphasis { span = span.italic() }
+        // The heavier of the block's weight and bold: Markdown never makes text lighter (`smartMerge`).
+        if r.strong { span = span.weight(style.text.font_weight.max(700.0)) }
+        if r.code { span = span.mono().size(code_size) }
+        if r.link && enabled { span = span.color(style.link) }
+        span
+    }).collect()
+}
+
+/// Where a text's lines break at a width, measured with lines of 100 points, so that a height is a
+/// number of lines whatever the style's line height is.
+struct Lines<'a> { text: &'a str, spans: &'a [Span], style: rune::TextStyle, width: f32 }
+
+impl Lines<'_> {
+    /// How many lines the text up to `end` takes. Lines break the same way whatever follows them.
+    fn count(&self, end: usize) -> usize {
+        let spans: Vec<Span> = self.spans.iter().filter(|s| (s.start as usize) < end).map(|s| Span { end: s.end.min(end as u32), ..s.clone() }).collect();
+        let (_, h) = rune::text::measure(&self.text[..end], &spans, self.style, Some(self.width.max(1.0)));
+        ((h / 100.0).round() as usize).max(1)
+    }
+
+    /// The spans with the code's background `bg`, which leaves out a space that ends a line: Skia
+    /// draws none behind it, and Rune would.
+    fn code_backgrounds(&self, inlines: &Inlines, bg: rune::Color) -> Vec<Span> {
+        let mut out = Vec::new();
+        for (run, span) in inlines.runs.iter().zip(self.spans) {
+            if !run.code { out.push(span.clone()); continue }
+            let mut from = span.start;
+            for (i, space) in self.text[run.range.clone()].match_indices(' ') {
+                let (at, after) = (run.range.start + i, run.range.start + i + space.len());
+                if self.count(at) == self.count(self.word_end(after)) { continue }
+                out.push(Span { start: from, end: at as u32, ..span.clone() }.bg(bg, 0.0));
+                out.push(Span { start: at as u32, end: after as u32, ..span.clone() });
+                from = after as u32;
+            }
+            out.push(Span { start: from, ..span.clone() }.bg(bg, 0.0));
+        }
+        out
+    }
+
+    /// Where the word at `at` ends. A word counts whole, as what follows it without a space goes to
+    /// the next line with it.
+    fn word_end(&self, at: usize) -> usize { self.text[at..].find(char::is_whitespace).map_or(self.text.len(), |i| at + i) }
+
+    /// The lines that `range` is on: from its first word's to its last word's.
+    fn of(&self, range: std::ops::Range<usize>) -> std::ops::RangeInclusive<usize> {
+        self.count(self.word_end(range.start)) - 1..=self.count(self.word_end(range.end)) - 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::{HasIx, Ix};
+
+    struct Page { ix: Ix, doc: MarkdownDocument, enabled: bool, opened: Vec<String> }
+    impl HasIx for Page {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    fn show(source: &str, enabled: bool) -> rune::Runtime<Page> {
+        let page = Page { ix: Ix::default(), doc: MarkdownDocument::parse(source), enabled, opened: Vec::new() };
+        let view = |s: &Page, cx: &mut rune::Cx<Page>| col().items_start()
+            .child(markdown(&Theme::light(), cx.env().scale, "doc", &s.doc, 296.0, s.enabled, |s: &mut Page, url: &str| s.opened.push(url.into())));
+        let mut rt = crate::ruwel::fonts::runtime(page, view, (320.0, 400.0), rune::Env::new(false, 2.0));
+        for _ in 0..3 { rt.frame(0.0); }
+        rt
+    }
+
+    /// Blocks have the sizes Jewel gives them at 2x (measured with the headless oracle): code makes a
+    /// paragraph's first line half a point taller and its last line no taller, a hard break leaves a
+    /// text as wide as its longest line, and a text that wraps takes the document's width.
+    #[test]
+    fn blocks_are_sized_as_jewel_sizes_them() {
+        for (source, size) in [
+            ("A paragraph wraps onto a second line when its pane is too narrow for all of its words.", [296.0, 33.0]),
+            ("Some *emphasis*, **strong text**, ***both*** and `inline code`.", [296.0, 33.5]),
+            ("A paragraph wraps onto a second line when its pane is too narrow for `it`.", [296.0, 33.0]),
+            ("A soft\nbreak is a space, and a hard  \nbreak starts a new line.", [212.5, 33.0]),
+            ("Disabled, with `code` and [a link](https://example.com/off).", [183.0, 16.0]),
+        ] {
+            let rt = show(source, false);
+            let [x0, y0, x1, y1] = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0")).unwrap().rect;
+            assert_eq!([x1 - x0, y1 - y0], size, "{source}");
+        }
+    }
+
+    /// A click on a link opens its own destination, also in a heading, and a disabled document's
+    /// links open nothing.
+    #[test]
+    fn a_click_opens_the_link_under_it() {
+        let source = "Read [one](first) or [two](second).\n\n### [three](third)";
+        let mut rt = show(source, true);
+        let links = ["doc_0.link_1", "doc_1.link_0"].map(|key| rt.find(key).unwrap_or_else(|| panic!("no {key}")));
+        let click = |rt: &mut rune::Runtime<Page>| for (x, y) in links { rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.1); rt.pointer_up(x, y); rt.frame(0.1); };
+        click(&mut rt);
+        assert_eq!(rt.state.opened, ["second", "third"]);
+        let mut off = show(source, false);
+        click(&mut off);
+        assert!(off.state.opened.is_empty(), "a disabled document opened {:?}", off.state.opened);
+    }
+
+    /// Tab stops at a heading's link too, where Jewel's skips it (docs/JEWEL_FINDINGS.md), and Enter
+    /// opens the focused one.
+    #[test]
+    fn tab_and_enter_open_the_links_of_headings_too() {
+        let mut rt = show("# [heading](first)\n\n[paragraph](second)", true);
+        for key in [rune::Key::Tab, rune::Key::Enter, rune::Key::Tab, rune::Key::Enter] {
+            let event = || rune::KeyEvent { key: key.clone(), mods: rune::Mods::default() };
+            rt.key(event());
+            rt.key_up(event());
+            rt.frame(0.1);
+        }
+        assert_eq!(rt.state.opened, ["first", "second"]);
+    }
+}

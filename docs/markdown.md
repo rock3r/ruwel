@@ -1,0 +1,122 @@
+# Markdown
+
+`ruwel::markdown` is Jewel's `Markdown` with the Int UI standalone styling: a component that draws a
+Markdown document in the theme's fonts and colours. It draws paragraphs and headings with emphasis,
+strong text, inline code, links and line breaks.
+
+It does not draw lists, quotes, code blocks, rules, HTML and images yet
+([#422](https://github.com/rock3r/ruwel/issues/422)). A document that has them shows the rest of its
+blocks, with nothing in their place.
+
+## Using it
+
+Parse the source once, when it changes, and keep the document in the app's state:
+
+```rust
+struct App { notes: MarkdownDocument, /* ... */ }
+
+let app = App { notes: MarkdownDocument::parse("Read [the guide](https://example.com)."), /* ... */ };
+
+// In the view:
+markdown(t, scale, "notes", &s.notes, 420.0, true, |s: &mut App, url| s.open(url))
+```
+
+- `scale` is the window's, `cx.env().scale`.
+- The width, 420 points here, is where the lines break. The document is always that wide.
+- `true` is `enabled`. In a disabled document the links are plain text, as in Jewel.
+- The last argument gets the destination of a link that a click or Enter activates. Nothing opens by
+  itself, so the app can refuse a destination it does not trust.
+
+Block `i` has the key `notes_<i>`, and its link `n` has `notes_<i>.link_<n>`, both from 0.
+
+## Markdown text
+
+![Two panes, light and dark, each with a paragraph that wraps, one with emphasis, strong text and inline code, one with two links, one with a line break, and a disabled paragraph](img/markdown-text.png)
+
+A paragraph uses the theme's default text style, and paragraphs are 16 points apart. A line break in
+the source is a space. Two spaces or a backslash before it start a new line.
+
+- **Strong text** has weight 700. Markdown never makes text lighter than the block it is in.
+- **Inline code** uses the editor's font at 0.85 of the text's size, on a grey background.
+- **Links** have the theme's link colour, and an underline while the pointer is over them. Tab goes
+  from link to link, a focused link has a background and an underline, and Enter opens it.
+
+## Markdown headings
+
+![Two panes, light and dark, with a heading of each level from one to six, the first two with a line under them](img/markdown-headings.png)
+
+| Level | Size against the text | Below it |
+| --- | --- | --- |
+| 1 | 2 | a line, 10 points down |
+| 2 | 1.5 | a line, 6 points down |
+| 3 | 1.25 | |
+| 4 | 1 | |
+| 5 | 0.875 | |
+| 6 | 0.85, in grey | |
+
+Every heading has weight 600, a line height of 1.25 times its size, and 24 points above it and 16
+below, on top of the space between blocks.
+
+In the dark theme, the links and lines of headings have the light theme's colours, as in Jewel
+([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+
+## Differences from Jewel
+
+- **The background of inline code** is up to 3 device pixels shorter at the bottom than Jewel's at 2x. Skia
+  makes it as tall as the line, and Rune as tall as the code's font.
+- **A line after a line with code** can be drawn 1 device pixel higher than Jewel's at 2x. The paragraph has
+  Jewel's height: Ruwel adds the pixel at the end, where Compose adds it in the line with the code.
+- **A focused or pressed link's background** follows the text's capital letters, as Rune draws it, and
+  not the height of the line.
+- **Tab reaches a link in a heading.** Jewel's skips it, so only the pointer can open it
+  ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **A link has the role link and its text as its name** in the accessibility tree. In Jewel's it has
+  neither.
+
+## Architecture
+
+The code is in `rune-intui/src/ruwel/markdown/`:
+
+- `parse.rs` turns a source into a `MarkdownDocument`: a list of blocks, each with its text and the
+  ranges that are emphasised, strong, code or links. It reads the events of
+  [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark), a CommonMark parser. Jewel uses
+  commonmark-java.
+- `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt`.
+- `mod.rs` draws each block as one text with styled spans. It counts the lines up to each run of code to
+  find the lines that hold code, because Compose makes some of those a pixel taller
+  (`wrapping::mixed_growth`).
+
+### Why Ruwel has its own renderer
+
+Rune's `rune-kit` has a Markdown component, also on pulldown-cmark. Ruwel does not use it, because its
+look can't be made Jewel's from outside:
+
+- it lays lines out with Rune's line boxes, where Jewel's text needs Compose's (`wrapping.rs`, which
+  trims the first and last lines and rounds each line to pixels);
+- its links, code and headings have their own colours, paddings and states, which don't match the
+  states of Jewel's `InlinesStyling`;
+- it would bring the rest of `rune-kit` into every app that uses Ruwel.
+
+Ruwel's own renderer is small, and it shares the parser. It does without three things that `rune-kit`
+has, which later issues need:
+
+| `rune-kit` has | Ruwel's plan |
+| --- | --- |
+| A parse cache: a source drawn in the last two commits is not parsed again | None needed. The app keeps the `MarkdownDocument`, so nothing is parsed while drawing |
+| Selection across blocks | [#425](https://github.com/rock3r/ruwel/issues/425): Rune's own `El::selectable` and `El::selection_group` on the blocks, which `rune-kit` uses too. Copying as Markdown needs each block's range in the source, which pulldown-cmark reports (`into_offset_iter`) |
+| Parsing a growing source from its last block, and drawing unfinished syntax as what it will become (`markdown/stream.rs`) | [#426](https://github.com/rock3r/ruwel/issues/426): `MarkdownDocument` gets an append that keeps the finished blocks and parses again from the start of the last one. Block keys are positions, so finished blocks keep theirs. The rules for unfinished syntax can follow `stream.rs`, which works on the source and not on the look |
+
+Long documents (#425) need only the blocks in view to be laid out. Blocks are independent of each other
+and have stable keys, so they can be the rows of a virtual list.
+
+### Fonts
+
+Strong emphasis and code in headings use three more of the faces that Jewel ships, which Ruwel now
+embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.1 MB in all.
+
+### Tests
+
+The `markdown_text` and `markdown_headings` fixtures compare the two panes with Jewel's, in
+`scenarios/markdown_text/` and `scenarios/markdown_headings/` with the pointer and the keyboard on the
+links. The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens,
+and those in `parse.rs` check the parser.

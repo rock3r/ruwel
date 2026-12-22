@@ -1,0 +1,13 @@
+# Finding: Markdown headings in the dark theme have the light theme's link and underline colours
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Colours of ProvideMarkdownStyling, as ARGB.
+
+Link in H1 to H6, light: [#FF315FBD, #FF315FBD, #FF315FBD, #FF315FBD, #FF315FBD, #FF315FBD]
+Link in H1 to H6, dark:  [#FF315FBD, #FF315FBD, #FF315FBD, #FF315FBD, #FF315FBD, #FF315FBD]
+Link in a paragraph, dark: #FF6B9BFA
+Underline of H1 and H2, light: #FFD8DEE4, #FFD8DEE4
+Underline of H1 and H2, dark:  #FFD8DEE4, #FFD8DEE4
+
+Result: every level of the dark headings has the light colours. Reproduced.
