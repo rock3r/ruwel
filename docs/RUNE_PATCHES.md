@@ -36,6 +36,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-layout-bounds.patch` | `Tx::layout_bounds` in `El::on_layout`: whether each axis is fixed, bounded or left unbounded by a scroll viewport, as Compose's constraints would say (#743) |
 | `rune-crop-origin.patch` | A cropped image that starts between two texels drawn from there, not from the nearest whole texel (#647) |
 | `rune-web-video-first-frame.patch` | A paused clip in the browser shows its first frame, where it stopped the app in Chromium (#781) |
+| `rune-unicode-line-breaks.patch` | `rune::text::set_unicode_line_breaks`: lines break by Unicode's rules alone, as in Compose, without Chromium's table for ASCII (#792) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -872,7 +873,7 @@ popup_menus fixture's menu was 167.234 pt wide against Jewel's 167.5, and the co
 `rune::text::set_pretty_wrap` does. `text_width` (`crates/rune-text/src/layout/line_metrics.rs`) then
 rounds up to a whole device pixel, and every place that sizes a text reads it. The setting is a global, not
 an `App` option, because `text_width` has no runtime to ask. Ruwel calls it in
-`ruwel::fonts::compose_widths`, from `ruwel::fonts::app`, `ruwel::fonts::text_system` (and so
+`ruwel::fonts::compose_text`, from `ruwel::fonts::app`, `ruwel::fonts::text_system` (and so
 `ruwel::fonts::runtime`) and the fixtures' specs. No Ruwel test measures text on a bare
 `rune::Runtime::new`, so none depends on the order tests set the flag in. The patch adds `crates/rune-text/src/whole_pixel_widths.rs` and changes `rune-text/src/layout/line_metrics.rs`,
 `lite_api/mod.rs`, `exports.rs` and `lib.rs`, and `crates/rune/src/text.rs`, which re-exports
@@ -1747,3 +1748,41 @@ measurements and the draft of the request are in
 `rune-intui/tests/web/media.mjs` opens two paused clips, one loaded after the other, and the Media page
 in headless Chromium, and fails without the patch. It runs by hand, on a build from `./web.sh`, and needs
 Playwright, as `image_loader.mjs` does.
+
+## rune-unicode-line-breaks.patch
+
+Rune breaks a line between two ASCII characters where Chromium's table says
+(`rune-text/src/engine/break_table.rs`), and by Unicode's rules (UAX #14) elsewhere. Compose takes every
+break from ICU, which follows Unicode's rules. So a path wrapped after each `/` in Jewel and at none in
+Ruwel, and `UTF-8` could be cut in Ruwel and not in Jewel (#792). In 35,344 measured cases, every pair of
+printable ASCII characters but the space in four contexts, Rune's Unicode rules alone gave ICU's answer
+each time.
+
+`rune::text::set_unicode_line_breaks(true)` leaves Chromium's table out, for the whole process, as
+`set_whole_pixel_widths` does. Ruwel calls it in `ruwel::fonts::compose_text`. It is off by default. Rune
+also has fast paths for ASCII that have the table built in. With the switch on:
+
+- the analysis of a text (`engine/analyze.rs`) and the narrowest width of a text
+  (`layout/rich/widths.rs`) keep their fast paths where the two rules agree: words of letters and digits,
+  with an apostrophe inside or a `.,:;!?` at the end;
+- a long field's paragraphs out of sight, which Rune wraps by the table and shapes later
+  (`paragraphs/lazy/fixed_wrap.rs`), are shaped at once if they wrap.
+
+What that costs, measured with Rune's test profile (`opt-level` 2, debug assertions on) on an M1 Max
+under load, the median of five, in two runs each:
+
+| | Off | On |
+| --- | --- | --- |
+| Lay out a field of 2,000 paragraphs that wrap | 10 and 13 ms | 26 and 34 ms |
+| Lay out a field of 10,000 | 48 and 55 ms | 123 and 144 ms |
+| Type a letter in the field of 10,000 | 0.3 ms | 1.0 ms |
+| Measure a new label with a `/` | 2.5 and 2.7 µs | 3.4 and 3.5 µs |
+
+In Rune, `rune-text/tests/unicode_line_breaks.rs` checks where texts break and how tall a long field is,
+and `texts_said_to_agree_break_alike_by_the_table_and_by_unicode` (in `unicode_line_breaks.rs`) checks
+which texts may keep the fast paths. In Ruwel, `a_url_wraps_after_a_slash_as_in_compose` fails without
+the patch. The draft of the request is in
+[rune-requests/UNICODE_LINE_BREAKS.md](rune-requests/UNICODE_LINE_BREAKS.md), not filed.
+
+It changes `exports.rs`, `lib.rs`, `lite_api/mod.rs` and `crates/rune/src/text.rs` next to
+`rune-whole-pixel-widths.patch`'s lines, so it goes on after it.

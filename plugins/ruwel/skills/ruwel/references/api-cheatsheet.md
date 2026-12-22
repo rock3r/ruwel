@@ -86,7 +86,7 @@ cx.window_layout(anchor_key) -> Option<[f32; 4]> // [x, y, w, h] in window coord
 ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window launch
 ```
 
-- **Launching an app:** start it with `ruwel::inspector::attach(spec, is_dark)` or `ruwel::fonts::app(spec)`, not `rune::App::new(spec)`. `ruwel::fonts::app` sets the three settings Ruwel needs to draw and behave as Jewel: `.skia_pens(true)` **(Ruwel patch)**, glyph pens on Skia's quarter pixels (#449); `ruwel::fonts::compose_widths()`, text widths in whole device pixels as Compose has them (`rune::text::set_whole_pixel_widths`, **Ruwel patch**); and `.focus_fallback(false)` **(Ruwel patch)**, no focus after the focused element leaves, as in Compose. An `App` built another way needs the same three calls. `ruwel::fonts::runtime` sets them for headless tests.
+- **Launching an app:** start it with `ruwel::inspector::attach(spec, is_dark)` or `ruwel::fonts::app(spec)`, not `rune::App::new(spec)`. `ruwel::fonts::app` sets the three settings Ruwel needs to draw and behave as Jewel: `.skia_pens(true)` **(Ruwel patch)**, glyph pens on Skia's quarter pixels (#449); `ruwel::fonts::compose_text()`, text widths in whole device pixels (`rune::text::set_whole_pixel_widths`, **Ruwel patch**) and line breaks by Unicode's rules (`rune::text::set_unicode_line_breaks`, **Ruwel patch**), as Compose has them; and `.focus_fallback(false)` **(Ruwel patch)**, no focus after the focused element leaves, as in Compose. An `App` built another way needs the same three calls. `ruwel::fonts::runtime` sets them for headless tests.
 
 ## Theme Tokens and Color Blending
 

@@ -7,8 +7,8 @@
 //! Give every Rune app and runtime these fonts: an `AppSpec` takes `fonts: JEWEL_INTER`, an app
 //! comes from [`app`] and a headless runtime from [`runtime`]. Both also set what Compose does and
 //! Rune doesn't by default: glyph pens on Skia's quarter pixels, where Rune's CoreText modes floor
-//! them to half pixels at Inter 13 and 2x (#449); text widths in whole device pixels
-//! ([`compose_widths`]); and no focus after its element leaves (`Runtime::set_focus_fallback`).
+//! them to half pixels at Inter 13 and 2x (#449); text widths in whole device pixels and Unicode's
+//! line breaks ([`compose_text`]); and no focus after its element leaves (`Runtime::set_focus_fallback`).
 //!
 //! Both families are under the SIL Open Font License 1.1: `rune-intui/fonts/Inter-LICENSE.txt` and
 //! `rune-intui/fonts/JetBrainsMono-LICENSE.txt`, which go with any build that embeds them. Rune's text measuring follows the last text system made
@@ -48,29 +48,32 @@ pub(crate) const CODE_LIGATURES: [([u8; 4], u16); 3] = [(*b"liga", 1), (*b"clig"
 
 /// A text system with Jewel's Inter and JetBrains Mono faces, its glyph pens on Skia's quarter
 /// pixels as Compose draws them (#449). An app gets the same from `App::skia_pens(true)`. It
-/// also sizes texts as Compose does ([`compose_widths`]).
+/// also sizes and wraps texts as Compose does ([`compose_text`]).
 pub fn text_system() -> TextSystem {
-    compose_widths();
+    compose_text();
     let mut text = TextSystem::new(JEWEL_FONTS, FAMILIES);
     text.set_skia_pens(true);
     text
 }
 
 /// Sizes every text to whole device pixels, as Compose rounds a paragraph's width up
-/// (`ceil(width)`), where Rune rounds up to a 64th of one as Chromium does. It holds for the
+/// (`ceil(width)`), where Rune rounds up to a 64th of one as Chromium does. And breaks lines by
+/// Unicode's rules, as Compose does, where Rune has Chromium's table for ASCII: a path wraps after
+/// a `/`, and `UTF-8` stays whole (#792). It holds for the
 /// whole process, so every Ruwel app and runtime calls it before it lays out text: [`app`],
 /// [`text_system`] (and so [`runtime`]) and the fixtures' specs. A test that measures text on a
 /// bare `rune::Runtime::new` gets whichever setting the process has: give it [`runtime`] instead.
-pub fn compose_widths() {
+pub fn compose_text() {
     rune::text::set_whole_pixel_widths(true);
+    rune::text::set_unicode_line_breaks(true);
 }
 
 /// `rune::App::new(spec)` with everything Ruwel needs from Rune to draw and behave as Jewel:
-/// glyph pens on Skia's quarter pixels (`App::skia_pens(true)`), whole-pixel text widths
-/// ([`compose_widths`]) and no focus after its element leaves (`App::focus_fallback(false)`).
+/// glyph pens on Skia's quarter pixels (`App::skia_pens(true)`), whole-pixel text widths and
+/// Unicode's line breaks ([`compose_text`]) and no focus after its element leaves (`App::focus_fallback(false)`).
 /// Start every Ruwel app with it, or call the same three on an `App` built another way.
 pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
-    compose_widths();
+    compose_text();
     rune::App::new(spec).skia_pens(true).focus_fallback(false)
 }
 
@@ -104,6 +107,17 @@ mod tests {
         let _text = text_system();
         let (w, _) = rune::text::measure("Settings", &[], rune::TextStyle::new(26.0, 400.0), None);
         assert_eq!(w, 100.0, "Inter 13 at 2x");
+    }
+
+    /// The lines of a text with a URL, as Compose wraps it in Jewel at Inter 13 in 296 points (#792).
+    #[test]
+    fn a_url_wraps_after_a_slash_as_in_compose() {
+        let _families = rune::text::with_families(FAMILIES.0, FAMILIES.1);
+        let _text = text_system();
+        let source = "A long one wraps: https://example.com/guide/getting-started/with-the-renderer";
+        let lines = rune::text::measure_lines_styled(source, &[], rune::TextStyle::new(13.0, 400.0), Some(296.0), Default::default());
+        let lines: Vec<&str> = lines.into_iter().map(|(range, _)| &source[range]).collect();
+        assert_eq!(lines, ["A long one wraps: https://example.com/guide/", "getting-started/with-the-renderer"]);
     }
 
     /// Each r of "rrrrrrrr" at Inter 13 and 2x draws where Skia puts it: the mask and pixel of a
