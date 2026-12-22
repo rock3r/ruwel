@@ -32,6 +32,8 @@ mod web_entry {
         rune::task::start_runners();
         if crate::image::web_check::wanted() {
             crate::image::web_check::run();
+        } else if crate::showcase::media_web_check::wanted() {
+            crate::showcase::media_web_check::run();
         } else {
             crate::showcase::run();
         }

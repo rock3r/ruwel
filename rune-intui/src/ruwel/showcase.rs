@@ -23,6 +23,8 @@ pub mod icons;
 pub mod image_loading;
 pub mod images;
 pub mod media;
+#[cfg(target_arch = "wasm32")]
+pub mod media_web_check;
 pub mod typography;
 
 const SECTIONS: [&str; 34] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images"];

@@ -35,6 +35,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 | `rune-layout-bounds.patch` | `Tx::layout_bounds` in `El::on_layout`: whether each axis is fixed, bounded or left unbounded by a scroll viewport, as Compose's constraints would say (#743) |
 | `rune-crop-origin.patch` | A cropped image that starts between two texels drawn from there, not from the nearest whole texel (#647) |
+| `rune-web-video-first-frame.patch` | A paused clip in the browser shows its first frame, where it stopped the app in Chromium (#781) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1566,3 +1567,21 @@ the image budget (`IMAGE_MEAN_BUDGET`, 1.0). The draft of the request is
 image, and fails without the patch. The linear mixing stays, inside the budget.
 
 It changes `place.rs` after `rune-content-scales.patch`, so it goes on after it.
+
+## rune-web-video-first-frame.patch
+
+Rune's web player loads a hidden `<video>` with `preload="metadata"` and copies its first frame to the
+GPU as soon as the element reports one. In Chromium a paused clip loaded that way reports a frame
+(`readyState` 4, `loadeddata`) that can't be copied: `copyExternalImageToTexture` throws, wgpu 30.0.1
+unwraps the error, and the app stops. The showcase's Media page did that when it opened.
+
+Chromium makes that first frame when a `requestVideoFrameCallback` waits while the clip loads. Rune
+has the callback, but asked for it only while a clip plays. In
+`crates/rune-media/src/video/web.rs` the patch asks for it before it sets the element's `src`.
+`preload` stays `metadata`: `auto` works too, but downloaded about twice as much of a 68 MB clip. The
+measurements and the draft of the request are in
+[rune-requests/WEB_VIDEO_FIRST_FRAME.md](rune-requests/WEB_VIDEO_FIRST_FRAME.md), not filed.
+
+`rune-intui/tests/web/media.mjs` opens two paused clips, one loaded after the other, and the Media page
+in headless Chromium, and fails without the patch. It runs by hand, on a build from `./web.sh`, and needs
+Playwright, as `image_loader.mjs` does.

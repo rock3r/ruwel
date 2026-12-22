@@ -27,9 +27,9 @@ extern "C" {
     #[wasm_bindgen(js_name = ruwelLog)]
     fn log(line: &str);
     #[wasm_bindgen(js_name = ruwelNow)]
-    fn now() -> f64;
+    pub(crate) fn now() -> f64;
     #[wasm_bindgen(js_name = ruwelHash)]
-    fn hash() -> String;
+    pub(crate) fn hash() -> String;
     #[wasm_bindgen(js_name = ruwelImages)]
     fn images_origin() -> String;
 }
