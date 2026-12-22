@@ -27,8 +27,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * [perform] each step. A fixture with a paused clock ([Fixture.pausedClock]) keeps it paused: a
  * clock step moves it by its own ms, and a timed fixture's other steps by two frames (Clock.kt).
  * Any other fixture's step moves the clock on 500 ms, so its animations end before the capture.
+ * [wholePointPopups]: see [HeadlessPopups].
  */
-class ScenarioPlayer(private val test: SkikoComposeUiTest, private val fixture: Fixture) {
+class ScenarioPlayer(private val test: SkikoComposeUiTest, private val fixture: Fixture, private val wholePointPopups: Boolean = false) {
     /** The window activation the scenario asks for so far, which the content reads ([WindowFocus]). */
     var windowFocused by mutableStateOf(true)
         private set
@@ -59,7 +60,7 @@ class ScenarioPlayer(private val test: SkikoComposeUiTest, private val fixture: 
     /** Composes the fixture, as a window shows it, and waits until it is idle. */
     fun setContent() {
         if (fixture.pausedClock) test.mainClock.autoAdvance = false
-        test.setContent { HeadlessPopups(fixture.width, fixture.height) { keys.Window { WindowFocus(windowFocused) { NoCaretBlink { fixture.Content() } } } } }
+        test.setContent { HeadlessPopups(fixture.width, fixture.height, wholePointPopups) { keys.Window { WindowFocus(windowFocused) { NoCaretBlink { fixture.Content() } } } } }
         test.waitForIdle()
     }
 

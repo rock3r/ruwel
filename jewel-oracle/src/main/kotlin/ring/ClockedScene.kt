@@ -70,7 +70,7 @@ class ClockedScene(private val fixture: Fixture, private val timeoutSeconds: Lon
             try {
                 runComposeTest(fixture) {
                     fixture.reset()
-                    val player = ScenarioPlayer(this, fixture)
+                    val player = ScenarioPlayer(this, fixture, wholePointPopups = true)
                     player.setContent()
                     player.startClock()
                     waitForIdle()

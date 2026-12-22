@@ -32,12 +32,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
+import kotlin.math.floor
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -128,16 +131,26 @@ const val HEADLESS_POPUP_RENDERER =
  * gives its position provider the anchor on the screen and the screen's size (JDialogRenderer's
  * `JPopupMeasurePolicy`); this one does the same, then returns the position relative to the window.
  * Compose's own window size is not used: the headless scene can be larger than the window.
+ * [wholePoints] rounds the place down to a whole point.
  */
-class OnVirtualScreen(private val inner: PopupPositionProvider, private val margin: Int, private val window: IntSize) : PopupPositionProvider {
+class OnVirtualScreen(private val inner: PopupPositionProvider, private val margin: Int, private val window: IntSize, private val wholePoints: Boolean = false) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val origin = IntOffset(margin, margin)
         val screen = IntSize(window.width + 2 * margin, window.height + 2 * margin)
-        return inner.calculatePosition(anchorBounds.translate(origin), screen, layoutDirection, popupContentSize) - origin
+        val at = inner.calculatePosition(anchorBounds.translate(origin), screen, layoutDirection, popupContentSize) - origin
+        return if (wholePoints) IntOffset(wholePoints(at.x), wholePoints(at.y)) else at
     }
 
-    override fun equals(other: Any?) = other is OnVirtualScreen && other.inner == inner && other.margin == margin && other.window == window
-    override fun hashCode() = (31 * inner.hashCode() + margin) * 31 + window.hashCode()
+    override fun equals(other: Any?) = other is OnVirtualScreen && other.inner == inner && other.margin == margin && other.window == window && other.wholePoints == wholePoints
+    override fun hashCode() = ((31 * inner.hashCode() + margin) * 31 + window.hashCode()) * 31 + wholePoints.hashCode()
+}
+
+/** [px] rounded down to a whole point at [SCALE], as JDialogRenderer places and sizes its window. */
+private fun wholePoints(px: Int): Int = (floor(px / SCALE) * SCALE).toInt()
+
+/** Draws only what a window of the content's size, rounded down to whole points, shows. */
+private fun Modifier.cutToWholePoints(): Modifier = drawWithContent {
+    clipRect(right = wholePoints(size.width.toInt()).toFloat(), bottom = wholePoints(size.height.toInt()).toFloat()) { this@drawWithContent.drawContent() }
 }
 
 /**
@@ -295,7 +308,11 @@ class SimulatedAppSwitchRenderer(private val inner: PopupRenderer) : PopupRender
     }
 }
 
-class VirtualScreenPopupRenderer(private val margin: Int, private val window: IntSize) : PopupRenderer {
+/**
+ * [wholePoints]: as JDialogRenderer's window, whose place and size are rounded down to whole points
+ * and which cuts its content (#550). The popup keeps the size of its content; only what is drawn is cut.
+ */
+class VirtualScreenPopupRenderer(private val margin: Int, private val window: IntSize, private val wholePoints: Boolean = false) : PopupRenderer {
     /**
      * The overload that Jewel calls, with the dismissal's input mode: the window's simulated loss of
      * focus dismisses the popup in Keyboard ([DismissOnSimulatedAppSwitch], #623). Every other
@@ -330,7 +347,7 @@ class VirtualScreenPopupRenderer(private val margin: Int, private val window: In
         windowShape: ((IntSize) -> java.awt.Shape)?,
         content: @Composable () -> Unit,
     ) {
-        val provider = remember(popupPositionProvider, margin, window) { OnVirtualScreen(popupPositionProvider, margin, window) }
+        val provider = remember(popupPositionProvider, margin, window, wholePoints) { OnVirtualScreen(popupPositionProvider, margin, window, wholePoints) }
         val dismiss by rememberUpdatedState(onDismissRequest)
         val releases = LocalOutsideReleases.current
         if (releases != null && dismissedAfterClick(properties)) {
@@ -354,7 +371,7 @@ class VirtualScreenPopupRenderer(private val margin: Int, private val window: In
             // As in a native popup, whose ComposePanel is a scene of its own: its own input mode.
             val mode = remember { PopupInputMode() }
             CompositionLocalProvider(LocalInputModeManager provides mode) {
-                Box(Modifier.pressSetsTouch(mode), propagateMinConstraints = true) {
+                Box(Modifier.pressSetsTouch(mode).then(if (wholePoints) Modifier.cutToWholePoints() else Modifier), propagateMinConstraints = true) {
                     if (own != null) ReportingClicks(own, Modifier, content) else content()
                 }
             }
@@ -367,12 +384,13 @@ class VirtualScreenPopupRenderer(private val margin: Int, private val window: In
  * [VirtualScreenPopupRenderer] at [SCALE] px per dp, with the button releases of the window's content
  * passed to the popups ([OutsideReleases]). The content keeps the window's size at the scene's top
  * left when the scene is larger (Main.kt, sceneSize). Both headless entry points (Main.kt and
- * ScenarioPlayer) compose fixtures inside it.
+ * ScenarioPlayer) compose fixtures inside it. [wholePoints] is for a scene that is captured on
+ * screen, whose popups stand for windows (ring/ClockedScene.kt).
  */
 @Composable
-fun HeadlessPopups(width: Int, height: Int, content: @Composable () -> Unit) {
-    val renderer = remember(width, height) {
-        VirtualScreenPopupRenderer((VIRTUAL_SCREEN_MARGIN_DP * SCALE).toInt(), IntSize((width * SCALE).toInt(), (height * SCALE).toInt()))
+fun HeadlessPopups(width: Int, height: Int, wholePoints: Boolean = false, content: @Composable () -> Unit) {
+    val renderer = remember(width, height, wholePoints) {
+        VirtualScreenPopupRenderer((VIRTUAL_SCREEN_MARGIN_DP * SCALE).toInt(), IntSize((width * SCALE).toInt(), (height * SCALE).toInt()), wholePoints)
     }
     val releases = remember { OutsideReleases() }
     // The scene's top left; the content gets the window's size, as a fixed constraint.

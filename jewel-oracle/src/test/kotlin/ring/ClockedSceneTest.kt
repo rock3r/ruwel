@@ -2,11 +2,22 @@
 
 package ring
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
 import fixtures.Fixture
 import fixtures.IndeterminateProgressBarsFixture
 import fixtures.Scene
@@ -14,6 +25,7 @@ import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -21,6 +33,8 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.jsonArray
 import oracle.SCALE
 import oracle.runScenario
+import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
+import org.jetbrains.jewel.ui.component.Popup
 
 /** A clocked fixture whose content fails to compose. */
 private object BrokenClockedFixture : Fixture {
@@ -28,6 +42,26 @@ private object BrokenClockedFixture : Fixture {
     override val scenes = listOf(Scene("normal"))
     override val clocked = true
     @Composable override fun Content() { Box(Modifier.fillMaxSize()); error("this fixture fails on purpose") }
+    override fun reset() {}
+    override fun observe(into: JsonObjectBuilder) {}
+}
+
+/** A clocked fixture with a red popup of 30.5 × 12.5 dp at 10.5, 30.5 dp. */
+private object HalfPointPopupFixture : Fixture {
+    override val name = "half_point_popup"
+    override val width = 100
+    override val height = 60
+    override val scenes = listOf(Scene("normal"))
+    override val clocked = true
+    private val at = object : PopupPositionProvider {
+        override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
+            anchorBounds.topLeft + IntOffset((10.5f * SCALE).toInt(), (30.5f * SCALE).toInt())
+    }
+    @Composable override fun Content() = IntUiTheme(isDark = false) {
+        Box(Modifier.fillMaxSize()) {
+            Popup(at, CornerSize(0.dp), onDismissRequest = { _: InputMode -> }) { Box(Modifier.size(30.5.dp, 12.5.dp).background(Color.Red)) }
+        }
+    }
     override fun reset() {}
     override fun observe(into: JsonObjectBuilder) {}
 }
@@ -53,6 +87,21 @@ class ClockedSceneTest {
         val bmp = org.jetbrains.skia.Bitmap().apply { allocN32Pixels(img.width, img.height) }
         surface.readPixels(bmp, 0, 0)
         return bmp.readPixels()!!
+    }
+
+    /**
+     * On screen, JDialogRenderer rounds a popup window's place and size down to whole points, and the
+     * window cuts its content. A popup drawn in the scene must show the same pixels (#550).
+     */
+    @Test
+    fun aPopupIsCutToWholePointsAsItsWindowIs() {
+        val pixels = drawn(HalfPointPopupFixture, emptyList())
+        val across = (HalfPointPopupFixture.width * SCALE).toInt()
+        // Red is 0, 0, 255 in the bitmap's BGRA.
+        val red = (0 until pixels.size / 4).filter { pixels[4 * it] == 0.toByte() && pixels[4 * it + 1] == 0.toByte() && pixels[4 * it + 2] == (-1).toByte() }
+        assertTrue(red.isNotEmpty(), "the scene shows the popup")
+        val dp = listOf(red.minOf { it % across }, red.minOf { it / across }, red.maxOf { it % across } + 1, red.maxOf { it / across } + 1).map { it / SCALE }
+        assertEquals(listOf(10f, 30f, 40f, 42f), dp, "the popup's left, top, right and bottom, in dp")
     }
 
     @Test

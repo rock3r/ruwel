@@ -110,7 +110,10 @@ Each provenance record has a `popups` field that says which mode made the output
   content: for a Got It balloon it holds only the text (133 × 15.5 pt), while the native window
   is the whole balloon (165 × 47 pt), measured.
 - Clocked and timed fixtures draw a Compose test's scene, so their popups stay inside the frame,
-  without shadow or border (`"window": "in_frame"`).
+  without shadow or border (`"window": "in_frame"`). On screen, `JDialogRenderer` rounds a popup
+  window's place and size down to whole points, and the window cuts its content. The scene draws its
+  popups the same way (`HeadlessPopups`' `wholePoints`), so a tooltip 33.5 pt high at y 54.5 shows
+  33 pt at y 54. The headless oracle's own trees and frames keep the half points.
 
 ### The headless oracle
 

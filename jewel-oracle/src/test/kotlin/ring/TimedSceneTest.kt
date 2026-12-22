@@ -116,11 +116,21 @@ class TimedSceneTest {
         assertTrue(shown[below] == before[below], "nothing darkens the panel below the tooltip")
     }
 
+    /**
+     * The scene's frames are the headless ones. Only the tooltip differs: the scene cuts it to whole
+     * points as its window is on screen (ClockedSceneTest, #550), so its box is left out.
+     */
     @Test
     fun theSceneShowsTheHeadlessFrames() {
         val scene = drawn()
         val headless = headless()
-        listOf("rest", "early", "before", "shown").forEachIndexed { i, snap -> assertContentEquals(headless.getValue(snap), scene[i], "the $snap frame") }
+        listOf("rest", "early", "before").forEachIndexed { i, snap -> assertContentEquals(headless.getValue(snap), scene[i], "the $snap frame") }
+        val w = (240 * SCALE).toInt()
+        val shown = headless.getValue("shown")
+        val tip = assertNotNullBox(diffBox(headless.getValue("before"), shown, w))
+        val point = SCALE.toInt()
+        val outside = { i: Int -> i % w !in tip[0] - point..tip[2] || i / w !in tip[1] - point..tip[3] }
+        assertContentEquals(shown.filterIndexed { i, _ -> outside(i) }, scene[3].filterIndexed { i, _ -> outside(i) }, "the shown frame around the tooltip")
     }
 
     private fun assertNotNullBox(box: IntArray?): IntArray { assertTrue(box != null, "the tooltip shows 528 ms after the pointer came to rest"); return box!! }

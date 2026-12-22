@@ -3,34 +3,6 @@
   "version": 1,
   "entries": [
     {
-      "id": "tt-label-text-label-shown-text-mean-delta",
-      "check": "pixels",
-      "target": {
-        "component": "tt_label_text",
-        "scene": "label_shown",
-        "field": "text_mean_delta"
-      },
-      "allow": {
-        "max": 18.1
-      },
-      "reason": "In this clocked fixture the oracle draws its tooltip in the scene frame, at y 54.5. Ruwel's is a native popup window at the whole point 54, where Jewel's own window would be on screen. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: text_mean_delta 16.37.",
-      "owner": "#550"
-    },
-    {
-      "id": "tt-label-tip-label-shown-chrome-ratio",
-      "check": "pixels",
-      "target": {
-        "component": "tt_label_tip",
-        "scene": "label_shown",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.0631
-      },
-      "reason": "In this clocked fixture the oracle draws its tooltip in the scene frame, at y 54.5. Ruwel's is a native popup window at the whole point 54, where Jewel's own window would be on screen. Measured on screen at 2x on the test Mac in gate run 49433508543 (#550): chrome_ratio 0.0573. Since #550 the native window is cut to whole points, as Jewel's own window is on screen: the tooltip's height goes from 33.5 to 33 pt, so the window cuts its bottom half point, where its border is, while this oracle's tooltip in the scene frame keeps it.",
-      "owner": "#550"
-    },
-    {
       "id": "dark-tt-tip-dark-shown-chrome-ratio",
       "check": "pixels",
       "target": {
