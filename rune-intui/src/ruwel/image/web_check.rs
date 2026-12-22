@@ -1,6 +1,6 @@
 //! The image loader in a browser (#637). The web build runs it instead of the showcase when the
-//! URL's hash is `#image-loader-check` or `#image-loader-frames`. `tests/web/image_loader.mjs` opens
-//! it in Chromium, with the origin of its image server (`image_server.mjs`) as `?images=ORIGIN`,
+//! URL's hash is `#image-loader-check`, `#image-loader-frames` or `#image-loader-draw`.
+//! `tests/web/image_loader.mjs` opens it in Chromium, with the origin of its image server (`image_server.mjs`) as `?images=ORIGIN`,
 //! and reads what it writes to the console:
 //!
 //! - `RUWEL-CHECK ok NAME` or `RUWEL-CHECK fail NAME: WHY` for each check, then `RUWEL-CHECK done`;
@@ -8,12 +8,15 @@
 //!   around the decode of a 4096 px PNG, APNG and SVG, `T` from `performance.now()`, then
 //!   `RUWEL-FRAMES done`. The script times the browser's frames between the two marks.
 //!
+//! `#image-loader-draw` writes nothing: it draws the images of [`draw_requests`] in a row, and the
+//! script looks at their pixels.
+//!
 //! Each network check puts a `tag` in its URL, so the script can then look at what reached the
 //! server for it: its headers, whether the browser aborted it, and how many requests there were.
-use rune::{App as RuneApp, AppSpec, Cx, El, Image, ImageCache, SurfaceFit, Waker, el};
+use rune::{App as RuneApp, AppSpec, Cx, El, Image, ImageCache, SurfaceFit, Waker, el, row};
 use super::{
-    CachePolicy, ComponentRegistry, ImageData, ImageLoader, ImageRequest, ImageSlot, ImageState, LoadError, ResourceFetcherFactory, RuneDecoderFactory, Scale, Size,
-    SizeSpec, WakerRegistration,
+    CachePolicy, ComponentRegistry, ContentScale, ImageData, ImageLoader, ImagePresentation, ImageRequest, ImageSlot, ImageState, LoadError, ResourceFetcherFactory, RuneDecoderFactory, Scale, Size,
+    SizeSpec, WakerRegistration, async_image,
 };
 use std::sync::Arc;
 
@@ -80,6 +83,8 @@ struct St {
     /// The frame check: the next kind, its slot and start time, and frames left to wait.
     frames: Option<Frames>,
     shown: Option<Image>,
+    /// The images of `#image-loader-draw`.
+    drawn: Vec<(ImagePresentation, ImageRequest)>,
     theme: Option<crate::ruwel::Theme>,
 }
 
@@ -122,6 +127,41 @@ fn gradient(side: u32, frames: u32) -> Vec<u8> {
     out
 }
 
+/// A PNG of `frames`, each `w` × `h` px and of one colour on its left half and one on its right. With
+/// more than one frame, an APNG that shows each for 0.4 s.
+fn halves(w: u32, h: u32, frames: &[[[u8; 3]; 2]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, w, h);
+    encoder.set_color(png::ColorType::Rgb);
+    if frames.len() > 1 {
+        encoder.set_animated(frames.len() as u32, 0).unwrap();
+        encoder.set_frame_delay(2, 5).unwrap();
+    }
+    let mut writer = encoder.write_header().unwrap();
+    for [left, right] in frames {
+        let data: Vec<u8> = (0..w * h).flat_map(|i| if i % w < w / 2 { *left } else { *right }).collect();
+        writer.write_image_data(&data).unwrap();
+    }
+    writer.finish().unwrap();
+    out
+}
+
+/// What `#image-loader-draw` draws, each 80 × 80 pt: an APNG that is red then blue, with animation off
+/// and on; one like it, 5000 px wide, with animation on, which is over the maximum size and so must
+/// stay on its first frame; and a 6000 px PNG, green on its left half and red on its right.
+fn draw_requests() -> [ImageRequest; 4] {
+    const RED: [u8; 3] = [255, 0, 0];
+    const BLUE: [u8; 3] = [0, 0, 255];
+    let blink = |w, h| halves(w, h, &[[RED; 2], [BLUE; 2]]);
+    [
+        ImageRequest::new(blink(40, 40)),
+        ImageRequest::new(blink(40, 40)).animate(true),
+        ImageRequest::new(blink(5000, 50)).animate(true),
+        ImageRequest::new(halves(6000, 60, &[[[0, 255, 0], RED]])),
+    ]
+    .map(|request| request.size(SizeSpec::Original))
+}
+
 fn svg(side: u32) -> Vec<u8> {
     format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}"><defs><linearGradient id="g"><stop offset="0" stop-color="#e55"/><stop offset="1" stop-color="#55e"/></linearGradient></defs><rect width="{side}" height="{side}" fill="url(#g)"/><circle cx="{c}" cy="{c}" r="{c}" fill="#5e5" opacity="0.5"/></svg>"##, c = side / 2).into_bytes()
 }
@@ -136,6 +176,11 @@ impl St {
         let loader = ImageLoader::builder().components(components).max_workers(1).build();
         self.registrations.push(loader.register_waker(waker.clone()));
         self.theme = Some(crate::ruwel::Theme::light());
+        if hash() == "image-loader-draw" {
+            self.drawn = draw_requests().into_iter().map(|request| (ImageSlot::new().presentation(&self.registrations[0]), request)).collect();
+            self.loader = Some(loader);
+            return;
+        }
         let fit = |w, h| SizeSpec::Fixed(Size::new(w, h));
         let svg_url = format!("data:image/svg+xml;utf8,{}", String::from_utf8(svg(2048)).unwrap().replace('#', "%23"));
         let mut checks = vec![
@@ -375,6 +420,9 @@ fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
 }
 
 fn view(s: &St, _: &mut Cx<St>) -> El {
+    if let (Some(loader), false) = (&s.loader, s.drawn.is_empty()) {
+        return row().children(s.drawn.iter().map(|(presentation, request)| async_image(loader, presentation, request).content_scale(ContentScale::FillBounds).build().size(80.0, 80.0)));
+    }
     // A spinner keeps the window drawing, so `poll` runs each frame and the frames can be timed.
     let mut root = el().w_full().h_full().child(crate::ruwel::circular_progress::circular_progress_indicator(s.theme.as_ref().expect("set up")));
     if let Some(image) = &s.shown {

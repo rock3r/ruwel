@@ -33,7 +33,7 @@ The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 | Issue | Adds |
 | --- | --- |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | `async_image`'s content scales, alignment and tint, and what an element with no size of its own loads |
-| [#637](https://github.com/rock3r/ruwel/issues/637) | The rendering checks on the web; `async_image` and the showcase's Images page there, [lists of widths](#a-list-of-widths), [the web build](#on-the-web) and [its network fetcher](#the-network-on-the-web) are here |
+| [#637](https://github.com/rock3r/ruwel/issues/637) | The component fixtures in the web harness; `async_image` and the showcase's Images page there, [lists of widths](#a-list-of-widths), [the web build](#on-the-web) and [its network fetcher](#the-network-on-the-web) are here |
 
 The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)),
 and for `http(s)` URLs (see [Remote images](#remote-images)). The one built-in decoder
@@ -1033,11 +1033,13 @@ Chrome 159 on an Apple M1 Max, at a display scale of 2. Until Rune decodes off t
 on the web should ask for images at the size it draws them, not at the 4096 px maximum.
 
 The web build runs the loader's browser checks instead of the showcase when the URL ends in
-`#image-loader-check` or `#image-loader-frames`. `rune-intui/tests/web/image_loader.mjs` serves
-`out/web`, opens both in headless Chromium through Playwright, fails if a check fails, and prints the
+`#image-loader-check`, `#image-loader-frames` or `#image-loader-draw`. `rune-intui/tests/web/image_loader.mjs`
+serves `out/web`, opens them in headless Chromium through Playwright, fails if a check fails, and prints the
 frame times above. It also opens the showcase's Images page (`#images`) and fails unless each
 `async_image` there shows its image, or its stand-in for the image that fails and the one with no
-data:
+data. On `#image-loader-draw` it watches the pixels of four images for 3 seconds: an APNG stays on its
+first frame with animation off and plays with it on, one over the maximum size stays on its first
+frame, and a 6000 px PNG shows whole:
 
 ```sh
 ./web.sh

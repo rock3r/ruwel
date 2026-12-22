@@ -3,8 +3,8 @@
 // fails unless every check passes. It also starts the scripted image server of image_server.mjs on
 // a second origin, and gives the page that origin as `?images=ORIGIN`, for the network checks.
 // Then it checks what reached that server for each check's tag (see web_check.rs). It opens the
-// showcase's Images page and checks that each `async_image` shows its image or its stand-in. It
-// prints the longest frame while a 4096 px PNG, APNG and SVG decode, measured with
+// showcase's Images page and checks that each `async_image` shows its image or its stand-in, and
+// `#image-loader-draw` to check that an animation plays, or stays still, as asked. It prints the longest frame while a 4096 px PNG, APNG and SVG decode, measured with
 // requestAnimationFrame.
 //
 // Needs Playwright and its Chromium, as Rune's scripts/web-smoke.mjs does. Point
@@ -122,6 +122,61 @@ const IMAGES_PAGE = [
     { name: 'panorama hills', at: [445, 1034], image: true },
 ];
 
+// The colours of `points` in a screenshot of `page`, as [r, g, b].
+async function coloursAt(page, points) {
+    const shot = (await page.screenshot()).toString('base64');
+    return page.evaluate(async ([shot, points]) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+        context.drawImage(bitmap, 0, 0);
+        return points.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3));
+    }, [shot, points]);
+}
+
+// `#image-loader-draw` (see `draw_requests` in web_check.rs): a point in each image, and every colour
+// it must show over 3 seconds. An animated image changes colour every 0.4 s.
+const DRAWN = [
+    { name: 'animation off', at: [40, 40], colours: ['red'] },
+    { name: 'animation on', at: [120, 40], colours: ['blue', 'red'] },
+    { name: 'oversized animation', at: [200, 40], colours: ['red'] },
+    { name: '6000 px, left half', at: [260, 40], colours: ['green'] },
+    { name: '6000 px, right half', at: [300, 40], colours: ['red'] },
+];
+
+function colourName(rgb) {
+    const [high, ...rest] = rgb.map((v, i) => [v, ['red', 'green', 'blue'][i]]).sort((a, b) => b[0] - a[0]);
+    return high[0] > 200 && rest.every(([v]) => v < 60) ? high[1] : `rgb(${rgb})`;
+}
+
+// Opens the draw page, waits up to 20 s for every image, then watches them for 3 s.
+async function drawPage(browser, origin) {
+    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(`${origin}/#image-loader-draw`);
+    const look = async () => (await coloursAt(page, DRAWN.map((d) => d.at))).map(colourName);
+    const loadEnd = Date.now() + 20_000;
+    let names = await look();
+    while (names.some((n) => n.startsWith('rgb')) && Date.now() < loadEnd) {
+        await page.waitForTimeout(100);
+        names = await look();
+    }
+    const seen = names.map((n) => new Set([n]));
+    const end = Date.now() + 3000;
+    while (Date.now() < end) {
+        await page.waitForTimeout(50);
+        (await look()).forEach((n, i) => seen[i].add(n));
+    }
+    await page.close();
+    return [
+        ...DRAWN.map(({ name, colours }, i) => {
+            const got = [...seen[i]].sort().join(', ');
+            return got === colours.join(', ') ? `RUWEL-DRAW ok ${name}` : `RUWEL-DRAW fail ${name}: showed ${got}, not ${colours.join(', ')}`;
+        }),
+        ...errors.map((e) => `RUWEL-DRAW fail page error: ${e}`),
+    ];
+}
+
 // Opens the Images page and resolves with one line for each point, once all are right or after 20 s.
 async function imagesPage(browser, origin) {
     const page = await browser.newPage({ viewport: { width: 900, height: 1500 } });
@@ -132,13 +187,7 @@ async function imagesPage(browser, origin) {
     let lines;
     do {
         await page.waitForTimeout(250);
-        const shot = (await page.screenshot()).toString('base64');
-        const colours = await page.evaluate(async ([shot, points]) => {
-            const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
-            const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
-            context.drawImage(bitmap, 0, 0);
-            return points.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3));
-        }, [shot, IMAGES_PAGE.map((p) => p.at)]);
+        const colours = await coloursAt(page, IMAGES_PAGE.map((p) => p.at));
         lines = IMAGES_PAGE.map(({ name, image }, i) => {
             const coloured = Math.max(...colours[i]) - Math.min(...colours[i]) > 40;
             return coloured === image ? `RUWEL-PAGE ok ${name}` : `RUWEL-PAGE fail ${name}: rgb(${colours[i]}), not ${image ? 'an image' : 'a stand-in'}`;
@@ -167,6 +216,10 @@ try {
         if (line.includes(' fail ')) failed = true;
     }
     for (const line of await imagesPage(browser, origin)) {
+        console.log(line);
+        if (line.includes(' fail ')) failed = true;
+    }
+    for (const line of await drawPage(browser, origin)) {
         console.log(line);
         if (line.includes(' fail ')) failed = true;
     }
