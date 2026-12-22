@@ -44,7 +44,7 @@
         "max_overflow_pt": 30.0
       },
       "reason": "The fixture loads a 160 by 96 px image at its original size and draws it with each of Compose's content scales: FillBounds, Crop and FillHeight scale it up to cover their boxes, as Coil's AsyncImage does with the same bitmap.",
-      "owner": "#647"
+      "owner": "#625"
     },
     {
       "id": "sliders-zero-cap-overhang",

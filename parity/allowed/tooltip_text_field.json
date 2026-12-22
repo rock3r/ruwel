@@ -12,8 +12,8 @@
       "allow": {
         "rune": "absent"
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again 512 ms after the release of a press (field_released of field_press), where Jewel 0.42 and Ruwel show none. Recorded from the headless run, before the on-screen gate. Not explained yet (#482).",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). At field_released only Jewel has the tooltip.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-text-after-release",
@@ -25,8 +25,8 @@
       "allow": {
         "rune": "absent"
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again 512 ms after the release of a press (field_released of field_press), where Jewel 0.42 and Ruwel show none. Recorded from the headless run, before the on-screen gate. Not explained yet (#482).",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). At field_released only Jewel has the tooltip.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-tip-x",
@@ -43,8 +43,8 @@
           33.5
         ]
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip at field_shown_again of field_press is 8 points further left (x 80, text at 92) than on Jewel 0.42, where Ruwel draws it (x 88, text at 100). Recorded from the headless run, before the on-screen gate. Not explained yet (#482).",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). At field_shown_again Jewel's tooltip is still open at the press, x 80; Ruwel's opens at the moved pointer, x 88.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-text-x",
@@ -61,8 +61,8 @@
           15.5
         ]
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip at field_shown_again of field_press is 8 points further left (x 80, text at 92) than on Jewel 0.42, where Ruwel draws it (x 88, text at 100). Recorded from the headless run, before the on-screen gate. Not explained yet (#482).",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). At field_shown_again Jewel's tooltip is still open at the press, its text at x 92; Ruwel's opens at the moved pointer, its text at x 100.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-tip-x-chrome",
@@ -75,8 +75,8 @@
       "allow": {
         "max": 0.15
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). Measured on screen at 2x in gate run 44929494888: chrome 0.2181.",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). At field_shown_again Jewel's tooltip is at x 80 and Ruwel's at x 88. Measured on screen at 2x in gate run 44929494888: chrome 0.2181.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-text-x-chrome",
@@ -89,8 +89,8 @@
       "allow": {
         "max": 0.0449
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). Measured on screen at 2x in gate run 44929494888: chrome 0.04073.",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). At field_shown_again Jewel's tooltip is at x 80 and Ruwel's at x 88. Measured on screen at 2x in gate run 44929494888: chrome 0.04073.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-text-x-mean",
@@ -103,8 +103,8 @@
       "allow": {
         "max": 42.1
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). The text is the same, 8 points apart. Measured on screen at 2x in gate run 44929494888: text mean delta 38.22.",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). At field_shown_again the text is the same, 8 points apart. Measured on screen at 2x in gate run 44929494888: text mean delta 38.22.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-tip-after-release-frame",
@@ -117,8 +117,8 @@
       "allow": {
         "rune": "hidden"
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). At field_released only Jewel's frame shows the tooltip, measured on screen at 2x in gate run 44929494888.",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). At field_released only Jewel's frame shows the tooltip, measured on screen at 2x in gate run 44929494888.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-text-after-release-frame",
@@ -131,8 +131,8 @@
       "allow": {
         "rune": "hidden"
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). At field_released only Jewel's frame shows the tooltip, measured on screen at 2x in gate run 44929494888.",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). At field_released only Jewel's frame shows the tooltip, measured on screen at 2x in gate run 44929494888.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-tip-window-after-release",
@@ -144,8 +144,8 @@
       "allow": {
         "rune": "closed"
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again 512 ms after the release of a press (field_released of field_press), where Ruwel shows none, as tooltip-text-field-0-43-tip-after-release records for the tree. The oracle lists that tooltip in field_released.popups.json, so the popup check finds it open in Jewel and closed in Ruwel. Measured in the on-screen run of #435 with #438.",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). The oracle lists that tooltip in field_released.popups.json, so the popup check finds it open in Jewel and closed in Ruwel. Measured in the on-screen run of #435 with #438.",
+      "owner": "#8"
     },
     {
       "id": "tooltip-text-field-0-43-tip-window-x",
@@ -162,8 +162,8 @@
           33.0
         ]
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the tooltip that showed again after the release stays at x 80 when the pointer moves (field_shown_again of field_press); Ruwel's opens at the moved pointer, x 88, as tooltip-text-field-0-43-tip-x records for the tree. The popup check compares the rectangles in field_shown_again.popups.json: Jewel [80, 54, 103, 33.5], Ruwel [88, 54, 103, 33.5], measured in the on-screen run of #435 with #438. Since #550 Ruwel cuts the native window to whole points, so its height is 33 where Jewel's tree gives 33.5: Rune [88, 54, 103, 33], Jewel [80, 54, 103, 33.5] in gate run 49433508543.",
-      "owner": "#482"
+      "reason": "Jewel 0.43 on Compose 1.13 shows the tooltip again after the release of a press in the empty field, while the pointer rests: the field takes the focus, the layout changes, Compose repeats the pointer's position as a Move, and Jewel's tooltip area starts its wait on it. Ruwel waits for a real move and does not copy this (docs/JEWEL_FINDINGS.md, \"A tooltip that a press hid comes back while the pointer rests\"). The popup check compares the rectangles in field_shown_again.popups.json: Jewel's tooltip is still open at the press, x 80, and Ruwel's opens at the moved pointer, x 88. Since #550 Ruwel cuts the native window to whole points, so its height is 33 where Jewel's tree gives 33.5: Rune [88, 54, 103, 33], Jewel [80, 54, 103, 33.5] in gate run 49433508543.",
+      "owner": "#8"
     }
   ]
 }

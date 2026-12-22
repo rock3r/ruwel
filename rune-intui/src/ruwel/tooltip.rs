@@ -22,7 +22,9 @@
 //!   press began on went away before it ended. Rune's text input takes its presses itself, so Ruwel's text field asks
 //!   Rune to send them to its drag as well (`input_press_drags`, rune-ruwel-input.patch) and
 //!   notes them there (#285). A press on a control that isn't Ruwel's doesn't hide the tooltip.
-//!   After the release, the next move starts the wait again.
+//!   After the release, the next move starts the wait again. Jewel 0.43 on Compose 1.13 also starts
+//!   it after a layout change while the pointer rests; Ruwel does not copy that (#482,
+//!   docs/JEWEL_FINDINGS.md).
 //! - **Auto-hide.** Jewel's tooltip hides its content `regular_disappear_delay` after it shows
 //!   (`full_disappear_delay` for a long one, never for `Never`), and the area keeps its popup until
 //!   the pointer leaves or presses: the tooltip doesn't come back while the pointer stays.

@@ -1,0 +1,17 @@
+# Finding: a tooltip that a press hid comes back over a pointer that rests
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Content in a Tooltip at density 2. The pointer moves onto it once, to one position, and never
+moves again. A click hides the tooltip. "Shown" is read 700 ms later (the delay is 500 ms).
+
+Empty TextField:
+  after the release: shown=true, events [Release at (48.0, 28.0), Move at (48.0, 28.0), Move at (48.0, 28.0), Move at (48.0, 28.0)]
+  after a sibling below the area grows by 6 dp: shown=true, events [Move at (48.0, 28.0), Move at (48.0, 28.0), Move at (48.0, 28.0)]
+
+Text:
+  after the release: shown=false, events [Release at (48.0, 28.0)]
+  after a sibling below the area grows by 6 dp: shown=true, events [Move at (48.0, 28.0), Move at (48.0, 28.0), Move at (48.0, 28.0)]
+
+Result: Compose sends a Move at the unchanged position after a layout change, and the tooltip
+area takes it for a pointer that moved. Reproduced.

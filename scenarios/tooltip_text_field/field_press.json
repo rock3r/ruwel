@@ -1,6 +1,6 @@
 {
   "name": "field_press",
-  "doc": "A press in a text field hides its tooltip (#285), as a press on any other content of Jewel's tooltip area does. While the button is down no wait starts, and the release alone starts none either. The next move inside the field starts the wait again. Jewel focuses the field when the press comes up.",
+  "doc": "A press in a text field hides its tooltip (#285), as a press on any other content of Jewel's tooltip area does. While the button is down no wait starts. On Jewel 0.43 with Compose 1.13 the release starts one while the pointer rests, because the field takes the focus and the layout changes (docs/JEWEL_FINDINGS.md, 'A tooltip that a press hid comes back while the pointer rests'). Ruwel starts it on the next move, as Jewel 0.42 did. Jewel focuses the field when the press comes up.",
   "steps": [
     {"op": "move", "key": "ttf_field"},
     {"op": "clock", "ms": 512, "snap": "field_shown"},

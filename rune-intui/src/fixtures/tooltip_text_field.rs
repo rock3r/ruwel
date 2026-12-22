@@ -84,9 +84,10 @@ mod tests {
         }).collect()
     }
 
-    /// The steps Jewel takes, measured with the headless oracle (#285): the press hides the
+    /// The steps Jewel 0.42 takes, measured with the headless oracle (#285): the press hides the
     /// tooltip, no wait starts while it is held or after the release alone, and the next move starts
-    /// one. This fails without rune-ruwel-input.patch: the tooltip stays through the press.
+    /// one. Jewel 0.43 shows it again after the release, which Ruwel does not copy (#482,
+    /// docs/JEWEL_FINDINGS.md). This fails without rune-ruwel-input.patch: the tooltip stays through the press.
     #[test]
     fn a_press_in_the_text_field_hides_its_tooltip_as_jewels_does() {
         assert_eq!(shown("field_press"), vec![false, true, false, false, false, false, false, true]);

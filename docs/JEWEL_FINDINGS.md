@@ -62,6 +62,37 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A tooltip that a press hid comes back while the pointer rests
+
+- **Status:** open
+- **Found:** 2026-12-22, while working on #482 (a text field's tooltip shows again after a press)
+- **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01. `TooltipArea.kt` is the same on intellij-community master on 2026-12-22.
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/TooltipArea.kt`: `JewelTooltipArea` starts its wait on every `PointerEventType.Move` with no button held, and doesn't check that the position changed.
+- **Certainty:** measured in a headless Compose test on macOS. Not measured with a real mouse on screen.
+
+**What happens.** A press on the content hides its tooltip. After a layout change anywhere in the window,
+Compose sends the resting pointer another Move at the position it already has. The tooltip area takes
+it for a pointer that moved, waits its 500 ms, and shows the tooltip again. A click in an empty
+`TextField` is enough: the field takes the focus on the release, which changes the layout, and the
+tooltip comes back while the user is about to type.
+
+**What should happen.** A tooltip that a press hid should stay hidden until the pointer moves. The area
+could ignore a Move whose position is the last one it saw.
+
+**How we found it.** The headless oracle's `field_press` scenario of the `tooltip_text_field` fixture
+changed with the update to Jewel 0.43 and Compose 1.13 (#478): `field_released` shows the tooltip, which
+Jewel 0.42 on Compose 1.12.1 did not. In `field_shown_again` the tooltip is then still open at the press's
+position, x 80, where Jewel 0.42 opened it at the moved pointer, x 88.
+
+**Minimal repro.** `Finding39TooltipAfterPressTest` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/39-tooltip-after-press.txt`. The pointer moves once and clicks. Over an empty
+`TextField`, the release brings the tooltip back. Over a `Text`, it doesn't, but a sibling that then
+grows by 6 dp does. The area gets only Moves at the unchanged position.
+
+**Effect on Ruwel.** Ruwel does not copy it: its tooltip area starts a wait only when the pointer moves or
+comes in (`rune-intui/src/ruwel/tooltip.rs`). `parity/allowed/tooltip_text_field.json` holds the
+differences.
+
 ### A submenu closes when the pointer crosses another item on the way to it
 
 - **Status:** filed upstream as [JEWEL-1507](https://youtrack.jetbrains.com/issue/JEWEL-1507)
