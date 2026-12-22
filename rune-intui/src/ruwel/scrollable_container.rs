@@ -56,7 +56,7 @@ impl Axis {
 #[track_caller]
 pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                  style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, ([0.0; 4], 0.0))
+    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, ([0.0; 4], 0.0))
 }
 
 /// Jewel's `TextAreaScrollableContainer`: [`vertically_scrollable_container`] whose scrollbar keeps
@@ -67,7 +67,7 @@ pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>,
 #[track_caller]
 pub(crate) fn text_area_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                          style: &ScrollbarStyle, edges: [f32; 4], content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, (edges, 1.0))
+    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, (edges, 1.0))
 }
 
 /// Jewel's `scrollbarContentSafePadding`: how much room content under `style`'s scrollbar keeps at
@@ -88,7 +88,7 @@ pub fn scrollbar_content_safe_padding(style: &ScrollbarStyle) -> f32 {
 #[track_caller]
 pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                    style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, ([0.0; 4], 0.0))
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, false, ([0.0; 4], 0.0))
 }
 
 /// A row that scrolls sideways with Jewel's `HorizontalScrollbar` over its top, as Jewel's
@@ -96,13 +96,21 @@ pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S
 #[track_caller]
 pub(crate) fn horizontal_scroll_with_top_bar<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                          style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, true, ([0.0; 4], 0.0))
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, true, false, ([0.0; 4], 0.0))
+}
+
+/// [`horizontally_scrollable_container`] as high as its content, and its scrollbar when that takes
+/// room, as Compose measures one in a column.
+#[track_caller]
+pub(crate) fn horizontal_scroll_around<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+                                                  style: &ScrollbarStyle, content: El) -> El {
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, true, ([0.0; 4], 0.0))
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys, style: &ScrollbarStyle,
-                       content: El, axis: Axis, bar_at_start: bool, (edges, inset): ([f32; 4], f32)) -> El {
+                       content: El, axis: Axis, bar_at_start: bool, hugs: bool, (edges, inset): ([f32; 4], f32)) -> El {
     let i = axis.i();
     // Along the axis the viewport is as long as the container, less `edges` there: the scrollbar
     // takes room across, and runs the container's length less `inset` at each end.
@@ -128,6 +136,8 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     let track_len = move |len: f32| (len - pad).max(0.0);
 
     let viewport = match axis {
+        Axis::Horizontal if hugs => row().w_full().min_w(0.0).scroll_x()
+            .child(row().key(keys.content.as_str()).role("presentation").child(content)),
         Axis::Vertical => col().h_full().grow(1.0).min_w(0.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false })
             .child(col().key(keys.content.as_str()).role("presentation").w_full().child(content)),
         Axis::Horizontal => row().w_full().grow(1.0).min_w(0.0).min_h(0.0).scroll_x()

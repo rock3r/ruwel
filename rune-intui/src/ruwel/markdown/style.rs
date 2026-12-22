@@ -1,5 +1,6 @@
 //! The Int UI styles of Markdown blocks and inlines, as Jewel's `IntUiMarkdownStyling.kt` sets them.
 use crate::ruwel::Theme;
+use crate::ruwel::divider::DividerLook;
 use crate::ruwel::theme::{TextStyle, palette};
 use rune::Color;
 
@@ -58,6 +59,17 @@ pub fn number(level: usize, n: u64) -> String {
         }
     }
 }
+
+/// Around a code block's text (`Fenced` and `Indented` `padding`).
+pub const CODE_PADDING: f32 = 16.0;
+/// How opaque a disabled code block's text and scrollbar are (`DISABLED_CODE_ALPHA`).
+pub const DISABLED_CODE_ALPHA: f32 = 0.5;
+
+/// A code block's background.
+pub fn code_background(t: &Theme) -> Color { hex(if t.is_dark { "#161B22" } else { "#F6F8FA" }) }
+
+/// A rule's line, 2 points in Compose's `LightGray` and `DarkGray` (`ThematicBreak`).
+pub fn rule_look(t: &Theme) -> DividerLook { DividerLook { color: Some(hex(if t.is_dark { "#444444" } else { "#CCCCCC" })), thickness: Some(2.0), start_indent: None } }
 
 /// Inline code's size against the text around it.
 const CODE_SIZE: f32 = 0.85;

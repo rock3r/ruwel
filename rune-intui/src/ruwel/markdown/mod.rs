@@ -1,21 +1,23 @@
 //! Markdown, as Jewel's `Markdown` draws it with the Int UI standalone styling (#422): paragraphs,
-//! headings, quotes and lists, with emphasis, strong text, inline code, links and line breaks. The app
-//! parses a source into a [`MarkdownDocument`] once and draws it with [`markdown`]. See
-//! docs/markdown.md.
+//! headings, quotes, lists, code blocks and rules, with emphasis, strong text, inline code, links and
+//! line breaks. The app parses a source into a [`MarkdownDocument`] once and draws it with
+//! [`markdown`]. See docs/markdown.md.
 mod blanks;
 mod parse;
 mod style;
 
 pub use parse::MarkdownDocument;
 use parse::{Block, Inlines, List, Marker};
-use style::{BLOCK_SPACING, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, bullet, item_spacing, number, quote_colors};
+use style::{BLOCK_SPACING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, bullet, code_background, item_spacing, number, quote_colors, rule_look};
 
 use super::divider::{DividerLook, Orientation, divider_with};
+use super::fonts::CODE_LIGATURES;
 use super::wrapping::{mixed_growth, wrapping, wrapping_text};
-use super::theme::TextStyle;
-use super::{Theme, UiKey};
+use super::scrollable_container::{HasScrolls, ScrollKeys, horizontal_scroll_around};
+use super::theme::{ScrollbarStyle, TextStyle};
+use super::{HasIx, Theme, UiKey};
 use rune::text::{Link, LinkPaint, Span};
-use rune::{Align, Color, El, col, el, row};
+use rune::{Align, Color, Cx, El, col, el, row};
 
 /// `doc` as a column `width` points wide. `width` decides where the lines break, which the height of
 /// a line with code depends on.
@@ -25,24 +27,28 @@ use rune::{Align, Color, El, col, el, row};
 /// `<key>_<i>_1_0`, and the item's bullet or number `<key>_<i>_1.marker`. A press on a link, or Enter
 /// on a focused one, calls `on_url_click` with its destination: nothing opens by itself. With
 /// `enabled` false the links are plain text, as in Jewel.
-pub fn markdown<S: 'static>(t: &Theme, scale: f32, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
-                            on_url_click: impl Fn(&mut S, &str) + Clone + 'static) -> El {
+///
+/// A code block longer than the document is wide scrolls sideways, with a scrollbar in the style
+/// `scrollbar`: `&t.scrollbar.system_style(cx)` is the one Jewel uses.
+#[allow(clippy::too_many_arguments)]
+pub fn markdown<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
+                                       scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static) -> El {
     let key = key.into();
     let around = Around { width, color: t.global_colors.text.normal, level: 0 };
-    let page = Page { t, scale, enabled, on_url_click };
+    let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click };
     col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).children(page.blocks(key.as_str(), &doc.blocks, around))
 }
 
 /// What is the same for every block of a document.
-struct Page<'a, F> { t: &'a Theme, scale: f32, enabled: bool, on_url_click: F }
+struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F }
 
 /// What a block takes from the blocks around it: its width, its text colour, and how many lists'
 /// items it is in.
 #[derive(Clone, Copy)]
 struct Around { width: f32, color: Color, level: usize }
 
-impl<F> Page<'_, F> {
-    fn blocks<S: 'static>(&self, key: &str, blocks: &[Block], around: Around) -> Vec<El> where F: Fn(&mut S, &str) + Clone + 'static {
+impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F> {
+    fn blocks(&self, key: &str, blocks: &[Block], around: Around) -> Vec<El> {
         blocks.iter().enumerate().map(|(i, block)| {
             let key = format!("{key}_{i}");
             match block {
@@ -50,11 +56,13 @@ impl<F> Page<'_, F> {
                 Block::Heading(level, inlines) => self.heading(key, *level, inlines, around),
                 Block::Quote(blocks) => self.quote(&key, blocks, around),
                 Block::List(list) => self.list(&key, list, around),
+                Block::Code(code) => self.code(&key, code, around),
+                Block::Rule => divider_with(self.t, Orientation::Horizontal, rule_look(self.t)).w(around.width),
             }
         }).collect()
     }
 
-    fn heading<S: 'static>(&self, key: String, level: u8, inlines: &Inlines, around: Around) -> El where F: Fn(&mut S, &str) + Clone + 'static {
+    fn heading(&self, key: String, level: u8, inlines: &Inlines, around: Around) -> El {
         let (style, width) = (HeadingStyle::new(self.t, level, around.color), around.width);
         let text = self.text(key, &style.inlines, inlines, width);
         let heading = col().w(width).items_start().pt(HEADING_PADDING.0).pb(HEADING_PADDING.1).child(text);
@@ -65,7 +73,7 @@ impl<F> Page<'_, F> {
         }
     }
 
-    fn quote<S: 'static>(&self, key: &str, blocks: &[Block], around: Around) -> El where F: Fn(&mut S, &str) + Clone + 'static {
+    fn quote(&self, key: &str, blocks: &[Block], around: Around) -> El {
         let (x, y) = QUOTE_PADDING;
         let (color, line) = quote_colors(self.t);
         let caps = QUOTE_LINE / 2.0;
@@ -74,7 +82,7 @@ impl<F> Page<'_, F> {
             .children(self.blocks(key, blocks, Around { width: (around.width - 2.0 * x).max(0.0), color, ..around }))
     }
 
-    fn list<S: 'static>(&self, key: &str, list: &List, around: Around) -> El where F: Fn(&mut S, &str) + Clone + 'static {
+    fn list(&self, key: &str, list: &List, around: Around) -> El {
         let mut style = self.t.default_text_style.clone();
         if list.marker == Marker::Bullet { style.font_weight = 900.0 }
         let items = list.items.iter().enumerate().map(|(i, blocks)| {
@@ -94,6 +102,17 @@ impl<F> Page<'_, F> {
         col().items_start().pl(LIST_INDENT).gap(item_spacing(list.tight)).children(items)
     }
 
+    fn code(&self, key: &str, code: &str, around: Around) -> El {
+        let background = code_background(self.t);
+        let text = wrapping_text(&self.t.editor_text_style, self.scale, code).span_features(0..code.len(), CODE_LIGATURES).color(around.color);
+        let text = col().key(key).label(code).child(text);
+        let keys = ScrollKeys { container: format!("{key}.scroll").into(), content: format!("{key}.content").into(), scrollbar: format!("{key}.scrollbar").into() };
+        let scroll = horizontal_scroll_around(self.s, self.cx, self.t, self.scale, keys, self.scrollbar, el().padding(CODE_PADDING).child(text));
+        let scroll = scroll.role("presentation");
+        let scroll = if self.enabled { scroll } else { scroll.opacity(DISABLED_CODE_ALPHA) };
+        col().w(around.width).fill(background).child(scroll.w_full())
+    }
+
     /// The width of one line of `style`, in whole device pixels as Compose rounds it: Rune's measure
     /// takes a pixel for a point.
     fn width(&self, style: &TextStyle, line: &str) -> f32 {
@@ -103,12 +122,13 @@ impl<F> Page<'_, F> {
 
     /// One block's text. A paragraph that wraps is `width` wide, and one that doesn't as wide as its
     /// longest line, as Compose sizes them.
-    fn text<S: 'static>(&self, key: String, style: &InlineStyle, inlines: &Inlines, width: f32) -> El where F: Fn(&mut S, &str) + Clone + 'static {
+    fn text(&self, key: String, style: &InlineStyle, inlines: &Inlines, width: f32) -> El {
         let code = style.code(self.t);
         let spans = spans(style, code.font_size, inlines, self.enabled);
         let lines = Lines { text: &inlines.text, spans: &spans, style: rune::TextStyle { line_height: 100.0, ..style.text.to_rune() }, width };
         let backgrounds = lines.code_backgrounds(inlines, style.code_bg);
         let mut text = rune::rich(inlines.text.clone(), backgrounds).color(style.color).span_radius(0.0);
+        for run in inlines.runs.iter().filter(|r| r.code) { text = text.span_features(run.range.clone(), CODE_LIGATURES); }
         if self.enabled && !inlines.links.is_empty() {
             let on = LinkPaint::new().color(style.link).underline(style.link);
             let urls: Vec<(String, String)> = inlines.links.iter().enumerate().map(|(n, l)| (format!("{key}.link_{n}"), l.url.clone())).collect();
@@ -187,18 +207,20 @@ impl Lines<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ruwel::{HasIx, Ix};
+    use crate::ruwel::{Ix, Scrolls};
 
-    struct Page { ix: Ix, doc: MarkdownDocument, enabled: bool, opened: Vec<String> }
+    struct Page { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, enabled: bool, opened: Vec<String> }
     impl HasIx for Page {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
     }
 
+    impl HasScrolls for Page { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
+
     fn show(source: &str, enabled: bool) -> rune::Runtime<Page> {
-        let page = Page { ix: Ix::default(), doc: MarkdownDocument::parse(source), enabled, opened: Vec::new() };
+        let page = Page { ix: Ix::default(), scrolls: Scrolls::default(), doc: MarkdownDocument::parse(source), enabled, opened: Vec::new() };
         let view = |s: &Page, cx: &mut rune::Cx<Page>| col().items_start()
-            .child(markdown(&Theme::light(), cx.env().scale, "doc", &s.doc, 296.0, s.enabled, |s: &mut Page, url: &str| s.opened.push(url.into())));
+            .child(markdown(s, cx, &Theme::light(), "doc", &s.doc, 296.0, s.enabled, &Theme::light().scrollbar.system_style(cx), |s: &mut Page, url: &str| s.opened.push(url.into())));
         let mut rt = crate::ruwel::fonts::runtime(page, view, (320.0, 400.0), rune::Env::new(false, 2.0));
         for _ in 0..3 { rt.frame(0.0); }
         rt
@@ -220,6 +242,14 @@ mod tests {
             let [x0, y0, x1, y1] = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0")).unwrap().rect;
             assert_eq!([x1 - x0, y1 - y0], size, "{source}");
         }
+    }
+
+    /// Code draws JetBrains Mono's ligatures (#789), in a paragraph and in a block: `->` is one wide
+    /// glyph after an empty one, so it draws as many glyphs as a single character.
+    #[test]
+    fn code_draws_ligatures() {
+        let glyphs = |source| crate::ruwel::layout_lint::window_instances(&show(source, true)).iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).count();
+        assert_eq!(["`-`", "`->`", "    -", "    ->"].map(glyphs), [1, 1, 1, 1]);
     }
 
     /// A click on a link opens its own destination, also in a heading, and a disabled document's

@@ -1,29 +1,31 @@
 # Markdown
 
 `ruwel::markdown` is Jewel's `Markdown` with the Int UI standalone styling: a component that draws a
-Markdown document in the theme's fonts and colours. It draws paragraphs, headings, lists and quotes with
-emphasis, strong text, inline code, links and line breaks.
+Markdown document in the theme's fonts and colours. It draws paragraphs, headings, lists, quotes, code
+blocks and rules, with emphasis, strong text, inline code, links and line breaks.
 
-It does not draw code blocks, rules, HTML and images yet
-([#422](https://github.com/rock3r/ruwel/issues/422)). A document that has them shows the rest of its
-blocks, with nothing in their place.
+It does not draw HTML and images yet ([#422](https://github.com/rock3r/ruwel/issues/422)). A document
+that has them shows the rest of its blocks, with nothing in their place. It does not highlight the syntax
+of code yet either ([#424](https://github.com/rock3r/ruwel/issues/424)).
 
 ## Using it
 
 Parse the source once, when it changes, and keep the document in the app's state:
 
 ```rust
-struct App { notes: MarkdownDocument, /* ... */ }
+struct App { ix: Ix, scrolls: Scrolls, notes: MarkdownDocument, /* ... */ } // HasIx and HasScrolls
 
 let app = App { notes: MarkdownDocument::parse("Read [the guide](https://example.com)."), /* ... */ };
 
 // In the view:
-markdown(t, scale, "notes", &s.notes, 420.0, true, |s: &mut App, url| s.open(url))
+let bar = t.scrollbar.system_style(cx);
+markdown(s, cx, t, "notes", &s.notes, 420.0, true, &bar, |s: &mut App, url| s.open(url))
 ```
 
-- `scale` is the window's, `cx.env().scale`.
 - The width, 420 points here, is where the lines break. The document is always that wide.
 - `true` is `enabled`. In a disabled document the links are plain text, as in Jewel.
+- `bar` is the look of the scrollbar under a code block that is wider than the document. Jewel uses the
+  system's, as here. The app's state keeps where each block is scrolled to (`HasScrolls`).
 - The last argument gets the destination of a link that a click or Enter activates. Nothing opens by
   itself, so the app can refuse a destination it does not trust.
 
@@ -40,7 +42,8 @@ A paragraph uses the theme's default text style, and paragraphs are 16 points ap
 the source is a space. Two spaces or a backslash before it start a new line.
 
 - **Strong text** has weight 700. Markdown never makes text lighter than the block it is in.
-- **Inline code** uses the editor's font at 0.85 of the text's size, on a grey background.
+- **Inline code** uses the editor's font at 0.85 of the text's size, on a grey background. The font's
+  ligatures join in all code, so `->` shows as an arrow.
 - **Links** have the theme's link colour, and an underline while the pointer is over them. Tab goes
   from link to link, a focused link has a background and an underline, and Enter opens it.
 
@@ -88,6 +91,18 @@ of levels can't overflow the stack.
 A quote's text and headings are grey, and a line of 4 points goes down its left side. The line is 2 points
 longer than the quote at each end, as Jewel draws it with square caps.
 
+## Markdown code blocks and rules
+
+![Two panes, light and dark, with a fenced code block, an indented one that is wider than the pane, a rule, a list item with code and a rule in it, a quote with code, and a disabled document](img/markdown-code.png)
+
+A code block has the editor's font at its own size, on a background of its own, with 16 points around the
+text. In the light theme that background is almost the panel's colour, as in Jewel. Fenced and indented code look the same, and the language after a fence is not shown. The code is
+in the colour of the text around it. Its lines do not wrap, and a block wider than the
+document scrolls sideways with the wheel or its scrollbar. A disabled document's code is half
+transparent.
+
+A rule is a grey line 2 points thick.
+
 ## Differences from Jewel
 
 - **The background of inline code** is up to 3 device pixels shorter at the bottom than Jewel's at 2x. Skia
@@ -99,6 +114,8 @@ longer than the quote at each end, as Jewel draws it with square caps.
 - **Tab reaches a link in a heading.** Jewel's skips it, so only the pointer can open it
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 - **A roman numeral** ends at 3999, and a larger number is decimal. Jewel writes an m for each thousand.
+- **Code between fences has no syntax highlighting** when Jewel knows its language, such as Kotlin or JSON
+  ([#424](https://github.com/rock3r/ruwel/issues/424)).
 - **A list with a quote in an item** can be loose in one and tight in the other, when blank lines follow
   each other around the end of the quote (#422). In the example below, Jewel's list is tight and Ruwel's
   is loose. The blank line in the quote ends its paragraph, so at the next one commonmark-java finds only
@@ -159,7 +176,8 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 
 ### Tests
 
-The `markdown_text`, `markdown_headings`, `markdown_lists` and `markdown_quotes` fixtures compare the two
-panes with Jewel's, also with the pointer and the keyboard on the links (`scenarios/<fixture>/`). The
+The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes` and `markdown_code` fixtures
+compare the two panes with Jewel's, also with the pointer and the keyboard on the links and the wheel on a
+code block (`scenarios/<fixture>/`). The
 tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens, those in
 `parse.rs` check the parser, and those in `style.rs` check how items are numbered.

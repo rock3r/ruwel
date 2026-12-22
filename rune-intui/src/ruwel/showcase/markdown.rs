@@ -1,7 +1,7 @@
-//! The showcase's Markdown page (#422): documents with text, links, every heading level, lists and
-//! quotes, and the text disabled.
-use crate::ruwel::{HasIx, MarkdownDocument, Theme, group_header, markdown};
-use rune::{El, col, text};
+//! The showcase's Markdown page (#422): documents with text, links, every heading level, lists,
+//! quotes, code and a rule, and the text disabled.
+use crate::ruwel::{HasIx, HasScrolls, MarkdownDocument, Theme, group_header, markdown};
+use rune::{Cx, El, col, text};
 
 const TEXT: &str = "Markdown draws *emphasis*, **strong text** and `inline code` in a paragraph, and wraps \
     at the document's width.\n\n\
@@ -13,33 +13,37 @@ const LISTS: &str = "1. Numbers on the first level\n   1. Numerals on the second
     - A bullet\n  - A hollow one\n    - A square\n\n\
     * Items with a blank line between them\n\n* are further apart";
 const QUOTES: &str = "> A quote can hold [links](https://github.com/rock3r/ruwel), lists and other quotes.\n>\n> - Like this item\n>\n> > or this quote";
+const CODE: &str = "```rust\nlet document = MarkdownDocument::parse(source);\nlet bar = theme.scrollbar.system_style(cx); // a line wider than the document scrolls sideways\n```\n\n---\n\n    Indented code looks the same";
 /// The documents' width, in points.
 const WIDTH: f32 = 420.0;
 
 /// The page's documents, parsed once, and the last link that a click or Enter opened.
-pub struct MarkdownPage { text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, opened: Option<String> }
+pub struct MarkdownPage { text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, opened: Option<String> }
 
 impl Default for MarkdownPage {
     fn default() -> Self {
-        let [text, headings, lists, quotes] = [TEXT, HEADINGS, LISTS, QUOTES].map(MarkdownDocument::parse);
-        MarkdownPage { text, headings, lists, quotes, opened: None }
+        let [text, headings, lists, quotes, code] = [TEXT, HEADINGS, LISTS, QUOTES, CODE].map(MarkdownDocument::parse);
+        MarkdownPage { text, headings, lists, quotes, code, opened: None }
     }
 }
 
 /// The page, for an app state `S` that holds it where `page` finds it.
-pub fn page<S: HasIx + 'static>(state: &MarkdownPage, t: &Theme, scale: f32, page: impl Fn(&mut S) -> &mut MarkdownPage + Copy + 'static) -> El {
+pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &Theme, page: impl Fn(&mut S) -> &mut MarkdownPage + Copy + 'static) -> El {
     let caption = |words: String| text(words).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info);
     let open = move |s: &mut S, url: &str| page(s).opened = Some(url.to_owned());
+    let bar = &t.scrollbar.system_style(cx);
     col().gap(12.0).items_start()
         .child(group_header(t, "Markdown text", true, None, None).w(WIDTH))
-        .child(markdown(t, scale, "md_text", &state.text, WIDTH, true, open))
+        .child(markdown(s, cx, t, "md_text", &state.text, WIDTH, true, bar, open))
         .child(caption(state.opened.as_ref().map_or("The app decides what a link opens".into(), |url| format!("Opened {url}"))))
         .child(group_header(t, "Disabled Markdown text", true, None, None).w(WIDTH))
-        .child(markdown(t, scale, "md_disabled", &state.text, WIDTH, false, open))
+        .child(markdown(s, cx, t, "md_disabled", &state.text, WIDTH, false, bar, open))
         .child(group_header(t, "Markdown headings", true, None, None).w(WIDTH))
-        .child(markdown(t, scale, "md_headings", &state.headings, WIDTH, true, open))
+        .child(markdown(s, cx, t, "md_headings", &state.headings, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown lists", true, None, None).w(WIDTH))
-        .child(markdown(t, scale, "md_lists", &state.lists, WIDTH, true, open))
+        .child(markdown(s, cx, t, "md_lists", &state.lists, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown quotes", true, None, None).w(WIDTH))
-        .child(markdown(t, scale, "md_quotes", &state.quotes, WIDTH, true, open))
+        .child(markdown(s, cx, t, "md_quotes", &state.quotes, WIDTH, true, bar, open))
+        .child(group_header(t, "Markdown code", true, None, None).w(WIDTH))
+        .child(markdown(s, cx, t, "md_code", &state.code, WIDTH, true, bar, open))
 }

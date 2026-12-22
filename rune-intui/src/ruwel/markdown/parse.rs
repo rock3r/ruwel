@@ -17,6 +17,10 @@ pub(super) enum Block {
     Heading(u8, Inlines),
     Quote(Vec<Block>),
     List(List),
+    /// Code between fences or indented, without the line break that ends it.
+    Code(String),
+    /// A thematic break, `---`.
+    Rule,
 }
 
 /// A list and its items' blocks. `tight` is CommonMark's: no blank lines between or in the items.
@@ -44,8 +48,7 @@ pub(super) struct LinkRun { pub range: Range<usize>, pub url: String }
 const MAX_DEPTH: usize = 32;
 
 impl MarkdownDocument {
-    /// Parses `source` as CommonMark. It leaves out code blocks, rules, HTML and images, which are not
-    /// drawn yet (#422).
+    /// Parses `source` as CommonMark. It leaves out HTML and images, which are not drawn yet (#422).
     pub fn parse(source: &str) -> MarkdownDocument {
         let mut reader = Reader { source, events: Parser::new(source).into_offset_iter(), blanks: Blanks::new(source) };
         MarkdownDocument { blocks: reader.blocks(0).0 }
@@ -90,18 +93,24 @@ impl Reader<'_> {
                     close(&mut open, &mut out, Block::Paragraph);
                     out.push(Block::List(self.list(start, depth + 1)));
                 }
-                Event::Start(Tag::CodeBlock(kind)) => {
-                    close(&mut open, &mut out, Block::Paragraph);
-                    self.skip();
-                    let closed = matches!(kind, CodeBlockKind::Fenced(_)) && self.is_closed(range.clone());
-                    self.blanks.verbatim(range, closed, !closed);
-                }
                 Event::Start(tag @ (Tag::BlockQuote(_) | Tag::List(_) | Tag::HtmlBlock)) => {
                     close(&mut open, &mut out, Block::Paragraph);
                     self.skip();
                     if tag == Tag::HtmlBlock { self.blanks.verbatim(range, false, false) }
                 }
-                Event::Rule => close(&mut open, &mut out, Block::Paragraph),
+                Event::Start(Tag::CodeBlock(kind)) => {
+                    close(&mut open, &mut out, Block::Paragraph);
+                    let code = self.code();
+                    let closed = matches!(kind, CodeBlockKind::Fenced(_)) && self.is_closed(range.clone());
+                    self.blanks.verbatim(range, closed, !closed);
+                    // As Jewel: blank lines at the end stay between fences, and go when indented.
+                    let code = match kind {
+                        CodeBlockKind::Fenced(_) => code.strip_suffix('\n').unwrap_or(&code),
+                        CodeBlockKind::Indented => code.trim_end_matches('\n'),
+                    };
+                    out.push(Block::Code(code.to_owned()));
+                }
+                Event::Rule => { close(&mut open, &mut out, Block::Paragraph); out.push(Block::Rule) }
                 Event::End(TagEnd::BlockQuote(_) | TagEnd::Item) => break,
                 inline => open.get_or_insert_default().push(inline),
             }
@@ -132,6 +141,13 @@ impl Reader<'_> {
             list.items.push(blocks);
         }
         list
+    }
+
+    /// The text of the code block that just started.
+    fn code(&mut self) -> String {
+        let mut code = String::new();
+        while let Some((Event::Text(text), _)) = self.events.next() { code.push_str(&text) }
+        code
     }
 
     /// Passes over the block that just started.
@@ -204,7 +220,7 @@ mod tests {
         assert_eq!(i.links, [LinkRun { range: 5..18, url: "https://example.com/list".into() }]);
     }
 
-    /// The blocks as a short text: `p:`, `h1:`, `>(…)`, `-(item|item)` or `3)(item|item)`, with a `~`
+    /// The blocks as a short text: `p:`, `h1:`, `c:`, `rule`, `>(…)`, `-(item|item)` or `3)(item|item)`, with a `~`
     /// before the items of a loose list.
     fn outline(blocks: &[Block]) -> String {
         blocks.iter().map(|b| match b {
@@ -215,6 +231,8 @@ mod tests {
                 let marker = match l.marker { Marker::Bullet => "-".into(), Marker::Number { start, delimiter } => format!("{start}{delimiter}") };
                 format!("{marker}{}({})", if l.tight { "" } else { "~" }, l.items.iter().map(|i| outline(i)).collect::<Vec<_>>().join("|"))
             }
+            Block::Code(code) => format!("c:{code:?}"),
+            Block::Rule => "rule".into(),
         }).collect::<Vec<_>>().join(" ")
     }
 
@@ -230,6 +248,9 @@ mod tests {
             ("- a\n  - b\n\n  - c", "-(p:a -~(p:b|p:c))"),
             ("- > a\n- b", "-(>(p:a)|p:b)"),
             ("1. a\n-\n", "1.(p:a) -()"),
+            // Jewel keeps the blank lines before the closing fence, and not those after indented code.
+            ("a\n```rust\nb\n\n```\n---\n\n    c\n      d\n\ne", "p:a c:\"b\\n\" rule c:\"c\\n  d\" p:e"),
+            ("- ```\n  a\n  ```\n- b", "-(c:\"a\"|p:b)"),
             // A blank line before an item, whatever the items hold.
             ("- a\n\n- b", "-~(p:a|p:b)"),
             ("- # a\n\n- # b", "-~(h1:a|h1:b)"),
@@ -241,7 +262,8 @@ mod tests {
             ("- # a\n- # b", "-(h1:a|h1:b)"),
             ("- # a\n\n  # b\n- # c", "-(h1:a h1:b|h1:c)"),
             ("- > a\n\n  # b", "-~(>(p:a) h1:b)"),
-            ("- # a\n  ```\n\n  ```\n- # b", "-(h1:a|h1:b)"),
+            ("- # a\n  ```\n\n  ```\n- # b", "-(h1:a c:\"\"|h1:b)"),
+            ("- ```\n  a\n  ```\n\n- ```\n  b\n  ```", "-~(c:\"a\"|c:\"b\")"),
         ] {
             assert_eq!(outline(&MarkdownDocument::parse(source).blocks), blocks, "{source}");
         }
@@ -250,7 +272,7 @@ mod tests {
     /// What is not drawn yet leaves nothing: neither its text nor an empty paragraph.
     #[test]
     fn a_skipped_block_leaves_nothing() {
-        let d = MarkdownDocument::parse("before\n\n![an image](cat.png)\n\n```\ncode\n```\n\n<div>\nhtml\n</div>\n\n---\n\nafter");
+        let d = MarkdownDocument::parse("before\n\n![an image](cat.png)\n\n<div>\nhtml\n</div>\n\nafter");
         assert_eq!(outline(&d.blocks), "p:before p:after");
     }
 

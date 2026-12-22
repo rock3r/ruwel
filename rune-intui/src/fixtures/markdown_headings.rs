@@ -4,24 +4,25 @@
 use super::Spec;
 use super::markdown_text::panes;
 use rune::{Cx, El};
-use ruwel::{HasIx, Ix, MarkdownDocument, markdown};
+use ruwel::{HasIx, HasScrolls, Ix, MarkdownDocument, Scrolls, markdown};
 use serde_json::{Map, Value};
 
 const DOCUMENT: &str = "# Heading one\n\n## Two with `code`\n\n### Three with [a link](https://example.com)\n\n\
     #### Heading four\n\n##### Heading five\n\n###### Heading six";
 
-pub struct State { pub ix: Ix, document: MarkdownDocument, opened: Vec<String> }
+pub struct State { pub ix: Ix, scrolls: Scrolls, document: MarkdownDocument, opened: Vec<String> }
 impl Default for State {
-    fn default() -> Self { State { ix: Ix::default(), document: MarkdownDocument::parse(DOCUMENT), opened: Vec::new() } }
+    fn default() -> Self { State { ix: Ix::default(), scrolls: Scrolls::default(), document: MarkdownDocument::parse(DOCUMENT), opened: Vec::new() } }
 }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
 }
+impl HasScrolls for State { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let scale = cx.env().scale;
-    panes::<State>(|t, p| vec![markdown(t, scale, format!("{p}headings"), &s.document, 296.0, true, |s: &mut State, url: &str| s.opened.push(url.to_owned()))])
+    let cx = &*cx;
+    panes::<State>(|t, p| vec![markdown(s, cx, t, format!("{p}headings"), &s.document, 296.0, true, &t.scrollbar.system_style(cx), |s: &mut State, url: &str| s.opened.push(url.to_owned()))])
 }
 
 impl Spec for State {

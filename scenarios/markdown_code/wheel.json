@@ -1,0 +1,9 @@
+{
+  "name": "wheel",
+  "doc": "The wheel scrolls the code block that is wider than its pane to its end and back, 10 pt a notch, and the shorter blocks stay where they are.",
+  "steps": [
+    {"op": "wheel", "key": "code_2", "dx": 30, "snap": "scrolled"},
+    {"op": "wheel", "key": "code_2", "dx": -30},
+    {"op": "wheel", "key": "code_1", "dx": 4, "snap": "short_block"}
+  ]
+}

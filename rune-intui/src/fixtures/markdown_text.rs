@@ -4,7 +4,7 @@
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{HasIx, Ix, MarkdownDocument, Theme, markdown, track_window_activation};
+use ruwel::{HasIx, HasScrolls, Ix, MarkdownDocument, Scrolls, Theme, markdown, track_window_activation};
 use serde_json::{Map, Value};
 
 const DOCUMENT: &str = "A paragraph wraps onto a second line when its pane is too narrow for all of its words.\n\n\
@@ -13,16 +13,18 @@ const DOCUMENT: &str = "A paragraph wraps onto a second line when its pane is to
     A soft\nbreak is a space, and a hard  \nbreak starts a new line.";
 const DISABLED: &str = "Disabled, with `code` and [a link](https://example.com/off).";
 
-pub struct State { pub ix: Ix, document: MarkdownDocument, disabled: MarkdownDocument, opened: Vec<String> }
+pub struct State { pub ix: Ix, scrolls: Scrolls, document: MarkdownDocument, disabled: MarkdownDocument, opened: Vec<String> }
 impl Default for State {
     fn default() -> Self {
-        State { ix: Ix::default(), document: MarkdownDocument::parse(DOCUMENT), disabled: MarkdownDocument::parse(DISABLED), opened: Vec::new() }
+        State { ix: Ix::default(), scrolls: Scrolls::default(), document: MarkdownDocument::parse(DOCUMENT), disabled: MarkdownDocument::parse(DISABLED), opened: Vec::new() }
     }
 }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
 }
+
+impl HasScrolls for State { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 
 /// A light pane and a dark pane side by side, 320 pt wide with 12 pt around the content, which
 /// `content` builds from the theme and the pane's key prefix. A press on empty space keeps the focus,
@@ -34,11 +36,11 @@ pub fn panes<S: HasIx + 'static>(content: impl Fn(&Theme, &str) -> Vec<El>) -> E
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let scale = cx.env().scale;
+    let cx = &*cx;
     let open = |s: &mut State, url: &str| s.opened.push(url.to_owned());
     panes::<State>(|t, p| vec![
-        markdown(t, scale, format!("{p}document"), &s.document, 296.0, true, open),
-        markdown(t, scale, format!("{p}md_disabled"), &s.disabled, 296.0, false, open),
+        markdown(s, cx, t, format!("{p}document"), &s.document, 296.0, true, &t.scrollbar.system_style(cx), open),
+        markdown(s, cx, t, format!("{p}md_disabled"), &s.disabled, 296.0, false, &t.scrollbar.system_style(cx), open),
     ])
 }
 
