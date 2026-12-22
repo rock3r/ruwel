@@ -1,5 +1,5 @@
-//! The showcase's Markdown page (#422): a document with text, links and every heading level, and the
-//! same text disabled.
+//! The showcase's Markdown page (#422): documents with text, links, every heading level, lists and
+//! quotes, and the text disabled.
 use crate::ruwel::{HasIx, MarkdownDocument, Theme, group_header, markdown};
 use rune::{El, col, text};
 
@@ -9,14 +9,21 @@ const TEXT: &str = "Markdown draws *emphasis*, **strong text** and `inline code`
     Tab reaches it and Enter opens it.\n\n\
     A line can end  \nwhere the source says so.";
 const HEADINGS: &str = "# Release notes\n\n## The `markdown` module\n\n### New in this version\n\n#### Fixed\n\n##### Known issues\n\n###### Written for the showcase";
+const LISTS: &str = "1. Numbers on the first level\n   1. Numerals on the second\n      1. Letters on the third\n2. And back\n\n\
+    - A bullet\n  - A hollow one\n    - A square\n\n\
+    * Items with a blank line between them\n\n* are further apart";
+const QUOTES: &str = "> A quote can hold [links](https://github.com/rock3r/ruwel), lists and other quotes.\n>\n> - Like this item\n>\n> > or this quote";
 /// The documents' width, in points.
 const WIDTH: f32 = 420.0;
 
 /// The page's documents, parsed once, and the last link that a click or Enter opened.
-pub struct MarkdownPage { text: MarkdownDocument, headings: MarkdownDocument, opened: Option<String> }
+pub struct MarkdownPage { text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, opened: Option<String> }
 
 impl Default for MarkdownPage {
-    fn default() -> Self { MarkdownPage { text: MarkdownDocument::parse(TEXT), headings: MarkdownDocument::parse(HEADINGS), opened: None } }
+    fn default() -> Self {
+        let [text, headings, lists, quotes] = [TEXT, HEADINGS, LISTS, QUOTES].map(MarkdownDocument::parse);
+        MarkdownPage { text, headings, lists, quotes, opened: None }
+    }
 }
 
 /// The page, for an app state `S` that holds it where `page` finds it.
@@ -31,4 +38,8 @@ pub fn page<S: HasIx + 'static>(state: &MarkdownPage, t: &Theme, scale: f32, pag
         .child(markdown(t, scale, "md_disabled", &state.text, WIDTH, false, open))
         .child(group_header(t, "Markdown headings", true, None, None).w(WIDTH))
         .child(markdown(t, scale, "md_headings", &state.headings, WIDTH, true, open))
+        .child(group_header(t, "Markdown lists", true, None, None).w(WIDTH))
+        .child(markdown(t, scale, "md_lists", &state.lists, WIDTH, true, open))
+        .child(group_header(t, "Markdown quotes", true, None, None).w(WIDTH))
+        .child(markdown(t, scale, "md_quotes", &state.quotes, WIDTH, true, open))
 }

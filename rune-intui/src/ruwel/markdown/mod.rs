@@ -1,74 +1,133 @@
-//! Markdown, as Jewel's `Markdown` draws it with the Int UI standalone styling (#422): paragraphs and
-//! headings, with emphasis, strong text, inline code, links and line breaks. The app parses a source
-//! into a [`MarkdownDocument`] once and draws it with [`markdown`]. See docs/markdown.md.
+//! Markdown, as Jewel's `Markdown` draws it with the Int UI standalone styling (#422): paragraphs,
+//! headings, quotes and lists, with emphasis, strong text, inline code, links and line breaks. The app
+//! parses a source into a [`MarkdownDocument`] once and draws it with [`markdown`]. See
+//! docs/markdown.md.
+mod blanks;
 mod parse;
 mod style;
 
 pub use parse::MarkdownDocument;
-use parse::{Block, Inlines};
-use style::{BLOCK_SPACING, HEADING_PADDING, HeadingStyle, InlineStyle};
+use parse::{Block, Inlines, List, Marker};
+use style::{BLOCK_SPACING, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, bullet, item_spacing, number, quote_colors};
 
 use super::divider::{DividerLook, Orientation, divider_with};
-use super::wrapping::{mixed_growth, wrapping};
+use super::wrapping::{mixed_growth, wrapping, wrapping_text};
+use super::theme::TextStyle;
 use super::{Theme, UiKey};
 use rune::text::{Link, LinkPaint, Span};
-use rune::{El, col, el};
+use rune::{Align, Color, El, col, el, row};
 
 /// `doc` as a column `width` points wide. `width` decides where the lines break, which the height of
 /// a line with code depends on.
 ///
-/// Block `i` is keyed `<key>_<i>`, and its link `n` `<key>_<i>.link_<n>`. A press on a link, or Enter
+/// Block `i` is keyed `<key>_<i>`, and its link `n` `<key>_<i>.link_<n>`. A block in a quote adds its
+/// place in it, and one in a list its item's and its own: the second item's first paragraph is
+/// `<key>_<i>_1_0`, and the item's bullet or number `<key>_<i>_1.marker`. A press on a link, or Enter
 /// on a focused one, calls `on_url_click` with its destination: nothing opens by itself. With
 /// `enabled` false the links are plain text, as in Jewel.
 pub fn markdown<S: 'static>(t: &Theme, scale: f32, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
                             on_url_click: impl Fn(&mut S, &str) + Clone + 'static) -> El {
     let key = key.into();
-    let blocks = doc.blocks.iter().enumerate().map(|(i, block)| {
-        let draw = |style: &InlineStyle, inlines: &Inlines| text_block(t, scale, format!("{key}_{i}"), style, inlines, width, enabled, on_url_click.clone());
-        match block {
-            Block::Paragraph(inlines) => draw(&InlineStyle::paragraph(t), inlines),
-            Block::Heading(level, inlines) => {
-                let style = HeadingStyle::new(t, *level);
-                let text = draw(&style.inlines, inlines);
-                let heading = col().w(width).items_start().pt(HEADING_PADDING.0).pb(HEADING_PADDING.1).child(text);
-                match style.underline {
-                    Some(u) => heading.child(el().h(u.gap))
-                        .child(divider_with(t, Orientation::Horizontal, DividerLook { color: Some(u.color), thickness: Some(u.width), start_indent: None }).w(width)),
-                    None => heading,
-                }
-            }
-        }
-    });
-    col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).children(blocks)
+    let around = Around { width, color: t.global_colors.text.normal, level: 0 };
+    let page = Page { t, scale, enabled, on_url_click };
+    col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).children(page.blocks(key.as_str(), &doc.blocks, around))
 }
 
-/// One block's text. A paragraph that wraps is as wide as the document, and one that doesn't as wide
-/// as its longest line, as Compose sizes them.
-#[allow(clippy::too_many_arguments)]
-fn text_block<S: 'static>(t: &Theme, scale: f32, key: String, style: &InlineStyle, inlines: &Inlines, width: f32, enabled: bool,
-                          on_url_click: impl Fn(&mut S, &str) + 'static) -> El {
-    let code = style.code(t);
-    let spans = spans(style, code.font_size, inlines, enabled);
-    let lines = Lines { text: &inlines.text, spans: &spans, style: rune::TextStyle { line_height: 100.0, ..style.text.to_rune() }, width };
-    let backgrounds = lines.code_backgrounds(inlines, style.code_bg);
-    let mut text = rune::rich(inlines.text.clone(), backgrounds).color(style.color).span_radius(0.0);
-    if enabled && !inlines.links.is_empty() {
-        let on = LinkPaint::new().color(style.link).underline(style.link);
-        let urls: Vec<(String, String)> = inlines.links.iter().enumerate().map(|(n, l)| (format!("{key}.link_{n}"), l.url.clone())).collect();
-        for (l, (id, _)) in inlines.links.iter().zip(&urls) {
-            text = text.link(Link::new(l.range.clone(), id.as_str()).hover(on).focused(on.bg(style.link_focused_bg)).pressed(on.bg(style.link_pressed_bg)));
-        }
-        text = text.on_link(move |s: &mut S, id: &str, tx| {
-            tx.instant();
-            if let Some((_, url)) = urls.iter().find(|(k, _)| k == id) { on_url_click(s, url) }
-        });
+/// What is the same for every block of a document.
+struct Page<'a, F> { t: &'a Theme, scale: f32, enabled: bool, on_url_click: F }
+
+/// What a block takes from the blocks around it: its width, its text colour, and how many lists'
+/// items it is in.
+#[derive(Clone, Copy)]
+struct Around { width: f32, color: Color, level: usize }
+
+impl<F> Page<'_, F> {
+    fn blocks<S: 'static>(&self, key: &str, blocks: &[Block], around: Around) -> Vec<El> where F: Fn(&mut S, &str) + Clone + 'static {
+        blocks.iter().enumerate().map(|(i, block)| {
+            let key = format!("{key}_{i}");
+            match block {
+                Block::Paragraph(inlines) => self.text(key, &InlineStyle::paragraph(self.t, around.color), inlines, around.width),
+                Block::Heading(level, inlines) => self.heading(key, *level, inlines, around),
+                Block::Quote(blocks) => self.quote(&key, blocks, around),
+                Block::List(list) => self.list(&key, list, around),
+            }
+        }).collect()
     }
-    let count = lines.count(inlines.text.len());
-    // Measured once: `mixed_growth` asks about every line.
-    let coded: Vec<_> = inlines.runs.iter().filter(|r| r.code).map(|r| lines.of(r.range.clone())).collect();
-    let growth = mixed_growth(&style.text, &code, scale, count, |i| coded.iter().any(|on| on.contains(&i)));
-    let block = col().items_start().key(key).label(inlines.text.clone()).pb(growth).child(wrapping(&style.text, scale, text));
-    if count > inlines.text.matches('\n').count() + 1 { block.w(width) } else { block }
+
+    fn heading<S: 'static>(&self, key: String, level: u8, inlines: &Inlines, around: Around) -> El where F: Fn(&mut S, &str) + Clone + 'static {
+        let (style, width) = (HeadingStyle::new(self.t, level, around.color), around.width);
+        let text = self.text(key, &style.inlines, inlines, width);
+        let heading = col().w(width).items_start().pt(HEADING_PADDING.0).pb(HEADING_PADDING.1).child(text);
+        match style.underline {
+            Some(u) => heading.child(el().h(u.gap))
+                .child(divider_with(self.t, Orientation::Horizontal, DividerLook { color: Some(u.color), thickness: Some(u.width), start_indent: None }).w(width)),
+            None => heading,
+        }
+    }
+
+    fn quote<S: 'static>(&self, key: &str, blocks: &[Block], around: Around) -> El where F: Fn(&mut S, &str) + Clone + 'static {
+        let (x, y) = QUOTE_PADDING;
+        let (color, line) = quote_colors(self.t);
+        let caps = QUOTE_LINE / 2.0;
+        col().items_start().px(x).py(y).gap(BLOCK_SPACING)
+            .child(el().pin(Some(0.0), Some(-caps), None, Some(-caps)).w(QUOTE_LINE).fill(line))
+            .children(self.blocks(key, blocks, Around { width: (around.width - 2.0 * x).max(0.0), color, ..around }))
+    }
+
+    fn list<S: 'static>(&self, key: &str, list: &List, around: Around) -> El where F: Fn(&mut S, &str) + Clone + 'static {
+        let mut style = self.t.default_text_style.clone();
+        if list.marker == Marker::Bullet { style.font_weight = 900.0 }
+        let items = list.items.iter().enumerate().map(|(i, blocks)| {
+            let key = format!("{key}_{i}");
+            let label = match list.marker {
+                Marker::Bullet => bullet(around.level).to_owned(),
+                Marker::Number { start, delimiter } => format!("{}{delimiter}", number(around.level, start + i as u64)),
+            };
+            let marker_width = self.width(&style, &label).max(MARKER.0);
+            let align = if list.marker == Marker::Bullet { Align::Center } else { Align::End };
+            let marker = wrapping_text(&style, self.scale, label.clone()).color(around.color).align(align).w_full();
+            let marker = col().key(format!("{key}.marker")).label(label).w(marker_width).child(marker);
+            let width = (around.width - LIST_INDENT - marker_width - MARKER.1).max(0.0);
+            row().items_start().gap(MARKER.1).child(marker)
+                .child(col().items_start().gap(ITEM_BLOCK_SPACING).children(self.blocks(&key, blocks, Around { width, level: around.level + 1, ..around })))
+        });
+        col().items_start().pl(LIST_INDENT).gap(item_spacing(list.tight)).children(items)
+    }
+
+    /// The width of one line of `style`, in whole device pixels as Compose rounds it: Rune's measure
+    /// takes a pixel for a point.
+    fn width(&self, style: &TextStyle, line: &str) -> f32 {
+        let style = style.to_rune();
+        rune::text::measure(line, &[], rune::TextStyle { size: style.size * self.scale, ..style }, None).0 / self.scale
+    }
+
+    /// One block's text. A paragraph that wraps is `width` wide, and one that doesn't as wide as its
+    /// longest line, as Compose sizes them.
+    fn text<S: 'static>(&self, key: String, style: &InlineStyle, inlines: &Inlines, width: f32) -> El where F: Fn(&mut S, &str) + Clone + 'static {
+        let code = style.code(self.t);
+        let spans = spans(style, code.font_size, inlines, self.enabled);
+        let lines = Lines { text: &inlines.text, spans: &spans, style: rune::TextStyle { line_height: 100.0, ..style.text.to_rune() }, width };
+        let backgrounds = lines.code_backgrounds(inlines, style.code_bg);
+        let mut text = rune::rich(inlines.text.clone(), backgrounds).color(style.color).span_radius(0.0);
+        if self.enabled && !inlines.links.is_empty() {
+            let on = LinkPaint::new().color(style.link).underline(style.link);
+            let urls: Vec<(String, String)> = inlines.links.iter().enumerate().map(|(n, l)| (format!("{key}.link_{n}"), l.url.clone())).collect();
+            for (l, (id, _)) in inlines.links.iter().zip(&urls) {
+                text = text.link(Link::new(l.range.clone(), id.as_str()).hover(on).focused(on.bg(style.link_focused_bg)).pressed(on.bg(style.link_pressed_bg)));
+            }
+            let on_url_click = self.on_url_click.clone();
+            text = text.on_link(move |s: &mut S, id: &str, tx| {
+                tx.instant();
+                if let Some((_, url)) = urls.iter().find(|(k, _)| k == id) { on_url_click(s, url) }
+            });
+        }
+        let count = lines.count(inlines.text.len());
+        // Measured once: `mixed_growth` asks about every line.
+        let coded: Vec<_> = inlines.runs.iter().filter(|r| r.code).map(|r| lines.of(r.range.clone())).collect();
+        let growth = mixed_growth(&style.text, &code, self.scale, count, |i| coded.iter().any(|on| on.contains(&i)));
+        let block = col().items_start().key(key).label(inlines.text.clone()).pb(growth).child(wrapping(&style.text, self.scale, text));
+        if count > inlines.text.matches('\n').count() + 1 { block.w(width) } else { block }
+    }
 }
 
 /// The runs of `inlines` as Rune's spans.

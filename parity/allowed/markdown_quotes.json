@@ -1,0 +1,10 @@
+{
+  "$comment": "Known differences from Jewel in the markdown_quotes fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {"id": "markdown-quotes-quotes-0-0-link-0-role", "check": "tree", "target": {"component": "quotes_0_0.link_0", "field": "role"}, "allow": {"rune": "link"}, "reason": "markdown_quotes (#422): Compose gives a link in a text (Jewel's Markdown link, a LinkAnnotation) a node with no role and no text; Ruwel's link has the role link and its text as its name, which Ruwel keeps for accessibility (docs/markdown.md). Measured headless.", "owner": "#422"},
+    {"id": "markdown-quotes-quotes-0-0-link-0-name", "check": "tree", "target": {"component": "quotes_0_0.link_0", "field": "name"}, "allow": {"rune": "a link"}, "reason": "markdown_quotes (#422): Compose gives a link in a text (Jewel's Markdown link, a LinkAnnotation) a node with no role and no text; Ruwel's link has the role link and its text as its name, which Ruwel keeps for accessibility (docs/markdown.md). Measured headless.", "owner": "#422"},
+    {"id": "markdown-quotes-dark-quotes-0-0-link-0-role", "check": "tree", "target": {"component": "dark_quotes_0_0.link_0", "field": "role"}, "allow": {"rune": "link"}, "reason": "markdown_quotes (#422): Compose gives a link in a text (Jewel's Markdown link, a LinkAnnotation) a node with no role and no text; Ruwel's link has the role link and its text as its name, which Ruwel keeps for accessibility (docs/markdown.md). Measured headless.", "owner": "#422"},
+    {"id": "markdown-quotes-dark-quotes-0-0-link-0-name", "check": "tree", "target": {"component": "dark_quotes_0_0.link_0", "field": "name"}, "allow": {"rune": "a link"}, "reason": "markdown_quotes (#422): Compose gives a link in a text (Jewel's Markdown link, a LinkAnnotation) a node with no role and no text; Ruwel's link has the role link and its text as its name, which Ruwel keeps for accessibility (docs/markdown.md). Measured headless.", "owner": "#422"}
+  ]
+}

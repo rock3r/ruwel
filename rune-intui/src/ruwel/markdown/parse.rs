@@ -1,6 +1,7 @@
 //! Markdown source to blocks: pulldown-cmark's CommonMark events, gathered into the blocks and the
 //! inline runs that the view draws. Jewel does the same with commonmark-java (`MarkdownProcessor`).
-use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use super::blanks::Blanks;
+use pulldown_cmark::{CodeBlockKind, Event, OffsetIter, Parser, Tag, TagEnd};
 use std::ops::Range;
 
 /// A parsed Markdown document. Parse it once, when its source changes, and keep it in the app's
@@ -8,13 +9,23 @@ use std::ops::Range;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MarkdownDocument { pub(super) blocks: Vec<Block> }
 
-/// One top-level block.
+/// One block.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Block {
     Paragraph(Inlines),
     /// A heading of level 1 to 6.
     Heading(u8, Inlines),
+    Quote(Vec<Block>),
+    List(List),
 }
+
+/// A list and its items' blocks. `tight` is CommonMark's: no blank lines between or in the items.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct List { pub marker: Marker, pub tight: bool, pub items: Vec<Vec<Block>> }
+
+/// What a list's items start with: a bullet, or numbers from `start` followed by `delimiter`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Marker { Bullet, Number { start: u64, delimiter: char } }
 
 /// A block's text as it is drawn, its styled runs in order, and its links.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -28,32 +39,114 @@ pub(super) struct Run { pub range: Range<usize>, pub emphasis: bool, pub strong:
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LinkRun { pub range: Range<usize>, pub url: String }
 
+/// How deep quotes and lists nest. What is deeper is left out, as a source made of thousands of `>`
+/// would overflow the stack.
+const MAX_DEPTH: usize = 32;
+
 impl MarkdownDocument {
-    /// Parses `source` as CommonMark. It keeps the paragraphs and the headings at the top level:
-    /// lists, quotes, code blocks, rules, HTML and images are not drawn yet (#422).
+    /// Parses `source` as CommonMark. It leaves out code blocks, rules, HTML and images, which are not
+    /// drawn yet (#422).
     pub fn parse(source: &str) -> MarkdownDocument {
-        let mut blocks = Vec::new();
-        let mut open: Option<Builder> = None;
-        // How many blocks not drawn yet are open around the event: their paragraphs are theirs.
-        let mut skipped = 0usize;
-        for event in Parser::new(source) {
-            match event {
-                Event::Start(Tag::Paragraph | Tag::Heading { .. }) if skipped == 0 => open = Some(Builder::default()),
-                Event::End(TagEnd::Paragraph) if skipped == 0 => blocks.extend(open.take().map(|b| Block::Paragraph(b.inlines))),
-                Event::End(TagEnd::Heading(level)) if skipped == 0 => blocks.extend(open.take().map(|b| Block::Heading(level as u8, b.inlines))),
-                Event::Start(tag) if is_container(&tag) => skipped += 1,
-                Event::End(tag) if is_container_end(&tag) => skipped -= 1,
-                other => if let Some(b) = &mut open { b.push(other) },
-            }
-        }
-        // A paragraph that held only an image, which is not drawn yet, has nothing to draw.
-        blocks.retain(|b| match b { Block::Paragraph(i) | Block::Heading(_, i) => !i.text.is_empty() });
-        MarkdownDocument { blocks }
+        let mut reader = Reader { source, events: Parser::new(source).into_offset_iter(), blanks: Blanks::new(source) };
+        MarkdownDocument { blocks: reader.blocks(0).0 }
     }
 }
 
-fn is_container(tag: &Tag) -> bool { matches!(tag, Tag::BlockQuote(_) | Tag::List(_) | Tag::Item | Tag::CodeBlock(_) | Tag::HtmlBlock) }
-fn is_container_end(tag: &TagEnd) -> bool { matches!(tag, TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item | TagEnd::CodeBlock | TagEnd::HtmlBlock) }
+/// Reads the parser's events into blocks.
+struct Reader<'a> { source: &'a str, events: OffsetIter<'a>, blanks: Blanks<'a> }
+
+impl Reader<'_> {
+    /// The blocks up to the end of the container that is open, and whether a blank line between them
+    /// makes the list loose, if the container is an item.
+    fn blocks(&mut self, depth: usize) -> (Vec<Block>, bool) {
+        let (mut out, mut loose) = (Vec::new(), false);
+        let mut open: Option<Builder> = None;
+        // A paragraph that held only an image, which is not drawn yet, has nothing to draw.
+        let close = |open: &mut Option<Builder>, out: &mut Vec<Block>, block: fn(Inlines) -> Block| {
+            out.extend(open.take().filter(|b| !b.inlines.text.is_empty()).map(|b| block(b.inlines)));
+        };
+        while let Some((event, range)) = self.events.next() {
+            loose |= match &event {
+                Event::Start(Tag::Paragraph) => self.blanks.block(range.start, true),
+                Event::Start(Tag::Heading { .. } | Tag::BlockQuote(_) | Tag::List(_) | Tag::CodeBlock(_) | Tag::HtmlBlock) | Event::Rule => self.blanks.block(range.start, false),
+                Event::End(_) => false,
+                // The text of a tight item, which comes without a paragraph.
+                _ => open.is_none() && self.blanks.block(range.start, true),
+            };
+            match event {
+                Event::Start(Tag::Paragraph) => open = Some(Builder::default()),
+                Event::End(TagEnd::Paragraph) => close(&mut open, &mut out, Block::Paragraph),
+                Event::Start(Tag::Heading { .. }) => { close(&mut open, &mut out, Block::Paragraph); open = Some(Builder::default()) }
+                Event::End(TagEnd::Heading(level)) => {
+                    if let Some(b) = open.take().filter(|b| !b.inlines.text.is_empty()) { out.push(Block::Heading(level as u8, b.inlines)) }
+                }
+                Event::Start(Tag::BlockQuote(_)) if depth < MAX_DEPTH => {
+                    close(&mut open, &mut out, Block::Paragraph);
+                    let outer = self.blanks.quote(range.start);
+                    out.push(Block::Quote(self.blocks(depth + 1).0));
+                    self.blanks.end_quote(outer);
+                }
+                Event::Start(Tag::List(start)) if depth < MAX_DEPTH => {
+                    close(&mut open, &mut out, Block::Paragraph);
+                    out.push(Block::List(self.list(start, depth + 1)));
+                }
+                Event::Start(Tag::CodeBlock(kind)) => {
+                    close(&mut open, &mut out, Block::Paragraph);
+                    self.skip();
+                    let closed = matches!(kind, CodeBlockKind::Fenced(_)) && self.is_closed(range.clone());
+                    self.blanks.verbatim(range, closed, !closed);
+                }
+                Event::Start(tag @ (Tag::BlockQuote(_) | Tag::List(_) | Tag::HtmlBlock)) => {
+                    close(&mut open, &mut out, Block::Paragraph);
+                    self.skip();
+                    if tag == Tag::HtmlBlock { self.blanks.verbatim(range, false, false) }
+                }
+                Event::Rule => close(&mut open, &mut out, Block::Paragraph),
+                Event::End(TagEnd::BlockQuote(_) | TagEnd::Item) => break,
+                inline => open.get_or_insert_default().push(inline),
+            }
+        }
+        close(&mut open, &mut out, Block::Paragraph);
+        (out, loose)
+    }
+
+    /// Whether the fenced code at `range` has its closing fence.
+    fn is_closed(&self, range: Range<usize>) -> bool {
+        let last = self.source[range].trim_end().rsplit_once('\n').map_or("", |(_, last)| last.trim_start_matches([' ', '\t', '>']));
+        last.starts_with("```") || last.starts_with("~~~")
+    }
+
+    /// The list that just started.
+    fn list(&mut self, start: Option<u64>, depth: usize) -> List {
+        let mut list = List { marker: Marker::Bullet, tight: true, items: Vec::new() };
+        while let Some((Event::Start(_), range)) = self.events.next() {
+            if let (Some(start), true) = (start, list.items.is_empty()) {
+                // The parser gives the first number and not what follows it.
+                let after = self.source[range.clone()].trim_start_matches(|c: char| c.is_ascii_digit() || c.is_whitespace());
+                list.marker = Marker::Number { start, delimiter: if after.starts_with(')') { ')' } else { '.' } };
+            }
+            let (after_blank, outer) = self.blanks.item(range.start, list.items.is_empty());
+            let (blocks, loose) = self.blocks(depth);
+            self.blanks.end_item(outer);
+            list.tight &= !after_blank && !loose;
+            list.items.push(blocks);
+        }
+        list
+    }
+
+    /// Passes over the block that just started.
+    fn skip(&mut self) {
+        let mut open = 1usize;
+        while open > 0 {
+            match self.events.next() {
+                Some((Event::Start(_), _)) => open += 1,
+                Some((Event::End(_), _)) => open -= 1,
+                Some(_) => {}
+                None => return,
+            }
+        }
+    }
+}
 
 /// The inlines of the open block, and the styles open around the next text.
 #[derive(Default)]
@@ -111,12 +204,59 @@ mod tests {
         assert_eq!(i.links, [LinkRun { range: 5..18, url: "https://example.com/list".into() }]);
     }
 
-    /// Paragraphs inside a block that is not drawn yet do not leak out as top-level paragraphs, and an
-    /// image on its own leaves no empty paragraph.
+    /// The blocks as a short text: `p:`, `h1:`, `>(…)`, `-(item|item)` or `3)(item|item)`, with a `~`
+    /// before the items of a loose list.
+    fn outline(blocks: &[Block]) -> String {
+        blocks.iter().map(|b| match b {
+            Block::Paragraph(i) => format!("p:{}", i.text),
+            Block::Heading(level, i) => format!("h{level}:{}", i.text),
+            Block::Quote(b) => format!(">({})", outline(b)),
+            Block::List(l) => {
+                let marker = match l.marker { Marker::Bullet => "-".into(), Marker::Number { start, delimiter } => format!("{start}{delimiter}") };
+                format!("{marker}{}({})", if l.tight { "" } else { "~" }, l.items.iter().map(|i| outline(i)).collect::<Vec<_>>().join("|"))
+            }
+        }).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Quotes and lists keep their blocks, and a tight item's text is a paragraph as in a loose one.
+    /// Which blank lines make a list loose is what commonmark-java 0.24.0 says, which Jewel uses.
     #[test]
-    fn a_skipped_block_keeps_its_paragraphs() {
-        let d = MarkdownDocument::parse("before\n\n> quoted\n>\n> - item\n\n![an image](cat.png)\n\n```\ncode\n```\n\nafter");
-        let texts: Vec<&str> = d.blocks.iter().map(|b| match b { Block::Paragraph(i) | Block::Heading(_, i) => i.text.as_str() }).collect();
-        assert_eq!(texts, ["before", "after"]);
+    fn quotes_and_lists_hold_their_blocks() {
+        for (source, blocks) in [
+            ("> # one\n>\n> two\n>\n> > three", ">(h1:one p:two >(p:three))"),
+            ("- a *b*\n- c\n  1. d\n  2. e\n- # f", "-(p:a b|p:c 1.(p:d|p:e)|h1:f)"),
+            ("3) a\n4) b", "3)(p:a|p:b)"),
+            ("- a\n\n  b\n- c", "-~(p:a p:b|p:c)"),
+            ("- a\n  - b\n\n  - c", "-(p:a -~(p:b|p:c))"),
+            ("- > a\n- b", "-(>(p:a)|p:b)"),
+            ("1. a\n-\n", "1.(p:a) -()"),
+            // A blank line before an item, whatever the items hold.
+            ("- a\n\n- b", "-~(p:a|p:b)"),
+            ("- # a\n\n- # b", "-~(h1:a|h1:b)"),
+            ("- > a\n\n- > b", "-~(>(p:a)|>(p:b))"),
+            ("- - a\n\n- - b", "-~(-(p:a)|-(p:b))"),
+            ("-\n\n-\n", "-~(|)"),
+            ("> - # a\n>\n> - # b", ">(-~(h1:a|h1:b))"),
+            // A blank line in an item counts after a paragraph, and not after a heading or in code.
+            ("- # a\n- # b", "-(h1:a|h1:b)"),
+            ("- # a\n\n  # b\n- # c", "-(h1:a h1:b|h1:c)"),
+            ("- > a\n\n  # b", "-~(>(p:a) h1:b)"),
+            ("- # a\n  ```\n\n  ```\n- # b", "-(h1:a|h1:b)"),
+        ] {
+            assert_eq!(outline(&MarkdownDocument::parse(source).blocks), blocks, "{source}");
+        }
+    }
+
+    /// What is not drawn yet leaves nothing: neither its text nor an empty paragraph.
+    #[test]
+    fn a_skipped_block_leaves_nothing() {
+        let d = MarkdownDocument::parse("before\n\n![an image](cat.png)\n\n```\ncode\n```\n\n<div>\nhtml\n</div>\n\n---\n\nafter");
+        assert_eq!(outline(&d.blocks), "p:before p:after");
+    }
+
+    /// A source with thousands of nested quotes parses, without the deepest ones.
+    #[test]
+    fn deep_nesting_does_not_overflow_the_stack() {
+        assert_eq!(MarkdownDocument::parse(&">".repeat(20_000)).blocks.len(), 1);
     }
 }

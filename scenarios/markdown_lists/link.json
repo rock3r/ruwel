@@ -1,0 +1,10 @@
+{
+  "name": "link",
+  "doc": "A link three lists deep: the pointer underlines it, a click opens it, and Tab reaches it.",
+  "steps": [
+    {"op": "move", "key": "lists_0_1_1_0_1_1_0.link_0", "snap": "link_hovered"},
+    {"op": "click", "key": "lists_0_1_1_0_1_1_0.link_0"},
+    {"op": "move", "key": "dark_lists_0_1_1_0_1_1_0.link_0", "snap": "dark_link_hovered"},
+    {"op": "key", "name": "Tab"}
+  ]
+}

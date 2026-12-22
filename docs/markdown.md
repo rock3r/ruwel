@@ -1,10 +1,10 @@
 # Markdown
 
 `ruwel::markdown` is Jewel's `Markdown` with the Int UI standalone styling: a component that draws a
-Markdown document in the theme's fonts and colours. It draws paragraphs and headings with emphasis,
-strong text, inline code, links and line breaks.
+Markdown document in the theme's fonts and colours. It draws paragraphs, headings, lists and quotes with
+emphasis, strong text, inline code, links and line breaks.
 
-It does not draw lists, quotes, code blocks, rules, HTML and images yet
+It does not draw code blocks, rules, HTML and images yet
 ([#422](https://github.com/rock3r/ruwel/issues/422)). A document that has them shows the rest of its
 blocks, with nothing in their place.
 
@@ -27,7 +27,10 @@ markdown(t, scale, "notes", &s.notes, 420.0, true, |s: &mut App, url| s.open(url
 - The last argument gets the destination of a link that a click or Enter activates. Nothing opens by
   itself, so the app can refuse a destination it does not trust.
 
-Block `i` has the key `notes_<i>`, and its link `n` has `notes_<i>.link_<n>`, both from 0.
+Block `i` has the key `notes_<i>`, and its link `n` has `notes_<i>.link_<n>`, both from 0. A block in a
+quote adds its place in the quote, and one in a list adds its item's place and its own: the first
+paragraph of the second item is `notes_<i>_1_0`, and the item's bullet or number is
+`notes_<i>_1.marker`.
 
 ## Markdown text
 
@@ -60,6 +63,31 @@ below, on top of the space between blocks.
 In the dark theme, the links and lines of headings have the light theme's colours, as in Jewel
 ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 
+## Markdown lists
+
+![Two panes, light and dark, with a numbered list three levels deep, a numbered list with space between its items, a bulleted list three levels deep, a list numbered from nine, and a list of headings with space between its items](img/markdown-lists.png)
+
+| In | Bullet | Number |
+| --- | --- | --- |
+| no other list | • | 1, 2, 3 |
+| one item | ◦ | i, ii, iii |
+| two items or more | ▪ | a, b, c |
+
+A numbered list starts at the number its source starts at, and has the source's `.` or `)` after each
+number. Items are 4 points apart in a tight list and 16 in a loose one. A list is loose when a blank
+line comes before one of its items, or between two blocks of an item. As in Jewel, a blank line after a
+heading in an item does not count, and neither does one in a code block. A number that is wider than its 16 points moves the text of its own item, as in Jewel.
+
+Lists and quotes nest up to 32 deep. What is deeper is left out, so that a source made to nest thousands
+of levels can't overflow the stack.
+
+## Markdown quotes
+
+![Two panes, light and dark, with a quote that has text, a list with another quote in it, a nested quote and two headings, then a paragraph after it](img/markdown-quotes.png)
+
+A quote's text and headings are grey, and a line of 4 points goes down its left side. The line is 2 points
+longer than the quote at each end, as Jewel draws it with square caps.
+
 ## Differences from Jewel
 
 - **The background of inline code** is up to 3 device pixels shorter at the bottom than Jewel's at 2x. Skia
@@ -70,6 +98,20 @@ In the dark theme, the links and lines of headings have the light theme's colour
   not the height of the line.
 - **Tab reaches a link in a heading.** Jewel's skips it, so only the pointer can open it
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **A roman numeral** ends at 3999, and a larger number is decimal. Jewel writes an m for each thousand.
+- **A list with a quote in an item** can be loose in one and tight in the other, when blank lines follow
+  each other around the end of the quote (#422). In the example below, Jewel's list is tight and Ruwel's
+  is loose. The blank line in the quote ends its paragraph, so at the next one commonmark-java finds only
+  the quote open, and does not count it. `blanks.rs` goes by the quote's last block, the paragraph. In
+  200,000 generated documents 226 had a list that differed like this, all but one with a quote. Only some
+  of them were looked at one by one, so there can be other causes.
+
+  ```markdown
+  - > a
+    >
+
+    b
+  ```
 - **A link has the role link and its text as its name** in the accessibility tree. In Jewel's it has
   neither.
 
@@ -81,6 +123,7 @@ The code is in `rune-intui/src/ruwel/markdown/`:
   ranges that are emphasised, strong, code or links. It reads the events of
   [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark), a CommonMark parser. Jewel uses
   commonmark-java.
+- `blanks.rs` tells which blank lines make a list loose, by commonmark-java's rules.
 - `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt`.
 - `mod.rs` draws each block as one text with styled spans. It counts the lines up to each run of code to
   find the lines that hold code, because Compose makes some of those a pixel taller
@@ -116,7 +159,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 
 ### Tests
 
-The `markdown_text` and `markdown_headings` fixtures compare the two panes with Jewel's, in
-`scenarios/markdown_text/` and `scenarios/markdown_headings/` with the pointer and the keyboard on the
-links. The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens,
-and those in `parse.rs` check the parser.
+The `markdown_text`, `markdown_headings`, `markdown_lists` and `markdown_quotes` fixtures compare the two
+panes with Jewel's, also with the pointer and the keyboard on the links (`scenarios/<fixture>/`). The
+tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens, those in
+`parse.rs` check the parser, and those in `style.rs` check how items are numbered.

@@ -7,6 +7,58 @@ use rune::Color;
 pub const BLOCK_SPACING: f32 = 16.0;
 /// Above and below every heading (`Heading.HN` `padding`).
 pub const HEADING_PADDING: (f32, f32) = (24.0, 16.0);
+/// Around a quote's blocks: left and right, then above and below (`BlockQuote` `padding`).
+pub const QUOTE_PADDING: (f32, f32) = (16.0, 8.0);
+/// The line at a quote's left (`lineWidth`). Its square caps go half of this past the quote's top and
+/// bottom.
+pub const QUOTE_LINE: f32 = 4.0;
+/// Before a list (`padding`).
+pub const LIST_INDENT: f32 = 6.0;
+/// The least width of an item's bullet or number, and what is between it and the item
+/// (`markerMinWidth`, `bulletContentGap` and their like for numbers).
+pub const MARKER: (f32, f32) = (16.0, 4.0);
+/// Between two blocks of an item (`RenderListItem`).
+pub const ITEM_BLOCK_SPACING: f32 = 2.0;
+
+/// Between two items (`itemVerticalSpacingTight`, `itemVerticalSpacing`).
+pub fn item_spacing(tight: bool) -> f32 { if tight { 4.0 } else { 16.0 } }
+
+/// A quote's text and line colours.
+pub fn quote_colors(t: &Theme) -> (Color, Color) { if t.is_dark { (hex("#848D97"), hex("#444444")) } else { (hex("#656D76"), hex("#D0D7DE")) } }
+
+/// The bullet of a list inside `level` other lists' items (`BulletCharStyles`).
+pub fn bullet(level: usize) -> &'static str { ["•", "◦", "▪"][level.min(2)] }
+
+/// An item's number in a list inside `level` other lists' items (`NumberFormatStyles`): 3, iii or c.
+pub fn number(level: usize, n: u64) -> String {
+    match level {
+        // Neither numerals nor letters have a zero.
+        _ if n == 0 => "0".into(),
+        0 => n.to_string(),
+        // Numerals end at 3999. Jewel goes on with one m for each thousand, a million of them for the
+        // largest number a source can have.
+        1 if n < 4000 => {
+            const NUMERALS: [(u64, &str); 13] = [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")];
+            let (mut rest, mut out) = (n, String::new());
+            for (value, numeral) in NUMERALS {
+                out.push_str(&numeral.repeat((rest / value) as usize));
+                rest %= value;
+            }
+            out
+        }
+        1 => n.to_string(),
+        _ => {
+            let (mut rest, mut letters) = (n, Vec::new());
+            while rest > 0 {
+                rest -= 1;
+                letters.push((b'a' + (rest % 26) as u8) as char);
+                rest /= 26;
+            }
+            letters.iter().rev().collect()
+        }
+    }
+}
+
 /// Inline code's size against the text around it.
 const CODE_SIZE: f32 = 0.85;
 
@@ -24,8 +76,8 @@ impl InlineStyle {
         InlineStyle { text, color, code_bg: hex("#D4DEE73F"), link, link_focused_bg: hex(focused), link_pressed_bg: hex(pressed) }
     }
 
-    /// A paragraph's: the default text style in the content colour.
-    pub fn paragraph(t: &Theme) -> InlineStyle { InlineStyle::new(t.is_dark, t.default_text_style.clone(), t.global_colors.text.normal) }
+    /// A paragraph's: the default text style in `color`, the content colour around it.
+    pub fn paragraph(t: &Theme, color: Color) -> InlineStyle { InlineStyle::new(t.is_dark, t.default_text_style.clone(), color) }
 
     /// Inline code's font in this text: the editor's family at 0.85 of its size, on its line height.
     pub fn code(&self, t: &Theme) -> TextStyle {
@@ -44,12 +96,26 @@ pub struct Underline { pub width: f32, pub gap: f32, pub color: Color }
 impl HeadingStyle {
     /// The style of a heading of `level`. Jewel's `Heading.dark` builds every level with the light
     /// style (docs/JEWEL_FINDINGS.md), so links and underlines have the light theme's colours in
-    /// the dark theme too.
-    pub fn new(t: &Theme, level: u8) -> HeadingStyle {
+    /// the dark theme too. `color` is the content colour around it, which H6 does not take.
+    pub fn new(t: &Theme, level: u8, color: Color) -> HeadingStyle {
         let (scale, gap) = match level { 1 => (2.0, Some(10.0)), 2 => (1.5, Some(6.0)), 3 => (1.25, None), 4 => (1.0, None), 5 => (0.875, None), _ => (0.85, None) };
         let size = t.default_text_style.font_size * scale;
         let text = TextStyle { font_size: size, line_height: size * 1.25, font_weight: 600.0, ..t.default_text_style.clone() };
-        let color = if level < 6 { t.global_colors.text.normal } else { hex("#656D76") };
+        let color = if level < 6 { color } else { hex("#656D76") };
         HeadingStyle { inlines: InlineStyle::new(false, text, color), underline: gap.map(|gap| Underline { width: 1.0, gap, color: hex("#D8DEE4") }) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The numbers of the first three levels, the last two as Jewel writes them (`Roman` and
+    /// `Alphabetical` in `MarkdownStyling.kt`) up to 3999.
+    #[test]
+    fn numbers_are_decimal_roman_and_letters() {
+        for (n, all) in [(0, ["0", "0", "0"]), (4, ["4", "iv", "d"]), (27, ["27", "xxvii", "aa"]), (1949, ["1949", "mcmxlix", "bvy"]), (4000, ["4000", "4000", "ewv"])] {
+            assert_eq!([0, 1, 2].map(|level| number(level, n)), all);
+        }
     }
 }
