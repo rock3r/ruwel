@@ -1,17 +1,17 @@
 # Media: video, audio and thumbnails on desktop and web
 
-Ruwel plays video and audio, renders GPU video surfaces (`El::video`) and extracts video thumbnails
-across macOS, Windows, Linux and the browser (`wasm32`, both WebGPU and WebGL2) without bundling
-video codecs, linking C media libraries at build time or adding external crates. Every platform
+Ruwel plays video and audio and renders GPU video surfaces (`El::video`) on macOS, Windows, Linux and
+the browser (`wasm32`, both WebGPU and WebGL2), and extracts video thumbnails on the three desktop
+platforms. It bundles no video codecs and links no C media libraries at build time. Every platform
 delegates decoding to the operating system or browser media engine.
 
 | Light (Linux Vulkan) | Dark (Linux Vulkan) |
 | --- | --- |
 | ![The showcase's Media page in the light theme](img/showcase-media-light.png) | ![The showcase's Media page in the dark theme](img/showcase-media-dark.png) |
 
-| Light (Chrome 158 WebGPU) | Dark (Chrome 158 WebGPU) |
+| Light (Chrome 159 WebGPU) | Dark (Chrome 159 WebGPU) |
 | --- | --- |
-| ![The showcase's Media page in the light theme on Chrome 158 WebGPU](img/media-web-light.png) | ![The showcase's Media page in the dark theme on Chrome 158 WebGPU](img/media-web-dark.png) |
+| ![The showcase's Media page in the light theme on Chrome 159 WebGPU](img/media-web-light.png) | ![The showcase's Media page in the dark theme on Chrome 159 WebGPU](img/media-web-dark.png) |
 
 ## Platform support
 
@@ -19,7 +19,7 @@ delegates decoding to the operating system or browser media engine.
 | --- | --- | --- | --- | --- |
 | Video and audio playback (`Player`) | AVFoundation | Media Foundation | Runtime-loaded GStreamer 1.x (`dlopen`) | Hidden `<video>` / `<audio>` + `requestVideoFrameCallback` |
 | GPU video rendering (`El::video`) | NV12 `IOSurface` | NV12 `ID3D11Texture2D` | NV12 `ByteFrame` (BGRA for odd sizes) | `copyExternalImageToTexture` into cached `Rgba8Unorm` |
-| Video thumbnails (`Thumbnails`) | AVFoundation | Media Foundation | GStreamer `playbin` + `appsink` (`sync=false`) | None (Rune 3c430c61 has no web `Thumbnails`) |
+| Video thumbnails (`Thumbnails`) | AVFoundation | Media Foundation | GStreamer `playbin` + `appsink` (`sync=false`) | None ([what is missing](#what-is-missing-on-the-web)) |
 | Bundled video codecs / build-time C media deps | None | None | None | None |
 
 ## Play video or audio
@@ -55,9 +55,10 @@ let strip = rune::Thumbnails::request(source)
     .start();
 ```
 
-Use `ThumbnailPrecision::NearestKeyframe` for fast scrub previews (`fastSeek` on the web) and
+Use `ThumbnailPrecision::NearestKeyframe` for fast scrub previews and
 `ThumbnailPrecision::Exact` for frame-accurate filmstrips. Dropping or calling `cancel()` on a
-`Thumbnails` handle stops pending decodes cleanly and revokes any temporary `Blob` URLs.
+`Thumbnails` handle stops pending decodes. On the web every thumbnail fails at once
+([what is missing](#what-is-missing-on-the-web)).
 
 ## Linux architecture
 
@@ -130,44 +131,42 @@ installed:
 
 ## Web architecture
 
-Rune has a browser backend of its own since 3c430c61 (its #3197), and Ruwel no longer patches it.
-The diagram and the list below describe the removed `rune-web-video.patch`. Rune's own backend
-differs: it has no web `Thumbnails`, and it sends no custom HTTP headers. This section needs a
-rewrite for Rune's backend:
+In the browser Ruwel uses Rune's own backend, `crates/rune-media/src/video/web.rs`, behind the
+`web-video` feature, which is on by default. `rune-web-video-first-frame.patch`
+([RUNE_PATCHES.md](RUNE_PATCHES.md)) makes a paused clip show its first frame there.
 
 ```mermaid
 flowchart LR
-    subgraph App["Ruwel / Rune App"]
-        PL["Player + El::video"]
-        TH["Thumbnails::request"]
-    end
-
-    subgraph Web["Web (wasm32 + WebGPU / WebGL2)"]
-        VID["HTMLVideoElement / HTMLAudioElement + requestVideoFrameCallback"]
-        STAGE["Reusable detached canvas (snapshotPlayerCanvas)"]
-        GPU["SurfaceRenderer: copyExternalImageToTexture -> cached Rgba8Unorm"]
-        HO["platform/web: Running::needs_gpu CpuFirst handover"]
-        OFF["Detached video + OffscreenCanvas"]
-    end
-
-    PL --> VID --> STAGE --> GPU
-    PL --> HO --> GPU
-    TH --> OFF
+    PL["Player"] --> EL["Hidden video or audio element"]
+    EL -- "new frame" --> TEX["copyExternalImageToTexture into a kept Rgba8Unorm texture"]
+    TEX --> SURF["El::video on WebGPU or WebGL2"]
 ```
 
-- **Thread-local browser handles (`video/web.rs` + `video/web.js`):** stores `<video>` and
-  `<audio>` handles in a thread-local registry so `Player` stays `Send + Sync` with no `unsafe`.
-  Frames arrive through `requestVideoFrameCallback` (with a `requestAnimationFrame` fallback);
-  requests with custom HTTP headers fetch into a `Blob` URL aborted via `AbortController` on drop.
-- **GPU surface upload (`native_surface`):** adds `Format::Rgba` and `Source::WebVideo`, enables
-  `SurfaceRenderer` on `wasm32`, and stages each frame through a reusable detached `<canvas>` into
-  `wgpu::Queue::copy_external_image_to_texture` targeting a cached `Rgba8Unorm` texture. Staging
-  through a detached `<canvas>` avoids Dawn `OperationError` exceptions on software decoders, needs
-  no WebGL2 `UNRESTRICTED_EXTERNAL_TEXTURE_COPIES` downlevel flag, stays GPU-backed on hardware
-  GPUs with zero CPU pixel readback, and needs no changes to `video.wgsl`.
-- **First-frame GPU handover (`platform/web`):** Rune's `CpuFirst` web startup cannot paint
-  `El::video` on the 2D CPU canvas; when frame 0 returns `NeedsGpu`, `platform/web` records
-  `Running::needs_gpu` so WebGPU/WebGL2 handover completes immediately.
+- **Loading:** each `Player` has a hidden `<video>` or `<audio>` element with `preload="metadata"`. It
+  sets `crossOrigin="anonymous"`, so a clip from another origin needs CORS headers. A clip from memory
+  becomes a `Blob` URL, which Rune revokes when the player is dropped. `file:` URLs fail.
+- **First frame:** the player asks for a frame (`requestVideoFrameCallback`) before it sets the element's
+  source. Without that, Chromium reports a paused clip as ready but has no frame to copy, and the app
+  stops.
+- **Frames:** Rune copies a frame to the GPU only when the browser reports a new one, through
+  `requestVideoFrameCallback` or the `loadeddata`, `seeked` and `resize` events. A paused or off-screen
+  clip copies nothing. The frame goes straight from the element into the texture, which is kept while
+  the clip's size stays the same.
+- **Before the GPU is ready:** Rune can draw a page's first frames on the CPU, which can't draw a video.
+  Those frames show the page without the clip.
+- **Playback:** when the browser's autoplay policy refuses `play()`, the player goes back to paused, so a
+  later click can start it. `seek_fast` uses the element's `fastSeek` where the browser has it.
+
+### What is missing on the web
+
+- **Thumbnails:** every frame of a `Thumbnails` request fails at once with "video thumbnails aren't
+  supported on this platform yet", for a clip from memory and for one from an `http` URL. The showcase's
+  Media page shows four empty thumbnails in the browser.
+- **Request headers:** a clip whose request has a custom header fails with "HTTP request headers aren't
+  supported for web media playback (HTML media elements cannot send custom headers)", for video and for
+  audio.
+
+Both were checked with Rune `5fc94a9c` in headless Chrome 159.0.8154.113, WebGPU, on an Apple M1 Max.
 
 ## Measured performance
 
@@ -184,21 +183,11 @@ flowchart LR
 | 4 exact thumbnails (`320×240` H.264 / VP9 WebM / `720p` H.264) | `152.2 ms` / `162.9 ms` / `941.7 ms` |
 | WAV audio-only open (`44.1 kHz`, `1.5 s`) | `13.2 ms` |
 
-### Web (Google Chrome `158.0.8127.36`, SwiftShader Vulkan WebGPU)
-
-| Metric | Result |
-| --- | --- |
-| New external crates in `Cargo.lock` | `0` (reuses `js-sys`, `wasm-bindgen`, `wasm-bindgen-futures`, `web-sys`) |
-| `copyExternalImageToTexture` throughput (60 uploads + `onSubmittedWorkDone`) | `13.3 ms/frame` (`75 fps` on SwiftShader) |
-| WebGPU first presentation (`GpuFirst` / default `CpuFirst` handover) | `1,213.5 ms` / `7,428.9 ms` (`0` console/page/WebGPU errors) |
-| Detached `<video>` + `OffscreenCanvas` 4/4 RGBY thumbnails | Within `1/255` of pure Red, Green, Blue, Yellow |
-| Exact seeks & thumbnail clicks / pause stability | Exact RGBY matches; `0.00` RGB delta while paused |
-
 ## Showcase and verification
 
 Open the **Media** page natively (`cargo run --bin showcase`, or `--snap media` / `--snap
 media-dark`) or in a browser via `./web.sh` (append `#media` or `#media-dark`).
 `rune-intui/tests/media_showcase.rs` checks the showcase page in both themes across platforms,
 `rune-intui/tests/linux_video.rs` verifies Linux GStreamer RGBW playback, overlay painter order,
-single-frame stepping, auto-rotation, thumbnails and audio probing, and `rune-media`'s
-`native_surface::` suite verifies `Format::Rgba` across all 256 code values on GPU.
+single-frame stepping, auto-rotation, thumbnails and audio probing. `rune-intui/tests/web/media.mjs` checks
+in headless Chromium that paused clips show their first frame; run it by hand after `./web.sh`.

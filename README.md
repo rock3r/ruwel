@@ -71,7 +71,7 @@ Using the components:
 | [icons.md](docs/icons.md) | Icons |
 | [image-loading.md](docs/image-loading.md) | The image loader: requests, components, interceptors, event listeners, slots, `async_image`, the dispatcher, cancellation and window wakes, and how its pipeline follows Coil |
 | [animated-images.md](docs/animated-images.md) | Animated GIF, WebP, APNG and AVIF on desktop and web (`wasm32`) |
-| [media.md](docs/media.md) | Video and audio playback, GPU video surfaces and thumbnails on desktop and web (`wasm32`) |
+| [media.md](docs/media.md) | Video and audio playback and GPU video surfaces on desktop and web (`wasm32`), thumbnails on desktop |
 | [memo.md](docs/memo.md) | Memoized subtrees and Rune's performance warnings |
 | [LAYOUT_INSPECTOR.md](docs/LAYOUT_INSPECTOR.md) | The live layout inspector: shortcuts, panels and the detached window |
 | [AGENT_PLUGIN.md](docs/AGENT_PLUGIN.md) | The Ruwel skill for coding agents: install and update it in Claude Code, Codex, Antigravity and other agents |
