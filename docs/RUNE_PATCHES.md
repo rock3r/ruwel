@@ -1386,10 +1386,11 @@ the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`,
 
 Since Rune 8d5f8571, upstream has a GStreamer video `Player` and audio on Linux
 (`crates/rune-media-av/src/video/linux/`, `audio/linux/`). The patch is reduced to what upstream
-lacks: still-frame thumbnails on Linux. Before that, Rune implemented `Player` and `Thumbnails` on
-macOS (AVFoundation), Windows (Media Foundation) and the web, and left Linux on the `unsupported`
-stub, and the patch added video playback, audio playback and thumbnails with a `dlopen`ed GStreamer.
-Of that, the playback code (`Player`, `gst.rs`, `decoder.rs`) and the audio are dropped.
+lacks: still-frame thumbnails on Linux, and the right time for the frame a seek lands on. Before
+that, Rune implemented `Player` and `Thumbnails` on macOS (AVFoundation), Windows (Media Foundation)
+and the web, and left Linux on the `unsupported` stub, and the patch added video playback, audio
+playback and thumbnails with a `dlopen`ed GStreamer. Of that, the playback code (`Player`, `gst.rs`,
+`decoder.rs`) and the audio are dropped.
 
 - `video/linux/still.rs` adds `ThumbnailDecoder` and `open_thumbnails`: a `Thumbnails` batch decodes
   silent still frames with the existing headless `StillDecoder` (`playbin` and `appsink`,
@@ -1402,6 +1403,12 @@ Of that, the playback code (`Player`, `gst.rs`, `decoder.rs`) and the audio are 
 - `video/thumbnails.rs` and `video/thumbnails/batch.rs` add Linux to the platforms that start the
   batch worker, and call `open_thumbnails` there. `video/mod.rs` builds `nv12` on Linux.
   `thumbnails_tests.rs` adds Linux to its platform lists.
+- `video/linux/caps.rs`, `ffi.rs` and `abi.rs` give a frame its own start after a seek (#795). An exact
+  seek targets the middle of a frame. The software decoders `avdec_h264` and `openh264dec` clip that
+  frame to the target: they move its time there and shorten its duration. The player then reported
+  0.625 s for the frame at 0.50 s. The frame's end is still right, so its start is one frame before its
+  end. This changes only a frame that starts exactly at the segment's start and is shorter than a frame
+  of the stream's rate. In a clip with a variable frame rate the start is therefore an estimate.
 
 ## rune-image-loader.patch
 
