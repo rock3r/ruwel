@@ -24,6 +24,7 @@
 //! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
 use super::button::styled_button;
 use super::link::{external_link_with_style, link_with_style};
+use super::fonts::CODE_LIGATURES;
 use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, popup_layer};
 use super::theme::{GotItTooltipStyle, LinkStyle};
 use super::icons::IconHints;
@@ -524,7 +525,7 @@ fn inline_el(t: &Theme, icons: &Icons, scale: f32, item: &Inline) -> El {
             let box_h = (CODE_HEIGHT_EM * t.default_text_style.font_size * scale).floor() / scale;
             el().justify_center().items_start().radius(3.0).fill(c.code_background).border(0.5, c.code_foreground).px(2.0)
                 .a11y_hidden()
-                .child(text(*code).font(rune::TextStyle { line_height: line, ..t.editor_text_style.to_rune() }).color(c.code_foreground).h(box_h))
+                .child(text(*code).font(rune::TextStyle { line_height: line, ..t.editor_text_style.to_rune() }).span_features(0..code.len(), CODE_LIGATURES).color(c.code_foreground).h(box_h))
         }
         Inline::Icon(build) => el().center().child(build(icons, &hints, scale)),
         Inline::Arrow => {
@@ -813,6 +814,26 @@ mod tests {
             for i in 0..6 { rt.frame(t0 + 0.1 + f64::from(i) / 60.0); }
         }
         assert_eq!((rt.state.picked, rt.state.linked, rt.state.dismissed), ([0, 1], [1, 0], [0, 1]));
+    }
+
+    /// Code draws the ligatures of JetBrains Mono, as Compose does: `->` is one wide glyph after an
+    /// empty one, so it draws as many glyphs as a single character.
+    #[test]
+    fn code_draws_ligatures() {
+        fn code_view<const PAIR: bool>(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            thread_local! { static ICONS: Icons = Icons::new(std::sync::Arc::new(|| {})).blocking(); }
+            let content = GotItContent {
+                body_key: "body".into(), body: GotItBody::default().code(if PAIR { "->" } else { "-" }), header: None, icon_or_step: None,
+                link: None, primary: None, secondary: None, max_width: None, timeout: None, image: None,
+            };
+            ICONS.with(|i| got_it_content(s, cx, &Theme::light(), i, 2.0, &content, |_: &mut Rows| {}))
+        }
+        let glyphs = [code_view::<false>, code_view::<true>].map(|view: fn(&Rows, &mut Cx<Rows>) -> El| {
+            let mut rt = crate::ruwel::fonts::runtime(Rows::default(), view, (360.0, 360.0), rune::Env::new(false, 2.0));
+            for _ in 0..10 { rt.frame(1.0 / 60.0); }
+            rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).count()
+        });
+        assert_eq!(glyphs, [1, 1]);
     }
 
     /// Got It tooltips keyed at run time (#586): each row's balloon, anchor, box, body and button take

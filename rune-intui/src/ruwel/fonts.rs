@@ -41,6 +41,11 @@ pub fn version(font: &[u8]) -> Option<String> {
 /// Rune's sans and mono families: Jewel's Inter, and the JetBrains Mono of its editor text style.
 pub const FAMILIES: (&str, &str) = ("Inter", "JetBrains Mono");
 
+/// The ligatures of code, as Compose draws them: JetBrains Mono joins `->`, `!=` or `</` with its
+/// contextual alternates. Rune turns ligatures off in its mono family, and only the features of a
+/// span come after that (#789), so a text in the editor's font takes these on a span.
+pub(crate) const CODE_LIGATURES: [([u8; 4], u16); 3] = [(*b"liga", 1), (*b"clig", 1), (*b"calt", 1)];
+
 /// A text system with Jewel's Inter and JetBrains Mono faces, its glyph pens on Skia's quarter
 /// pixels as Compose draws them (#449). An app gets the same from `App::skia_pens(true)`. It
 /// also sizes texts as Compose does ([`compose_widths`]).

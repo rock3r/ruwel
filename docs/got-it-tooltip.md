@@ -148,7 +148,8 @@ it:
 - `code(text)` takes its length times 0.6 em, plus the editor font's letter spacing, and 0.7 em,
   by 1.3 em. The text is drawn in the editor font and `code_foreground`, centred on
   `code_background`, with a 3 pt radius, a 0.5 pt border in `code_foreground` and 2 pt of padding
-  at the sides. Empty code adds nothing, as in Jewel.
+  at the sides. The font's ligatures join, so `->` shows as an
+  arrow. Empty code adds nothing, as in Jewel.
 - `icon(description, build)` takes 1 em square, with what `build` draws centred in it. `build` gets
   the tooltip's icons, the hints of the balloon's theme and the scale.
 - `browser_link(key, text, action)` is a link followed by a space and the external link arrow, which
