@@ -1,7 +1,8 @@
 //! Centring lands on whole device pixels, as in Compose (#139): `rune-pixel-centring.patch` rounds
 //! a centred child's offset in its parent, half up, as Compose's `Alignment.Center` and
 //! `Arrangement.Center` round theirs. Nothing else is rounded.
-use rune::{Cx, El, Env, Runtime, col, el, row};
+use rune::render::KIND_GLYPH;
+use rune::{Color, Cx, El, Env, Runtime, ScrollSpec, col, el, row, text};
 
 #[derive(Default)]
 struct S;
@@ -33,5 +34,58 @@ fn a_centred_offset_rounds_to_device_pixels_at_every_scale() {
         assert!((y(&rt, "across") - across).abs() < 1e-4, "{scale}x across: {}", y(&rt, "across"));
         assert!((y(&rt, "along") - along).abs() < 1e-4, "{scale}x along: {}", y(&rt, "along"));
         assert!((y(&rt, "start") - 0.25).abs() < 1e-4, "{scale}x: a start-aligned child keeps its offset");
+    }
+}
+
+/// How high the content above the rows is, and whether the rows have a fill.
+struct Above(f32, bool);
+
+/// Rows of centred text at the bottom of a scroll that sticks to its end, under content that
+/// changes height.
+fn rows_under(s: &Above, _: &mut Cx<Above>) -> El {
+    let rows = (0..8).map(|i| {
+        let row = row().key(format!("r{i}")).w_full().h(28.0).center_y().child(text("Stable row"));
+        if s.1 { row.fill(Color::WHITE) } else { row }
+    });
+    let content = rows.fold(col().w_full().child(el().w_full().h(s.0)), |c, r| c.child(r));
+    col().w_full().h_full().child(col().key("scroll").w_full().grow(1.0).shrink().scroll(ScrollSpec { stick_bottom: true }).child(content))
+}
+
+/// Centred text stays on the same device pixels when content above it changes height and the scroll
+/// keeps the rows where they are, as the rows themselves do (#779).
+#[test]
+fn centred_text_in_a_scroll_stays_put_when_content_above_it_changes_height() {
+    for (scale, filled) in [1.25, 1.5, 1.8, 2.0].into_iter().flat_map(|s| [(s, false), (s, true)]) {
+        let mut rt = crate::ruwel::fonts::runtime(Above(200.0, filled), rows_under, (200.0, 150.0), Env::new(true, scale));
+        rt.frame(0.0);
+        let drawn = |rt: &Runtime<Above>| rt.instances.iter().map(|i| (i.params[1] == KIND_GLYPH, i.rect[1])).collect::<Vec<_>>();
+        let before = drawn(&rt);
+        assert!(before.iter().any(|&(glyph, _)| glyph));
+        for above in [200.3, 210.7, 180.4, 200.0] {
+            rt.update(move |s, tx| { tx.instant(); s.0 = above });
+            rt.frame(1.0 / 60.0);
+            assert_eq!(drawn(&rt), before, "{scale}x, filled {filled}, with {above} pt above");
+        }
+    }
+}
+
+/// A label in a padded box in each row of a scroll, as in Jewel's list items.
+fn padded_rows(_: &S, _: &mut Cx<S>) -> El {
+    let rows = (0..4).map(|i| {
+        let label = el().key(format!("label{i}")).w(20.0).h(16.0);
+        row().w_full().h(24.0).py(1.0).child(row().w_full().h_full().center_y().child(label))
+    });
+    col().w_full().h_full().child(col().w_full().grow(1.0).shrink().scroll(ScrollSpec::default()).child(rows.fold(col().w_full(), |c, r| c.child(r))))
+}
+
+/// Inside a row, the boxes around a centred child count: at 1.5x the box of a list item starts 1.5 px
+/// down its row, and its label still lands 6 px down the row, as Jewel draws it (#779).
+#[test]
+fn a_label_in_a_padded_box_of_a_scrolled_row_lands_on_whole_pixels() {
+    let mut rt = Runtime::new(S, padded_rows, (200.0, 150.0), Env::new(true, 1.5));
+    rt.frame(0.0);
+    for i in 0..4 {
+        let top = rt.elements().iter().find(|e| e.key.as_deref() == Some(&format!("label{i}"))).unwrap().rect[1] * 1.5;
+        assert!((top - (36.0 * i as f32 + 6.0)).abs() < 0.05, "label {i} is {top} px down");
     }
 }

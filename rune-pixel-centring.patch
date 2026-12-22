@@ -1,17 +1,32 @@
 diff --git a/crates/rune/src/runtime/anchor.rs b/crates/rune/src/runtime/anchor.rs
-index d1e17ed45a794b12af34e14047fec1b6e2c011e4..e7345148a64dabf7c2aa94c34fbbe3316c534510 100644
+index d1e17ed45a794b12af34e14047fec1b6e2c011e4..f635e8f9d10382bd313d250db31a3bd82bfc63fd 100644
 --- a/crates/rune/src/runtime/anchor.rs
 +++ b/crates/rune/src/runtime/anchor.rs
-@@ -325,6 +325,30 @@ pub(super) fn resolved_placement(
+@@ -325,6 +325,48 @@ pub(super) fn resolved_placement(
      (side, align)
  }
  
++/// How far down node `i` sits in its row of the vertical scroll viewport that holds it, or `None`
++/// outside one. A row is the nearest node, `i` or above, that a column stacks with others: content
++/// above it moves it, while paddings and centring alone place what is inside it. `rows` holds the
++/// answers for the nodes before `i`, and `several` whether each node has more than one child.
++fn y_in_scrolled_row(taffy: &LayoutEngine, nodes: &[Node], i: usize, rows: &[Option<f32>], several: &[bool]) -> Option<f32> {
++    use taffy::{CoreStyle, FlexboxContainerStyle};
++    if taffy.style(nodes[i].taffy).overflow().y == taffy::Overflow::Scroll { return Some(0.0); }
++    let p = nodes[i].parent()?;
++    let y = rows[p]?;
++    let column = !matches!(taffy.style(nodes[p].taffy).flex_direction(), taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse);
++    let stacked = column && (nodes[p].virtual_list() || nodes[p].virtual_items() || several[p]);
++    Some(if stacked { 0.0 } else { y + nodes[i].local.y })
++}
++
 +/// `(x, y)`, node `i`'s offset in its parent at `(px, py)`, with each axis its parent centres it on
 +/// moved so the node's window position is on whole device pixels at `scale`, half up, as Compose's `Alignment.Center` and
 +/// `Arrangement.Center` round a centring offset. A flex row or column centres a child across
 +/// with `align_items` (or the child's `align_self`) and along with `justify_content`; an
-+/// absolutely placed child keeps its offset.
-+fn centred_on_pixels(taffy: &LayoutEngine, nodes: &[Node], i: usize, (x, y): (f32, f32), (px, py): (f32, f32), scale: f32) -> (f32, f32) {
++/// absolutely placed child keeps its offset. In a scroll viewport `in_row` is how far down its row
++/// the parent sits ([`y_in_scrolled_row`]).
++fn centred_on_pixels(taffy: &LayoutEngine, nodes: &[Node], i: usize, (x, y): (f32, f32), (px, py): (f32, f32), in_row: Option<f32>, scale: f32) -> (f32, f32) {
 +    use taffy::style::{AlignContentKeyword, AlignItemsKeyword};
 +    use taffy::{FlexboxContainerStyle, FlexboxItemStyle};
 +    let Some(p) = nodes[i].parent() else { return (x, y) };
@@ -24,23 +39,121 @@ index d1e17ed45a794b12af34e14047fec1b6e2c011e4..e7345148a64dabf7c2aa94c34fbbe331
 +    // The window position is what goes on whole pixels, as Compose places every node: a parent on
 +    // a fractional pixel moves its centred child's offset with it, and Rune's at-rest pixel snap
 +    // then finds the child already whole, in motion and at rest alike.
++    // Inside a scroll viewport the window position is not where the child is drawn: the scroll
++    // offset and its snap phase move the content by fractions of a pixel. There the position in
++    // its row of the content is what goes on whole pixels, so the child stays put with its row.
 +    let round = |v: f32, o: f32| ((v + o) * scale + 0.5).floor() / scale - o;
 +    let row = matches!(parent.flex_direction(), taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse);
 +    let (centre_x, centre_y) = if row { (along, across) } else { (across, along) };
-+    (if centre_x { round(x, px) } else { x }, if centre_y { round(y, py) } else { y })
++    (if centre_x { round(x, px) } else { x }, if centre_y { round(y, in_row.unwrap_or(py)) } else { y })
 +}
 +
  impl Measurement<'_> {
      /// Places every node from `taffy`'s layout: ids, local and window rects, insets, and
      /// anchored overlays beside their anchors.
-@@ -349,8 +373,9 @@ impl Measurement<'_> {
+@@ -332,6 +374,11 @@ impl Measurement<'_> {
+         self.node_index.rebuild(nodes.len());
+         let mut deferred = Vec::new();
+         let mut span_y = Vec::new();
++        let mut several = vec![false; nodes.len()];
++        for i in 0..nodes.len() {
++            if let Some(p) = nodes[i].parent().filter(|&p| i != p + 1) { several[p] = true; }
++        }
++        let mut rows = Vec::with_capacity(nodes.len());
+         for i in 0..nodes.len() {
+             let id = if nodes[i].id != NodeId(0) {
+                 debug_assert_eq!(self.path_ids.get(nodes[i].path.as_str()).copied(), Some(nodes[i].id));
+@@ -349,8 +396,9 @@ impl Measurement<'_> {
              if nodes[i].flow == Flow::Rtl {
                  l.inset.swap(0, 2);
              }
 -            nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
              let (px, py) = nodes[i].parent().map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
-+            (l.x, l.y) = centred_on_pixels(taffy, nodes, i, (l.x, l.y), (px, py), self.env.scale);
++            (l.x, l.y) = centred_on_pixels(taffy, nodes, i, (l.x, l.y), (px, py), nodes[i].parent().and_then(|p| rows[p]), self.env.scale);
 +            nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
              let mut x = px + l.x;
              let mut y = py + l.y;
              let mut resolved = true;
+@@ -390,6 +438,7 @@ impl Measurement<'_> {
+             }
+             nodes[i].target = if resolved { [x, y, x + l.w, y + l.h] } else { [0.0; 4] };
+             nodes[i].inset = l.inset;
++            rows.push(y_in_scrolled_row(taffy, nodes, i, &rows, &several));
+             if nodes[i].cold.get().is_some_and(|c| c.span_y_of.is_some()) {
+                 span_y.push(i);
+             }
+diff --git a/crates/rune/src/runtime/paint/build/primitives.rs b/crates/rune/src/runtime/paint/build/primitives.rs
+index 673ab8608cbec7e77e042e7764fdb0a357639da1..1f1894f154bf97473cab967dadd3d110b7565528 100644
+--- a/crates/rune/src/runtime/paint/build/primitives.rs
++++ b/crates/rune/src/runtime/paint/build/primitives.rs
+@@ -629,7 +629,7 @@ impl RuntimeCore {
+         } else {
+             match snap_rest.filter(|_| unscaled) {
+                 Some(p) => {
+-                    let o = p.exact_off(steady);
++                    let o = p.exact_off(steady, pcold.in_scroll);
+                     [o[0] + contain_shift[0], o[1] + contain_shift[1]]
+                 }
+                 // Inside a transient scale animation settling to 1.0 whose `l.near` / `l.to`
+@@ -638,6 +638,8 @@ impl RuntimeCore {
+                 None if snaps && moving_to_one => {
+                     let off_d = own_off_will_snap.unwrap_or([0.0; 2]);
+                     core::array::from_fn(|a| {
++                        // As `Parent::exact_off`: down a scroll viewport, the box's own snap.
++                        if a == 1 && pcold.in_scroll { return contain_shift[a]; }
+                         let q = pixel_snap::quantize_px(r_exact[a] + off_d[a] - rigid[a]) + rigid[a];
+                         q - r[a] + rigid_shift[a]
+                     })
+@@ -706,7 +708,11 @@ impl RuntimeCore {
+                 ]
+             } else {
+                 let x0 = pixel_snap::quantize_px(still_exact[0] - rigid[0]) + rigid[0] + rigid_shift[0];
+-                let y0 = pixel_snap::quantize_px(still_exact[1] - rigid[1]) + rigid[1] + rigid_shift[1];
++                let y0 = if pcold.in_scroll {
++                    still_snapped[1] + contain_shift[1]
++                } else {
++                    pixel_snap::quantize_px(still_exact[1] - rigid[1]) + rigid[1] + rigid_shift[1]
++                };
+                 [x0, y0, x0 + (still_snapped[2] - still_snapped[0]), y0 + (still_snapped[3] - still_snapped[1])]
+             }
+         });
+diff --git a/crates/rune/src/runtime/paint/build/snapshot/node.rs b/crates/rune/src/runtime/paint/build/snapshot/node.rs
+index dcde6d52387fc994ab1fd149758b069505048474..6628147f2603776b2d8be670cdba71e77fbfb1b2 100644
+--- a/crates/rune/src/runtime/paint/build/snapshot/node.rs
++++ b/crates/rune/src/runtime/paint/build/snapshot/node.rs
+@@ -347,7 +347,7 @@ impl RuntimeCore {
+         let exact_off = if pinh.snap_shifted() || un_snapped_offset {
+             [0.0; 2]
+         } else if let Some(sr) = snap_rest.filter(|_| unscaled) {
+-            let eo = sr.exact_off(steady);
++            let eo = sr.exact_off(steady, pcold.in_scroll);
+             [eo[0] + contain_shift[0], eo[1] + contain_shift[1]]
+         } else if snaps && !snap_disabled && moving_to_one {
+             let rigid_shift: [f32; 2] = core::array::from_fn(|a| {
+@@ -355,6 +355,8 @@ impl RuntimeCore {
+                 ((rg + 0.5).floor() - rg) - ((st + 0.5).floor() - st) + contain_shift[a]
+             });
+             core::array::from_fn(|a| {
++                // As `Parent::exact_off`: down a scroll viewport, the box's own snap.
++                if a == 1 && pcold.in_scroll { return contain_shift[a]; }
+                 let q = pixel_snap::quantize_px(r_exact[a] - rigid[a]) + rigid[a];
+                 q - r[a] + rigid_shift[a]
+             })
+diff --git a/crates/rune/src/runtime/paint/pixel_snap.rs b/crates/rune/src/runtime/paint/pixel_snap.rs
+index f7f529b521e281abb8ed23c8a2ef68d9652ace45..da37175566e4d37963b142ecb21a21647e409374 100644
+--- a/crates/rune/src/runtime/paint/pixel_snap.rs
++++ b/crates/rune/src/runtime/paint/pixel_snap.rs
+@@ -200,8 +200,11 @@ impl Parent {
+ 
+     /// How far its exact resting top-left sits from where it rests snapped (device px), `rigid`
+     /// as it was snapped with: where a text inside lays out from, at rest and through a glide alike.
+-    pub(in crate::runtime) fn exact_off(&self, rigid: [f32; 2]) -> [f32; 2] {
+-        core::array::from_fn(|a| self.rest.exact[a] + rigid[a] - self.rest.at[a] - round(rigid[a]))
++    /// Down a scroll viewport (`in_scroll`) it lays out from where the box rests snapped, as
++    /// Compose places it, so it rounds as the boxes around it do.
++    pub(in crate::runtime) fn exact_off(&self, rigid: [f32; 2], in_scroll: bool) -> [f32; 2] {
++        let off = |a: usize| self.rest.exact[a] + rigid[a] - self.rest.at[a] - round(rigid[a]);
++        [off(0), if in_scroll { 0.0 } else { off(1) }]
+     }
+ 
+     /// Whether any edge of this parent is still gliding.

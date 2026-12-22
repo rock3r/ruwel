@@ -163,10 +163,35 @@ moves with it. Rune's at-rest pixel snap then finds the child already on whole p
 draws at the same place during a press scale's last frames and at rest (Rune's
 `motion_gate::paint_tests::a_press_scale_release_does_not_flash_text_on_the_settle_frame`, which
 failed when the patch rounded the offset).
+
+Inside a vertical scroll viewport the patch rounds the vertical position in the row instead
+(#779): the nearest box around the child that a column stacks with others.
+There Rune moves the content by fractions of a pixel, so that rows stay put when content above them
+changes height, and the window position from the layout is not where a row is drawn. Rounding it
+moved a label up or down a pixel in a row that did not move: with a scroll that sticks to its end,
+at 1.25x, 1.5x, 1.8x and 2x. A row can also rest on a fraction of a pixel, which Rune draws rounded,
+while it lays a text out from its exact position. So in a scroll viewport the patch lays a text out
+vertically from its box as Rune draws it, as Compose does: `Parent::exact_off` in
+`crates/rune/src/runtime/paint/pixel_snap.rs`, and where `paint/build` places a text, at rest and
+while a press scale settles. At 1.25x, every
+other label in the showcase's list of pages was drawn a pixel higher in its row than the rest, and
+now they are all at the same height.
+
+The whole row counts, not only the parent: in Jewel's list items the label's box starts 1 pt down the
+row, 1.5 px at 1.5x, and a label rounded in that box alone landed a pixel below Jewel's.
+The patch works out where each node sits in its row in the same pass that places the nodes, from its
+parent's answer. For a row of 5000 centred children the pass takes 0.06 ms, against 0.05 ms without
+the scroll rule (release build, M-series Mac).
+
 A child placed with `absolute`, and any axis that is not centred, keeps its exact position.
 
 `rune-intui/src/ruwel/pixel_centring_tests.rs` checks the rounding at 1x, 1.5x, 2x and 3x, and
-Rune's own test suite passes with the patch.
+that labels in a scroll viewport stay on their pixels when content above them changes height, in
+rows with and without a fill, and that a label in a padded box of a row lands where Jewel's does. No
+test here covers the press scale in a scroll: with Ruwel's text
+settings a label is drawn on whole pixels in motion too. It was measured with the button of Rune's
+test above, put in a scroll, at 1x, 1.25x, 1.5x and 2x and four positions: the label moves by at
+most 0.15 px from one frame to the next. Rune's `snap_phase_tests` pass with the patch.
 
 ## rune-scroll-a11y.patch
 
