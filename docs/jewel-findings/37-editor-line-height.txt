@@ -1,6 +1,6 @@
 # Finding: the editor line height is computed from Inter, not JetBrains Mono
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 JewelTheme.createEditorTextStyle(fontSize = N.sp).lineHeight, against round(Font.computeLineHeightPx() * 0.87) * 1.2
 computed on Inter-Regular.ttf and on JetBrainsMono-Regular.ttf, the two files Jewel bundles.

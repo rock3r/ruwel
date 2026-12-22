@@ -27,8 +27,8 @@ itself also runs in the browser. Windows and Linux have not been run.
 
 - macOS with a display. The terminal that runs the harness needs the Screen Recording permission.
 - rustup. `rust-toolchain.toml` pins the Rust version, and rustup downloads it on the first build.
-- A JDK of any version, to start Gradle. Gradle provisions JDK 25, which Jewel 0.43 needs.
-- git. `setup.sh` fetches and builds Jewel 0.43 from source, because 0.43 is not published yet
+- A JDK of any version, to start Gradle. Gradle provisions JDK 25, which Jewel 0.45 needs.
+- git. `setup.sh` fetches and builds Jewel 0.45 from source, because 0.45 is not published yet
   (`docs/PROVENANCE.md`, section "Which Jewel").
 - ImageMagick (`magick`) and Python 3.
 

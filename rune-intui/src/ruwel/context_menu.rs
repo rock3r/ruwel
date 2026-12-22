@@ -16,7 +16,7 @@
 //!   or nowhere, as after a right-click on content that takes no focus.
 //! - **No items.** J closes a context menu that has none at once; an app opens no menu then.
 //!
-//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
+//! J is jewel-ui 0.42.0-263.7307.200, the version its line numbers are from.
 use super::menu::{MenuEntry, MenuProps, MenuStateMut, MenuStateRef, popup_menu_placed};
 use super::menu_position::PopupPositionProviderAtPosition;
 use super::{HasIx, Icons, Theme};

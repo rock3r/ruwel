@@ -9,7 +9,7 @@ class Evidence(private val file: String, title: String) {
     private val lines = mutableListOf(
         "# $title",
         "# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).",
-        "# ${oracle.jewelAndComposeVersions()}, IntelliJ Platform 263.7307.200.",
+        "# ${oracle.jewelAndComposeVersions()}, IntelliJ Platform 263.9005.84.",
         "",
     )
 

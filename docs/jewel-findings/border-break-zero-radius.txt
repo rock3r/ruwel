@@ -1,6 +1,6 @@
 # Zero radius corners
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 RoundedCornerShape(0) Outside 8 dp, pixel (13,13): #FFFFFFFF; RectangleShape: #FFFF0000; differing pixels (88, 255)
 0 among 12 dp radii, top-left corner pixel (13,13): #FFFFFFFF

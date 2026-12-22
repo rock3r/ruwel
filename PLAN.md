@@ -11,7 +11,7 @@ every Rune component must pass parity checks against the Jewel component it repl
 - `rune-intui/`: DefaultButton and OutlinedButton (light), built from Jewel's exact values
   (IntUiButtonStyling.kt metrics, DefaultColorPalette.Light, Jewel's chooseValue and borderFor
   priority rules, focus outline geometry).
-- `jewel-oracle/`: renders the same fixture with Jewel 0.43.0, built from source (not published yet; see
+- `jewel-oracle/`: renders the same fixture with Jewel 0.45.0, built from source (not published yet; see
   docs/PROVENANCE.md), on Compose's
   virtual clock (runSkikoComposeUiTest, 2x density), dumps PNGs, a normalized semantics tree, and
   runs the behaviour scenario.

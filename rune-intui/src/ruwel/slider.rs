@@ -55,7 +55,7 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Int
     let f = fraction(value, range);
 
     // The track and its filled part are lines with round caps, along the middle of the thumb.
-    let (track_y, half) = (thumb_w / 2.0 + bw, m.track_height / 2.0);
+    let (track_y, half) = (thumb_h / 2.0 + bw, m.track_height / 2.0);
     let (start, end) = (thumb_w / 2.0, w - thumb_w / 2.0);
     let track = if enabled { c.track } else { c.track_disabled };
     let filled = if enabled { c.track_filled } else { c.track_filled_disabled };
@@ -286,6 +286,23 @@ mod tests {
         rt.key_up(key(Key::Right));
         rt.frame(1.0 / 60.0);
         assert_eq!((rt.state.values, rt.state.finished), ([0.0, 0.2, 0.0], [0, 1, 0]), "4 steps inside the range: one step is 0.2");
+    }
+
+    /// Jewel centres the track on the thumb's height. Int UI's thumb is as wide as it is high, so
+    /// only another style shows it.
+    #[test]
+    fn the_track_runs_through_the_middle_of_a_tall_thumb() {
+        fn tall(s: &S, _: &mut Cx<S>) -> El {
+            let mut t = Theme::light();
+            t.slider.metrics.thumb_size.height = 30.0;
+            col().padding(12.0).child(slider(s, &t, "sl", "Value", s.value, (0.0, 1.0), 0, true, |s, v| s.value = v, |_| {}).w(200.0))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(S::default(), tall, (240.0, 120.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        let [_, y, _, h] = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sl_fill")).expect("the filled track").rect;
+        let border = Theme::light().slider.metrics.thumb_border_width;
+        assert_eq!(y + h / 2.0, 12.0 + border + 15.0);
     }
 
     #[test]

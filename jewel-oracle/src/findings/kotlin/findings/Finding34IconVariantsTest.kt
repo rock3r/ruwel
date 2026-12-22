@@ -1,7 +1,7 @@
-// Finding: new-API icons have no @2x or size variants, and a missing dark file fails. Jewel's
-// PathImageResourceLocation.resolve reads the path it is given, or its `_dark` file in a dark theme,
-// and nothing else. The test writes small PNGs to a temporary folder, loads them through a class
-// loader for that folder, and draws them with Jewel's new-API `Icon { image(...) }`.
+// Fixed in Jewel 0.45, and the test checks that it stays fixed. Finding: new-API icons have no @2x or
+// size variants, and a missing dark file fails. The test writes small PNGs to a temporary folder,
+// loads them through a class loader for that folder, and draws them with Jewel's new-API
+// `Icon { image(...) }`.
 @file:OptIn(ExperimentalTestApi::class)
 
 package findings
@@ -18,7 +18,6 @@ import java.nio.file.Files
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.ui.component.Icon
 
@@ -48,7 +47,7 @@ class Finding34IconVariantsTest {
         }
 
     @Test
-    fun noVariantIsSelectedAndAMissingDarkFileFails() = evidence("34-icon-variants.txt", "Finding: new-API icons: no @2x or size variants, and a missing dark file fails") {
+    fun theRetinaFileIsSelectedAndAMissingDarkFileFallsBack() = evidence("34-icon-variants.txt", "Fixed finding: new-API icons: no @2x or size variants, and a missing dark file fails") {
         line("Jewel's new-API Icon { image(path, classLoader) } in a 16 dp box. The PNGs are solid colours:")
         line("All under icons/: icon.png 16 px red, icon@2x.png 32 px blue, icon@20x20.png 20 px green, only.png 16 px red, with_dark.png red and with_dark_dark.png blue.")
         val cl = folder(
@@ -65,12 +64,13 @@ class Finding34IconVariantsTest {
         val onlyDark = try { draw("icons/only.png", cl, 1f, isDark = true) } catch (t: Throwable) { failure = t; null }
         val root = failure?.let { generateSequence(it) { c -> c.cause }.last() }
         line("only.png in the dark theme, with no only_dark.png: ${if (onlyDark != null) "drew ${onlyDark.at(8, 8)}" else "threw $root"}")
-        assertEquals("#FFFF0000", at2x.at(16, 16), "at density 2 Jewel draws the 1x file, not icon@2x.png")
+        assertEquals("#FF0000FF", at2x.at(16, 16), "at density 2 Jewel draws icon@2x.png")
         assertEquals("#FF0000FF", explicit.at(16, 16), "an explicit path to the @2x file loads it")
         assertEquals("#FF0000FF", withDark.at(8, 8), "a dark theme selects the _dark file when there is one")
-        assertTrue(root?.message?.contains("Resource not found: icons/only_dark.png") == true, "a dark theme fails when there is no _dark file")
+        assertEquals("#FFFF0000", onlyDark?.at(8, 8), "a dark theme draws the base file when there is no _dark file")
         line()
-        line("Result: Jewel's new-API resolver never picks icon@2x.png at density 2 (nor icon@20x20.png, which nothing asks for),")
-        line("and in a dark theme it fails with \"Resource not found\" instead of falling back to the base file.")
+        line("Result: at density 2 Jewel draws icon@2x.png, and in a dark theme it draws the base file when there is no _dark")
+        line("file. Before 0.45 it drew icon.png and threw \"Resource not found\". Fixed. Size variants of an SVG are compared in")
+        line("the icons fixture of the parity harness.")
     }
 }

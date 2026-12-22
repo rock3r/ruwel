@@ -1,6 +1,6 @@
 # Finding: the indeterminate highlight is 140 pixels wide on every display
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 IndeterminateHorizontalProgressBar, 400 dp wide, light theme, first frame (progress 0).
 The pattern runs from the base colour at the bar's start to the highlight one highlight width in.

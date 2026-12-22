@@ -66,7 +66,7 @@ fun diff(a: BufferedImage, b: BufferedImage, tol: Int = 2): Pair<Int, Int> {
 
 fun BufferedImage.hexAt(x: Int, y: Int) = hex(getRGB(x, y))
 
-val BB_OUT = File("/tmp/findings/border")
+val BB_OUT = File("build/findings/border")
 
 /** Saves [bug] and [expected] side by side, scaled [scale] times with nearest neighbour, as border/[name].png. */
 fun saveSideBySide(name: String, bug: BufferedImage, expected: BufferedImage, scale: Int = 8) {

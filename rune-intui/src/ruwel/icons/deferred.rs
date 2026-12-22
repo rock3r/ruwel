@@ -1,4 +1,4 @@
-//! Deferred icons, as the IntelliJ Platform resolves them at 263.7307.200
+//! Deferred icons, as the IntelliJ Platform resolves them in Jewel 0.45
 //! (`DeferredIconDescriptor`, `InPlaceDeferredIconResolver` and `DefaultDeferredIconRenderer`).
 //!
 //! A deferred icon takes time to work out, such as an icon read from a file's contents. Until it

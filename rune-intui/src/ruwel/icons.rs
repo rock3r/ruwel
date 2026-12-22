@@ -89,6 +89,20 @@ fn jar_path_from(var: Option<std::ffi::OsString>) -> std::path::PathBuf {
     var.filter(|v| !v.is_empty()).map_or_else(|| JAR_PATH.into(), Into::into)
 }
 
+/// Which size variant (`settings@20x20.svg`) a request tries before the icon's own files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Variant {
+    Never,
+    /// The one made for the size the icon is drawn at (`icon_sized`).
+    ForSize,
+    /// The one of this width and height, if the file has that size (a layered icon).
+    Exact(u32, u32),
+}
+
+impl Variant {
+    fn for_size(sized: bool) -> Variant { if sized { Variant::ForSize } else { Variant::Never } }
+}
+
 /// The files to try for an icon, most preferred first, as in IntelliJ's
 /// `createImageDescriptorTransformListWithSizeSpecialization` and `createImageDescriptorList`.
 /// `scale` is device pixels per point; any scale other than 1 prefers `@2x` files. `sized` is the
@@ -180,11 +194,12 @@ fn png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 #[derive(Clone, Debug)]
 pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
 
-type Key = (String, bool, bool, u32, u32, Option<SvgPatcher>, Option<IconHints>, Option<[u8; 4]>);
+type Key = (String, bool, Variant, u32, u32, Option<SvgPatcher>, Option<IconHints>, Option<[u8; 4]>);
 /// A laid-out request: path, theme and display scale bits.
 type SizeKey = (String, bool, u32);
-/// A painted raster: path, theme, size in device pixels, display scale bits, tint, alpha bits and stroke.
-type PaintKey = (String, bool, u32, u32, Option<Tint>, u32, Option<[u8; 4]>);
+/// A painted raster: path, theme, size in device pixels, display scale bits, size variant, tint,
+/// alpha bits and stroke.
+type PaintKey = (String, bool, u32, u32, Variant, Option<Tint>, u32, Option<[u8; 4]>);
 /// A raster with the disabled appearance: path, the theme's icon hints (which may read another file
 /// and recolour it), size in device pixels, display scale bits and the theme's
 /// `DisabledAppearanceValues` (brightness, contrast, alpha).
@@ -205,7 +220,7 @@ pub struct Icons {
     /// does not read the file again.
     sizes: RefCell<HashMap<SizeKey, (f32, f32)>>,
     /// Painted rasters: path, theme, size in device pixels, display scale bits (which picks the
-    /// file, such as `@2x`), tint, alpha bits and stroke.
+    /// file, such as `@2x`), size variant, tint, alpha bits and stroke.
     painted: RefCell<HashMap<PaintKey, Option<Image>>>,
     /// Icons drawn with Jewel's disabled appearance.
     disabled: RefCell<HashMap<DisabledKey, Option<Image>>>,
@@ -339,17 +354,29 @@ impl Icons {
     /// The file a request reads, or None when no candidate exists. With `sized`, an SVG drawn at
     /// a size other than its own first tries the variant made for that size.
     pub fn resolve(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool) -> Option<Resolved> {
-        self.resolve_with(path, dark, size, scale, sized, false)
+        self.resolve_with(path, dark, size, scale, Variant::for_size(sized), false)
     }
 
-    fn resolve_with(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, stroked: bool) -> Option<Resolved> {
-        let custom = if sized && path.ends_with(".svg") {
+    fn resolve_with(&self, path: &str, dark: bool, size: f32, scale: f32, sized: Variant, stroked: bool) -> Option<Resolved> {
+        if let (Variant::Exact(w, h), true) = (sized, path.ends_with(".svg")) {
+            let list = if stroked { stroke_candidates(path, scale, Some((w, h))) } else { candidates(path, dark, scale, Some((w, h))) };
+            // Only a file that really is drawn for that size counts, as in `ComposePainterImageResource`.
+            let r = self.first_of(&list)?;
+            let named = r.path.contains(&format!("@{w}x{h}"));
+            if !named || svg_size(&r.bytes).is_some_and(|(rw, rh)| (rw.round() as u32, rh.round() as u32) == (w, h)) { return Some(r) }
+        }
+        let custom = if sized == Variant::ForSize && path.ends_with(".svg") {
             self.read(path).as_deref().and_then(svg_size).and_then(|(w, h)| {
                 let k = size / w;
                 (k != 1.0).then_some(((w * k) as u32, (h * k) as u32))
             })
         } else { None };
         let list = if stroked { stroke_candidates(path, scale, custom) } else { candidates(path, dark, scale, custom) };
+        self.first_of(&list)
+    }
+
+    /// The first file of `list` that exists.
+    fn first_of(&self, list: &[String]) -> Option<Resolved> {
         // Each source is searched for every candidate before the next source is tried, as each
         // class loader resolves a key's files in the platform. So an app's light file comes before
         // the platform's dark one, and an app icon never mixes in platform variants.
@@ -367,7 +394,7 @@ impl Icons {
     /// pixel in `tint` with its own coverage (`ColorFilter.tint`, `BlendMode.SrcIn`, #539). `scale`
     /// is the window's device pixels per point; [`Icons::of`] reads it from the window.
     pub fn icon_key_tinted(&self, key: IconKey, dark: bool, size: f32, scale: f32, tint: rune::Color) -> El {
-        self.draw_painted(key.new_ui_path(), dark, size, scale, &IconLayout::new().tint(paint::Tint::color(tint, paint::BlendMode::SrcIn)))
+        self.draw_painted(key.new_ui_path(), dark, size, scale, Variant::Never, &IconLayout::new().tint(paint::Tint::color(tint, paint::BlendMode::SrcIn)))
     }
 
     /// The icon `key`, built step by step and drawn at the window's scale, as Jewel's
@@ -404,9 +431,9 @@ impl Icons {
     pub fn icon_layered(&self, layers: &[IconLayer], dark: bool, icon_scale: Option<IconScale>, scale: f32) -> El {
         let c = layers::compose_live(layers, scale, icon_scale, &|path| self.intrinsic(path, dark, scale), &Now(self));
         for icon in &c.pending { self.resolver.start(icon, &self.pending) }
-        if c.drawn.iter().any(|d| d.ink.needs_canvas() || d.fade.is_some_and(|f| f != 1.0)) { return self.composited(&c, dark, scale) }
+        if c.drawn.iter().any(Drawn::needs_canvas) { return self.composited(&c, dark, scale) }
         let pt = |px: i32| px as f32 / scale;
-        let overflows = c.drawn.iter().any(|d| d.rect[0] + d.rect[2] > c.width || d.rect[1] + d.rect[3] > c.height);
+        let overflows = c.drawn.iter().any(|d| d.rect[0] < 0 || d.rect[1] < 0 || d.rect[0] + d.rect[2] > c.width || d.rect[1] + d.rect[3] > c.height);
         let root = el().size(pt(c.width), pt(c.height));
         let root = if c.drawn.is_empty() { root } else { root.role("icon") };
         let root = if overflows { root.clip_rounded(0.0) } else { root };
@@ -414,8 +441,9 @@ impl Icons {
             let Ink::Image(path) = &d.ink else { return None };
             let [x, y, w, h] = d.rect;
             let size = pt(w.max(h));
-            let image = if d.layout.painted() { self.draw_painted(path, dark, size, scale, &d.layout) }
-                else { self.draw_with(path, dark, size, scale, false, None, None, d.layout.stroke) };
+            let sized = self.variant(path, d.rect, dark, scale, d.context);
+            let image = if d.layout.painted() { self.draw_painted(path, dark, size, scale, sized, &d.layout) }
+                else { self.draw_with(path, dark, size, scale, sized, None, None, d.layout.stroke) };
             Some(image.size(pt(w), pt(h)).absolute(pt(x), pt(y)))
         }))
     }
@@ -442,21 +470,23 @@ impl Icons {
     /// The pixels of [`Icons::composited`], as straight-alpha sRGB RGBA8.
     fn paint_layers(&self, c: &Composed, dark: bool, scale: f32) -> Option<Vec<u8>> {
         let mut pixmap = resvg::tiny_skia::Pixmap::new(c.width.max(0) as u32, c.height.max(0) as u32)?;
-        let mut canvas = LayerCanvas { pixmap: &mut pixmap, icons: self, dark, scale, alpha: 1.0 };
+        let mut canvas = LayerCanvas { pixmap: &mut pixmap, icons: self, dark, scale, context: 1.0, alpha: 1.0, clip: None };
         for d in &c.drawn {
-            // A fade multiplies the alpha of each drawing call of the layer.
-            canvas.alpha = d.fade.unwrap_or(1.0);
+            // The alpha of a nested icon and a fade multiply each drawing call of the layer.
+            canvas.alpha = d.opacity();
+            canvas.context = d.context;
+            // The cutout first: the layer's own fill does not cut it.
+            canvas.set_clip(d.clear_clip);
+            match &d.ink {
+                Ink::Circle { color, center: [x, y], clear: Some(r), .. } => canvas.draw_circle(*color, *x as f32, *y as f32, *r, DrawMode::Clear),
+                Ink::Rect { clear: Some(r), .. } => canvas.draw_rect([0; 4], *r, DrawMode::Clear),
+                _ => if let Some(r) = d.clear { canvas.draw_rect([0; 4], r, DrawMode::Clear) },
+            }
+            canvas.set_clip(d.clip);
             match &d.ink {
                 Ink::Image(path) => canvas.draw_image(path, d.rect, &d.layout),
-                Ink::Circle { color, center: [x, y], radius, clear } => {
-                    let (x, y) = (*x as f32, *y as f32);
-                    if let Some(r) = clear { canvas.draw_circle(*color, x, y, *r, DrawMode::Clear) }
-                    canvas.draw_circle(*color, x, y, *radius, DrawMode::Fill);
-                }
-                Ink::Rect { color, clear } => {
-                    if let Some(r) = clear { canvas.draw_rect(*color, *r, DrawMode::Clear) }
-                    canvas.draw_rect(*color, d.rect, DrawMode::Fill);
-                }
+                Ink::Circle { color, center: [x, y], radius, .. } => canvas.draw_circle(*color, *x as f32, *y as f32, *radius, DrawMode::Fill),
+                Ink::Rect { color, .. } => canvas.draw_rect(*color, d.rect, DrawMode::Fill),
                 Ink::Custom(layer) => layer.0.paint(&mut canvas, d.rect, scale),
             }
         }
@@ -467,16 +497,16 @@ impl Icons {
     /// rasterizes it, with the tint, alpha and stroke of `layout`, and its alpha multiplied by
     /// `fade`. Jewel draws the raster into the layer's box with bilinear filtering.
     #[allow(clippy::too_many_arguments)]
-    fn draw_into(&self, canvas: &mut resvg::tiny_skia::Pixmap, path: &str, rect: [i32; 4], layout: &IconLayout, dark: bool, scale: f32, fade: f32) {
+    fn draw_into(&self, canvas: &mut resvg::tiny_skia::Pixmap, path: &str, rect: [i32; 4], layout: &IconLayout, dark: bool, scale: f32, context: f32, fade: f32, clip: Option<&resvg::tiny_skia::Mask>) {
         let [_, _, w, h] = rect;
         if w <= 0 || h <= 0 { return }
         let size = w.max(h) as f32 / scale;
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
-        let Some(r) = self.source(path, dark, size, scale, false, None, None, layout.stroke) else { return };
+        let Some(r) = self.source(path, dark, size, scale, self.variant(path, rect, dark, scale, context), None, None, layout.stroke) else { return };
         let Some((iw, ih, mut rgba)) = self.decode(&r, px) else { return };
         let alpha = layout.alpha.unwrap_or(1.0) * fade;
         if layout.painted() || fade != 1.0 { paint::paint(&mut rgba, layout.tint, alpha) }
-        extend::draw_rgba(canvas, iw, ih, &rgba, rect, 1.0);
+        extend::draw_rgba(canvas, iw, ih, &rgba, rect, 1.0, clip);
     }
 
     /// An image's own size in points: its SVG size, or 16 for bitmaps and files without one
@@ -492,14 +522,19 @@ impl Icons {
         (w as f64, h as f64)
     }
 
+    /// The size variant a layer drawn into `rect` reads, as Jewel's new-API `Icon` picks it.
+    fn variant(&self, path: &str, rect: [i32; 4], dark: bool, scale: f32, context: f32) -> Variant {
+        layers::size_variant(self.intrinsic(path, dark, scale), rect, scale, context).map_or(Variant::Never, |(w, h)| Variant::Exact(w, h))
+    }
+
     /// The icon rasterized, tinted and faded on the CPU (`icons::paint`), then drawn as pixels:
     /// SVGs through resvg at the size Rune's image cache would use, bitmaps decoded as they are.
-    fn draw_painted(&self, path: &str, dark: bool, size: f32, scale: f32, layout: &IconLayout) -> El {
+    fn draw_painted(&self, path: &str, dark: bool, size: f32, scale: f32, sized: Variant, layout: &IconLayout) -> El {
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
         let alpha = layout.alpha.unwrap_or(1.0);
-        let key = (path.to_string(), dark, px, scale.to_bits(), layout.tint, alpha.to_bits(), layout.stroke);
+        let key = (path.to_string(), dark, px, scale.to_bits(), sized, layout.tint, alpha.to_bits(), layout.stroke);
         let image = self.painted.borrow_mut().entry(key).or_insert_with(|| {
-            let r = self.source(path, dark, size, scale, false, None, None, layout.stroke)?;
+            let r = self.source(path, dark, size, scale, sized, None, None, layout.stroke)?;
             let (w, h, mut rgba) = self.decode(&r, px)?;
             paint::paint(&mut rgba, layout.tint, alpha);
             Some(self.cache.rgba(w, h, rgba))
@@ -516,7 +551,7 @@ impl Icons {
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
         let key = (path.to_string(), hints.clone(), px, scale.to_bits(), values);
         let image = self.disabled.borrow_mut().entry(key).or_insert_with(|| {
-            let r = self.source(path, hints.is_dark(), size, scale, false, None, Some(hints), None)?;
+            let r = self.source(path, hints.is_dark(), size, scale, Variant::Never, None, Some(hints), None)?;
             let (w, h, mut rgba) = self.decode(&r, px)?;
             paint::disabled_appearance(&mut rgba, values[0], values[1], values[2]);
             Some(self.cache.rgba(w, h, rgba))
@@ -542,14 +577,14 @@ impl Icons {
     /// the icon reduced to an outline, in `stroke` (straight-alpha RGBA). The theme's hints apply
     /// first, as in the platform (see [`Icons::icon_laid_out`] for strokes in a layout).
     pub fn icon_themed_stroked(&self, path: &str, hints: &IconHints, size: f32, scale: f32, stroke: [u8; 4]) -> El {
-        self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints), Some(stroke))
+        self.draw_with(path, hints.is_dark(), size, scale, Variant::Never, None, Some(hints), Some(stroke))
     }
 
     /// An icon as a theme draws it: `hints` (from the theme's icon data) may read another file
     /// for `path` and recolour it with the theme's palette. The cache keeps one rasterization per
     /// set of hints, so switching the theme patches an icon again.
     pub fn icon_themed(&self, path: &str, hints: &IconHints, size: f32, scale: f32) -> El {
-        self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints), None)
+        self.draw_with(path, hints.is_dark(), size, scale, Variant::Never, None, Some(hints), None)
     }
 
     /// [`Icons::icon_themed`] rasterized as Jewel rasterizes it: on the CPU, with Skia's analytic
@@ -560,7 +595,7 @@ impl Icons {
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
         let key = (path.to_string(), hints.clone(), px, scale.to_bits());
         let image = self.analytic.borrow_mut().entry(key).or_insert_with(|| {
-            let r = self.source(path, hints.is_dark(), size, scale, false, None, Some(hints), None)?;
+            let r = self.source(path, hints.is_dark(), size, scale, Variant::Never, None, Some(hints), None)?;
             let analytic = (r.path.ends_with(".svg") && self.loader(&r.path).is_none()).then(|| analytic::svg_rgba(&r.bytes, px)).flatten();
             let (w, h, rgba) = match analytic { Some(raster) => raster, None => self.decode(&r, px)? };
             Some(self.cache.rgba(w, h, rgba))
@@ -603,7 +638,7 @@ impl Icons {
     }
 
     fn draw(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>) -> El {
-        self.draw_with(path, dark, size, scale, sized, patcher, None, None)
+        self.draw_with(path, dark, size, scale, Variant::for_size(sized), patcher, None, None)
     }
 
     /// The file a request reads, with its SVG patched: the theme's hints first, then `patcher`,
@@ -612,7 +647,7 @@ impl Icons {
     /// variant is recoloured, a base file reduced to an outline (`icons::stroke`). An SVG that
     /// cannot be parsed is drawn unpatched rather than not at all.
     #[allow(clippy::too_many_arguments)]
-    fn source(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>,
+    fn source(&self, path: &str, dark: bool, size: f32, scale: f32, sized: Variant, patcher: Option<&SvgPatcher>,
               hints: Option<&IconHints>, stroke: Option<[u8; 4]>) -> Option<Resolved> {
         let read = hints.map_or(path, |h| h.path(path));
         let r = self.resolve_with(read, dark, size, scale, sized, stroke.is_some())?;
@@ -625,7 +660,7 @@ impl Icons {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_with(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>,
+    fn draw_with(&self, path: &str, dark: bool, size: f32, scale: f32, sized: Variant, patcher: Option<&SvgPatcher>,
                  hints: Option<&IconHints>, stroke: Option<[u8; 4]>) -> El {
         let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits(), patcher.cloned(), hints.cloned(), stroke);
         let image = self.loaded.borrow_mut().entry(key)
@@ -767,6 +802,20 @@ mod tests {
     }
 
     fn jar() -> Icons { Icons::with_sources(waker(), vec![Box::new(Jar::open(JAR_PATH).expect("run ./setup.sh first"))]) }
+
+    /// A layered icon at 20 pt reads the variant drawn for it, and only a file of that size counts.
+    #[test]
+    fn a_layered_icon_reads_the_variant_of_its_exact_size() {
+        const SMALL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>"#;
+        const LARGE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>"#;
+        let files = HashMap::from([("a.svg", SMALL), ("a@20x20.svg", LARGE), ("b.svg", SMALL), ("b@20x20.svg", SMALL)]);
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(files, Arc::default()))]).blocking();
+        let read = |path: &str, px: i32| i.resolve_with(path, false, px as f32, 1.0, i.variant(path, [0, 0, px, px], false, 1.0, 1.0), false).unwrap().path;
+        assert_eq!(read("a.svg", 20), "a@20x20.svg");
+        assert_eq!(read("a.svg", 16), "a.svg");
+        assert_eq!(read("a.svg", 24), "a.svg");
+        assert_eq!(read("b.svg", 20), "b.svg", "the file named 20x20 is 16 pt");
+    }
 
     fn resolved(i: &Icons, path: &str, dark: bool, size: f32, scale: f32, sized: bool) -> String {
         i.resolve(path, dark, size, scale, sized).expect("resolves").path
@@ -968,7 +1017,7 @@ mod tests {
         // 16 + 1 + 6 points at 2x; the cross's box starts after the image and its margin.
         assert_eq!((c.width, c.height), (46, 32));
         assert_eq!(c.drawn[1].rect, [34, 2, 12, 12]);
-        assert!(c.drawn[1].ink.needs_canvas() && !c.drawn[1].ink.is_shape());
+        assert!(c.drawn[1].needs_canvas() && !c.drawn[1].ink.is_shape());
         let px = i.paint_layers(&c, false, 2.0).unwrap();
         let at = |x: usize, y: usize| &px[(y * 46 + x) * 4..][..4];
         assert_eq!(at(10, 10), [0, 0, 0, 0], "the layer cleared what was under it");
@@ -1019,18 +1068,20 @@ mod tests {
     fn a_fade_multiplies_the_alpha_of_each_layer_of_the_frame() {
         let i = Icons::with_sources(waker(), vec![]);
         // Two overlapping rectangles, each drawn at the fade's alpha, as the platform draws each
-        // call: at alpha 0.5 the overlap is 0.75. The second sits in a row, a nested layer of its
-        // own at alpha 1, so the fade does not reach it at all.
+        // call: at alpha 0.5 the overlap is 0.75. A layer in a row takes the fade too.
         let frame = vec![rect(RED, 4), rect(RED, 4)];
         let anim = [IconLayer::animation(IconLayout::new(), vec![AnimationFrame::fading(100, 1000, 0, frame)])];
+        let nested = [IconLayer::animation(IconLayout::new(), vec![AnimationFrame::fading(100, 1000, 0, vec![IconLayer::row(IconLayout::new(), vec![rect(RED, 4)])])])];
         i.advance(0.0);
         assert_eq!(pixel(&draw_now(&i, &anim).1, 4, 1, 1), [0, 0, 0, 0], "a fade in starts at alpha 0");
+        assert_eq!(pixel(&draw_now(&i, &nested).1, 4, 1, 1), [0, 0, 0, 0]);
         i.advance(0.05);
         let both = pixel(&draw_now(&i, &anim).1, 4, 1, 1);
         assert_eq!(both[0], 0xFF);
         assert!((both[3] as i32 - 191).abs() <= 1, "two draws at alpha 0.5: {both:?}");
-        let nested = [IconLayer::animation(IconLayout::new(), vec![AnimationFrame::fading(100, 1000, 0, vec![IconLayer::row(IconLayout::new(), vec![rect(RED, 4)])])])];
-        assert_eq!(pixel(&draw_now(&i, &nested).1, 4, 1, 1), RED, "a layer inside a row is not faded");
+        let inside = pixel(&draw_now(&i, &nested).1, 4, 1, 1);
+        assert_eq!(inside[0], 0xFF);
+        assert!((inside[3] as i32 - 128).abs() <= 1, "a layer inside a row fades: {inside:?}");
         assert!(i.advance(0.101).redraw);
         assert_eq!(pixel(&draw_now(&i, &anim).1, 4, 1, 1), RED, "then the frame stays at full alpha");
     }
@@ -1249,7 +1300,7 @@ mod tests {
         let hints = IconHints::new(false, &DATA, &crate::theme::palette::LIGHT);
         let patcher = SvgPatcher::new().replace_if_matches("fill", "#FF0000", "#6C707E");
         let i = Icons::with_sources(waker(), vec![Box::new(Bundle::new(FILES))]);
-        let r = i.source("expui/general/add.svg", false, 16.0, 1.0, false, Some(&patcher), Some(&hints), Some([0x35, 0x74, 0xF0, 0xFF])).unwrap();
+        let r = i.source("expui/general/add.svg", false, 16.0, 1.0, Variant::Never, Some(&patcher), Some(&hints), Some([0x35, 0x74, 0xF0, 0xFF])).unwrap();
         let svg = String::from_utf8(r.bytes.to_vec()).unwrap();
         assert!(svg.to_lowercase().contains(r##"fill="#3574f0""##), "{svg}");
     }

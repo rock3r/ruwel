@@ -60,8 +60,10 @@ Ruwel read.
 | ![The showcase's Icons page, light theme](img/icons-light.png) | ![The showcase's Icons page, dark theme](img/icons-dark.png) |
 
 `icon_sized` tries the size variant first (and its dark version in the dark theme). If the JAR
-has no variant for that size, it scales the icon, as `icon` does. `icon` never uses size variants,
-so it draws what Jewel draws.
+has no variant for that size, it scales the icon, as `icon` does. `icon` never uses size variants.
+A [laid-out](#lay-out-an-icon) or [layered](#layer-an-icon) icon uses one on its own when an image
+is drawn at exactly that size, as Jewel's new icon API does: `settings.svg` at a factor of 1.25 is
+20 points, so Ruwel reads `settings@20x20.svg`.
 
 ## Patch an icon's colours
 
@@ -83,7 +85,7 @@ A patcher is a list of operations. Ruwel applies them in order to every element 
 | `remove(name)` | Deletes the attribute. |
 | `remove_if_matches(name, expected)`, `remove_unless_matches(name, expected)` | Delete it only if its value matches, or does not match, `expected`. |
 | `add(name, value)` | Writes the attribute if the element does not have it. |
-| `set(name, value)` | Does the same as `add`, as in the IntelliJ Platform. It does not overwrite a value. |
+| `set(name, value)` | Writes the attribute on every element, over any value it has. |
 
 Colour attributes such as `fill` and `stroke` compare as colours: `#fff` matches `#FFFFFF`, and
 any alpha is ignored. Other values, such as `url(#Gradient)`, must match exactly. A colour with
@@ -118,9 +120,9 @@ The icon takes the space of its image plus its margins. Its image size is the SV
 | --- | --- |
 | `margin(left, top, right, bottom)` | Adds space around the image. A margin is in points (`Dp`) or device pixels (`Px`). |
 | `scale(IconScale::Factor(f))` | Draws the image `f` times its size. |
-| `scale(IconScale::FitArea { width, height, relative })` | The icon takes the area; the image grows or shrinks to the largest size that fits it, keeping its proportions. |
-| `scale(IconScale::FillArea { width, height, relative })` | The icon takes the area. The image is scaled as the IntelliJ Platform computes it, which shrinks it instead of filling the area (see `docs/JEWEL_FINDINGS.md`). |
-| `align(...)` | Moves the image within its slot. A single icon's slot is its own space, so align moves the image only when that space is larger than the image: in a fit area, or with uneven margins and a centre align. See [Layer an icon](#layer-an-icon). |
+| `scale(IconScale::FitArea { width, height, relative })` | The image grows or shrinks to the largest size that fits the area, keeping its proportions. The icon takes the size of the image. |
+| `scale(IconScale::FillArea { width, height, relative })` | The icon takes the area. The image grows or shrinks to the smallest size that covers it, keeping its proportions. It is centred, and Ruwel cuts what reaches past the area. |
+| `align(...)` | Moves the image within its slot. A single icon's slot is its own space, so align moves the image only with uneven margins and a centre align. See [Layer an icon](#layer-an-icon). |
 
 With `relative`, the area also grows with a scale passed to the whole icon. The fourth argument
 of `icon_laid_out` is that scale: like `Icon(scale = ...)` in Jewel, it multiplies the image and
@@ -158,10 +160,8 @@ the result:
 | `Color` | Keeps its luminosity and takes the tint's hue and saturation. |
 | `Multiply` | Multiplies its colours by the tint's. |
 
-Ruwel uses the formulas Skia uses when Jewel draws the icon. In every mode but `SrcIn`, Skia also
-blends the tint into the transparent pixels around the icon, so the icon's whole box takes the
-tint colour. Ruwel does the same; the IntelliJ Platform's Swing renderer does not (see
-`docs/JEWEL_FINDINGS.md`).
+Each pixel keeps its own alpha, so the transparent pixels around the icon stay transparent. Jewel
+and the IntelliJ Platform's Swing renderer paint the same colours.
 
 ### Tinted icons
 
@@ -269,11 +269,10 @@ The icon is as big as its largest top-level layer. Each layer is drawn in a slot
   effect.
 - A box gives each child a slot the size of the whole box, so both aligns have an effect.
 
-A scale on a row, column, box or nested icon also scales everything inside it. In a scaled row
-or column, the IntelliJ Platform moves each child by the space the previous one takes before the
-scale. Ruwel does the same, so a child can land outside the row (see `docs/JEWEL_FINDINGS.md`). Ruwel cuts every layer at the
-icon's edge, as the platform does. A tint on a row, column, box or nested icon passes down to the
-images inside it unless they have their own. Alpha does not pass down.
+A scale on a row, column, box or nested icon also scales everything inside it. Ruwel cuts every
+layer at the icon's edge, as the platform does. A tint on a row, column, box or nested icon passes
+down to the images inside it unless they have their own. The alpha of a nested icon multiplies the
+alpha of everything inside it. The alpha of a row, column or box does not pass down.
 
 The showcase's Icon layers page draws a few layered icons at 1.5x:
 
@@ -303,20 +302,17 @@ icons.icon_layered(&layers, theme.is_dark, None, scale)
 
 The colour is RGBA, with straight alpha. It stays the same in the light and dark themes.
 
-A shape takes space and aligns like an image. Three modifiers work differently on a shape:
+A shape takes space and aligns like an image. Two modifiers work differently on a shape:
 
 - `IconLayout::cutout(size)` clears the layers painted before the shape, `size` beyond its edge,
   and then the shape is filled. The clear goes down to whatever is behind the icon, such as the
   panel. Ruwel rounds the margin to whole pixels: a circle's radius grows by the rounded margin,
   and a rectangle grows by it on each side. A rectangle clears only when the margin is positive.
-  The platform ignores a cutout on an image, and so does Ruwel (see `docs/JEWEL_FINDINGS.md`).
+  An image with a cutout clears a rectangle around itself in the same way.
 - A tint or alpha modifier does not change a shape, which is always painted in its own colour. A
   tint that a row, column, box or nested icon passes down does not reach it either.
-- A scale modifier on the shape changes the space the shape takes, but Ruwel paints the shape at
-  its own size, as the platform does (see `docs/JEWEL_FINDINGS.md`). A scale on the whole icon,
-  or on a layout around the shape, does scale the shape.
 
-Ruwel paints an icon with a shape on the CPU, as one image the size of the icon, so that a
+Ruwel paints an icon with a shape or a cutout on the CPU, as one image the size of the icon, so that a
 cutout can clear the layers under it. It caches the result per icon, theme and display scale.
 
 The showcase's Icon shapes page draws a few badges at 1.5x:
@@ -366,12 +362,8 @@ space, as the children of a box are. Ruwel keeps where each animation is by its 
 animations with the same frames move together. An animation inside a frame that is not showing
 takes its space but does not move on, because it is not drawn.
 
-Two details of the platform's fade can look surprising, and Ruwel keeps both
-([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md)):
-
-- While a frame fades, `align` does not move its layers.
-- A fade reaches only the frame's own layers. A row, column, box or nested icon in the frame is
-  drawn at full alpha.
+A fade reaches every layer in the frame, and each layer fades on its own, as in the platform. Where
+two layers overlap in the middle of a fade, the overlap is less transparent than the rest.
 
 ## Show an icon that takes time to work out
 
@@ -627,20 +619,20 @@ another display shows the right file.
 
 ## Differences from Jewel
 
-Jewel's standalone renderer reads only the `_dark` file, fails when it is missing, and never
-uses `@2x` or size variants. Ruwel follows the IntelliJ Platform instead (`ImageDescriptor.kt`,
-at the revision of the pinned icons JAR, 263.7307.200).
+Jewel's new icon API uses a size variant whenever one fits the size exactly. `Icons::icon` never
+does, so an app asks for it with `Icons::icon_sized`. The order in which Ruwel tries the files comes
+from the IntelliJ Platform (`ImageDescriptor.kt`, at the revision of the pinned icons JAR,
+263.7307.200).
 
 ## How icon rendering is tested
 
 The `icons` parity fixture draws five requests in a light row and a dark row. Its Rune side is
 `rune-intui/src/fixtures/icons.rs`, and its Jewel side is `jewel-oracle/.../IconsFixture.kt`.
 
-- **Against Jewel.** Jewel is the oracle for the 16 point cells, which read only the base file
-  and its `_dark` sibling. The parity run compares them with Jewel's own rendering.
-- **Against the expected files.** Jewel cannot check `@2x` files or size variants. For those
-  cells, the fixture's `reference` scene draws the file that each request should read, as
-  written out from IntelliJ's rules. `rune-intui/tests/icons_render.rs` renders both scenes at 1x
+- **Against Jewel.** The parity run compares every cell with Jewel's own rendering. Jewel draws the
+  scaled 20 point cell with size variants turned off.
+- **Against the expected files.** The fixture's `reference` scene draws the file that each request
+  should read, as written out from IntelliJ's rules. `rune-intui/tests/icons_render.rs` renders both scenes at 1x
   and at 2x and checks that every cell matches its expected file pixel for pixel.
 - **Patching.** Two more rows draw `settings.svg` through five patchers, in light and dark. Jewel
   applies the same operations, so the parity run compares these cells with Jewel. The rendering
@@ -739,8 +731,8 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
 Epic #11 lists what the new icon API can do. This table maps each item to what checks it. A
 *parity cell* is a cell of the `icons` fixture that Jewel draws too, so the parity run compares it
 with Jewel. A *render test* is in `rune-intui/tests/icons_render.rs`, and a *unit test* is in the
-module named. The reference revisions are pinned: Jewel 0.43.0 with its `icons-api` and
-`icons-impl`, all built from intellij-community commit `38b420a718f5`, and the IntelliJ Platform
+module named. The reference revisions are pinned: Jewel 0.45.0 with its `icons-api` and
+`icons-impl`, all built from intellij-community commit `dfcf42c94bb9`, and the IntelliJ Platform
 icons JAR at 263.7307.200.
 
 | Capability | Checked by | Reference |
@@ -753,7 +745,7 @@ icons JAR at 263.7307.200.
 | Animation: frames and fades | `light_animation_*` parity cells (first frame); `animation.rs` and `icons.rs` unit tests; `tests/icon_timeline.rs` on Rune's virtual clock | Jewel for the first frame; the platform's rules for timelines |
 | Align, margin, scale | `light_layout_*` parity cells; `layout.rs` unit tests; render test `layout_modifiers_place_the_icon_where_the_platform_does_at_fractional_scales` | Jewel |
 | Alpha, colour filter and tint, every blend mode | `*_paint_*` parity cells, light and dark; `paint.rs` unit tests; render test `alpha_and_every_blend_mode_paint_the_colours_jewel_paints` | Jewel |
-| Cutout margin | the shape parity cells; `a_badge_sits_*` and `a_rectangle_clears_*` (`layers.rs`) | Jewel |
+| Cutout margin | the shape parity cells; `a_badge_sits_*`, `a_rectangle_clears_*` and `an_image_clears_*` (`layers.rs`) | Jewel |
 | Stroke | `*_stroke_*` parity cells, light and dark; `stroke.rs` unit tests; render test `stroked_icons_are_outlines_in_the_stroke_colour_in_both_themes` | Jewel |
 | SVG patching: set, add, replace, remove | `*_patch_*` parity cells, light and dark; `patch.rs` unit tests; render test `patches_recolour_the_icon_and_a_condition_that_does_not_match_changes_nothing`; `tests/jsvg_patched.rs` | Jewel; the IDE's Swing renderer as a reference |
 | Conditional patches and a missing attribute | `conditions_*`, `unless_matches_*` and `replace_rewrites_only_elements_that_carry_the_attribute` (`patch.rs`) | the platform's rules |
@@ -762,12 +754,12 @@ icons JAR at 263.7307.200.
 | Dark variants | `dark_*` cells of the `icons` fixture; `dark_tries_every_dark_spelling_then_falls_back_to_light` | Jewel for `_dark`; expected files for the rest |
 | Theme palette and path overrides | `*_theme_*` parity cells; `theme_data.rs` unit tests; render test `themed_checkboxes_get_the_light_palette_and_dark_keeps_the_files_colours` | Jewel |
 | Selection palette | not ported (see below) | none to compare with |
-| Size variants and `@2x` bitmaps | the `reference` scene and render test `the_size_variant_and_the_retina_bitmap_change_the_pixels`; `the_official_jar_*` unit tests | expected files, as Jewel reads neither |
+| Size variants and `@2x` bitmaps | the `reference` scene and render test `the_size_variant_and_the_retina_bitmap_change_the_pixels`; `the_official_jar_*` unit tests | Jewel, and expected files |
 | Rasters cached per scale and theme | `each_request_is_resolved_once_and_a_new_scale_or_theme_resolves_again`, `a_painted_icon_at_another_display_scale_reads_its_own_file`, `a_laid_out_icon_reads_its_file_once` (`icons.rs`) | hand-written |
-| Fit area, fill area, factor; relative and absolute | the layout parity cells; `fit_area_*`, `fill_area_*`, `an_absolute_area_ignores_the_icon_scale` (`layout.rs`) | Jewel |
-| Points and pixels, inherited scale | `sums_round_each_part_then_multiply`, `a_layout_scale_multiplies_the_scale_of_its_children`, `an_icon_scale_scales_slots_and_offsets` (`layers.rs`) | the platform's rules |
+| Fit area, fill area, factor; relative and absolute | the layout parity cells; `fit_area_*`, `fill_area_*`, `an_absolute_area_keeps_the_icon_scale_but_not_a_parents` (`layout.rs`) | Jewel |
+| Points and pixels, inherited scale | `a_row_adds_the_rounded_sizes_of_its_children`, `a_layout_scale_multiplies_the_scale_of_its_children`, `an_icon_scale_scales_slots_and_offsets` (`layers.rs`) | the platform's rules |
 | Intrinsic size | `reads_the_svg_root_size` (`icons.rs`); `a_plain_icon_is_its_svg_size_at_the_display_density` (`layout.rs`) | the platform's rules |
-| Clipping what overflows | the `light_layers_scaled_row` parity cell, whose second image falls outside the icon | Jewel |
+| Clipping what overflows | the `light_layout_fill` parity cell; `a_fill_cuts_the_layer_at_its_box_but_not_its_cutout` (`layers.rs`) | Jewel |
 | App image locations and loaders | `a_custom_loader_sizes_and_decodes_its_format_and_svg_still_decodes` (`icons.rs`) | hand-written; Jewel has no counterpart without class loaders |
 | Custom layers | `a_custom_layer_takes_its_own_space_and_paints_into_its_box` (`icons.rs`) | hand-written |
 | Deferred icons | the deferred unit tests in `icons.rs`: placeholder then result, no placeholder, several windows, the web, a result before or during a draw, a closed window, a hidden frame | the platform's rules |

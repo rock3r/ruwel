@@ -1,12 +1,12 @@
 # Finding: a submenu closes when the pointer crosses another item on the way to it
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 PopupMenu in IntUiTheme (light), drawn in-window. Items: New (submenu: File, Folder, Template), Open, Close.
-Hovered New at x 28.0, y 37.0: the submenu is open (Template at x 92.0..173.0, y 72.0..96.0).
+Hovered New at x 28.0, y 37.0: the submenu is open (Template at x 94.0..175.0, y 73.0..97.0).
 Open, the parent's next item: y 49.0..73.0.
-Moved in 47 steps of 1 px down toward (112.0, 84.0), the middle of Template.
-The submenu closed with the pointer at (49.446808, 49.0), over Open, before it reached the submenu (x 92.0).
+Moved in 48 steps of 1 px down toward (114.0, 85.0), the middle of Template.
+The submenu closed with the pointer at (49.5, 49.0), over Open, before it reached the submenu (x 94.0).
 
 Result: the first parent item the pointer crosses closes the submenu, although the pointer is moving toward it.
 The IntelliJ Platform's ListPopupImpl keeps the selection while isMovingToSubmenu(e) is true.

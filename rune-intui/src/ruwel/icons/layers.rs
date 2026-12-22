@@ -1,30 +1,30 @@
 //! Layered icons: several layers stacked in one icon, and the `box`, `row`, `column`, `spacer`,
 //! nested `icon` and `shape` layers of the new icon API. This is how the IntelliJ Platform's
-//! renderers at 263.7307.200 compose layers (`DefaultIconRenderer`, `LayoutIconLayerRenderer`,
+//! renderers compose layers in Jewel 0.45 (`DefaultIconRenderer`, `LayoutIconLayerRenderer`,
 //! `NestedIconLayerRenderer`, `SpacerIconLayerRenderer` and `ShapeIconLayerRenderer` in
 //! `platform/icons-impl`), which Jewel's standalone `Icon` uses too.
 //!
-//! An icon is measured in two passes, as in the platform:
+//! An icon is laid out in two steps, as in the platform:
 //!
-//! 1. **Space.** Every layer's size is a `Compound`, a sum of pixels and points that is only
-//!    turned into device pixels once the density is known. A row adds its children's widths and
-//!    takes the largest height, a column the other way round, a box and an icon take the largest
-//!    of both.
+//! 1. **Measure.** Every layer has a size in device pixels in the scaling it is in. A row adds its
+//!    children's widths and takes the largest height, a column the other way round, a box and an
+//!    icon take the largest of both. A layout's scale is part of the scaling of everything inside
+//!    it, so its children are measured at the size they are drawn at.
 //! 2. **Placement.** The icon gives every top-level layer a slot the size of the whole icon. A
 //!    layer sits at its margins plus the offset of its context and, when it has an `align`, moves
 //!    inside its slot. A row gives each child a slot as high as the row and moves the next child
 //!    right by the space the previous one took; a column does the same downwards; a box gives
-//!    each child its whole box. A layout's scale multiplies the scale of everything inside it.
+//!    each child its whole box. A fill cuts its content at its box.
 //!
 //! A layout or a nested icon passes its tint down to the images inside it, which can set their
-//! own (`DefaultRenderingContext.adjustTo`). A stroke is passed down the same way. Alpha is not
-//! passed down.
+//! own (`DefaultRenderingContext.adjustTo`). A stroke is passed down the same way. The alpha of a
+//! nested icon multiplies the alpha of everything in it. The alpha of a layout is not passed down.
 //!
-//! A shape is a filled circle or rectangle in a colour of its own: no tint, alpha or scale
-//! modifier changes how it is painted, only where it sits. With a cutout margin it first clears
-//! the layers painted before it, a margin wider than itself, which is how a badge stands apart
-//! from the icon under it (`IconDesigner.badge`). The icon is painted in a layer of its own, so a
-//! cutout shows what is behind the icon, never a hole through it.
+//! A shape is a filled circle or rectangle in a colour of its own: no tint and no alpha of its own
+//! changes how it is painted. With a cutout margin a shape or an image first clears the layers
+//! painted before it, a margin wider than itself, which is how a badge stands apart from the icon
+//! under it (`IconDesigner.badge`). The icon is painted in a layer of its own, so a cutout shows
+//! what is behind the icon, never a hole through it.
 
 use super::layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Scaling, Vertical, round};
 use super::animation::{AnimationFrame, steps};
@@ -123,132 +123,153 @@ impl IconLayer {
     }
 }
 
-/// `CompoundSize`: a length in pixels and points, plus nested sizes that are added and a set of
-/// sizes of which the largest is added, all times a multiplier. Turned into device pixels only once
-/// the density is known, rounding each part as the platform does.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Compound { px: i32, dp: f64, nested: Vec<Compound>, max: Vec<Compound>, multiplier: f32 }
+/// `Dimensions.times`: a size times a factor, each side rounded.
+fn times((w, h): (i32, i32), f: f32) -> (i32, i32) { (round(w as f32 * f), round(h as f32 * f)) }
 
-impl Compound {
-    fn zero() -> Compound { Compound { px: 0, dp: 0.0, nested: vec![], max: vec![], multiplier: 1.0 } }
+/// The larger of each side.
+fn larger((w, h): (i32, i32), (lw, lh): (i32, i32)) -> (i32, i32) { (w.max(lw), h.max(lh)) }
 
-    /// `IconUnit.compoundSize()`.
-    fn unit(u: IconUnit) -> Compound {
-        match u {
-            IconUnit::Px(px) => Compound { px, ..Compound::zero() },
-            IconUnit::Dp(dp) => Compound { dp, ..Compound::zero() },
-        }
+/// The part two rectangles share. It is empty, not negative, when they do not meet.
+fn intersect([ax, ay, aw, ah]: [i32; 4], [bx, by, bw, bh]: [i32; 4]) -> [i32; 4] {
+    let (x, y) = (ax.max(bx), ay.max(by));
+    [x, y, ((ax + aw).min(bx + bw) - x).max(0), ((ay + ah).min(by + bh) - y).max(0)]
+}
+
+/// The measure of a scale without the margins (`ScaleMeasure`): the box the layer takes, the size
+/// its content is drawn at, the scale of the content, and whether the content is cut at the box.
+#[derive(Clone, Copy, Debug)]
+struct Measure { bounds: (i32, i32), draw: (i32, i32), factor: f32, clips: bool }
+
+/// `IconScale?.measureScale`. A factor scales a leaf after the rounding and measures a container
+/// again. A fit or a fill scales the rounded content, unless a layer inside has an absolute area
+/// and so does not follow the scale. Such a container is measured again. `clips` asks whether a
+/// fitted container is cut, which takes another measure; without it `Measure::clips` is false there.
+fn measure_scale(scale: Option<IconScale>, s: Scaling, clips: bool, container: bool, absolute_inside: bool, content: &dyn Fn(Scaling) -> (i32, i32)) -> Measure {
+    let Some(scale) = scale else {
+        let size = content(s);
+        return Measure { bounds: size, draw: size, factor: 1.0, clips: false };
+    };
+    // A container inside scaled containers is measured once for each of them. So a constant factor
+    // does not measure the original size, or each level would double the work of the ones inside.
+    if let (IconScale::Factor(f), true) = (scale, container) {
+        let (factor, draw) = (f as f32, content(s.nested(f as f32)));
+        return Measure { bounds: draw, draw, factor, clips: false };
     }
-
-    /// `maxCompoundSize()`.
-    fn largest(of: Vec<Compound>) -> Compound { Compound { max: of, ..Compound::zero() } }
-
-    /// `CompoundSize.plus`, including its shortcut: when neither side needs nesting, the sum keeps
-    /// the left side's own pixels and points and both sides' nested sizes, and drops the left
-    /// side's set of largest sizes. No layer builds such a sum, but the rule is kept as it is.
-    fn plus(&self, other: &Compound) -> Compound {
-        if !other.max.is_empty() || self.multiplier != 1.0 || other.multiplier != 1.0 {
-            Compound { nested: vec![self.clone(), other.clone()], ..Compound::zero() }
-        } else {
-            let nested = self.nested.iter().chain(&other.nested).cloned().collect();
-            Compound { px: self.px + other.px, dp: self.dp + other.dp, nested, ..Compound::zero() }
+    let original = content(s);
+    let factor = scale.factor(s, original.0, original.1);
+    let again = container && absolute_inside;
+    let draw = if again { content(s.nested(factor)) } else { times(original, factor) };
+    match scale {
+        IconScale::Factor(_) => Measure { bounds: draw, draw, factor, clips: false },
+        IconScale::FitArea { .. } => {
+            // The rounding of the layers inside can make them larger than the scaled container.
+            let clips = clips && container && !again && { let (w, h) = content(s.nested(factor)); w > draw.0 || h > draw.1 };
+            Measure { bounds: draw, draw, factor, clips }
         }
-    }
-
-    /// `CompoundSize.times`.
-    fn times(&self, f: f32) -> Compound { Compound { multiplier: self.multiplier * f, ..self.clone() } }
-
-    /// `CompoundSize.asPixels`.
-    fn pixels(&self, s: Scaling) -> i32 {
-        let nested: i32 = self.nested.iter().map(|c| c.pixels(s)).sum();
-        let largest = self.max.iter().map(|c| c.pixels(s)).max().unwrap_or(0);
-        let sum = IconUnit::Px(self.px).pixels(s) + IconUnit::Dp(self.dp).pixels(s) + nested + largest;
-        round(sum as f32 * self.multiplier)
+        IconScale::FillArea { width, height, .. } => {
+            let area = scale.area_scaling(s);
+            Measure { bounds: (width.pixels(area), height.pixels(area)), draw, factor, clips: true }
+        }
     }
 }
 
-/// `LayerLayout`: a layer's own size and its layout modifiers.
-#[derive(Clone, Debug)]
-struct Lay { margins: [Compound; 4], width: Compound, height: Compound, layout: IconLayout }
+/// `LayerLayout.Placement`: where a layer is drawn, the scale of its content, and the box its
+/// content is cut at, if it is.
+struct Placement { rect: [i32; 4], factor: f32, clip: Option<[i32; 4]> }
 
-impl Lay {
-    fn new(layout: &IconLayout, width: Compound, height: Compound) -> Lay {
-        Lay { margins: layout.margins().map(Compound::unit), width, height, layout: *layout }
+/// A painting context (`LayerPaintingContext`): the scaling, the offset a layer is placed from, the
+/// slot it may align in, the box it is cut at, the alpha of the nested icons it is in, and the
+/// alpha of the fade it is in.
+#[derive(Clone, Copy, Debug)]
+struct Ctx {
+    scaling: Scaling, x: i32, y: i32, slot_width: Option<i32>, slot_height: Option<i32>,
+    clip: Option<[i32; 4]>, alpha: f32, fade: Option<f32>,
+}
+
+impl Ctx {
+    /// `createNestedLayer`: slots are not inherited, the scale multiplies the context scale, and
+    /// the alpha stays.
+    fn nested(&self, x: i32, y: i32, slot_width: Option<i32>, slot_height: Option<i32>, scale: f32) -> Ctx {
+        Ctx { scaling: self.scaling.nested(scale), x, y, slot_width, slot_height, ..*self }
     }
 
-    /// The layer's size after its scale modifier, as compounds (`IconScale.applyTo`).
-    fn scaled(&self) -> (Compound, Compound) {
-        match self.layout.scale {
-            Some(IconScale::FitArea { width, height, .. } | IconScale::FillArea { width, height, .. }) =>
-                (Compound::unit(width), Compound::unit(height)),
-            Some(IconScale::Factor(f)) => (self.width.times(f as f32), self.height.times(f as f32)),
-            None => (self.width.clone(), self.height.clone()),
+    /// `withClip`: cut at `clip` too, if there is one.
+    fn clipped(&self, clip: Option<[i32; 4]>) -> Ctx {
+        Ctx { clip: match (self.clip, clip) { (Some(a), Some(b)) => Some(intersect(a, b)), (a, b) => a.or(b) }, ..*self }
+    }
+}
+
+/// A layer with its modifiers and what it draws (an `IconLayerRenderer`).
+#[derive(Clone, Debug)]
+struct Node { layout: IconLayout, kind: Kind }
+
+impl Node {
+    /// The size of the content in `s`, before the layer's scale and margins.
+    fn content(&self, s: Scaling) -> (i32, i32) {
+        #[cfg(test)]
+        tests::MEASURES.set(tests::MEASURES.get() + 1);
+        match &self.kind {
+            Kind::Image(_, size) | Kind::Shape(_, _, size) | Kind::Custom(_, size) => (size.0.pixels(s).max(0), size.1.pixels(s).max(0)),
+            Kind::Spacer => { let one = IconUnit::Dp(1.0).pixels(s); (one, one) }
+            Kind::Icon(layers) | Kind::Deferred(_, layers, _) => used(layers, s),
+            Kind::Animation(frames, _) => frames.iter().map(|f| used(f, s)).fold((0, 0), larger),
+            Kind::Layout(direction, children) => children.iter().map(|c| c.consumed(s)).fold((0, 0), |(w, h), (cw, ch)| match direction {
+                Direction::Row => (w + cw, h.max(ch)),
+                Direction::Column => (w.max(cw), h + ch),
+                Direction::Box => (w.max(cw), h.max(ch)),
+            }),
         }
     }
 
-    /// `LayerLayout.consumedSpace()`: margins plus the scaled size, as compounds.
-    fn consumed_compound(&self) -> (Compound, Compound) {
-        let [l, t, r, b] = &self.margins;
-        let (w, h) = self.scaled();
-        (l.plus(&w).plus(r), t.plus(&h).plus(b))
+    /// The layers inside this one; none for a leaf.
+    fn children(&self) -> Option<Vec<&Node>> {
+        match &self.kind {
+            Kind::Icon(l) | Kind::Deferred(_, l, _) | Kind::Layout(_, l) => Some(l.iter().collect()),
+            Kind::Animation(frames, _) => Some(frames.iter().flatten().collect()),
+            Kind::Image(..) | Kind::Shape(..) | Kind::Custom(..) | Kind::Spacer => None,
+        }
     }
 
-    /// `LayerLayout.consumedSpace(scaling)`: the same in device pixels. An absolute area ignores
-    /// the context scale.
+    /// `LayerLayout.hasNonRelativeScale`: whether this layer or one inside it has an absolute area.
+    fn absolute(&self) -> bool { self.layout.scale.is_some_and(|s| s.absolute()) || self.children().is_some_and(|c| c.iter().any(|n| n.absolute())) }
+
+    /// `LayerLayout.measure`, without the margins.
+    fn measure(&self, s: Scaling, clips: bool) -> Measure {
+        let children = self.children();
+        let absolute = children.as_ref().is_some_and(|c| c.iter().any(|n| n.absolute()));
+        measure_scale(self.layout.scale, s, clips, children.is_some(), absolute, &|s| self.content(s))
+    }
+
+    /// `LayerLayout.consumedSpace`: the box and the margins.
     fn consumed(&self, s: Scaling) -> (i32, i32) {
-        let relative = self.layout.scale.is_none_or(|sc| sc.relative());
-        let inner = Scaling { density: s.density, context: if relative { s.context } else { 1.0 } };
-        let (w, h) = self.scaled();
-        let [l, t, r, b] = &self.margins;
-        (l.pixels(s) + w.pixels(inner).max(0) + r.pixels(s), t.pixels(s) + h.pixels(inner).max(0) + b.pixels(s))
+        let ([l, t, r, b], (w, h)) = (self.layout.margins().map(|m| m.pixels(s)), self.measure(s, false).bounds);
+        (l + w + r, t + h + b)
     }
 
-    /// `LayerLayout.placement(context)`: the layer's box in device pixels, and the scale factor of
-    /// its scale modifier.
-    fn placement(&self, c: &Ctx) -> ([i32; 4], f32) {
-        let s = c.scaling;
-        let (dw, dh) = (self.width.pixels(s), self.height.pixels(s));
-        let factor = self.layout.scale.map_or(1.0, |sc| sc.factor(s.density, dw, dh, s.context));
-        let [l, t, r, b] = &self.margins;
-        let (x, y, w, h) = (l.pixels(s), t.pixels(s), round(dw as f32 * factor), round(dh as f32 * factor));
+    /// `LayerLayout.placement`.
+    fn placement(&self, c: &Ctx) -> Placement {
+        let m = self.measure(c.scaling, true);
+        let [l, t, r, b] = self.layout.margins().map(|m| m.pixels(c.scaling));
+        let (w, h) = m.bounds;
         // Integer offsets inside the slot, only along the sides that have one.
         let (mut dx, mut dy) = (0, 0);
         if let Some(a) = self.layout.align {
             if let Some(sh) = c.slot_height.filter(|&v| v > 0) {
-                dy = match a.vertical { Vertical::Center => sh / 2 - h / 2 - y, Vertical::Bottom => sh - y - b.pixels(s) - h, Vertical::Top => 0 };
+                dy = match a.vertical { Vertical::Center => sh / 2 - h / 2 - t, Vertical::Bottom => sh - t - b - h, Vertical::Top => 0 };
             }
             if let Some(sw) = c.slot_width.filter(|&v| v > 0) {
-                dx = match a.horizontal { Horizontal::Center => sw / 2 - w / 2 - x, Horizontal::Right => sw - x - r.pixels(s) - w, Horizontal::Left => 0 };
+                dx = match a.horizontal { Horizontal::Center => sw / 2 - w / 2 - l, Horizontal::Right => sw - l - r - w, Horizontal::Left => 0 };
             }
         }
-        ([(x + c.x + dx).max(0), (y + c.y + dy).max(0), w, h], factor)
+        let (x, y, (dw, dh)) = (l + c.x + dx, t + c.y + dy, m.draw);
+        Placement { rect: [x + (w - dw) / 2, y + (h - dh) / 2, dw, dh], factor: m.factor, clip: m.clips.then_some([x, y, w, h]) }
     }
 }
-
-/// A painting context (`LayerPaintingContext`): the scaling, the offset a layer is placed from, and
-/// the slot it may align in.
-#[derive(Clone, Copy, Debug)]
-struct Ctx { scaling: Scaling, x: i32, y: i32, slot_width: Option<i32>, slot_height: Option<i32>, fade: Option<f32> }
-
-impl Ctx {
-    /// `createNestedLayer`: an offset that is not given stays the parent's; slots are not
-    /// inherited; the scale multiplies the context scale; the alpha is the one given, 1 unless a
-    /// fade gives its own, so a nested layer does not keep its parent's fade.
-    fn nested(&self, x: Option<i32>, y: Option<i32>, slot_width: Option<i32>, slot_height: Option<i32>, scale: f32) -> Ctx {
-        Ctx {
-            scaling: Scaling { density: self.scaling.density, context: self.scaling.context * scale },
-            x: x.unwrap_or(self.x), y: y.unwrap_or(self.y), slot_width, slot_height, fade: None,
-        }
-    }
-}
-
-/// A layer with its layout worked out (an `IconLayerRenderer`).
-#[derive(Clone, Debug)]
-struct Node { lay: Lay, kind: Kind }
 
 #[derive(Clone, Debug)]
 enum Kind {
-    Image(String), Spacer, Layout(Direction, Vec<Node>), Icon(Vec<Node>), Shape([u8; 4], Shape), Custom(Custom),
+    Image(String, (IconUnit, IconUnit)), Spacer, Layout(Direction, Vec<Node>), Icon(Vec<Node>),
+    Shape([u8; 4], Shape, (IconUnit, IconUnit)), Custom(Custom, (IconUnit, IconUnit)),
     /// Every frame's layers (for the space), and the frame shown with its fade alpha.
     Animation(Vec<Vec<Node>>, Option<(usize, Option<f32>)>),
     /// A deferred icon and the layers it draws now.
@@ -270,17 +291,58 @@ pub enum Ink {
 
 impl Ink {
     pub fn is_shape(&self) -> bool { matches!(self, Ink::Circle { .. } | Ink::Rect { .. }) }
-    /// Whether the icon must be painted whole on the CPU: a shape, which may clear what is under it,
-    /// or a custom layer.
-    pub fn needs_canvas(&self) -> bool { !matches!(self, Ink::Image(_)) }
+    /// A shape, which may clear what is under it, or a custom layer.
+    fn needs_canvas(&self) -> bool { !matches!(self, Ink::Image(_)) }
 }
 
 /// One painted layer of a laid-out icon: what it paints, its layout modifiers (with any tint
-/// passed down), its box in device pixels from the icon's top-left corner, and the alpha of the
-/// fade it is drawn in, if any. The platform multiplies the alpha of each drawing call by its
-/// layer's alpha (`ComposeLayerPaintingContext`), so a fade applies to each layer on its own.
+/// passed down) and its box in device pixels from the icon's top-left corner. The platform
+/// multiplies the alpha of each drawing call by its layer's alpha (`ComposeLayerPaintingContext`),
+/// so the alpha of a nested icon and a fade apply to each layer on its own.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Drawn { pub ink: Ink, pub layout: IconLayout, pub rect: [i32; 4], pub fade: Option<f32> }
+pub struct Drawn {
+    pub ink: Ink,
+    pub layout: IconLayout,
+    pub rect: [i32; 4],
+    /// The rectangle an image with a cutout margin first clears.
+    pub clear: Option<[i32; 4]>,
+    /// The box the layer is cut at, if it is.
+    pub clip: Option<[i32; 4]>,
+    /// The box its cutout is cut at. The layer's own fill does not cut it.
+    pub clear_clip: Option<[i32; 4]>,
+    /// The alpha of the nested icons the layer is in.
+    pub alpha: f32,
+    /// The alpha of the fade the layer is drawn in, if any.
+    pub fade: Option<f32>,
+    /// The scale of what the layer is in: the whole icon and its layouts and nested icons.
+    pub context: f32,
+}
+
+impl Drawn {
+    /// The alpha the drawing calls of this layer are multiplied by.
+    pub fn opacity(&self) -> f32 { self.alpha * self.fade.unwrap_or(1.0) }
+
+    /// Whether the icon must be painted whole on the CPU: it has a shape, a custom layer or a
+    /// cutout, or this layer is faded or cut.
+    pub fn needs_canvas(&self) -> bool {
+        self.ink.needs_canvas() || self.clear.is_some() || self.opacity() != 1.0 || self.clip.is_some_and(|c| intersect(c, self.rect) != self.rect)
+    }
+}
+
+/// The size variant (`@WxH`) of an image of `base` points drawn into `w` by `h` device pixels, as
+/// `SizeVariants` picks it with the `Exact` policy: the size in points it is drawn at, when both
+/// sides are whole numbers and it is not the image's own size. An image drawn at its own size times
+/// `context` has that size before it is rounded to pixels; any other takes it from its pixels.
+pub(super) fn size_variant(base: (f64, f64), [_, _, w, h]: [i32; 4], density: f32, context: f32) -> Option<(u32, u32)> {
+    let (density, context) = (density as f64, context as f64);
+    let base = (base.0.round(), base.1.round());
+    let exact = (base.0 * context, base.1 * context);
+    let px = |v: f64| (v * density + 0.5).floor() as i32;
+    let (dw, dh) = if (px(exact.0), px(exact.1)) == (w, h) { exact } else { (w as f64 / density, h as f64 / density) };
+    let whole = |v: f64| ((v - v.round()).abs() <= 0.01 && v.round() > 0.0).then(|| v.round());
+    let size = (whole(dw)?, whole(dh)?);
+    (size != base).then_some((size.0 as u32, size.1 as u32))
+}
 
 /// A laid-out icon: its size in device pixels, its painted layers in painting order, and the
 /// deferred icons it drew that are not ready yet.
@@ -328,145 +390,110 @@ fn build(layer: &IconLayer, inherited: Inherited, size_of: &dyn Fn(&str) -> (f64
             let mut layout = *layout;
             layout.tint = layout.tint.or(inherited.tint);
             layout.stroke = layout.stroke.or(inherited.stroke);
-            Node { lay: Lay::new(&layout, Compound::unit(IconUnit::Dp(w)), Compound::unit(IconUnit::Dp(h))), kind: Kind::Image(path.clone()) }
+            Node { layout, kind: Kind::Image(path.clone(), (IconUnit::Dp(w), IconUnit::Dp(h))) }
         }
-        IconLayer::Spacer { layout } =>
-            Node { lay: Lay::new(layout, Compound::unit(IconUnit::Dp(1.0)), Compound::unit(IconUnit::Dp(1.0))), kind: Kind::Spacer },
-        IconLayer::Shape { color, shape, layout } => {
-            let (w, h) = shape.size();
-            Node { lay: Lay::new(layout, Compound::unit(w), Compound::unit(h)), kind: Kind::Shape(*color, *shape) }
-        }
+        IconLayer::Spacer { layout } => Node { layout: *layout, kind: Kind::Spacer },
+        IconLayer::Shape { color, shape, layout } => Node { layout: *layout, kind: Kind::Shape(*color, *shape, shape.size()) },
         IconLayer::Animation { frames, layout } => {
             let shown = if visible { live.animation(frames) } else { None };
             let nodes: Vec<Vec<Node>> = frames.iter().enumerate().map(|(i, f)| {
                 let drawn = visible && shown.is_some_and(|(frame, _)| frame == i);
                 f.layers.iter().map(|c| build(c, inherited.through(layout), size_of, live, drawn)).collect()
             }).collect();
-            // `AnimatedIconLayerRenderer.applyLayout`: the largest frame, each as large as its
-            // largest layer.
-            let (ws, hs) = nodes.iter().map(|f| largest(f)).unzip();
-            Node { lay: Lay::new(layout, Compound::largest(ws), Compound::largest(hs)), kind: Kind::Animation(nodes, shown) }
+            Node { layout: *layout, kind: Kind::Animation(nodes, shown) }
         }
         IconLayer::Deferred { icon, layout } => {
             let (layers, ready) = live.deferred(icon);
             let children: Vec<Node> = layers.unwrap_or_default().iter().map(|c| build(c, inherited.through(layout), size_of, live, visible)).collect();
-            let (w, h) = largest(&children);
-            Node { lay: Lay::new(layout, w, h), kind: Kind::Deferred(icon.clone(), children, ready) }
+            Node { layout: *layout, kind: Kind::Deferred(icon.clone(), children, ready) }
         }
-        IconLayer::Custom { layer, layout } => {
-            let (w, h) = layer.0.size();
-            Node { lay: Lay::new(layout, Compound::unit(w), Compound::unit(h)), kind: Kind::Custom(layer.clone()) }
-        }
+        IconLayer::Custom { layer, layout } => Node { layout: *layout, kind: Kind::Custom(layer.clone(), layer.0.size()) },
         IconLayer::Layout { direction, children, layout } => {
             let children: Vec<Node> = children.iter().map(|c| build(c, inherited.through(layout), size_of, live, visible)).collect();
-            let consumed: Vec<(Compound, Compound)> = children.iter().map(|c| c.lay.consumed_compound()).collect();
-            let (ws, hs): (Vec<Compound>, Vec<Compound>) = consumed.into_iter().unzip();
-            let sum = |v: Vec<Compound>| v.iter().fold(Compound::zero(), |acc, c| acc.plus(c));
-            let (w, h) = match direction {
-                Direction::Row => (sum(ws), Compound::largest(hs)),
-                Direction::Column => (Compound::largest(ws), sum(hs)),
-                Direction::Box => (Compound::largest(ws), Compound::largest(hs)),
-            };
-            Node { lay: Lay::new(layout, w, h), kind: Kind::Layout(*direction, children) }
+            Node { layout: *layout, kind: Kind::Layout(*direction, children) }
         }
         IconLayer::Icon { layers, layout } => {
             let children: Vec<Node> = layers.iter().map(|c| build(c, inherited.through(layout), size_of, live, visible)).collect();
-            let (w, h) = largest(&children);
-            Node { lay: Lay::new(layout, w, h), kind: Kind::Icon(children) }
+            Node { layout: *layout, kind: Kind::Icon(children) }
         }
     }
 }
 
-/// `DefaultIconRenderer.consumedSpace()`.
-fn largest(layers: &[Node]) -> (Compound, Compound) {
-    let (ws, hs) = layers.iter().map(|c| c.lay.consumed_compound()).unzip();
-    (Compound::largest(ws), Compound::largest(hs))
-}
-
-/// `DefaultIconRenderer.calculateUsedDimensions`.
-fn used(layers: &[Node], s: Scaling) -> (i32, i32) {
-    layers.iter().map(|l| l.lay.consumed(s)).fold((0, 0), |(w, h), (lw, lh)| (w.max(lw), h.max(lh)))
-}
+/// `DefaultIconRenderer.usedDimensions`: the largest space a layer takes.
+fn used(layers: &[Node], s: Scaling) -> (i32, i32) { layers.iter().map(|l| l.consumed(s)).fold((0, 0), larger) }
 
 /// `DefaultIconRenderer.render`: every layer in a slot the size of the whole icon.
 fn render_icon(layers: &[Node], c: &Ctx, out: &mut Out) {
     let (w, h) = used(layers, c.scaling);
-    for layer in layers { render(layer, &c.nested(None, None, Some(w), Some(h), 1.0), out) }
+    for layer in layers { render(layer, &c.nested(c.x, c.y, Some(w), Some(h), 1.0), out) }
 }
 
 fn render(node: &Node, c: &Ctx, out: &mut Out) {
+    if matches!(node.kind, Kind::Spacer) { return }
+    let p = node.placement(c);
+    let [x, y, w, h] = p.rect;
+    let inner = c.clipped(p.clip);
+    let drawn = |ink, rect, clear| Drawn { ink, layout: node.layout, rect, clear, clip: inner.clip, clear_clip: c.clip, alpha: c.alpha, fade: c.fade, context: c.scaling.context };
+    let margin = node.layout.cutout.map_or(0.0, |u| u.fractional(c.scaling));
     match &node.kind {
-        Kind::Image(path) => out.drawn.push(Drawn { ink: Ink::Image(path.clone()), layout: node.lay.layout, rect: node.lay.placement(c).0, fade: c.fade }),
         Kind::Spacer => {}
-        Kind::Shape(color, shape) => out.drawn.push(shape_ink(*color, *shape, &node.lay, c)),
-        Kind::Custom(layer) => out.drawn.push(Drawn { ink: Ink::Custom(layer.clone()), layout: node.lay.layout, rect: node.lay.placement(c).0, fade: c.fade }),
+        Kind::Image(path, _) => {
+            // An image that draws nothing clears nothing.
+            let clear = if w > 0 && h > 0 { cutout(p.rect, margin) } else { None };
+            out.drawn.push(drawn(Ink::Image(path.clone()), p.rect, clear));
+        }
+        Kind::Custom(layer, _) => out.drawn.push(drawn(Ink::Custom(layer.clone()), p.rect, None)),
+        // `ShapeIconLayerRenderer.render`. A circle is centred a rounded radius from its corner; its
+        // cutout widens the radius by the rounded margin (any margin but zero).
+        Kind::Shape(color, Shape::Circle { radius }, _) => {
+            let radius = radius.fractional(c.scaling) * p.factor;
+            let rr = round(radius);
+            let clear = (margin != 0.0).then(|| radius + round(margin) as f32);
+            out.drawn.push(drawn(Ink::Circle { color: *color, center: [x + rr, y + rr], radius, clear }, [x, y, 2 * rr, 2 * rr], None));
+        }
+        Kind::Shape(color, Shape::Rectangle { .. }, _) =>
+            out.drawn.push(drawn(Ink::Rect { color: *color, clear: cutout(p.rect, margin) }, p.rect, None)),
+        Kind::Icon(layers) => render_icon(layers, &nested_icon(node, &inner, &p), out),
         Kind::Deferred(icon, layers, ready) => {
             // `DefaultDeferredIconRenderer.render`: each draw before it is done asks for the work.
             // Judged by what this draw read: if the result lands after the placeholder was read,
             // the window still waits for it and so hears that it is ready.
             if !ready && !out.pending.contains(icon) { out.pending.push(icon.clone()) }
-            let ([x, y, ..], scale) = node.lay.placement(c);
-            render_icon(layers, &c.nested(Some(x), Some(y), None, None, scale), out);
+            render_icon(layers, &nested_icon(node, &inner, &p), out);
         }
         Kind::Animation(frames, shown) => {
             let Some((frame, alpha)) = *shown else { return };
-            let ([x, y, w, h], scale) = node.lay.placement(c);
-            let in_box = c.nested(Some(x), Some(y), Some(w), Some(h), scale);
-            // A fade draws the frame in a nested layer with its alpha. That layer keeps the
-            // offset but has no slot (`createNestedLayer(alpha = alpha)`).
-            let ctx = match alpha {
-                Some(alpha) => Ctx { fade: Some(alpha), ..in_box.nested(None, None, None, None, 1.0) },
-                None => in_box,
-            };
+            // A fade draws the frame in a nested layer with its alpha, in the same slot.
+            let fade = match (c.fade, alpha) { (Some(a), Some(b)) => Some(a * b), (a, b) => a.or(b) };
+            let ctx = Ctx { fade, ..inner.nested(x, y, Some(w), Some(h), p.factor) };
             for layer in &frames[frame] { render(layer, &ctx, out) }
         }
-        Kind::Icon(layers) => {
-            let ([x, y, ..], scale) = node.lay.placement(c);
-            render_icon(layers, &c.nested(Some(x), Some(y), None, None, scale), out);
-        }
         Kind::Layout(direction, children) => {
-            let ([x, y, w, h], scale) = node.lay.placement(c);
             let mut offset = 0;
             for child in children {
                 let nested = match direction {
-                    Direction::Row => c.nested(Some(x + offset), Some(y), None, Some(h), scale),
-                    Direction::Column => c.nested(Some(x), Some(y + offset), Some(w), None, scale),
-                    Direction::Box => c.nested(Some(x), Some(y), Some(w), Some(h), scale),
+                    Direction::Row => inner.nested(x + offset, y, None, Some(h), p.factor),
+                    Direction::Column => inner.nested(x, y + offset, Some(w), None, p.factor),
+                    Direction::Box => inner.nested(x, y, Some(w), Some(h), p.factor),
                 };
                 render(child, &nested, out);
-                // The next child moves by the space this one takes at the layout's own scaling, not
-                // at the child's (the platform measures with the parent context).
-                let (cw, ch) = child.lay.consumed(c.scaling);
+                let (cw, ch) = child.consumed(nested.scaling);
                 offset += match direction { Direction::Row => cw, Direction::Column => ch, Direction::Box => 0 };
             }
         }
     }
 }
 
-/// `ShapeIconLayerRenderer.render`. The shape sits at its placement's corner but keeps its own
-/// size at the context's scaling: a scale modifier moves nothing but the space it takes. A circle
-/// is centred a rounded radius from the corner; its cutout widens the radius by the rounded margin
-/// (any margin but zero). A rectangle's cutout (a positive margin) grows it by the rounded margin
-/// on the left and top and by the rounded double margin in all.
-fn shape_ink(color: [u8; 4], shape: Shape, lay: &Lay, c: &Ctx) -> Drawn {
-    let s = c.scaling;
-    let ([x, y, ..], _) = lay.placement(c);
-    let margin = lay.layout.cutout.map_or(0.0, |u| u.fractional(s));
-    let (ink, rect) = match shape {
-        Shape::Circle { radius } => {
-            let r = radius.fractional(s);
-            let rr = round(r);
-            let clear = (margin != 0.0).then(|| r + round(margin) as f32);
-            (Ink::Circle { color, center: [x + rr, y + rr], radius: r, clear }, [x, y, 2 * rr, 2 * rr])
-        }
-        Shape::Rectangle { width, height } => {
-            let (w, h) = (width.pixels(s), height.pixels(s));
-            let (m, m2) = (round(margin), round(margin + margin));
-            let clear = (margin > 0.0).then_some([x - m, y - m, w + m2, h + m2]);
-            (Ink::Rect { color, clear }, [x, y, w, h])
-        }
-    };
-    Drawn { ink, layout: lay.layout, rect, fade: c.fade }
+/// The context of the layers of a nested icon, which its alpha reaches.
+fn nested_icon(node: &Node, c: &Ctx, p: &Placement) -> Ctx {
+    Ctx { alpha: c.alpha * node.layout.alpha.unwrap_or(1.0), ..c.nested(p.rect[0], p.rect[1], None, None, p.factor) }
+}
+
+/// `clearCutout`: `rect` grown by the rounded margin on the left and top and by the rounded double
+/// margin in all. Only a positive margin clears.
+fn cutout([x, y, w, h]: [i32; 4], margin: f32) -> Option<[i32; 4]> {
+    let (m, m2) = (round(margin), round(margin + margin));
+    (margin > 0.0).then_some([x - m, y - m, w + m2, h + m2])
 }
 
 /// Lays out an icon made of `layers` on a display of `density`, with `icon_scale` passed to the
@@ -480,12 +507,25 @@ pub fn compose(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>
 /// deferred icon draws.
 pub fn compose_live(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>, size_of: &dyn Fn(&str) -> (f64, f64), live: &dyn Live) -> Composed {
     let nodes: Vec<Node> = layers.iter().map(|l| build(l, Inherited::default(), size_of, live, true)).collect();
-    let (ow, oh) = used(&nodes, Scaling { density, context: 1.0 });
-    let f = icon_scale.map_or(1.0, |sc| sc.factor(density, ow, oh, 1.0));
-    let root = Ctx { scaling: Scaling { density, context: f }, x: 0, y: 0, slot_width: None, slot_height: None, fade: None };
+    // A factor is part of the scaling of the whole icon. An area is measured as a layer's scale is,
+    // and a fill centres the content in it.
+    let (scaling, m) = match icon_scale {
+        Some(IconScale::Factor(f)) => {
+            let s = Scaling { density, context: f as f32, icon: f as f32 };
+            let size = used(&nodes, s);
+            (s, Measure { bounds: size, draw: size, factor: 1.0, clips: false })
+        }
+        _ => {
+            let s = Scaling { density, context: 1.0, icon: 1.0 };
+            let m = measure_scale(icon_scale, s, true, true, nodes.iter().any(|n| n.absolute()), &|s| used(&nodes, s));
+            (s.nested(m.factor), m)
+        }
+    };
+    let (width, height) = m.bounds;
+    let root = Ctx { scaling, x: (width - m.draw.0) / 2, y: (height - m.draw.1) / 2, slot_width: None, slot_height: None, clip: None, alpha: 1.0, fade: None };
     let mut out = Out { drawn: Vec::new(), pending: Vec::new() };
     render_icon(&nodes, &root, &mut out);
-    Composed { width: round(ow as f32 * f), height: round(oh as f32 * f), drawn: out.drawn, pending: out.pending }
+    Composed { width, height, drawn: out.drawn, pending: out.pending }
 }
 
 #[cfg(test)]
@@ -493,9 +533,26 @@ mod tests {
     use super::*;
     use IconUnit::{Dp, Px};
 
+    thread_local! {
+        /// How many times this thread measured a layer's content.
+        pub(super) static MEASURES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
     const A: &str = "a.svg";
     const B: &str = "b.svg";
     /// `a.svg` is 16 points square, `b.svg` 8.
+    #[test]
+    fn a_size_variant_needs_a_whole_size_other_than_the_images_own() {
+        let v = |px, density, context| size_variant((16.0, 16.0), [0, 0, px, px], density, context);
+        assert_eq!(v(40, 2.0, 1.25), Some((20, 20)));
+        assert_eq!(v(25, 1.25, 1.25), Some((20, 20)));
+        assert_eq!(v(40, 2.0, 1.0), Some((20, 20)), "a scale of the image's own reads the size from the pixels");
+        assert_eq!(v(32, 2.0, 1.0), None, "its own size");
+        assert_eq!(v(20, 1.0, 1.26), None, "20.16 pt, which rounds to 20 px, is not 20 pt");
+        assert_eq!(v(41, 2.0, 1.0), None);
+        assert_eq!(size_variant((16.0, 16.0), [0, 0, 20, 16], 1.0, 1.0), Some((20, 16)));
+    }
+
     fn size_of(path: &str) -> (f64, f64) { if path == B { (8.0, 8.0) } else { (16.0, 16.0) } }
     fn rects(c: &Composed) -> Vec<[i32; 4]> { c.drawn.iter().map(|d| d.rect).collect() }
     fn img(path: &str) -> IconLayer { IconLayer::image(path, IconLayout::new()) }
@@ -504,15 +561,11 @@ mod tests {
     }
 
     #[test]
-    fn sums_round_each_part_then_multiply() {
-        let s = Scaling { density: 1.5, context: 1.0 };
-        // 1 dp at 1.5x is 2 px (1.5 rounds up); 3 px stay 3; together 5.
-        assert_eq!(Compound::unit(Dp(1.0)).plus(&Compound::unit(Px(3))).pixels(s), 5);
-        // A multiplier rounds the rounded sum: 24 px times 1.3 is 31.2, so 31.
-        assert_eq!(Compound::unit(Dp(16.0)).times(1.3).pixels(s), 31);
-        let largest = Compound::largest(vec![Compound::unit(Dp(16.0)), Compound::unit(Px(30))]);
-        assert_eq!(largest.pixels(s), 30);
-        assert_eq!(Compound::unit(Dp(2.0)).plus(&largest).plus(&Compound::unit(Dp(2.0))).pixels(s), 36);
+    fn a_row_adds_the_rounded_sizes_of_its_children() {
+        // 1 dp at 1.5x is 2 px (1.5 rounds up), so three spacers are 6 px, not 4.5.
+        let row = IconLayer::row(IconLayout::new().margin(Px(3), Px(0), Px(0), Px(0)), (0..3).map(|_| IconLayer::spacer(IconLayout::new())).collect());
+        let c = compose(&[row], 1.5, None, &size_of);
+        assert_eq!((c.width, c.height), (9, 2));
     }
 
     #[test]
@@ -527,12 +580,12 @@ mod tests {
 
     #[test]
     fn a_single_layer_aligns_in_its_own_space() {
-        // The slot is the layer's own space, so align moves it only where its space is larger than
-        // its image: here a fit area wider than the image, and uneven margins centred.
+        // The slot is the layer's own space, so align moves it only where that is larger than its
+        // box: here uneven margins centred. A fit takes the size of its image, so nothing moves.
         let fit = IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(16.0), relative: true });
         let center = super::super::IconAlign { vertical: Vertical::Center, horizontal: Horizontal::Center };
         let c = compose(&[IconLayer::image(A, fit.align(center))], 1.0, None, &size_of);
-        assert_eq!((c.width, c.height, rects(&c)), (24, 16, vec![[4, 0, 16, 16]]));
+        assert_eq!((c.width, c.height, rects(&c)), (16, 16, vec![[0, 0, 16, 16]]));
         let uneven = IconLayout::new().margin(Dp(2.0), Dp(0.0), Dp(6.0), Dp(0.0)).align(center);
         assert_eq!(rects(&compose(&[IconLayer::image(A, uneven)], 1.0, None, &size_of)), [[4, 0, 16, 16]]);
         // Bottom-right keeps the far margins, which the space already holds: nothing moves.
@@ -573,10 +626,22 @@ mod tests {
     fn a_layout_scale_multiplies_the_scale_of_its_children() {
         let row = IconLayer::row(IconLayout::new().scale(IconScale::Factor(0.5)), vec![img(A), img(A)]);
         let c = compose(&[row], 2.0, None, &size_of);
-        // The row takes 64 x 32 px, times 0.5. Children draw at half size, but the second one
-        // moves by the first one's full width: the platform measures at the row's own scaling.
+        // The children are measured and drawn at half size, side by side.
         assert_eq!((c.width, c.height), (32, 16));
-        assert_eq!(rects(&c), [[0, 0, 16, 16], [32, 0, 16, 16]]);
+        assert_eq!(rects(&c), [[0, 0, 16, 16], [16, 0, 16, 16]]);
+    }
+
+    #[test]
+    fn nested_scales_do_not_double_the_measuring() {
+        let fit = IconScale::FitArea { width: Dp(16.0), height: Dp(16.0), relative: true };
+        for scale in [IconScale::Factor(1.0), fit] {
+            let nested = (0..16).fold(img(A), |inner, _| IconLayer::boxed(IconLayout::new().scale(scale), vec![inner]));
+            MEASURES.set(0);
+            let c = compose(&[nested], 1.0, None, &size_of);
+            assert_eq!(rects(&c), [[0, 0, 16, 16]]);
+            // Twice as many for each level would be more than 65,000.
+            assert!(MEASURES.get() < 1000, "{scale:?}: {} measures", MEASURES.get());
+        }
     }
 
     #[test]
@@ -642,15 +707,51 @@ mod tests {
     }
 
     #[test]
-    fn a_shape_ignores_tint_and_scale_when_painted_but_takes_scaled_space() {
-        let red = Tint::hex("#3574F0", super::super::BlendMode::SrcIn).unwrap();
-        let scaled = IconLayout::new().scale(IconScale::Factor(2.0));
-        let row = IconLayer::row(IconLayout::new().tint(red), vec![IconLayer::shape(RED, Shape::rectangle(Dp(4.0), Dp(4.0)), scaled), img(B)]);
+    fn a_shape_ignores_tint_and_alpha_but_follows_its_scale() {
+        let blue = Tint::hex("#3574F0", super::super::BlendMode::SrcIn).unwrap();
+        let scaled = IconLayout::new().scale(IconScale::Factor(2.0)).alpha(0.5);
+        let row = IconLayer::row(IconLayout::new().tint(blue), vec![
+            IconLayer::shape(RED, Shape::rectangle(Dp(4.0), Dp(4.0)), scaled), IconLayer::shape(RED, Shape::circle(Dp(2.0)), scaled), img(B)]);
         let c = compose(&[row], 1.0, None, &size_of);
-        // The shape takes 8 points of the row but paints 4; the row tint does not reach it.
-        assert_eq!((c.width, c.height), (16, 8));
-        assert_eq!((c.drawn[0].rect, c.drawn[0].layout.tint), ([0, 0, 4, 4], None));
-        assert_eq!(c.drawn[1].rect, [8, 0, 8, 8]);
+        assert_eq!((c.width, c.height), (24, 8));
+        assert_eq!((c.drawn[0].rect, c.drawn[0].layout.tint, c.drawn[0].opacity()), ([0, 0, 8, 8], None, 1.0));
+        assert_eq!(c.drawn[1].ink, Ink::Circle { color: RED, center: [12, 4], radius: 4.0, clear: None });
+        assert_eq!(c.drawn[2].rect, [16, 0, 8, 8]);
+    }
+
+    #[test]
+    fn an_image_clears_its_cutout_margin() {
+        let at = |cutout: f64| IconLayer::image(B, IconLayout::new().margin(Dp(4.0), Dp(4.0), Dp(0.0), Dp(0.0)).cutout(Dp(cutout)));
+        let c = compose(&[img(A), at(1.0)], 2.0, None, &size_of);
+        assert_eq!((c.drawn[1].rect, c.drawn[1].clear), ([8, 8, 16, 16], Some([6, 6, 20, 20])));
+        assert!(c.drawn[1].needs_canvas() && !c.drawn[0].needs_canvas());
+        assert_eq!(compose(&[at(-1.0)], 2.0, None, &size_of).drawn[0].clear, None);
+    }
+
+    #[test]
+    fn a_fill_cuts_the_layer_at_its_box_but_not_its_cutout() {
+        let fill = IconLayout::new().scale(IconScale::FillArea { width: Dp(16.0), height: Dp(8.0), relative: true }).cutout(Dp(1.0));
+        let c = compose(&[img(A), IconLayer::shape(RED, Shape::rectangle(Dp(8.0), Dp(8.0)), fill)], 1.0, None, &size_of);
+        let d = &c.drawn[1];
+        assert_eq!((d.rect, d.clip, d.clear_clip), ([0, -4, 16, 16], Some([0, 0, 16, 8]), None));
+        assert_eq!(d.ink, Ink::Rect { color: RED, clear: Some([-1, -5, 18, 18]) });
+        // A fill of a row cuts everything in it, cutouts too.
+        let row = IconLayout::new().scale(IconScale::FillArea { width: Dp(16.0), height: Dp(8.0), relative: true });
+        let c = compose(&[IconLayer::row(row, vec![IconLayer::image(A, IconLayout::new().cutout(Dp(1.0)))])], 1.0, None, &size_of);
+        assert_eq!((c.width, c.height, c.drawn[0].clip, c.drawn[0].clear_clip), (16, 8, Some([0, 0, 16, 8]), Some([0, 0, 16, 8])));
+    }
+
+    #[test]
+    fn a_fill_of_the_whole_icon_centres_it() {
+        let c = compose(&[img(A)], 1.0, Some(IconScale::FillArea { width: Dp(32.0), height: Dp(16.0), relative: true }), &size_of);
+        assert_eq!((c.width, c.height, rects(&c)), (32, 16, vec![[0, -8, 32, 32]]));
+    }
+
+    #[test]
+    fn the_alpha_of_a_nested_icon_reaches_its_layers() {
+        let badge = IconLayer::default_badge(RED);
+        let c = compose(&[IconLayer::icon(IconLayout::new().alpha(0.5), vec![img(A), IconLayer::icon(IconLayout::new().alpha(0.5), vec![badge])]), img(B)], 1.0, None, &size_of);
+        assert_eq!(c.drawn.iter().map(|d| d.opacity()).collect::<Vec<_>>(), [0.5, 0.25, 1.0]);
     }
 
     /// Shows one frame at a fixed fade, for layout tests.
@@ -660,7 +761,7 @@ mod tests {
     }
 
     #[test]
-    fn an_animation_takes_the_space_of_its_largest_frame_and_aligns_only_while_it_stays() {
+    fn an_animation_takes_the_space_of_its_largest_frame_and_aligns_in_it_while_it_fades() {
         use super::super::AnimationFrame;
         let right = IconLayout::new().align(super::super::IconAlign { vertical: Vertical::Top, horizontal: Horizontal::Right });
         let frames = vec![
@@ -672,13 +773,13 @@ mod tests {
         let stay = compose_live(&layers, 1.0, None, &size_of, &At(0, None));
         assert_eq!((stay.width, stay.height), (32, 16));
         assert_eq!((rects(&stay), stay.drawn[0].fade), (vec![[24, 0, 8, 8]], None), "staying, it aligns right in the layer's box");
-        // While it fades the frame has no slot, so align does not move it; its alpha is the fade's.
+        // While it fades it keeps that place; its alpha is the fade's.
         let fading = compose_live(&layers, 1.0, None, &size_of, &At(0, Some(0.25)));
-        assert_eq!((rects(&fading), fading.drawn[0].fade), (vec![[0, 0, 8, 8]], Some(0.25)));
-        // A layout in a fading frame draws its children in nested layers of its own, at alpha 1.
+        assert_eq!((rects(&fading), fading.drawn[0].fade), (vec![[24, 0, 8, 8]], Some(0.25)));
+        // The fade reaches the layers of a layout in the frame too.
         let row = AnimationFrame::fading(100, 1000, 0, vec![img(A), IconLayer::row(IconLayout::new(), vec![img(B)])]);
         let c = compose_live(&[IconLayer::animation(IconLayout::new(), vec![row])], 1.0, None, &size_of, &At(0, Some(0.25)));
-        assert_eq!(c.drawn.iter().map(|d| d.fade).collect::<Vec<_>>(), [Some(0.25), None]);
+        assert_eq!(c.drawn.iter().map(|d| d.fade).collect::<Vec<_>>(), [Some(0.25), Some(0.25)]);
         assert_eq!(rects(&compose_live(&layers, 1.0, None, &size_of, &At(1, None))), [[0, 0, 16, 16], [16, 0, 16, 16]]);
         // At time 0, as Jewel's first draw: frame 0's fade in, at alpha 0.
         assert_eq!(compose(&layers, 1.0, None, &size_of).drawn[0].fade, Some(0.0));

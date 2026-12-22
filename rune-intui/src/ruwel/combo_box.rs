@@ -22,7 +22,7 @@
 //!   from the last frame, so a press in the same frame as a move off the field leaves its list
 //!   open; Ruwel decides by where the press lands, as a person's press after a move does.
 //!
-//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
+//! J is jewel-ui 0.42.0-263.7307.200, the version its line numbers are from.
 use super::interaction::track_press;
 use super::menu_position::{AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin};
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};

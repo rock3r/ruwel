@@ -2,7 +2,7 @@
 
 This guide covers Ruwel's buttons and selection controls (epic #5): what each one draws, which
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
-Jewel's Int UI as Jewel 0.43.0 draws it, except for one radio button that Ruwel
+Jewel's Int UI as Jewel 0.45.0 draws it, except for one radio button that Ruwel
 makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `selectable_icon_buttons`,
 `icon_action_buttons`, `chips`, `checkboxes`, `radios`, `segmented_controls`, `links`, `sliders`,
 `tooltips` and `icon_action_tooltips` parity fixtures check the controls on this page against Jewel.

@@ -1,11 +1,9 @@
 // Icons: Jewel's new-API Icon drawing IntelliJ Platform icons from the pinned icons JAR, in a light
 // row and a dark row. Rune side: rune-intui/src/fixtures/icons.rs. Scenarios: scenarios/icons/.
 //
-// Jewel's standalone renderer resolves only the base file and its _dark sibling: it never reads
-// @2x files or size variants (docs/JEWEL_FINDINGS.md). So Jewel is the oracle for the
-// "settings16" cells only. The other cells use the same requests, and the differences Jewel's
-// renderer causes there are recorded in parity/allowed/icons.json. Ruwel checks those cells
-// against explicit expected files in rune-intui/tests/icons_render.rs.
+// Jewel reads _dark and @2x files, and the size variant of the exact size an icon is drawn at. The
+// "settings20" cell turns size variants off, as Ruwel's `Icons::icon` never uses them. Ruwel also
+// checks the file cells against explicit expected files in rune-intui/tests/icons_render.rs.
 //
 // The last two rows draw checkbox and radio icons through Jewel's classic Icon(key), which applies
 // the theme's icon data (path overrides and palette) the way Jewel's own Checkbox does.
@@ -28,6 +26,8 @@ import com.intellij.platform.icons.modifiers.align
 import com.intellij.platform.icons.modifiers.alpha
 import com.intellij.platform.icons.modifiers.margin
 import com.intellij.platform.icons.modifiers.scale
+import com.intellij.platform.icons.modifiers.SizeVariantPolicy
+import com.intellij.platform.icons.modifiers.sizeVariants
 import com.intellij.platform.icons.scale.IconScale
 import com.intellij.platform.icons.scale.fillArea
 import com.intellij.platform.icons.scale.fitArea
@@ -84,7 +84,8 @@ object IconsFixture : Fixture {
                     // The new-API Icon sizes itself from the icon (every icon here is 16 dp), so a
                     // larger cell scales it by a factor rather than through Modifier.size.
                     Icon(contentDescription = key, modifier = Modifier.testTag(key), scale = factor(size / 16f)) {
-                        image(path, IconsFixture::class.java.classLoader)
+                        val modifier = if (suffix == "settings20") IconModifier.sizeVariants(SizeVariantPolicy.None) else IconModifier
+                        image(path, IconsFixture::class.java.classLoader, modifier)
                     }
                 }
             }

@@ -1,8 +1,8 @@
 // Findings "Int UI standalone defaults that differ from the IDE theme" and "Dark outlined button
 // background differs from the IDE theme". The IDE side is the IntelliJ Platform's own theme files
-// (themes/expUI/*.theme.json in com.jetbrains.intellij.platform:resources:263.7307.200), resolved
+// (themes/expUI/*.theme.json in com.jetbrains.intellij.platform:resources:263.9005.84), resolved
 // with their parent theme and named colours, and passed through the IDE code that reads them: the
-// JBUI.CurrentTheme getters in util-ui 263.7307.200, which the Swing components call. The Jewel
+// JBUI.CurrentTheme getters in util-ui 263.9005.84, which the Swing components call. The Jewel
 // side is read from a live IntUiTheme.
 package findings
 
@@ -111,7 +111,7 @@ class ThemeFindingsTest {
     fun standaloneDefaultsDifferFromTheIdeTheme() =
         evidence("13-standalone-defaults.txt", "Finding: Int UI standalone defaults that differ from the IDE theme") {
             line("IDE: themes/expUI/expUI_light.theme.json (parent IntelliJ, which has no theme file) and expUI_dark.theme.json")
-            line("(parent Darcula, themes/darcula.theme.json), from com.jetbrains.intellij.platform:resources:263.7307.200.")
+            line("(parent Darcula, themes/darcula.theme.json), from com.jetbrains.intellij.platform:resources:263.9005.84.")
             line("Each IDE value is the key's raw value (and the file that sets it), the named colour resolved, and what the")
             line("IDE code that reads the key returns with it installed in UIManager.")
             line()
@@ -168,7 +168,7 @@ class ThemeFindingsTest {
             line("  JBUI.CurrentTheme.Button.buttonColorStart() -> ${awtHex(JBUI.CurrentTheme.Button.buttonColorStart())}")
             line("  JBUI.CurrentTheme.Button.buttonColorEnd()   -> ${awtHex(JBUI.CurrentTheme.Button.buttonColorEnd())}")
             line("  (DarculaButtonUI.paintDecorations fills a non-default button with getButtonPaint, a gradient from")
-            line("  getButtonColorStart() to getButtonColorEnd(), which return these two getters; read in the 263.7307.200 bytecode.)")
+            line("  getButtonColorStart() to getButtonColorEnd(), which return these two getters; read in the 263.9005.84 bytecode.)")
             val j = jewel(true)
             line("Jewel, dark: button.outlined.colors.background = ${composeHex(j.background)}")
             line()

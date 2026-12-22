@@ -1,10 +1,11 @@
 //! Icon paint: the alpha and tint modifiers of the new icon API (`AlphaIconModifier`,
-//! `ColorFilterModifier` with `ColorFilter.tint(color, blendMode)` at 263.7307.200).
+//! `ColorFilterModifier` with `ColorFilter.tint(color, blendMode)`).
 //!
-//! Jewel draws an icon layer through a Compose `ColorFilter.tint(color, blendMode)` and the layer's
-//! alpha, which Skia applies to the rasterized icon: the tint colour is the source, each icon pixel
-//! the destination, and the result is multiplied by the alpha. Ruwel does the same to the icon's
-//! pixels, with the formulas of Skia's raster pipeline (`SkRasterPipeline_opts.h`), on premultiplied
+//! A tint blends the tint colour, the source, with the colour of each icon pixel, the backdrop, as
+//! the platform's `TintBlend` defines it. The pixel keeps its own alpha, so a transparent pixel
+//! stays transparent. `SrcIn` is different: it gives the tint colour, and the pixel's alpha times
+//! the tint's. The layer's alpha then multiplies the result. The blend formulas are those of
+//! Skia's raster pipeline (`SkRasterPipeline_opts.h`), which Jewel draws with, on premultiplied
 //! sRGB values in 0..1.
 
 /// The blend modes the platform's tint accepts (`com.intellij.platform.icons.design.BlendMode`),
@@ -83,15 +84,20 @@ fn blend(mode: BlendMode, s: [f32; 4], d: [f32; 4]) -> [f32; 4] {
     }
 }
 
-/// Applies `tint`, then `alpha`, to straight-alpha sRGB RGBA8 pixels, as Skia does when Jewel draws
-/// the icon with `ColorFilter.tint` and the layer's alpha.
+/// Applies `tint`, then `alpha`, to straight-alpha sRGB RGBA8 pixels, as Jewel draws an icon with a
+/// tint and the layer's alpha (`ComposeLayerPaintingContext.drawTinted`).
 pub fn paint(rgba: &mut [u8], tint: Option<Tint>, alpha: f32) {
     let f = |v: u8| v as f32 / 255.0;
     let s = tint.map(|t| { let a = f(t.color[3]); [f(t.color[0]) * a, f(t.color[1]) * a, f(t.color[2]) * a, a] });
     for p in rgba.as_chunks_mut::<4>().0 {
         let da = f(p[3]);
         let mut c = [f(p[0]) * da, f(p[1]) * da, f(p[2]) * da, da];
-        if let (Some(t), Some(s)) = (tint, s) { c = blend(t.mode, s, c); }
+        match (tint, s) {
+            (Some(t), Some(s)) if t.mode == BlendMode::SrcIn => c = blend(t.mode, s, c),
+            // The colour is that of the pixel made opaque; the pixel's alpha is put back after.
+            (Some(t), Some(s)) => c = blend(t.mode, s, [f(p[0]), f(p[1]), f(p[2]), 1.0]).map(|v| v * da),
+            _ => {}
+        }
         let c = c.map(|v| v.clamp(0.0, 1.0) * alpha.clamp(0.0, 1.0));
         let out = if c[3] <= 0.0 { [0.0; 4] } else { [c[0] / c[3], c[1] / c[3], c[2] / c[3], c[3]] };
         for i in 0..4 { p[i] = (out[i].clamp(0.0, 1.0) * 255.0 + 0.5) as u8; }
@@ -187,6 +193,19 @@ mod tests {
         let grey = [0x80, 0x80, 0x80, 255];
         assert_eq!(one(grey, t("#DB3B4B", BlendMode::Hue), 1.0), grey);
         assert_eq!(one([0xdb, 0x3b, 0x4b, 255], t("#808080", BlendMode::Saturation), 1.0)[..3].iter().collect::<std::collections::HashSet<_>>().len(), 1);
+    }
+
+    #[test]
+    fn a_tint_keeps_the_icons_alpha() {
+        use BlendMode::*;
+        for mode in [Hue, Saturation, Luminosity, Color, Multiply] {
+            assert_eq!(one([0, 0, 0, 0], t("#DB3B4B", mode), 1.0), [0, 0, 0, 0], "{mode:?} paints a transparent pixel");
+            let (whole, half) = (one([0x6c, 0x70, 0x7e, 255], t("#DB3B4B", mode), 1.0), one([0x6c, 0x70, 0x7e, 128], t("#DB3B4B", mode), 1.0));
+            assert_eq!(half[3], 128, "{mode:?}");
+            assert!((0..3).all(|i| whole[i].abs_diff(half[i]) <= 1), "{mode:?}: the colour depends on the alpha: {whole:?} {half:?}");
+        }
+        // A half-transparent tint is half the blend and half the pixel.
+        assert_eq!(one([200, 200, 200, 255], t("#00000080", Multiply), 1.0), [100, 100, 100, 255]);
     }
 
     #[test]

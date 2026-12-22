@@ -1,6 +1,6 @@
 # Spike tip
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 density 1.0 Outside 4 dp: topmost ink row of the arrow tip: exact 21, Jewel 22, prototype 21 (element top at row 26); differing px vs exact: Jewel (29, 247), prototype (0, 0)
 density 2.0 Outside 4 dp: topmost ink row of the arrow tip: exact 41, Jewel 44, prototype 41 (element top at row 52); differing px vs exact: Jewel (65, 255), prototype (0, 0)

@@ -10,7 +10,7 @@
 //! | `bitmap`     | `resumeScaled.png` at 16 pt                   | `resumeScaled@2x.png` / `resumeScaled.png`   |
 //!
 //! The `reference` scene draws the expected file of every cell directly, without resolution
-//! (the explicit expected result #11 asks for where Jewel's renderer cannot be the oracle).
+//! (the explicit expected result #11 asks for).
 //! `tests/icons_render.rs` compares the two scenes at 1x and 2x.
 //!
 //! Two more rows, light and dark, draw `settings.svg` through one SVG patcher each (see `PATCHED`).

@@ -2796,29 +2796,29 @@ mod tests {
         let a11y = rt.accessibility_value();
         assert!(!a11y.to_string().contains("\"image\""), "unkeyed unlabelled icons must not appear in AccessKit JSON: {a11y}");
 
-        // 2. FillArea cover crop inside a composite icon passes cleanly, while a 100%-cut scaled_row layer fails clip.
+        // 2. FillArea cover crop inside a composite icon passes cleanly, while a layer a negative margin puts outside its icon fails clip.
         let mut rt2 = crate::ruwel::fonts::runtime(
             Icons::new(Arc::new(|| {})).blocking(),
             |ic: &Icons, _: &mut Cx<Icons>| {
                 let fill = IconLayout::new().scale(IconScale::FillArea { width: IconUnit::Dp(24.0), height: IconUnit::Dp(20.0), relative: true });
-                let half = IconLayout::new().scale(IconScale::Factor(0.5));
                 let plain = IconLayout::new();
+                let outside = plain.margin(IconUnit::Dp(0.0), IconUnit::Dp(0.0), IconUnit::Dp(-16.0), IconUnit::Dp(0.0));
                 row().gap(12.0)
                     .child(ic.icon_laid_out("expui/general/settings.svg", false, &fill, None, 2.0).key("fill").role("image").label("fill"))
                     .child(ic.icon_layered(&[IconLayer::shape([0xDB, 0x3B, 0x4B, 0xFF], IconShape::circle(IconUnit::Dp(4.0)), plain)], false, None, 2.0))
-                    .child(ic.icon_layered(&[IconLayer::row(half, vec![
+                    .child(ic.icon_layered(&[IconLayer::row(plain, vec![
                         IconLayer::image("expui/general/settings.svg", plain),
-                        IconLayer::image("expui/nodes/class.svg", plain),
-                    ])], false, None, 2.0).key("scaled").role("image").label("scaled"))
+                        IconLayer::image("expui/nodes/class.svg", outside),
+                    ])], false, None, 2.0).key("outside").role("image").label("outside"))
             },
             VIEW,
             Env::new(false, 2.0),
         );
         rt2.frame(0.0);
         let vs2 = lint(&rt2.elements(), VIEW);
-        assert_eq!(vs2.len(), 1, "expected only scaled_row's 100%-clipped second child to fail, got {vs2:?}");
+        assert_eq!(vs2.len(), 1, "expected only the row's 100%-clipped second child to fail, got {vs2:?}");
         assert_eq!(vs2[0].rule, "clip");
-        assert!(vs2[0].key.starts_with("scaled/"), "expected scaled_row child, got {vs2:?}");
+        assert!(vs2[0].key.starts_with("outside/"), "expected the child of the row, got {vs2:?}");
     }
 
     #[test]

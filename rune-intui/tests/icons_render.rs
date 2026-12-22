@@ -190,11 +190,11 @@ fn layout_modifiers_place_the_icon_where_the_platform_does_at_fractional_scales(
     // - margin 2, 1, 3 dp and 4 px: the image starts at the rounded left and top margins;
     // - factor 1.25: the 16 pt image's rounded pixel size times 1.25;
     // - fit area 24 x 20 pt: the image grows by min(area / image), 1.25;
-    // - fill area 24 x 20 pt: the image shrinks by max(image / area), 0.8, as the platform divides;
+    // - fill area 24 x 20 pt: the image grows by max(area / image), 1.5, and is cut at the area;
     // - a 2 dp margin under an icon scale of 1.5: margins and image measured at context scale 1.5.
     let cases: [(&str, f32, [[u32; 4]; 5]); 2] = [
-        ("1.25", 1.25, [[3, 1, 20, 20], [0, 0, 25, 25], [0, 0, 25, 25], [0, 0, 16, 16], [4, 4, 30, 30]]),
-        ("1.5", 1.5, [[3, 2, 24, 24], [0, 0, 30, 30], [0, 0, 30, 30], [0, 0, 19, 19], [5, 5, 36, 36]]),
+        ("1.25", 1.25, [[3, 1, 20, 20], [0, 0, 25, 25], [0, 0, 25, 25], [0, 0, 30, 25], [4, 4, 30, 30]]),
+        ("1.5", 1.5, [[3, 2, 24, 24], [0, 0, 30, 30], [0, 0, 30, 30], [0, 0, 36, 30], [5, 5, 36, 36]]),
     ];
     for (arg, scale, boxes) in cases {
         let img = snap_at(arg);
@@ -255,11 +255,12 @@ fn layered_icons_place_each_layer_where_the_platform_does() {
     // - column: centred in the column-wide slot, above settings.svg;
     // - box: top-right in the box, inside its 2 pt margins;
     // - nested: an icon at a 2 pt margin, scaled 1.5 with its slot.
-    // fit_center has no class.svg: there the box is settings.svg's, centred in a 24 x 16 pt area.
+    // fit_center has no class.svg: there the box is settings.svg's, fitted into a 24 x 16 pt area. The
+    // icon takes the size of the image, so the centre align has no room to move it.
     let cases: [(&str, f32, [[u32; 4]; 6]); 3] = [
-        ("1", 1.0, [[8, 8, 8, 8], [4, 0, 16, 16], [17, 8, 8, 8], [4, 0, 8, 8], [10, 2, 8, 8], [14, 14, 12, 12]]),
-        ("2", 2.0, [[16, 16, 16, 16], [8, 0, 32, 32], [34, 16, 16, 16], [8, 0, 16, 16], [20, 4, 16, 16], [28, 28, 24, 24]]),
-        ("1.25", 1.25, [[10, 10, 10, 10], [5, 0, 20, 20], [21, 10, 10, 10], [5, 0, 10, 10], [13, 3, 10, 10], [18, 18, 15, 15]]),
+        ("1", 1.0, [[8, 8, 8, 8], [0, 0, 16, 16], [17, 8, 8, 8], [4, 0, 8, 8], [10, 2, 8, 8], [14, 14, 12, 12]]),
+        ("2", 2.0, [[16, 16, 16, 16], [0, 0, 32, 32], [34, 16, 16, 16], [8, 0, 16, 16], [20, 4, 16, 16], [28, 28, 24, 24]]),
+        ("1.25", 1.25, [[10, 10, 10, 10], [0, 0, 20, 20], [21, 10, 10, 10], [5, 0, 10, 10], [13, 3, 10, 10], [18, 18, 15, 15]]),
     ];
     for (arg, scale, boxes) in cases {
         let img = snap_at(arg);

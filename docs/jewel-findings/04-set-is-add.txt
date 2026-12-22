@@ -1,16 +1,16 @@
-# Finding: SVG patcher, set is recorded as add
+# Fixed finding: SVG patcher, set is recorded as add
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 Operations the public designer records (com.intellij.platform.icons.patchers.svgPatcher):
-  set("fill", "#FF0000") -> [SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Add)]
+  set("fill", "#FF0000") -> [SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Set)]
   add("fill", "#FF0000") -> [SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Add)]
 
 two-rects.svg: root fill="none"; left rect fill="#00FF00"; right rect without fill.
 Pixels (left rect at 4,8; right rect at 12,8):
   set("fill", "#FF0000")
-    Jewel (Compose): left #FF00FF00, right #FFFF0000
-    Swing (ProxySvgPatcher + loadSvg): left #FF00FF00, right #FFFF0000
+    Jewel (Compose): left #FFFF0000, right #FFFF0000
+    Swing (ProxySvgPatcher + loadSvg): left #FFFF0000, right #FFFF0000
   add("fill", "#FF0000")
     Jewel (Compose): left #FF00FF00, right #FFFF0000
     Swing (ProxySvgPatcher + loadSvg): left #FF00FF00, right #FFFF0000
@@ -18,5 +18,5 @@ Pixels (left rect at 4,8; right rect at 12,8):
     Jewel (Compose): left #FFFF0000, right #FFFF0000
     Swing (ProxySvgPatcher + loadSvg): left #FFFF0000, right #00000000
 
-Result: set records Operation.Add, the same operation as add. Both frontends then keep an existing
-fill (left rect stays green), so set cannot overwrite a value. Reproduced.
+Result: set records Operation.Set, and both frontends overwrite an existing fill. Before 0.45 it recorded
+Operation.Add, the same as add, and kept it. Fixed.

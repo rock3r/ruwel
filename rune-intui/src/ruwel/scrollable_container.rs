@@ -190,7 +190,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         inner = inner.child(thumb(&bar, first, axis).live_offset(&kept.offset).on_drag(drag));
     }
     // Jewel's `TrackPressScroller`: a press on the track before or after the thumb jumps there, or
-    // pages toward it, again after 300 ms and then every 100 ms while it is held.
+    // pages toward it, again after 300 ms and then every 60 ms while it is held.
     let (container_key, content_key, behavior) = (keys.container.clone(), keys.content.clone(), style.track_click_behavior);
     let press = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
         super::interaction::note_press(st, d.phase);
@@ -213,7 +213,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
                 if toward == 0 || toward as f32 != d.data { return; }
                 tx.instant();
                 geometry.scroll_to(tx, &content_key, geometry.page(at, toward));
-                tx.drag_repeat_after(std::time::Duration::from_millis(if repeat { 100 } else { 300 }));
+                tx.drag_repeat_after(std::time::Duration::from_millis(if repeat { 60 } else { 300 }));
             }
         }
     };
@@ -296,10 +296,13 @@ impl Geometry {
         let p = (pointer * self.scale) as f64;
         if p < first { -1 } else if p > last { 1 } else { 0 }
     }
-    /// `TrackClickBehavior.JumpToSpot`: the pointer's share of the viewport, of the content.
+    /// `SliderAdapter.scrollOffsetAt`, for `TrackClickBehavior.JumpToSpot`: the pointer's share of the
+    /// track, of the content. The track can be shorter than the viewport, and a press at its end
+    /// still reaches the end of the content.
     fn jump(&self, at: At, pointer: f32) -> f64 {
-        let (_, viewport, max, _) = self.px(at);
-        ((pointer * self.scale) as f64 / viewport * (viewport + max)).round()
+        let (track, viewport, max, _) = self.px(at);
+        if track <= 0.0 { return 0.0; }
+        ((pointer * self.scale) as f64 / track * (viewport + max)).round()
     }
     /// `TrackClickBehavior.NextPage`: a viewport further toward `toward`.
     fn page(&self, at: At, toward: i32) -> f64 {
@@ -380,7 +383,7 @@ impl Bar {
         };
         // Jewel compares the two colours as ARGB ints: two clear colours of different hues differ.
         let has_border = background.hex() != border.hex();
-        let pad = if expanded { &v.track_padding_expanded } else if has_border { &v.track_padding_with_border } else { &v.track_padding };
+        let pad = if expanded && v.track_padding_expanded != v.track_padding { &v.track_padding_expanded } else if has_border { &v.track_padding_with_border } else { &v.track_padding };
         let thickness = if expanded { v.track_thickness_expanded } else { v.track_thickness };
         let track_fill = expanded.then_some(match &style.visibility {
             Visibility::AlwaysVisible(_) => if hovered { c.track_opaque_background_hovered } else { c.track_opaque_background },
@@ -471,9 +474,52 @@ mod tests {
         let (g, a) = at(0.0);
         // The thumb covers pixels 0 to 115 of the padded track.
         assert_eq!((g.direction(a, 10.0), g.direction(a, 57.0), g.direction(a, 58.0)), (0, 0, 1));
-        // A jump takes the pointer's share of the viewport, of the content: 96 pt is 384 px.
-        assert_eq!(g.jump(a, 96.0), 384.0);
+        // A jump takes the pointer's share of the 232 px track, of the 480 px content: 96 pt is
+        // 397 px, and the end of the track is the end of the content.
+        assert_eq!(g.jump(a, 96.0), 397.0);
+        assert_eq!(g.jump(a, 116.0), 480.0);
         assert_eq!((g.page(a, 1), g.page(at(120.0).1, -1)), (240.0, 0.0));
+    }
+
+    #[derive(Default)]
+    struct Held { ix: super::super::Ix, scrolls: Scrolls }
+    impl HasIx for Held {
+        fn ix(&self) -> &super::super::Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut super::super::Ix { &mut self.ix }
+    }
+    impl HasScrolls for Held { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
+
+    /// A 120 pt viewport over ten pages, whose track pages on a press.
+    fn held_view(s: &Held, cx: &mut Cx<Held>) -> El {
+        use super::super::{UiKey, theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind}};
+        const KEYS: ScrollKeys = ScrollKeys { container: UiKey::lit("held"), content: UiKey::lit("held_content"), scrollbar: UiKey::lit("held_bar") };
+        let t = Theme::light();
+        let style = t.scrollbar.style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::NextPage);
+        col().child(vertically_scrollable_container(s, cx, &t, 2.0, KEYS, &style, el().w(80.0).h(1200.0)).w(120.0).h(120.0))
+    }
+
+    /// Jewel's `TrackPressScroller` pages at the press, again after 300 ms, then every 60 ms while
+    /// the track is held, and stops at the release.
+    #[test]
+    fn a_held_track_pages_again_after_300_ms_and_then_every_60_ms() {
+        let mut rt = super::super::fonts::runtime(Held::default(), held_view, (200.0, 160.0), rune::Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(0.01); }
+        let bar = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("held_bar")).expect("the content scrolls").rect;
+        let (x, y) = (bar[0] + bar[2] / 2.0, bar[1] + bar[3] - 2.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        // 10 ms frames for half a second: the time of each page, and the offset it scrolls to.
+        let (mut pages, mut last) = (Vec::new(), 0.0);
+        for ms in (0..500).step_by(10) {
+            rt.frame(0.01);
+            let offset = rt.state.scrolls.offset("held");
+            if offset != last { pages.push((ms, offset)); last = offset; }
+        }
+        assert_eq!(pages.iter().map(|p| p.1).collect::<Vec<_>>(), [120.0, 240.0, 360.0, 480.0, 600.0], "{pages:?}");
+        assert_eq!(pages.windows(2).map(|w| w[1].0 - w[0].0).collect::<Vec<_>>(), [300, 60, 60, 60], "{pages:?}");
+        rt.pointer_up(x, y);
+        for _ in 0..50 { rt.frame(0.01); }
+        assert_eq!(rt.state.scrolls.offset("held"), 600.0, "the release ends the paging");
     }
 
     #[test]

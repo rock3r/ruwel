@@ -2,7 +2,7 @@
 //! for line, quirks included, so a list or a tree can match the text a user types against its rows.
 //!
 //! Paths are under `platform/jewel/foundation/src/main/kotlin/org/jetbrains/jewel/foundation/search/`
-//! at intellij-community tag `idea/263.7307.200`, the version the oracle runs: `SpeedSearchMatcher.kt`
+//! at intellij-community tag `idea/263.7307.200`, the version its line numbers are from: `SpeedSearchMatcher.kt`
 //! and `impl/{ExactSubstring,Pattern}SpeedSearchMatcher.kt`. The pattern matcher is Jewel's port of
 //! IntelliJ's `MinusculeMatcherImpl`.
 //!

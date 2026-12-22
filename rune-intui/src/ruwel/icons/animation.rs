@@ -1,4 +1,4 @@
-//! Animated icon layers, as the IntelliJ Platform draws them at 263.7307.200
+//! Animated icon layers, as the IntelliJ Platform draws them in Jewel 0.45
 //! (`AnimatedIconLayer`, `IconAnimationFrame` and `AnimatedIconLayerRenderer` in
 //! `platform/icons-impl`).
 //!

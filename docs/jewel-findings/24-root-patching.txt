@@ -1,6 +1,6 @@
 # Finding: SVG patcher, the Swing side does not patch the root <svg> element, and Jewel does
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 root-fill.svg: the root <svg> has fill="#00FF00"; its one rect has no fill and inherits it. Pixel (8, 8).
 Jewel draws it through its own Icon; Swing through the platform's ProxySvgPatcher and loadSvg, the code

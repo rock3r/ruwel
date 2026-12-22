@@ -33,6 +33,10 @@ tokens! {
         track_padding: Padding, track_padding_expanded: Padding, track_padding_with_border: Padding,
         thumb_color_animation_duration: i32, track_color_animation_duration: i32,
         expand_animation_duration: i32, linger_duration: i32,
+        /// How long the pointer rests on the track before it expands, and how long the track stays
+        /// expanded after the pointer leaves. Only Jewel's `ScrollIndicator` waits for them; its
+        /// scrollbar, and Ruwel's, expand at once.
+        expand_delay: i32, collapse_delay: i32,
         /// Kept for Jewel's API; Jewel draws nothing with these two.
         scrollbar_background_color_light: Option<Color>, scrollbar_background_color_dark: Option<Color>,
     }
@@ -43,6 +47,10 @@ tokens! {
         track_padding: Padding, track_padding_expanded: Padding, track_padding_with_border: Padding,
         thumb_color_animation_duration: i32, track_color_animation_duration: i32,
         expand_animation_duration: i32, linger_duration: i32,
+        /// How long the pointer rests on the track before it expands, and how long the track stays
+        /// expanded after the pointer leaves. Only Jewel's `ScrollIndicator` waits for them; its
+        /// scrollbar, and Ruwel's, expand at once.
+        expand_delay: i32, collapse_delay: i32,
     }
     /// `AlwaysVisible.macOs()` and `AlwaysVisible.windowsAndLinux()`.
     pub struct AlwaysVisibleStyles { mac_os: AlwaysVisible, windows_and_linux: AlwaysVisible }
@@ -247,6 +255,7 @@ impl ScrollbarStyles {
                     track_padding: all(2.0), track_padding_expanded: all(2.0), track_padding_with_border: all(1.0),
                     thumb_color_animation_duration: 125, track_color_animation_duration: 125,
                     expand_animation_duration: 125, linger_duration: 700,
+                    expand_delay: 150, collapse_delay: 300,
                 },
                 // `WhenScrolling.windowsAndLinux()`.
                 windows_and_linux: WhenScrolling {
@@ -254,6 +263,7 @@ impl ScrollbarStyles {
                     track_padding: all(0.0), track_padding_expanded: all(0.0), track_padding_with_border: all(0.0),
                     thumb_color_animation_duration: 330, track_color_animation_duration: 330,
                     expand_animation_duration: 0, linger_duration: 200,
+                    expand_delay: 150, collapse_delay: 300,
                 },
             },
             tab_strip: TabStripScrollbars {
@@ -266,6 +276,7 @@ impl ScrollbarStyles {
                     track_padding: all(1.0), track_padding_expanded: all(0.0), track_padding_with_border: all(1.0),
                     thumb_color_animation_duration: 125, track_color_animation_duration: 125,
                     expand_animation_duration: 125, linger_duration: 700,
+                    expand_delay: 0, collapse_delay: 0,
                     scrollbar_background_color_light: None, scrollbar_background_color_dark: None,
                 },
                 // `WhenScrolling.tabStrip()`.
@@ -274,6 +285,7 @@ impl ScrollbarStyles {
                     track_padding: all(1.0), track_padding_expanded: all(1.0), track_padding_with_border: all(1.0),
                     thumb_color_animation_duration: 125, track_color_animation_duration: 125,
                     expand_animation_duration: 125, linger_duration: 700,
+                    expand_delay: 0, collapse_delay: 0,
                 },
             },
         }
@@ -288,7 +300,7 @@ impl AlwaysVisible {
             track_thickness, track_thickness_expanded: track_thickness,
             track_padding_expanded: track_padding.clone(), track_padding_with_border: track_padding.clone(), track_padding,
             thumb_color_animation_duration: thumb_ms, track_color_animation_duration: track_ms,
-            expand_animation_duration: 0, linger_duration: 0,
+            expand_animation_duration: 0, linger_duration: 0, expand_delay: 0, collapse_delay: 0,
             scrollbar_background_color_light: light, scrollbar_background_color_dark: dark,
         }
     }

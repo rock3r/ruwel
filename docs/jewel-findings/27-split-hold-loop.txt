@@ -1,6 +1,6 @@
 # Finding: a split layout never gets idle while its divider is held at a pane minimum
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 A 416 x 100 dp HorizontalSplitLayout at density 2, 12 dp from the window's left edge (the
 split_layouts fixture's light split), minimums 80 and 120 dp, at 0.5. The mouse presses the divider,

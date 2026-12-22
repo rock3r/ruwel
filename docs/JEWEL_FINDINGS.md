@@ -9,16 +9,20 @@ entry that a review shows to be wrong is the exception: remove it, and say why i
 Most entries have a headless reproduction in `jewel-oracle/src/findings/` (and
 `jewel-oracle/src/unaligned/` for the coroutines one). `./gradlew findingsTest` in `jewel-oracle/`
 runs them against the Jewel the oracle runs on (`jewel-oracle/jewel.properties`) and the IntelliJ
-Platform 263.7307.200 artifacts. Each test passes while its finding holds and fails once Jewel or
-the platform changes, and writes what it measured, with the Jewel and Compose versions, to
-`docs/jewel-findings/`.
+Platform 263.9005.84 artifacts. Each test passes while its finding holds and fails once Jewel or
+the platform changes. The test of a fixed finding checks that it stays fixed. Each test writes what
+it measured, with the Jewel and Compose versions, to `docs/jewel-findings/`.
 
 Most findings were found on Jewel 0.42.0-263.7307.200. On 2026-11-21 (#472) every headless
 reproduction ran again on Jewel 0.43.0, built from intellij-community `38b420a718f5`, with Compose
 1.13.0-beta01. All of them still reproduce, except the coroutines one, which cannot run on Jewel
-built from source (see its entry). A finding's "Minimal repro" names its test and output file. The
-on-screen findings (macOS full screen, the software ring, the radio glyphs) need captures on a 2x
-display instead.
+built from source (see its entry).
+
+On 2026-12-22 (#798) they all ran again on Jewel 0.45.0, built from intellij-community
+`dfcf42c94bb9`, with Compose 1.13.0. Nine findings are fixed there: the slider's track, and the eight
+of the combined icon issue IJPL-263404. The others still reproduce. A finding's "Minimal repro" names
+its test and output file. The on-screen findings (macOS full screen, the software ring, the radio
+glyphs) need captures on a 2x display instead, and were not checked on 0.45.
 
 On 2026-11-29 the owner reviewed every entry. The "Decision (2026-11-29)" line under an entry's
 status records what happens to it next:
@@ -26,7 +30,7 @@ status records what happens to it next:
 | Decision | Entries | Status |
 | --- | --- | --- |
 | File on YouTrack | 22 | Filed upstream, one JEWEL issue per entry |
-| File in one IntelliJ Platform (IJPL) issue on the new icon pipeline | 8 | Filed upstream as IJPL-263404 (combined issue) |
+| File in one IntelliJ Platform (IJPL) issue on the new icon pipeline | 8 | Filed upstream as IJPL-263404 (combined issue), all fixed in Jewel 0.45 |
 | File against IJPL's SVG loading | 1 | Filed upstream as IJPL-263403 |
 | Report to Compose Multiplatform | 2 | Filed upstream as CMP-11199 and CMP-11200 |
 | Hold, to file with other bugs in the same code | 11 | Filed upstream as JEWEL-1516, one combined issue |
@@ -64,7 +68,7 @@ Copy this template under "Findings", newest first.
 
 ### Markdown headings in the dark theme have the light theme's link and line colours
 
-- **Status:** open
+- **Status:** filed upstream as [JEWEL-1534](https://youtrack.jetbrains.com/issue/JEWEL-1534)
 - **Found:** 2026-12-22, while working on #422 (Markdown text and headings)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
 - **Source:** `markdown/int-ui-standalone-styling/src/main/kotlin/org/jetbrains/jewel/intui/markdown/standalone/styling/IntUiMarkdownStyling.kt`: `Heading.Companion.dark` (line 158) builds `h1` to `h6` with `Heading.H1.light` to `Heading.H6.light`.
@@ -86,7 +90,7 @@ that suits the dark background. `Heading.Companion.dark` should call the `dark` 
 
 ### Inline code in dark Markdown has the light theme's background
 
-- **Status:** open
+- **Status:** filed upstream as [JEWEL-1535](https://youtrack.jetbrains.com/issue/JEWEL-1535)
 - **Found:** 2026-12-22, while working on #422 (Markdown text and headings)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
 - **Source:** `markdown/int-ui-standalone-styling/src/main/kotlin/org/jetbrains/jewel/intui/markdown/standalone/styling/IntUiMarkdownStyling.kt`: `InlinesStyling.Companion.dark` (line 972) uses `inlineCodeBackgroundColorLight`. `inlineCodeBackgroundColorDark` (line 1061) is used only by an overload that is deprecated and hidden (line 1018).
@@ -110,13 +114,14 @@ from `ProvideMarkdownStyling`.
 - **Status:** open
 - **Found:** 2026-12-22, while working on #422 (Markdown text and headings)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
-- **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/rendering/DefaultInlineMarkdownRenderer.kt`: a disabled link merges `linkDisabled` with `smartMerge(…, enabled = false)` (line 162), which sets the colour to `Color.Unspecified`.
+- **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/rendering/DefaultInlineMarkdownRenderer.kt`: a disabled link merges `linkDisabled` with `smartMerge(…, enabled = false)` (line 162), which drops the colour of every span in disabled text.
 - **Certainty:** measured in a headless Compose test on macOS.
 
 **What happens.** In a `Markdown(enabled = false)`, a link is drawn in the text's colour. The grey of
 `InlinesStyling.linkDisabled` never shows.
 
-**What should happen.** A disabled link should have `linkDisabled`'s colour, which has no other use.
+**What should happen.** A disabled link should have `linkDisabled`'s colour, which has no other use. The
+fix should change only the disabled link's span: the merge rule is shared with other disabled text.
 
 **How we found it.** The disabled document of the oracle's `markdown_text` fixture.
 
@@ -134,11 +139,11 @@ and the same text without one have the same pixels.
 - **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/rendering/DefaultMarkdownBlockRenderer.kt`: the text of a heading has `Modifier.focusProperties { canFocus = false }`.
 - **Certainty:** measured in a headless Compose test on macOS.
 
-**What happens.** Tab goes past a link in a heading, so only the pointer can open it. Links in paragraphs
-take the focus.
+**What happens.** The first Tab goes past a link in a heading and stops at the link in the next paragraph. A
+click opens the heading's link. A full Tab and Shift+Tab cycle was not measured.
 
 **What should happen.** Tab should stop at a link in a heading as it does at one in a paragraph: a control that
-works with the pointer should work with the keyboard too (WCAG 2.1.1).
+works with the pointer should work with the keyboard too (WCAG 2.1.1). A heading without a link should not get a Tab stop.
 
 **How we found it.** The `tab` scenario of the oracle's `markdown_headings` fixture.
 
@@ -156,16 +161,17 @@ heading's.
 - **Found:** 2026-12-22, while working on #482 (a text field's tooltip shows again after a press)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01. `TooltipArea.kt` is the same on intellij-community master on 2026-12-22.
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/TooltipArea.kt`: `JewelTooltipArea` starts its wait on every `PointerEventType.Move` with no button held, and doesn't check that the position changed.
-- **Certainty:** measured in a headless Compose test on macOS. Not measured with a real mouse on screen.
+- **Certainty:** measured in a headless Compose test on macOS. Measured too with a real mouse (`java.awt.Robot`) in a real window on Linux under X11: the tooltip came back in 5 of 5 rounds. Not measured with a real mouse on macOS.
 
-**What happens.** A press on the content hides its tooltip. After a layout change anywhere in the window,
-Compose sends the resting pointer another Move at the position it already has. The tooltip area takes
+**What happens.** A press on the content hides its tooltip. After a layout change in the window,
+Compose can send the resting pointer another Move at the position it already has. The tooltip area takes
 it for a pointer that moved, waits its 500 ms, and shows the tooltip again. A click in an empty
 `TextField` is enough: the field takes the focus on the release, which changes the layout, and the
 tooltip comes back while the user is about to type.
 
 **What should happen.** A tooltip that a press hid should stay hidden until the pointer moves. The area
-could ignore a Move whose position is the last one it saw.
+could ignore a Move whose position is the last one it saw. It should compare positions in the window,
+because a layout change can move the area under a still pointer.
 
 **How we found it.** The headless oracle's `field_press` scenario of the `tooltip_text_field` fixture
 changed with the update to Jewel 0.43 and Compose 1.13 (#478): `field_released` shows the tooltip, which
@@ -219,7 +225,7 @@ Jewel fixes this.
 
 ### The slider uses the thumb's width for a height, and its height for a width
 
-- **Status:** filed upstream as [JEWEL-1483](https://youtrack.jetbrains.com/issue/JEWEL-1483)
+- **Status:** fixed in Jewel 0.45.0 (intellij-community `dfcf42c94bb9`). It was filed upstream as [JEWEL-1483](https://youtrack.jetbrains.com/issue/JEWEL-1483)
 - **Found:** 2026-11-21, by an external audit of Ruwel (#491)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Slider.kt`, line 295 (`trackYPx`) and line 154 (`requiredSizeIn(minWidth = ...)`)
@@ -233,7 +239,9 @@ Jewel fixes this.
 
 **Minimal repro.** Give `Slider` a style whose `SliderMetrics.thumbSize` is `DpSize(14.dp, 28.dp)`. `SliderThumb` places the thumb at `top = thumbBorderWidth` (line 355), so the thumb's centre is at `14.dp + thumbBorderWidth`. The track's centre is at `7.dp + thumbBorderWidth`, so the track runs 7 dp above the thumb's centre.
 
-**Effect on Ruwel.** Ruwel copies the track position to match Jewel: `slider.rs:50` sets `track_y` from `thumb_w`. Ruwel does not copy the minimum width. It has only Jewel's outer minimum of 100 points (`SliderMinWidth`), which is larger than `thumbSize.height * 2` for any thumb up to 50 points tall. Ruwel's theme has the square Int UI thumb, so neither difference shows. If Jewel fixes the track position, Ruwel uses `thumb_h` too.
+**In 0.45.** Both lines use the right side of the thumb (read in source).
+
+**Effect on Ruwel.** Ruwel takes the track's position from the thumb's height too (`slider.rs`). Ruwel has only Jewel's outer minimum width of 100 points (`SliderMinWidth`). Int UI's thumb is square, so neither change shows.
 
 ### The light slider's thumb border gets fainter on hover
 
@@ -1070,7 +1078,7 @@ like the platform (`docs/icons.md`).
 
 ### SVG patcher: `set` never overwrites, because the designer records it as `add`
 
-- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
+- **Status:** fixed in Jewel 0.45.0 (intellij-community `dfcf42c94bb9`). It was filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1093,8 +1101,10 @@ records `Operation.Add`, the same operation as `add`. On an SVG with one rectang
 and one that has none, `set("fill", "#FF0000")` turns only the second red, in Jewel and in Swing,
 exactly as `add` does; `replace` turns the first red too.
 
-**Effect on Ruwel.** Ruwel's `SvgPatcher::set` behaves as the platform does (the same as `add`),
-documented in `docs/icons.md`. If the platform fixes it, Ruwel follows.
+**In 0.45.** `set` records a `Set` operation. `Finding04SetIsAddTest` measures that it overwrites an existing
+fill, in Jewel and in Swing.
+
+**Effect on Ruwel.** Ruwel's `SvgPatcher::set` overwrites the value too.
 
 ### Icon palette by colour: short hex colours read each digit as a whole channel
 
@@ -1241,7 +1251,7 @@ uses a published Jewel.
 
 ### New-API icons: no @2x or size variants, and a missing dark file fails
 
-- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
+- **Status:** fixed in Jewel 0.45.0 (intellij-community `dfcf42c94bb9`). It was filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-06, while working on #27
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1268,11 +1278,12 @@ is never drawn at density 2: Jewel draws the red 1x file. An explicit path to `i
 In the dark theme, `icons/with_dark.png` draws its `_dark` file, and `icons/only.png`, which has no
 `_dark` file, throws `IllegalStateException: Resource not found: icons/only_dark.png`.
 
-**Effect on Ruwel.** Ruwel follows the IntelliJ Platform, not Jewel, for which file to read (see
-`docs/icons.md`). `Icons::icon` never uses size variants, and `Icons::icon_sized` is opt-in. Ruwel
-does not draw what Jewel draws everywhere Jewel succeeds, though: for bitmaps it picks the `@2x`
-file on a 2x display and Jewel does not, a difference recorded in `parity/allowed/icons.json`.
-Jewel is not the oracle for file selection.
+**In 0.45.** Jewel draws the `@2x` file at density 2, and the base file when a dark one is missing.
+`Finding34IconVariantsTest` measures both. Jewel also picks a size variant such as `@20x20` when an
+icon is drawn at that size.
+
+**Effect on Ruwel.** Ruwel's laid-out and layered icons pick the same size variant. `Icons::icon` still
+uses one only through `Icons::icon_sized` (`docs/icons.md`, "Differences from Jewel").
 
 ### Title bar icon buttons swap the hovered and pressed backgrounds
 
@@ -1499,7 +1510,7 @@ radio cells in the parity run are recorded in `parity/allowed/radios.json`, owne
 
 ### Icon layout: fill area shrinks the icon instead of filling the area
 
-- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
+- **Status:** fixed in Jewel 0.45.0 (intellij-community `dfcf42c94bb9`). It was filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #67 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1521,17 +1532,19 @@ and `realHeight / originalHeight`, so that it covers the area: 1.5 in this examp
 `DefaultScale.kt`. The icons fixture's `light_layout_fill` cell then showed Jewel drawing the
 gear's ink about 22 px across (its image is 26 px) in a 48 x 40 px area.
 
-**Minimal repro.** Run `IconLayoutFindingsTest.fillAreaShrinksTheIcon` in `jewel-oracle/src/findings/`.
+**Minimal repro.** Run `IconLayoutFindingsTest.fillAreaCoversTheArea` in `jewel-oracle/src/findings/`.
 It writes `docs/jewel-findings/18-fill-area.txt`, which lists the factors that `fillArea(...).toFactor`
 returns and the size of solid square and rectangular images that Jewel's `Icon` draws with `fillArea`.
 
-**Effect on Ruwel.** Ruwel computes the fill factor the same way on purpose, so that it draws
-what the IDE and Jewel draw, and a test in `rune-intui/src/ruwel/icons/layout.rs` pins it. If
-JetBrains fixes the platform, Ruwel follows.
+**In 0.45.** The factor is the area divided by the icon. The image is centred in the area and cut at it.
+`IconLayoutFindingsTest` measures both.
+
+**Effect on Ruwel.** Ruwel computes the factor the same way, and cuts the icon at the area.
+Tests in `rune-intui/src/ruwel/icons/layout.rs` pin it.
 
 ### Icon tint: Jewel and the IntelliJ Platform's Swing renderer paint different colours
 
-- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
+- **Status:** fixed in Jewel 0.45.0 (intellij-community `dfcf42c94bb9`). It was filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #68 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1561,12 +1574,16 @@ whether the IDE fills the box too, and found that it uses an HSB filter instead.
 in each of the six modes; the Swing side runs `AwtColorFilter.fromColorAndBlendMode` (what
 `toAwtFilter` builds) over the pixels the platform's SVG loader draws for the same strip.
 
-**Effect on Ruwel.** Ruwel paints the colours Jewel paints, because Jewel is the oracle. If
-JetBrains changes either renderer so that both paint the same colours, Ruwel follows that change.
+**In 0.45.** The platform defines the tint of a pixel in one class, `TintBlend`: the W3C blend formulas, with
+the pixel's own alpha. `Finding19TintTest` measures that Jewel paints those colours. The Swing
+renderer calls the same class (read in source).
+
+**Effect on Ruwel.** Ruwel paints the same colours: a tint keeps each pixel's alpha. Tests in
+`rune-intui/src/ruwel/icons/paint.rs` pin it.
 
 ### Icon layers: a scaled row or column moves its children by their unscaled size
 
-- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
+- **Status:** fixed in Jewel 0.45.0 (intellij-community `dfcf42c94bb9`). It was filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master. JetBrains/intellij-community#3783 and #3720 (commit `91cb85c`) fix it, but they are not merged yet. Their test scales by 2 and not by 0.5, and the combined issue records that gap.
 - **Found:** 2026-11-07, while working on #73 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1587,17 +1604,19 @@ be counted the same way.
 **How we found it.** We read the renderer while porting layouts. The icons fixture's
 `light_layers_scaled_row` cell then showed Jewel drawing only the first, shrunken icon.
 
-**Minimal repro.** `IconLayoutFindingsTest.aScaledRowOrColumnMovesItsChildrenByTheirUnscaledSize`
+**Minimal repro.** `IconLayoutFindingsTest.aScaledRowOrColumnMovesItsChildrenByTheirScaledSize`
 in `jewel-oracle/src/findings/`, output `docs/jewel-findings/20-scaled-layout.txt`: a half-scale
 row and column of two solid 16 pt images, and a row of three.
 
-**Effect on Ruwel.** Ruwel moves the children the same way on purpose, so that it draws what the
-IDE and Jewel draw. A unit test in `rune-intui/src/ruwel/icons/layers.rs` pins this. If JetBrains
-fixes the platform, Ruwel follows.
+**In 0.45.** Each child is measured at the scale it is drawn at, so the second icon starts at 8 pt.
+`IconLayoutFindingsTest` measures this in a row and in a column.
+
+**Effect on Ruwel.** Ruwel measures the children at their own scale too. A test in
+`rune-intui/src/ruwel/icons/layers.rs` pins it.
 
 ### Icon shapes: a shape's scale modifier changes its space but not its size
 
-- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
+- **Status:** fixed in Jewel 0.45.0 (intellij-community `dfcf42c94bb9`). It was filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1614,7 +1633,7 @@ circle's centre and the cutout would then have to scale with it.
 
 **How we found it.** We read the renderer while porting shape layers.
 
-**Minimal repro.** `IconLayoutFindingsTest.aShapeScaleChangesItsSpaceButNotItsSize` in
+**Minimal repro.** `IconLayoutFindingsTest.aShapeScaleChangesItsSpaceAndItsSize` in
 `jewel-oracle/src/findings/`, output `docs/jewel-findings/21-shape-scale.txt`. In
 `row { shape(red, rectangle(4.dp, 4.dp), IconModifier.scale(factor(2f))); image(blue 8 pt) }` the
 red ink is 4 x 4 px and blue starts at 8 px (4 px without the scale); a circle of radius 2 dp gives
@@ -1622,13 +1641,15 @@ the same. An 8 pt image with the same
 modifier in the same row is painted 16 x 16 px. The icons fixture's `scaled_badge` scales the whole
 icon, so it does not show this.
 
-**Effect on Ruwel.** Ruwel does the same on purpose, so that it draws what the IDE and Jewel
-draw. A unit test in `rune-intui/src/ruwel/icons/layers.rs` pins this. If JetBrains changes the
-platform, Ruwel follows.
+**In 0.45.** A shape is painted at its scaled size, as an image is. `IconLayoutFindingsTest` measures a
+rectangle and a circle.
+
+**Effect on Ruwel.** Ruwel paints the shape at its scaled size too. A test in
+`rune-intui/src/ruwel/icons/layers.rs` pins it.
 
 ### Icon shapes: an image ignores its cutout margin
 
-- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
+- **Status:** fixed in Jewel 0.45.0 (intellij-community `dfcf42c94bb9`). It was filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1646,18 +1667,21 @@ say only shapes have a cutout would narrow the contract instead.
 
 **How we found it.** We read the renderers while porting `cutoutMargin`.
 
-**Minimal repro.** `IconLayoutFindingsTest.anImageIgnoresItsCutoutMargin` in
+**Minimal repro.** `IconLayoutFindingsTest.anImageClearsItsCutoutMargin` in
 `jewel-oracle/src/findings/`, output `docs/jewel-findings/22-image-cutout.txt`: a solid blue image
 under a centred red image with `cutoutMargin(2.dp)` keeps its blue ring, exactly as with no margin,
 while a red shape with the same modifier clears it. The icons fixture's cutout cells use shapes, so
 they do not show this.
 
-**Effect on Ruwel.** Ruwel ignores the cutout on images too, so that it draws what the IDE and
-Jewel draw.
+**In 0.45.** An image first clears a rectangle that is its margin larger on each side, as a shape does.
+`IconLayoutFindingsTest` measures it.
+
+**Effect on Ruwel.** Ruwel clears the cutout of an image too. A test in
+`rune-intui/src/ruwel/icons/layers.rs` pins it.
 
 ### Icon animation: a fading frame loses its slot, and its nested layers lose the fade
 
-- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
+- **Status:** fixed in Jewel 0.45.0 (intellij-community `dfcf42c94bb9`). It was filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline, for the lost slot only. A check of IJPL master `f300060e1e81` (read in source) found that master fixes the lost nested fade in `95e4b6e372e0` (JEWEL-1449). That fix is not in 263.7307.200 yet. The lost slot (`AnimatedIconLayerRenderer.kt:113`) is not fixed.
 - **Found:** 2026-11-08, while working on #33 (part of #11)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1686,9 +1710,11 @@ Jewel's `Icon` does but sets the animated renderer's frame state first, to pick 
 frame sits at (8, 8) in the plain frame and at (0, 0) during the fade. At alpha 0.5, a red image in
 the frame is drawn at alpha 128 and the same image inside a `box` at 255.
 
-**Effect on Ruwel.** Ruwel draws fades as the platform does, so its animations match Jewel's.
-Unit tests in `rune-intui/src/ruwel/icons/layers.rs` and `rune-intui/src/ruwel/icons.rs` cover
-both effects.
+**In 0.45.** A fading frame keeps its slot, and its fade reaches every layer inside it. `Finding23FadeTest`
+measures both. Each layer still fades on its own, not the frame as one image.
+
+**Effect on Ruwel.** Ruwel keeps the slot and passes the fade down too. Tests in
+`rune-intui/src/ruwel/icons/layers.rs` and `rune-intui/src/ruwel/icons.rs` pin both.
 
 ### SVG patcher: the IDE's Swing side does not patch the root `<svg>` element, and Jewel does
 

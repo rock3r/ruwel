@@ -1,6 +1,6 @@
 // Findings on the new icon API's SVG patcher, with the same SVG drawn by Jewel's `Icon` and by the
-// platform's Swing frontend (ProxySvgPatcher in icons-impl-intellij 263.7307.200, through the
-// platform's loadSvg in util-ui 263.7307.200): "path filters are never applied, by Jewel or by the
+// platform's Swing frontend (ProxySvgPatcher in icons-impl-intellij 263.9005.84, through the
+// platform's loadSvg in util-ui 263.9005.84): "path filters are never applied, by Jewel or by the
 // platform" and "the IDE's Swing side does not patch the root <svg> element, and Jewel does".
 package findings
 

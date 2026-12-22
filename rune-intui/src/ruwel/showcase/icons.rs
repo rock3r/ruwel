@@ -138,7 +138,7 @@ pub fn layout_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         .child(row_of("A factor scales the icon", "scale(Factor(1.25))", IconLayout::new().scale(IconScale::Factor(1.25)), None))
         .child(row_of("Fit area: the largest size that fits 24 x 20 pt", "scale(FitArea { 24 pt, 20 pt })",
             IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None))
-        .child(row_of("Fill area: shrinks, as the platform computes it", "scale(FillArea { 24 pt, 20 pt })",
+        .child(row_of("Fill area: covers 24 x 20 pt, and cuts the rest", "scale(FillArea { 24 pt, 20 pt })",
             IconLayout::new().scale(IconScale::FillArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None))
 }
 

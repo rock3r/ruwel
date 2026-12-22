@@ -1,20 +1,18 @@
-# Finding: icon layout, fill area shrinks the icon instead of filling the area
+# Fixed finding: icon layout, fill area shrinks the icon instead of filling the area
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 Scale factors from the platform's own IconScale.toFactor (DefaultFillAreaScale / DefaultFitAreaScale),
 for a 32 x 32 px source (a 16 dp icon at density 2) and a 24 x 20 dp area (48 x 40 px):
-  fillArea(24.dp, 20.dp) -> 0.8   (covering the area needs max(48/32, 40/32) = 1.5)
+  fillArea(24.dp, 20.dp) -> 1.5   (covering the area needs max(48/32, 40/32) = 1.5)
   fitArea(24.dp, 20.dp)  -> 1.25   (fitting it needs min(48/32, 40/32) = 1.25)
-  fillArea(24.dp, 20.dp) on a 32 x 16 px source -> 0.6666667   (covering needs max(48/32, 40/16) = 2.5)
-  fillArea(8.dp, 4.dp) on a 32 x 32 px source -> 4.0   (covering needs max(16/32, 8/32) = 0.5)
+  fillArea(24.dp, 20.dp) on a 32 x 16 px source -> 2.5   (covering needs max(48/32, 40/16) = 2.5)
+  fillArea(8.dp, 4.dp) on a 32 x 32 px source -> 0.5   (covering needs max(16/32, 8/32) = 0.5)
 
 Drawn by Jewel's Icon at density 2 in a 32 dp box: a solid red 16 x 16 dp square, then a solid red 16 x 8 dp bar,
-each with IconModifier.scale(fillArea(24.dp, 20.dp)). The red ink is exactly the drawn image:
-  square: x 0..26, y 0..26 (26 x 26 px)   (a covering image is at least 48 x 40 px)
-  bar:    x 0..21, y 0..11 (21 x 11 px)   (a covering image is at least 48 x 40 px)
+each with IconModifier.scale(fillArea(24.dp, 20.dp)). The red ink is what is left of the drawn image:
+  square: x 0..48, y 0..40 (48 x 40 px)   (the area is 48 x 40 px)
+  bar:    x 0..48, y 0..40 (48 x 40 px)   (the area is 48 x 40 px)
 
-Result: the factor is max(source/area) rather than max(area/source). Drawn, the 16 x 16 dp square shrinks to
-26 x 26 px (factor 0.8) instead of covering 48 x 40 px, and the 16 x 8 dp bar to 21 x 11 px (factor 0.67 instead
-of 2.5). From toFactor alone (not drawn): for the 16 x 16 dp square, fillArea(8.dp, 4.dp), an area smaller than
-the icon, gives the factor 4 instead of 0.5, so it enlarges the icon instead of halving it. Reproduced.
+Result: the factor is max(area/source), and the image covers the area and is cut at it. Before 0.45 the
+factor was max(source/area), which drew the square at 26 x 26 px and the bar at 21 x 11 px. Fixed.

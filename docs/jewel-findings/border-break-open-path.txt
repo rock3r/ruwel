@@ -1,6 +1,6 @@
 # Open path
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 Inside: ink x 20..59, y 21..60 (39 x 39 px); left edge outside=0 inside=80; bottom edge below=0 above=80; diagonal middle=0.0
 Center: ink x 18..60, y 20..62 (42 x 42 px); left edge outside=40 inside=40; bottom edge below=40 above=40; diagonal middle=0.0

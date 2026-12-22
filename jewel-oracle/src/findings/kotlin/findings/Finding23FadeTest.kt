@@ -1,4 +1,4 @@
-// Finding "Icon animation: a fading frame loses its slot, and its nested layers lose the fade".
+// Fixed in Jewel 0.45, and the test checks that it stays fixed: finding "Icon animation: a fading frame loses its slot, and its nested layers lose the fade".
 @file:OptIn(InternalJewelApi::class)
 
 package findings
@@ -98,8 +98,8 @@ class Finding23FadeTest {
     private fun alpha(argb: Int) = argb ushr 24
 
     @Test
-    fun aFadingFrameLosesItsSlotAndItsNestedLayersLoseTheFade() =
-        evidence("23-fade.txt", "Finding: icon animation, a fading frame loses its slot, and its nested layers lose the fade") {
+    fun aFadingFrameKeepsItsSlotAndItsNestedLayersFade() =
+        evidence("23-fade.txt", "Fixed finding: icon animation, a fading frame loses its slot, and its nested layers lose the fade") {
             line("Every icon: animation { frame(fadeIn = 0, stay = 1 h, fadeOut = 1 000 000 ms) { ... } }, at density 1.")
             line("Frame index 0 is the plain frame; index 1 is its fade-out.")
             line()
@@ -123,7 +123,7 @@ class Finding23FadeTest {
             line("   fade-out at 0.5, the same image in a box: pixel (8, 8) = ${nested.at(8, 8)}")
             line()
             line("3. Group opacity. The frame holds a red 16 x 16 dp image and a blue 8 x 8 dp image over its top left corner")
-            line("   (no alignment: in the fading frame every layer lands at the top left anyway, as part 1 shows), at fade 0.5.")
+            line("   at fade 0.5.")
             line("   Fading each draw gives the overlap alpha 1 - 0.5 * 0.5 = 0.75 (191.25 of 255) and a red and blue mix; fading the frame")
             line("   as one group would keep it at 0.5 (128) and blue only.")
             val overlap = draw(16, 1, fade / 2) {
@@ -133,15 +133,14 @@ class Finding23FadeTest {
             line("   inside the overlap (2, 2) = ${overlap.at(2, 2)}, outside it (12, 12) = ${overlap.at(12, 12)}")
             line()
             assertContentEquals(intArrayOf(8, 8, 16, 16), plain.bounds(::isRed), "the plain frame aligns in its slot")
-            assertContentEquals(intArrayOf(0, 0, 8, 8), fadeStart.bounds(::isRed), "the fading frame has no slot to align in")
+            assertContentEquals(intArrayOf(8, 8, 16, 16), fadeStart.bounds(::isRed), "the fading frame aligns in its slot")
             assertTrue(alpha(direct.getRGB(8, 8)) in 126..130, "a direct layer takes the fade")
-            assertEquals(255, alpha(nested.getRGB(8, 8)), "a nested layer drops the fade")
+            assertTrue(alpha(nested.getRGB(8, 8)) in 126..130, "a nested layer takes the fade")
             assertTrue(alpha(overlap.getRGB(2, 2)) in 189..194, "Jewel fades each draw, not the group")
             assertTrue(alpha(overlap.getRGB(12, 12)) in 126..130)
-            line("Result: the fading frame draws its content with no slot, so BottomRight lands at the top left (0, 0) instead")
-            line("of (8, 8). A layer drawn directly in the frame takes the fade (alpha 128), but the same layer inside a box is")
-            line("opaque (alpha 255): the nested context takes alpha 1 instead of the parent's. Reproduced. The direct case")
-            line("also shows that Jewel fades each draw separately (overlap alpha about 0.75, measured ${alpha(overlap.getRGB(2, 2))} of 255), not the frame as a group, so")
-            line("multiplying the inherited alpha into nested layers would still not fade a frame as one image.")
+            line("Result: the fading frame keeps its slot, so BottomRight stays at (8, 8), and a layer inside a box takes the")
+            line("fade as a layer of the frame does (alpha 128). Before 0.45 the aligned layer jumped to (0, 0) and the layer in")
+            line("the box stayed opaque. Fixed. Jewel still fades each draw on its own and not the frame as one image: the")
+            line("overlap has alpha ${alpha(overlap.getRGB(2, 2))} of 255.")
         }
 }

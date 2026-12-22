@@ -49,25 +49,26 @@ mod tests {
 
     #[test]
     fn all_lists_every_key_of_jewel_once() {
-        // 1411 keys in AllIconsKeys.java at Jewel 0.43.0: 0.42.0-263.7307.200 had 1412, and 0.43 adds
-        // General.Home and removes the deprecated General.Alpha and General.TrialBadge.
-        assert_eq!(AllIconsKeys::ALL.len(), 1411);
+        // 1412 keys in AllIconsKeys.java at Jewel 0.45.0: 0.43.0 had 1411, and 0.45 adds
+        // General.CodeBrackets.
+        assert_eq!(AllIconsKeys::ALL.len(), 1412);
         let mut names: Vec<&str> = AllIconsKeys::ALL.iter().map(|(n, _)| *n).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 1411);
+        assert_eq!(names.len(), 1412);
         assert!(AllIconsKeys::ALL.contains(&("General.Settings", AllIconsKeys::General::Settings)));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn every_new_ui_path_is_in_the_pinned_icons_jar_but_the_product_icon_and_home() {
+    fn every_new_ui_path_is_in_the_pinned_icons_jar_but_the_product_icon_and_newer_ones() {
         use super::super::{IconSource, JAR_PATH, Jar};
         let jar = Jar::open(JAR_PATH).expect("run ./setup.sh first");
         let missing: Vec<&str> = AllIconsKeys::ALL.iter().filter(|(_, k)| jar.bytes(k.new_ui_path()).is_none()).map(|(n, _)| *n).collect();
         // The product icon, which Jewel deprecates: IntelliJ ships it with each product, not in the
-        // icons JAR. And General.Home (expui/general/home.svg), new in Jewel 0.43: its icon came
-        // after the pinned 263.7307.200 icons JAR.
-        assert_eq!(missing, ["General.Home", "Icon"]);
+        // icons JAR. And the keys whose New UI icons came after the pinned 263.7307.200 icons JAR,
+        // which is also the JAR that Jewel 0.45 builds its own samples with: General.Home, new in
+        // Jewel 0.43, and the two corner moves and the code brackets, new in 0.45.
+        assert_eq!(missing, ["Actions.MoveToTopLeft", "Actions.MoveToTopRight", "General.CodeBrackets", "General.Home", "Icon"]);
     }
 }

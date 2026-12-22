@@ -12,7 +12,7 @@ This page says where things are in the repository. The [README](../README.md) li
 | `rune-intui/src/bin/parity.rs`, `src/bin/parity/` | The comparator |
 | `rune-intui/src/bin/showcase.rs` | The showcase binary |
 | `rune-intui/icons.txt`, `jewel-icons.txt` | The icons that `build.rs` embeds at build time |
-| `jewel-oracle/` | The Jewel 0.43 oracle (built from source, `jewel.properties`): the fixtures (`src/main/kotlin/fixtures`), headless renders, semantics and behaviour, and the on-screen oracle (`src/main/kotlin/ring`) |
+| `jewel-oracle/` | The Jewel 0.45 oracle (built from source, `jewel.properties`): the fixtures (`src/main/kotlin/fixtures`), headless renders, semantics and behaviour, and the on-screen oracle (`src/main/kotlin/ring`) |
 | `assets/` | Images that both sides load, such as the Got It image |
 | `plugins/ruwel/` | The Rune and Ruwel skills for coding agents, packaged as one plugin. `.agents/skills/rune` and `.agents/skills/ruwel` link to its skill folders. See [AGENT_PLUGIN.md](AGENT_PLUGIN.md) |
 | `plugins/rune-evals/`, `plugins/ruwel-evals/` | The evals of the Rune and Ruwel skills. They do not ship in the plugin |

@@ -22,7 +22,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, Writer, XmlVersion};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Kind { Add, Replace, Remove }
+enum Kind { Add, Set, Replace, Remove }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Op {
@@ -67,9 +67,8 @@ impl SvgPatcher {
     pub fn remove_unless_matches(self, name: &str, expected: &str) -> SvgPatcher { self.op(name, None, Some((expected, true)), Kind::Remove) }
     /// Writes `name` on every element that does not carry it.
     pub fn add(self, name: &str, value: &str) -> SvgPatcher { self.op(name, Some(value), None, Kind::Add) }
-    /// The same as [`SvgPatcher::add`]: the platform records `set` as an add, so it never
-    /// overwrites a value the element already has.
-    pub fn set(self, name: &str, value: &str) -> SvgPatcher { self.add(name, value) }
+    /// Writes `name` on every element, over any value it already has.
+    pub fn set(self, name: &str, value: &str) -> SvgPatcher { self.op(name, Some(value), None, Kind::Set) }
     /// Records operations for the elements at `path`. Like the platform, Ruwel does not apply them.
     pub fn filter(mut self, path: &str, build: impl FnOnce(SvgPatcher) -> SvgPatcher) -> SvgPatcher {
         self.filtered.push((path.into(), build(SvgPatcher::new()).ops));
@@ -160,6 +159,7 @@ impl Op {
         let current = attrs.get(&self.name).map(str::to_string);
         match self.kind {
             Kind::Add => if current.is_none() { attrs.write(&self.name, self.value.as_deref().unwrap_or_default()) },
+            Kind::Set => attrs.write(&self.name, self.value.as_deref().unwrap_or_default()),
             Kind::Replace => if current.is_some() && self.condition_holds(current.as_deref()) {
                 attrs.write(&self.name, self.value.as_deref().unwrap_or_default())
             },
@@ -256,10 +256,10 @@ mod tests {
     }
 
     #[test]
-    fn add_and_set_write_only_missing_attributes() {
-        for p in [SvgPatcher::new().add("fill", "#000"), SvgPatcher::new().set("fill", "#000")] {
+    fn add_writes_only_missing_attributes_and_set_writes_all() {
+        for (p, path) in [(SvgPatcher::new().add("fill", "#000"), "#6C707E"), (SvgPatcher::new().set("fill", "#000"), "#000000")] {
             let out = patch(&p, SVG);
-            assert!(out.contains(r##"<path d="M0 0" fill="#6C707E"/>"##), "keeps the existing value: {out}");
+            assert!(out.contains(&format!(r##"<path d="M0 0" fill="{path}"/>"##)), "the existing value: {out}");
             assert!(out.contains(r##"<rect stroke="#fff" fill="#000000"/>"##) && out.contains(r##"<g fill="#000000"/>"##), "{out}");
         }
     }

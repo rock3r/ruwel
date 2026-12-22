@@ -63,7 +63,7 @@
 //! Where Jewel's native popups have a bug, Ruwel does not copy it (docs/JEWEL_FINDINGS.md, #388).
 //! Jewel draws no border in a native popup (JEWEL-1481); Ruwel draws the IntelliJ Platform's
 //! ([`native_border`]): none on light macOS, 1 pt elsewhere. Jewel's dropdown link skips the click
-//! after one that closed its menu (JEWEL-1482, still in 0.43); Ruwel's does not.
+//! after one that closed its menu (JEWEL-1482, still in 0.45); Ruwel's does not.
 use super::{HasIx, UiKey};
 use rune::runtime::popup_api::{self, Adjust, Anchor, DismissReason, Edge, PopupEvent, PopupInput, PopupPosition, PopupRequest, ScreenGeometry};
 use rune::{Cx, El, KeyEvent, Key, PointerButton, Tx, el};

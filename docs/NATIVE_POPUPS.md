@@ -5,7 +5,7 @@ popup, menu and tooltip in a window of its own, as Ruwel does (epic #8). This pa
 flag changes in Jewel, how both oracles handle it, and which goldens change.
 
 The facts about Jewel come from its sources unless a line says "measured". The oracle's Jewel is
-0.43.0, built from intellij-community `38b420a718f5` (`jewel-oracle/jewel.properties`). This
+0.45.0, built from intellij-community `dfcf42c94bb9` (`jewel-oracle/jewel.properties`). This
 version has the popup fixes JEWEL-1454, JEWEL-1459, JEWEL-1462 and JEWEL-1464, which the first
 version of this study (on the 0.42.0 JAR) did not have. The section "What changed since 0.42" lists
 the differences.
@@ -45,7 +45,7 @@ fixes between the two are JEWEL-1454 (arrow keys in menus), JEWEL-1459, JEWEL-14
 A dropdown link or dropdown that is clicked while its menu is open closes the menu. The deferred
 dismissal then marks the next click to be skipped, because the pointer is still on the trigger
 (`skipNextClick` in `Link.kt` and `Dropdown.kt`). So the next click does not open the menu again.
-This is JEWEL-1482, still in 0.43 ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md)). The
+This is JEWEL-1482, still in 0.45 ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md)). The
 `dropdown_links/pointer` scenario now closes the menu with a click on the link only as its last
 click on the link, so the swallowed click does not happen in the scenario. Measured in the headless
 oracle, which follows `JDialogRenderer`'s dismissal rules (below).

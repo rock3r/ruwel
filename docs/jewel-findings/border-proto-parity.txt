@@ -1,6 +1,6 @@
 # Prototype vs Jewel where Jewel is right
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 density 1.0 rectangle Inside: 0 px differ by more than 2, max channel diff 0, worst none
 density 1.0 rectangle Center: 0 px differ by more than 2, max channel diff 0, worst none
@@ -33,6 +33,6 @@ density 2.0 circle Inside vs exact stroked circle: Jewel (0, 0) worst none; prot
 density 2.0 circle Center vs exact stroked circle: Jewel (0, 0) worst none; prototype (0, 0) worst none
 density 2.0 circle Outside vs exact stroked circle: Jewel (0, 0) worst none; prototype (7, 7) worst (40,88) #FFFF1919 vs #FFFF2020
 density 1.0 balloon Center 1 dp: 0 px differ by more than 2, max channel diff 0, worst none
-density 1.0 balloon Outside 1 dp: 33 px differ by more than 2, max channel diff 31, worst (52,24) #FFFFFFFF vs #FFFFE0E0
+density 1.0 balloon Outside 1 dp: 34 px differ by more than 2, max channel diff 31, worst (52,24) #FFFFFFFF vs #FFFFE0E0
 density 2.0 balloon Center 1 dp: 0 px differ by more than 2, max channel diff 0, worst none
 density 2.0 balloon Outside 1 dp: 32 px differ by more than 2, max channel diff 81, worst (102,49) #FFFFFFFF vs #FFFFAEAE

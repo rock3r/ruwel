@@ -64,7 +64,7 @@ style as Rune draws it.
 
 ```mermaid
 flowchart LR
-  J[Jewel 0.43<br/>IntUiTheme] -->|./gradlew dumpStyling| D[out/jewel/styling_*.json]
+  J[Jewel 0.45<br/>IntUiTheme] -->|./gradlew dumpStyling| D[out/jewel/styling_*.json]
   D -->|Gradle test:<br/>must be equal| C[parity/jewel_styling/styling_*.json<br/>committed copy]
   R[Ruwel Theme<br/>theme/*.rs] -->|Theme::tokens| T[key → value]
   C -->|cargo test| X{compare}

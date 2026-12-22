@@ -171,7 +171,7 @@ Placement:
 
 - The menu goes below its opener. It goes above only when it doesn't fit below and there is more room
   above. Jewel's `AnchorVerticalMenuPositionProvider` decides, as for a combo box's list.
-- A submenu goes beside its item, 8 pt up. It goes at the item's end when it fits there, or when the
+- A submenu goes beside its item, 2 pt away from it and 7 pt up. It goes at the item's end when it fits there, or when the
   end has at least as much room as the start; otherwise it goes at the item's start. Jewel's
   `AnchorHorizontalMenuPositionProvider` decides, and Ruwel ports it line for line
   (`menu_position.rs`).

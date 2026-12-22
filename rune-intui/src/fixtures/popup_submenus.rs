@@ -161,7 +161,7 @@ mod tests {
         rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no {k}")).rect
     }
 
-    /// The submenus sit where the oracle measures Jewel's: beside their item, 8 pt up, at its end
+    /// The submenus sit where the oracle measures Jewel's: beside their item, 2 pt away and 7 pt up, at its end
     /// when there is room, and at its start near the window's end, where there is none.
     #[test]
     fn submenus_sit_beside_their_item_as_jewels_do() {
@@ -170,14 +170,14 @@ mod tests {
         hover(&mut rt, "new");
         hover(&mut rt, "template");
         assert_eq!(rect(&rt, "file_menu"), [16.0, 46.0, 91.0, 118.0]);
-        assert_eq!(rect(&rt, "new_menu"), [105.0, 45.0, 104.5, 85.0]);
-        assert_eq!(rect(&rt, "template_menu"), [207.0, 91.0, 62.5, 61.0], "at a whole point, as Jewel's native window");
+        assert_eq!(rect(&rt, "new_menu"), [107.0, 46.0, 104.5, 85.0]);
+        assert_eq!(rect(&rt, "template_menu"), [211.0, 93.0, 62.5, 61.0], "at a whole point, as Jewel's native window");
         press(&mut rt, Key::Escape);
         click(&mut rt, "tools_button");
         hover(&mut rt, "end_export");
         hover(&mut rt, "end_format");
         assert_eq!(rect(&rt, "tools_menu"), [432.0, 46.0, 92.0, 118.0], "past the window's end, as the oracle's native menu");
-        assert_eq!(rect(&rt, "end_export_menu")[0], 522.0, "the screen has room at Export's end: there, past the window");
+        assert_eq!(rect(&rt, "end_export_menu")[0], 524.0, "the screen has room at Export's end: there, past the window");
     }
 
     /// Hovering opens a submenu and focuses its item; the keys go to the submenu; Left closes it
@@ -239,7 +239,7 @@ mod tests {
             assert_eq!(rt.state.menus[0].path, ["new"], "click {n} on New leaves its submenu open");
             assert_eq!((rt.state.open[0], rt.state.dismissed[0]), (true, 0), "click {n} leaves the menu open");
             assert!(rt.state.clicked.is_empty(), "a submenu item has no action of its own");
-            assert_eq!(rect(&rt, "new_menu"), [105.0, 45.0, 104.5, 85.0], "the oracle's real_submenus_new_clicked_stays_open");
+            assert_eq!(rect(&rt, "new_menu"), [107.0, 46.0, 104.5, 85.0], "the oracle's real_submenus_new_clicked_stays_open");
         }
         rt.pointer_move(x + 20.0, y); settle(&mut rt);
         assert_eq!(rt.state.menus[0].path, ["new"], "a move on New keeps its submenu open");

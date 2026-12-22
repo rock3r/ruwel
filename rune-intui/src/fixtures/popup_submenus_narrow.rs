@@ -106,7 +106,7 @@ mod tests {
         click(&mut rt, "n_button");
         press(&mut rt, Key::Down);
         press(&mut rt, Key::Right);
-        assert_eq!(rect(&rt, "n_new_menu"), [90.0, 45.0, 139.5, 61.0], "at New's end, past the window, as the oracle measures");
+        assert_eq!(rect(&rt, "n_new_menu"), [92.0, 46.0, 139.5, 61.0], "at New's end, past the window, as the oracle measures");
         let hover_at = |rt: &mut rune::Runtime<State>, x, y| { rt.pointer_move(x, y); settle(rt); };
         hover_at(&mut rt, 120.0, 64.0);
         assert_eq!((rt.state.menu.path.iter().map(|k| k.as_str()).collect::<Vec<_>>().as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long1")));

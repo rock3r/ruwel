@@ -6,7 +6,7 @@ import java.util.Properties
 plugins {
     kotlin("jvm") version "2.3.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.20"
-    id("org.jetbrains.compose") version "1.13.0-beta01"
+    id("org.jetbrains.compose") version "1.13.0"
     application
 }
 
@@ -247,7 +247,7 @@ val jsvg: SourceSet by sourceSets.creating {
     compileClasspath += sourceSets["main"].compileClasspath
     runtimeClasspath += sourceSets["main"].runtimeClasspath
 }
-dependencies { "jsvgImplementation"("com.jetbrains.intellij.platform:util-ui:263.7307.200") }
+dependencies { "jsvgImplementation"("com.jetbrains.intellij.platform:util-ui:263.9005.84") }
 
 // Reproductions of the entries in docs/JEWEL_FINDINGS.md (#147): headless tests, one class per
 // finding, that pass while the finding holds and fail once Jewel or the platform changes. Each
@@ -262,12 +262,19 @@ val findings: SourceSet by sourceSets.creating {
 dependencies {
     "findingsImplementation"(kotlin("test-junit5"))
     "findingsRuntimeOnly"("org.junit.platform:junit-platform-launcher")
-    "findingsImplementation"("com.jetbrains.intellij.platform:util-ui:263.7307.200")
+    "findingsImplementation"("com.jetbrains.intellij.platform:util-ui:263.9005.84")
     // The Swing frontend of the new icon API (ProxySvgAttributePatcher, AwtColorFilter). Its own
     // dependencies are already on the classpath through Jewel.
-    "findingsImplementation"("com.jetbrains.intellij.platform:icons-impl-intellij:263.7307.200") { isTransitive = false }
+    "findingsImplementation"("com.jetbrains.intellij.platform:icons-impl-intellij:263.9005.84") { isTransitive = false }
     // The IDE's theme files (themes/expUI/*.theme.json).
-    "findingsImplementation"("com.jetbrains.intellij.platform:resources:263.7307.200") { isTransitive = false }
+    "findingsImplementation"("com.jetbrains.intellij.platform:resources:263.9005.84") { isTransitive = false }
+}
+
+// Jewel built from source brings its own build of the icon API (icons-api, icons-impl). The published
+// one, which util-ui and the published POMs name, is another version with the same classes: only one
+// of them may be on the classpath.
+if (jewelSourceCommit.isNotEmpty()) configurations.matching { it.name.startsWith("findings") }.configureEach {
+    for (m in listOf("icons-api", "icons-api-rendering", "icons-impl")) exclude(group = "com.jetbrains.intellij.platform", module = m)
 }
 
 // The reproduction of "two coroutines libraries on the classpath": a probe on the classpath a

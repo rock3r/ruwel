@@ -35,7 +35,7 @@
 //!   and never closes it (1076-1081, Jewel 0.43), and so do Enter and Space. Right on it opens it (1082-1089). The item
 //!   keeps its focus look while its submenu is open, as its menu's layer keeps its focus (1069).
 //! - A submenu is a focusable popup of its own beside its item, placed by
-//!   `AnchorHorizontalMenuPositionProvider` (`menu_position`), 8 pt up, at the item's end unless the
+//!   `AnchorHorizontalMenuPositionProvider` (`menu_position`), 7 pt up and 2 pt past the item's end unless the
 //!   start has more room. It doesn't consume the pointer outside it (1235): a press on the menu under
 //!   it reaches that menu, and closes the submenus over the level it lands on, unless it lands on
 //!   the item whose submenu is open, which leaves it open. Like Left, that press gives the focus back
@@ -68,7 +68,7 @@
 //! - The window going inactive leaves the menu open, as Compose's in-window popup stays.
 //! - The control that opened the menu has the focus again (`popup::closed`).
 //!
-//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
+//! J is jewel-ui 0.42.0-263.7307.200, the version its line numbers are from.
 use super::activation::activation_key_down;
 use super::interaction::{focus_change, in_popup_scope, track_hover, track_press};
 use super::menu_position::{AnchorHorizontalMenuPositionProvider, AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin, VerticalAlignment};

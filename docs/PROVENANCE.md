@@ -114,11 +114,9 @@ the same code as the on-screen record (`scrollbarsRecord` in `Provenance.kt`). I
 
 ## Which Jewel
 
-The oracle runs on Jewel 0.43.0, built from source at intellij-community commit
-`38b420a718f54c5cebcff747675051b7e3e1b9b3`. This is an unreleased build. JetBrains had not published
-0.43 on Maven Central (or on any JetBrains repository) when Ruwel moved to it; the latest published
-version was 0.42.0-263.7307.200. Ruwel moved early because 0.43 fixes and changes behaviour that Ruwel
-copies (#472).
+The oracle runs on Jewel 0.45.0, built from source at intellij-community commit
+`dfcf42c94bb98e61bdf1d2126c132b6777f74c55` (2026-12-08). This is an unreleased build. Ruwel moves to a
+new Jewel early, because it fixes and changes behaviour that Ruwel copies (#472, #798).
 
 `jewel-oracle/jewel.properties` is the only file that names the Jewel. It has two modes:
 
@@ -136,7 +134,7 @@ with the Gradle projects that build them. So the oracle, the icons and fonts tha
 Ruwel's icon keys all come from the same commit. `jewel-oracle/gradle.properties` makes the included
 build use `jewel.release.version` for its JARs, as `setup.sh` does, instead of `1.0.0-SNAPSHOT`.
 
-To go back to a published Jewel (for example when 0.43 is on Maven Central), set `jewel.version` to
+To go back to a published Jewel (for example when 0.45 is on Maven Central), set `jewel.version` to
 the Maven version, empty `jewel.source.commit`, and fill in the two checksums. Nothing else changes.
 
 A build from source is not the same as the published JARs, in three ways that matter here:
@@ -148,8 +146,7 @@ A build from source is not the same as the published JARs, in three ways that ma
   Gradle build compiles those modules from the same commit instead. One effect: the published
   `icons-api` depends on IntelliJ's coroutines fork, the source build does not, so the coroutines
   finding in `docs/JEWEL_FINDINGS.md` cannot show on this classpath.
-- Jewel 0.43 builds against Compose Multiplatform 1.13.0-beta01, so the oracle uses that version too
-  (it used 1.12.1 with Jewel 0.42).
+- Jewel 0.45 builds against Compose Multiplatform 1.13.0, so the oracle uses that version too.
 
 ## The oracle inputs
 
@@ -176,7 +173,7 @@ compares:
 
 ```
 Reusing out/jewel:
-  made 2026-11-06T12:00:00Z by the headless oracle: Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, JDK 25.0.1
+  made 2026-11-06T12:00:00Z by the headless oracle: Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, JDK 25.0.1
   on Mac OS X 15.1 aarch64, scale 2.0, renderer SOFTWARE (Skia CPU raster in runSkikoComposeUiTest, no GPU)
   oracle commit 0123456789ab, 34 font files hashed
 ERROR: the oracle sources or scenarios changed since that run, so the Jewel outputs in out/jewel are stale:
@@ -229,7 +226,7 @@ missing).
 `ci/nightly_summary.py` prints them as one line, for example:
 
 ```
-Provenance: Jewel 0.43.0 from 38b420a, Compose 1.13.0-beta01 (oracle 0123456, JDK 25.0.1, Mac OS X 15.1, on screen METAL at 2.0x) vs Rune 781e2b6 with patch (Ruwel fedcba9, Apple M2 Max Metal, 2.0x).
+Provenance: Jewel 0.45.0 from dfcf42c, Compose 1.13.0 (oracle 0123456, JDK 25.0.1, Mac OS X 15.1, on screen METAL at 2.0x) vs Rune 781e2b6 with patch (Ruwel fedcba9, Apple M2 Max Metal, 2.0x).
 ```
 
 ## Tests

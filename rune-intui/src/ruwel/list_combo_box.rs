@@ -16,7 +16,7 @@
 //! - The list is as tall as its items, up to `max_popup_row_count` rows of `row_height`, plus the
 //!   popup content padding (`calculatePopupHeight`, 1024-1031); a longer list scrolls.
 //!
-//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
+//! J is jewel-ui 0.42.0-263.7307.200, the version its line numbers are from.
 use super::combo_box::{self, Ops};
 use super::selectable_list::simple_list_item;
 use super::{HasIx, Icons, Label, Theme, UiKey};

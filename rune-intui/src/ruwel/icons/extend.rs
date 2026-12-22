@@ -1,4 +1,4 @@
-//! Extension points for apps, without class loaders or Swing, after the platform's at 263.7307.200:
+//! Extension points for apps, without class loaders or Swing, after the platform's in Jewel 0.45:
 //!
 //! - **Locations.** The platform's `ImageResourceLocation` says where an image comes from. In Ruwel
 //!   that is a path read from the [`IconSource`](super::IconSource)s of [`Icons`](super::Icons). A
@@ -70,11 +70,26 @@ pub struct LayerCanvas<'a> {
     pub(super) icons: &'a Icons,
     pub(super) dark: bool,
     pub(super) scale: f32,
-    /// The layer's alpha, which multiplies every drawing call (a fade's alpha).
+    /// The layer's alpha, which multiplies every drawing call (a nested icon's and a fade's).
+    /// The scale of the layouts and nested icons around the layer, which picks an image's size variant.
+    pub(super) context: f32,
     pub(super) alpha: f32,
+    /// What the drawing calls are cut at (`withClip`), if they are.
+    pub(super) clip: Option<sk::Mask>,
 }
 
 impl LayerCanvas<'_> {
+    /// Cuts the drawing calls that follow at `rect`, or at nothing.
+    pub(super) fn set_clip(&mut self, rect: Option<[i32; 4]>) {
+        self.clip = rect.and_then(|[x, y, w, h]| {
+            let mut mask = sk::Mask::new(self.pixmap.width(), self.pixmap.height())?;
+            if let Some(r) = sk::Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
+                mask.fill_path(&sk::PathBuilder::from_rect(r), sk::FillRule::Winding, false, sk::Transform::identity());
+            }
+            Some(mask)
+        });
+    }
+
     /// The canvas size in device pixels.
     pub fn size(&self) -> (u32, u32) { (self.pixmap.width(), self.pixmap.height()) }
 
@@ -82,27 +97,27 @@ impl LayerCanvas<'_> {
     /// `color` (straight-alpha sRGB).
     pub fn draw_circle(&mut self, color: [u8; 4], x: f32, y: f32, radius: f32, mode: DrawMode) {
         if let Some(path) = sk::PathBuilder::from_circle(x, y, radius) {
-            self.pixmap.fill_path(&path, &paint(color, mode, self.alpha), sk::FillRule::Winding, sk::Transform::identity(), None);
+            self.pixmap.fill_path(&path, &paint(color, mode, self.alpha), sk::FillRule::Winding, sk::Transform::identity(), self.clip.as_ref());
         }
     }
 
     /// `drawRect`: the rectangle `[x, y, width, height]` in device pixels.
     pub fn draw_rect(&mut self, color: [u8; 4], [x, y, w, h]: [i32; 4], mode: DrawMode) {
         if let Some(rect) = sk::Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
-            self.pixmap.fill_rect(rect, &paint(color, mode, self.alpha), sk::Transform::identity(), None);
+            self.pixmap.fill_rect(rect, &paint(color, mode, self.alpha), sk::Transform::identity(), self.clip.as_ref());
         }
     }
 
     /// `drawImage`: an icon file, read from the icons' sources in the canvas's theme, drawn into
     /// `rect` with the tint, alpha and stroke of `layout`.
     pub fn draw_image(&mut self, path: &str, rect: [i32; 4], layout: &IconLayout) {
-        self.icons.draw_into(self.pixmap, path, rect, layout, self.dark, self.scale, self.alpha);
+        self.icons.draw_into(self.pixmap, path, rect, layout, self.dark, self.scale, self.context, self.alpha, self.clip.as_ref());
     }
 
     /// `drawImage` with pixels the layer made itself: straight-alpha sRGB RGBA8 of `width` by
     /// `height`, drawn into `rect` with bilinear filtering when it is scaled, as Jewel draws.
     pub fn draw_pixels(&mut self, width: u32, height: u32, rgba: &[u8], rect: [i32; 4]) {
-        draw_rgba(self.pixmap, width, height, rgba, rect, self.alpha);
+        draw_rgba(self.pixmap, width, height, rgba, rect, self.alpha, self.clip.as_ref());
     }
 }
 
@@ -115,7 +130,7 @@ fn paint(color: [u8; 4], mode: DrawMode, alpha: f32) -> sk::Paint<'static> {
 }
 
 /// Draws straight-alpha RGBA8 pixels into `rect` of `canvas`.
-pub(super) fn draw_rgba(canvas: &mut sk::Pixmap, iw: u32, ih: u32, rgba: &[u8], [x, y, w, h]: [i32; 4], alpha: f32) {
+pub(super) fn draw_rgba(canvas: &mut sk::Pixmap, iw: u32, ih: u32, rgba: &[u8], [x, y, w, h]: [i32; 4], alpha: f32, clip: Option<&sk::Mask>) {
     if w <= 0 || h <= 0 || rgba.len() != (iw * ih * 4) as usize { return }
     let Some(mut src) = sk::Pixmap::new(iw, ih) else { return };
     for (p, s) in src.pixels_mut().iter_mut().zip(rgba.as_chunks::<4>().0) {
@@ -123,5 +138,5 @@ pub(super) fn draw_rgba(canvas: &mut sk::Pixmap, iw: u32, ih: u32, rgba: &[u8], 
     }
     let t = sk::Transform::from_row(w as f32 / iw as f32, 0.0, 0.0, h as f32 / ih as f32, x as f32, y as f32);
     let quality = if (iw, ih) == (w as u32, h as u32) { sk::FilterQuality::Nearest } else { sk::FilterQuality::Bilinear };
-    canvas.draw_pixmap(0, 0, src.as_ref(), &sk::PixmapPaint { quality, opacity: alpha, ..Default::default() }, t, None);
+    canvas.draw_pixmap(0, 0, src.as_ref(), &sk::PixmapPaint { quality, opacity: alpha, ..Default::default() }, t, clip);
 }

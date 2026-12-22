@@ -1,9 +1,9 @@
 # Control for finding 8: the same Icon on the classpath aligned with coroutines 1.11.0
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 Coroutines JARs on the classpath, in classpath order:
-  com.jetbrains.intellij.platform:util-coroutines-263.7307.200.jar
+  com.jetbrains.intellij.platform:util-coroutines-263.9005.84.jar
   org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm-1.11.0.jar
   org.jetbrains.intellij.deps.kotlinx:kotlinx-coroutines-debug-1.11.0-intellij-1.jar
   org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm-1.11.0.jar

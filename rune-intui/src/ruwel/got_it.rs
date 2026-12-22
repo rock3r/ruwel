@@ -21,7 +21,7 @@
 //!   `GotItTooltip` does: Escape on the anchor dismisses it ([`got_it_anchor`]), `on_show` runs each
 //!   time it appears, and a timeout hides its buttons and dismisses it ([`GotItState`]).
 //!
-//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
+//! J is jewel-ui 0.42.0-263.7307.200, the version its line numbers are from.
 use super::button::styled_button;
 use super::link::{external_link_with_style, link_with_style};
 use super::fonts::CODE_LIGATURES;

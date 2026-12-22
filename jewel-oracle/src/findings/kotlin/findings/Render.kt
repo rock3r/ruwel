@@ -39,7 +39,7 @@ fun resource(name: String): ByteArray =
 
 /**
  * The platform's Swing frontend for the new icon API (`ProxySvgPatcher` in
- * `com.intellij.platform.icons.impl.intellij.rendering`, icons-impl-intellij 263.7307.200), with
+ * `com.intellij.platform.icons.impl.intellij.rendering`, icons-impl-intellij 263.9005.84), with
  * [patcher] and no stroke or root patcher. It is internal to the platform, so it is built by
  * reflection.
  */

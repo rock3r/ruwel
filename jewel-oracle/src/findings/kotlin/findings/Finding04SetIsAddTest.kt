@@ -1,4 +1,4 @@
-// Finding "SVG patcher: `set` never overwrites, because the designer records it as `add`".
+// Fixed in Jewel 0.45, and the test checks that it stays fixed: finding "SVG patcher: `set` never overwrites, because the designer records it as `add`".
 package findings
 
 import androidx.compose.foundation.layout.Box
@@ -39,7 +39,7 @@ class Finding04SetIsAddTest {
         renderSwing("two-rects.svg", resource("two-rects.svg"), 1f, swingPatcherProvider(svgPatcher(patch) as DefaultSvgPatcher))
 
     @Test
-    fun setRecordsAnAddOperationAndNeverOverwrites() = evidence("04-set-is-add.txt", "Finding: SVG patcher, set is recorded as add") {
+    fun setRecordsASetOperationAndOverwrites() = evidence("04-set-is-add.txt", "Fixed finding: SVG patcher, set is recorded as add") {
         // Render once first, so Jewel's standalone icon manager is installed before svgPatcher {} asks for it.
         jewel { }
         val set = svgPatcher { set("fill", "#FF0000") } as DefaultSvgPatcher
@@ -64,12 +64,12 @@ class Finding04SetIsAddTest {
             listOf(j.at(4, 8), j.at(12, 8), s.at(4, 8), s.at(12, 8))
         }
         line()
-        assertEquals(SvgPatchOperation.Operation.Add, set.operations.single().operation, "set records Add")
-        assertEquals(add.operations, set.operations, "set and add record the same operation")
-        assertEquals(listOf(green, red, green, red), results[0], "set keeps the left rect green in both frontends")
-        assertEquals(results[1], results[0], "set draws exactly what add draws")
+        assertEquals(SvgPatchOperation.Operation.Set, set.operations.single().operation, "set records Set")
+        assertEquals(SvgPatchOperation.Operation.Add, add.operations.single().operation, "add records Add")
+        assertEquals(listOf(red, red, red, red), results[0], "set overwrites the left rect in both frontends")
+        assertEquals(listOf(green, red, green, red), results[1], "add keeps the left rect green in both frontends")
         assertEquals(listOf(red, red, red, red), results[2].let { listOf(it[0], it[0], it[2], it[2]) }, "the control overwrites the left rect")
-        line("Result: set records Operation.Add, the same operation as add. Both frontends then keep an existing")
-        line("fill (left rect stays green), so set cannot overwrite a value. Reproduced.")
+        line("Result: set records Operation.Set, and both frontends overwrite an existing fill. Before 0.45 it recorded")
+        line("Operation.Add, the same as add, and kept it. Fixed.")
     }
 }

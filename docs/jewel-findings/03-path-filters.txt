@@ -1,6 +1,6 @@
 # Finding: SVG patcher, path filters are never applied
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 two-rects.svg: root fill="none"; left rect fill="#00FF00"; right rect without fill (so it inherits none).
 Pixels: left rect at (4, 8), right rect at (12, 8).
@@ -16,7 +16,7 @@ filter("/svg/rect[1]") { replace("fill", "#FF0000") }
   recorded: operations=[], filteredOperations=[SvgPathFilteredOperations(path='/svg/rect[1]', operations=[SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Replace)])]
   Jewel: left #FF00FF00 right #00000000;  Swing: left #FF00FF00 right #00000000
 filter("*") { set("fill", "#FF0000") }
-  recorded: operations=[], filteredOperations=[SvgPathFilteredOperations(path='*', operations=[SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Add)])]
+  recorded: operations=[], filteredOperations=[SvgPathFilteredOperations(path='*', operations=[SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Set)])]
   Jewel: left #FF00FF00 right #00000000;  Swing: left #FF00FF00 right #00000000
 
 Control, the same operation without a filter, replace("fill", "#FF0000"):

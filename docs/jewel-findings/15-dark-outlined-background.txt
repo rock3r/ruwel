@@ -1,12 +1,12 @@
 # Finding: dark outlined button background differs from the IDE theme
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
 
 IDE, dark: Button.startBackground = (Gray2, Dark), Button.endBackground = (Gray2, Dark)
   JBUI.CurrentTheme.Button.buttonColorStart() -> #2B2D30
   JBUI.CurrentTheme.Button.buttonColorEnd()   -> #2B2D30
   (DarculaButtonUI.paintDecorations fills a non-default button with getButtonPaint, a gradient from
-  getButtonColorStart() to getButtonColorEnd(), which return these two getters; read in the 263.7307.200 bytecode.)
+  getButtonColorStart() to getButtonColorEnd(), which return these two getters; read in the 263.9005.84 bytecode.)
 Jewel, dark: button.outlined.colors.background = #000000 alpha 0
 
 Jewel's dark OutlinedButton drawn on a red (#FF0000) and on a #2B2D30 background, at density 1. Pixel (10, 12) is

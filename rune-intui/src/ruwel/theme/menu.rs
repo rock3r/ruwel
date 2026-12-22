@@ -100,7 +100,7 @@ impl MenuMetrics {
                 separator_padding: pad(12.0, 4.0, 12.0, 4.0), keybindings_padding: pad(36.0, 0.0, 0.0, 0.0),
                 separator_height: 9.0, separator_thickness: 1.0, icon_size: 16.0, min_height: 20.0,
             },
-            submenu_metrics: SubmenuMetrics { offset: Offset { x: 0.0, y: -8.0 } },
+            submenu_metrics: SubmenuMetrics { offset: Offset { x: 2.0, y: -7.0 } },
         }
     }
 }

@@ -6,9 +6,8 @@ This page explains how Ruwel's icon code is built and why. To use icons, read th
 
 Ruwel follows the IntelliJ Platform's icon code at the revision of the pinned icons JAR,
 263.7307.200. Jewel's standalone `Icon` runs the same platform renderers, so Jewel is the parity
-oracle for how an icon is laid out and painted. Jewel's standalone renderer reads fewer files
-than the IDE, so for which file an icon reads, Ruwel follows the platform and checks the result
-against explicit expected files.
+oracle for how an icon is laid out and painted. For which file an icon reads, Ruwel follows the
+platform, and checks the result against Jewel and against explicit expected files.
 
 ## The pipeline
 
@@ -31,8 +30,9 @@ flowchart LR
 
 1. `Icons::resolve` turns the path into an ordered list of files to try. Theme hints
    can first replace the path (`IconHints::path`). Then `candidates()` lists the `_dark` file in
-   the dark theme, `@2x` files on HiDPI displays and, when a size was asked for explicitly, size
-   variants such as `settings@20x20.svg`. For a stroked icon, `stroke_candidates()` puts the
+   the dark theme, `@2x` files on HiDPI displays and size variants such as
+   `settings@20x20.svg`: when a size was asked for explicitly, or when a layer of a laid-out icon is
+   drawn at exactly that size. For a stroked icon, `stroke_candidates()` puts the
    hand-drawn `_stroke` variant first and lists only light files, in every theme. The rules come from
    `ImageDescriptor.kt` in the platform.
 2. Ruwel looks up the candidates in the first icon source, in order, and reads the first file
@@ -127,29 +127,27 @@ on the same device pixels as the platform, so the arithmetic is the platform's, 
 - `layout.rs` holds the units (`IconUnit::Dp` and `IconUnit::Px`), the scale rules
   (`IconScale`), the alignment and `IconLayout`, the modifiers of one layer. It rounds as Kotlin's
   `roundToInt` does, at the same points as the platform.
-- `layers.rs` composes several layers. A layer's size is a `Compound`, a sum of pixels and points
-  that becomes device pixels only once the density is known, as the platform's `CompoundSize`
-  does. Measuring and placing are two passes, as in the platform's `DefaultIconRenderer`.
+- `layers.rs` composes several layers. A layer is measured in device pixels at the scale it is drawn
+  at, as the platform's `LayerLayout.measure` does. Measuring and placing are two steps, as in the
+  platform's `DefaultIconRenderer`.
 
 `layers::compose` returns a `Composed`: the icon's size in device pixels, and a list of `Drawn`
 entries in painting order. Each entry says what it paints (`Ink`: an image file, a circle or a
-rectangle), its modifiers and its box. A single icon with modifiers is a one-layer icon, so
+rectangle), its modifiers, its box, and what it is cut at. A single icon with modifiers is a one-layer icon, so
 `IconLayout::place` and `Icons::icon_laid_out` go through `compose` too.
 
 ```mermaid
 flowchart LR
-    layers["IconLayer tree<br/>image, row, column, box,<br/>icon, spacer, shape"] -- "build" --> nodes["Nodes<br/>(Compound sizes)"]
+    layers["IconLayer tree<br/>image, row, column, box,<br/>icon, spacer, shape"] -- "build" --> nodes["Nodes"]
     nodes -- "used(): measure" --> size["Icon size<br/>in device pixels"]
     nodes -- "render(): place in slots" --> drawn["Drawn list<br/>(Ink, layout, box)"]
     size --> composed["Composed"]
     drawn --> composed
 ```
 
-Where the platform has a bug, Ruwel copies it, so that it draws what the IDE and Jewel draw, and
-records it in [docs/JEWEL_FINDINGS.md](JEWEL_FINDINGS.md). Three such cases are in the layout
-code: a scaled row or column moves its children by their unscaled size, a shape's scale modifier
-changes its space but not its size, and an image ignores its cutout margin. Unit tests pin each
-one, so a platform fix shows up as a failing test.
+Ruwel draws what Jewel draws, so it copies the platform's rules even where they look wrong. It
+records those in [docs/JEWEL_FINDINGS.md](JEWEL_FINDINGS.md), and a test pins each one. The layout
+code has none now: Jewel 0.45 fixed them, and Ruwel followed.
 
 ## Painting on the CPU
 
