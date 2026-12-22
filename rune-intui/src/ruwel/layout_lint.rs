@@ -741,6 +741,22 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
     out
 }
 
+/// The frame's instances in window device pixels, with plain kinds in `params[1]`. Rune paints what
+/// is in a scroll viewport in the content's own pixels, tags each instance with the id of a node
+/// (`Instance::spatial_id`), and keeps the content's offset and clip in that node.
+pub(crate) fn window_instances<S: 'static>(rt: &Runtime<S>) -> Vec<rune::render::Instance> {
+    let nodes = rt.spatial_nodes();
+    rt.instances.iter().map(|&i| {
+        let Some(node) = nodes.get(usize::from(i.spatial_id())).filter(|_| i.spatial_id() != 0) else { return i };
+        let ([dx, dy], c) = (node.offset, node.clip);
+        let mut i = i.with_spatial_id(0);
+        i.rect[0] += dx;
+        i.rect[1] += dy;
+        i.clip = [(i.clip[0] + dx).max(c[0]), (i.clip[1] + dy).max(c[1]), (i.clip[2] + dx).min(c[2]), (i.clip[3] + dy).min(c[3])];
+        i
+    }).collect()
+}
+
 /// Lints one settled [`Runtime`] frame against all 18 rules: the eleven [`ElementInfo`] checks in
 /// [`lint`] plus seven checks over `Runtime::accessibility_value()` and `Runtime::instances` (#314).
 pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Violation> {
@@ -748,8 +764,9 @@ pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Vi
     let mut out = lint(&els, viewport);
     let a11y = rt.accessibility_value();
     let disabled_paths = lint_a11y(&a11y, &els, &mut out);
+    let instances = window_instances(rt);
     let ctx = PaintCtx {
-        instances: &rt.instances,
+        instances: &instances,
         els: &els,
         scale: rt.env.scale.max(0.25),
         srgb: rt.srgb_blend(),

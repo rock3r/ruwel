@@ -1,8 +1,8 @@
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-index cb502807b8bdfb80b8687ce0fcd3feee1843e516..7d6332e93f690912d3c527782683c86a077ac1a2 100644
+index 3a49bcbb08553ebcfbe038aa2b98f2253f4ae40e..5955b935abf054a167d3a68fab3ce466649c2d0d 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-@@ -388,9 +388,9 @@ impl PaintBuildPrimitivesCoreExt for RuntimeCore {
+@@ -320,9 +320,9 @@ impl PaintNodeBoxInner for RuntimeCore {
              && cover.is_none()
              && n.handlers.get().is_none() && n.focus.get().is_none()
              && !n.vis_flags.hit() && n.help.is_none();
@@ -14,7 +14,7 @@ index cb502807b8bdfb80b8687ce0fcd3feee1843e516..7d6332e93f690912d3c527782683c86a
          };
          let rigid = [pixel_snap::quantize_px(pinh.rigid[0] * s), scroll_pose::quantize_rigid_y(pinh.rigid[1], pc_rigid_err, pc_phase, pc_phase_err, s)];
          let eff_shift = pixel_snap::rigid_shift_px(rigid, pc_corr, pc_gliding);
-@@ -412,7 +412,7 @@ impl PaintBuildPrimitivesCoreExt for RuntimeCore {
+@@ -340,7 +340,7 @@ impl PaintNodeBoxInner for RuntimeCore {
              let exact_off = if pinh.snap_shifted() || un_snapped_offset {
                  [0.0; 2]
              } else if let Some(p) = snap_rest.filter(|_| unscaled) {
@@ -24,10 +24,10 @@ index cb502807b8bdfb80b8687ce0fcd3feee1843e516..7d6332e93f690912d3c527782683c86a
              } else {
                  contain_shift
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
-index a6e0700c0ce7cc84ae9c8012cf039636ea62b87f..140f1e4ca60dbe18e1441d4a8959204d956721bf 100644
+index b0ec32381d5a4245e746d0387a29dd557ce9165e..d27a216047cb06fd42658992cb088ab3659fc7a2 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
-@@ -678,12 +678,14 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
+@@ -672,12 +672,14 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
          } else {
              match snap_rest.filter(|_| unscaled) {
                  Some(p) => {
@@ -43,7 +43,7 @@ index a6e0700c0ce7cc84ae9c8012cf039636ea62b87f..140f1e4ca60dbe18e1441d4a8959204d
                          let q = pixel_snap::quantize_px(r_exact[a] + off_d[a] - rigid[a]) + rigid[a];
                          q - r[a] + rigid_shift[a]
                      })
-@@ -754,7 +756,11 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
+@@ -748,7 +750,11 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
                  ]
              } else {
                  let x0 = pixel_snap::quantize_px(still_exact[0] - rigid[0]) + rigid[0] + rigid_shift[0];
@@ -57,7 +57,7 @@ index a6e0700c0ce7cc84ae9c8012cf039636ea62b87f..140f1e4ca60dbe18e1441d4a8959204d
              }
          });
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/headless_step.rs b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/headless_step.rs
-index 595977e1f85f6366f7720b6bfcb47c834e705b7f..26f7dc0e1807a8f92d2890bc831a938daa52ae24 100644
+index 4a2adc4f661555fff0800b8cd7d6b9089fe41c8a..f796bbcd6570ab70710285e5bda6dec4cefe7518 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/headless_step.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/headless_step.rs
 @@ -396,9 +396,9 @@ impl PaintBuildSnapshotHeadlessStepCoreExt for RuntimeCore {
@@ -91,11 +91,11 @@ index 595977e1f85f6366f7720b6bfcb47c834e705b7f..26f7dc0e1807a8f92d2890bc831a938d
                      q - r[a] + rigid_shift[a]
                  })
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/node.rs b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/node.rs
-index fa5233071b268bd16299cb2827cb31dd69c6a2a5..b073edd6d21bd2c7e77252c60ca6fff9d37fc007 100644
+index d2fde89f782ef6a8df281a8885aca7988813aa95..1cb6e94c50494b4b980eca0b85228929db23dbdc 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/node.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/node.rs
-@@ -374,9 +374,9 @@ impl PaintBuildSnapshotNodeCoreExt for RuntimeCore {
-             self.snapshot_grid(i, &key_arc, grid_s, inv_s, r, r_exact, content_clip, o);
+@@ -532,9 +532,9 @@ impl SnapshotNodeBoxInner for RuntimeCore {
+             cold::emit_grid(self, i, &key_arc, (s, sc, inv_s, o), (r, r_exact, content_clip));
          }
  
 -        let (pc_rigid_err, pc_phase, pc_phase_err, pc_still_0, pc_contain, pc_steady, pc_corr, pc_gliding) = {
@@ -106,7 +106,7 @@ index fa5233071b268bd16299cb2827cb31dd69c6a2a5..b073edd6d21bd2c7e77252c60ca6fff9
          };
          let rigid = [
              pixel_snap::quantize_px(pinh.rigid[0] * s),
-@@ -395,7 +395,7 @@ impl PaintBuildSnapshotNodeCoreExt for RuntimeCore {
+@@ -553,10 +553,10 @@ impl SnapshotNodeBoxInner for RuntimeCore {
          let exact_off = if pinh.snap_shifted() || un_snapped_offset {
              [0.0; 2]
          } else if let Some(sr) = snap_rest.filter(|_| unscaled) {
@@ -114,21 +114,40 @@ index fa5233071b268bd16299cb2827cb31dd69c6a2a5..b073edd6d21bd2c7e77252c60ca6fff9
 +            let eo = sr.exact_off(steady, pc_in_scroll);
              [eo[0] + contain_shift[0], eo[1] + contain_shift[1]]
          } else if snaps && !snap_disabled && moving_to_one {
-             let eff_shift = pixel_snap::rigid_shift_px(rigid, pc_corr, pc_gliding);
-@@ -404,6 +404,8 @@ impl PaintBuildSnapshotNodeCoreExt for RuntimeCore {
-                 (eff_shift[a] - rg) - ((st + 0.5).floor() - st) + contain_shift[a]
-             });
-             core::array::from_fn(|a| {
-+                // As `Parent::exact_off`: down a scroll viewport, the box's own snap.
-+                if a == 1 && pc_in_scroll { return contain_shift[a]; }
-                 let q = pixel_snap::quantize_px(r_exact[a] - rigid[a]) + rigid[a];
-                 q - r[a] + rigid_shift[a]
-             })
+-            cold::moving_to_one_exact_off(rigid, steady, contain_shift, pc_corr, pc_gliding, (r_exact, r))
++            cold::moving_to_one_exact_off(rigid, steady, contain_shift, pc_corr, pc_gliding, pc_in_scroll, (r_exact, r))
+         } else {
+             contain_shift
+         };
+diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/node/cold.rs b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/node/cold.rs
+index 40035c8db498785859d9c8060e2f48b359ece05c..562fb0354a8b3058676526e28aa3a9732ac1ba1f 100644
+--- a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/node/cold.rs
++++ b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/node/cold.rs
+@@ -192,13 +192,17 @@ pub(super) fn emit_grid(rt: &mut RuntimeCore, i: usize, key: &Option<Arc<str>>,
+ }
+ 
+ #[cold] #[inline(never)]
+-pub(super) fn moving_to_one_exact_off(rigid: [f32; 2], steady: [f32; 2], contain_shift: [f32; 2], pc_corr: [f32; 2], pc_gliding: [bool; 2], (r_exact, r): ([f32; 4], [f32; 4])) -> [f32; 2] {
++pub(super) fn moving_to_one_exact_off(rigid: [f32; 2], steady: [f32; 2], contain_shift: [f32; 2], pc_corr: [f32; 2], pc_gliding: [bool; 2], in_scroll: bool, (r_exact, r): ([f32; 4], [f32; 4])) -> [f32; 2] {
+     let eff_shift = pixel_snap::rigid_shift_px(rigid, pc_corr, pc_gliding);
+     let rigid_shift: [f32; 2] = core::array::from_fn(|a| {
+         let (rg, st) = (rigid[a], steady[a]);
+         (eff_shift[a] - rg) - ((st + 0.5).floor() - st) + contain_shift[a]
+     });
+-    core::array::from_fn(|a| pixel_snap::quantize_px(r_exact[a] - rigid[a]) + rigid[a] - r[a] + rigid_shift[a])
++    core::array::from_fn(|a| {
++        // As `Parent::exact_off`: down a scroll viewport, the box's own snap.
++        if a == 1 && in_scroll { return contain_shift[a]; }
++        pixel_snap::quantize_px(r_exact[a] - rigid[a]) + rigid[a] - r[a] + rigid_shift[a]
++    })
+ }
+ 
+ #[cold] #[inline(never)]
 diff --git a/crates/rune-runtime/src/runtime/anchor/layout.rs b/crates/rune-runtime/src/runtime/anchor/layout.rs
-index 086fc5440211cf302e88ab6f5d01e1827078d595..87f248cad3e6555d32077372b6117d2694f2cc1d 100644
+index fd3a783e66979db7438eeb348850ba29fad90270..8cfc929339bf27087ad57c31461a41683fd0a686 100644
 --- a/crates/rune-runtime/src/runtime/anchor/layout.rs
 +++ b/crates/rune-runtime/src/runtime/anchor/layout.rs
-@@ -21,6 +21,72 @@ fn is_box_written(taffy: &LayoutEngine, slot: rune_layout::SlotId) -> bool {
+@@ -22,6 +22,95 @@ fn is_box_written(taffy: &LayoutEngine, slot: rune_layout::SlotId) -> bool {
      taffy.is_box_written(slot)
  }
  
@@ -136,8 +155,9 @@ index 086fc5440211cf302e88ab6f5d01e1827078d595..87f248cad3e6555d32077372b6117d26
 +/// outside one. A row is the nearest node, `i` or above, that a column stacks with others: content
 +/// above it moves it, while paddings and centring alone place what is inside it. The nodes above `i`
 +/// are placed already.
-+fn y_in_scrolled_row(taffy: &LayoutEngine, nodes: &[Node], mut i: usize) -> Option<f32> {
++fn y_in_scrolled_row(geom: types::NodeGeom<'_>, nodes: &[Node], mut i: usize) -> Option<f32> {
 +    use rune_layout::types::{FlexDirection, Overflow};
++    let taffy = geom.layout;
 +    let (mut y, mut in_row) = (0.0, true);
 +    loop {
 +        if taffy.style(nodes[i].taffy).overflow().y == Overflow::Scroll { return Some(y); }
@@ -148,19 +168,20 @@ index 086fc5440211cf302e88ab6f5d01e1827078d595..87f248cad3e6555d32077372b6117d26
 +            if column && (nodes[p].virtual_list() || nodes[p].virtual_items() || taffy.child_ids(slot).nth(1).is_some()) {
 +                in_row = false;
 +            } else {
-+                y += nodes[i].local.y;
++                y += geom.local(nodes, i).y;
 +            }
 +        }
 +        i = p;
 +    }
 +}
 +
-+/// Whether node `i`, which a commit reuses with the offset `old`, is centred down its parent at
++/// Whether node `i`, which a commit reuses with the offset down `old_y`, is centred down its parent at
 +/// another offset now: in a scroll viewport that offset depends on where the parent sits in its row
 +/// ([`y_in_scrolled_row`]), which can change when nothing below it does.
-+pub(crate) fn centring_moved(taffy: &LayoutEngine, nodes: &[Node], i: usize, old: MRect, scale: f32) -> bool {
++pub(crate) fn centring_moved(geom: types::NodeGeom<'_>, nodes: &[Node], i: usize, old_y: impl FnOnce() -> f32, scale: f32) -> bool {
 +    use rune_layout::types::{AlignContentKeyword, AlignItemsKeyword, FlexDirection};
 +    let Some(p) = nodes[i].parent() else { return false };
++    let taffy = geom.layout;
 +    let parent = taffy.style(nodes[p].taffy);
 +    let down = if matches!(parent.flex_direction(), FlexDirection::Row | FlexDirection::RowReverse) {
 +        taffy.style(nodes[i].taffy).align_self().unwrap_or(parent.align_items()).keyword == AlignItemsKeyword::Center
@@ -169,7 +190,7 @@ index 086fc5440211cf302e88ab6f5d01e1827078d595..87f248cad3e6555d32077372b6117d26
 +    };
 +    if !down { return false; }
 +    let l = taffy.box_layout(nodes[i].taffy);
-+    centred_on_pixels(taffy, nodes, i, (l.x, l.y), (0.0, 0.0), scale).1.to_bits() != old.y.to_bits()
++    centred_on_pixels(geom, nodes, i, (l.x, l.y), scale).1.to_bits() != old_y().to_bits()
 +}
 +
 +/// `(x, y)`, node `i`'s offset in its parent, with each axis its parent centres it on rounded to
@@ -178,9 +199,10 @@ index 086fc5440211cf302e88ab6f5d01e1827078d595..87f248cad3e6555d32077372b6117d26
 +/// with `align_items` (or the child's `align_self`) and along with `justify_content`; an
 +/// absolutely placed child keeps its offset. The parent's position is not used, except how far down
 +/// its row it sits in a scroll viewport ([`y_in_scrolled_row`]).
-+pub(crate) fn centred_on_pixels(taffy: &LayoutEngine, nodes: &[Node], i: usize, (x, y): (f32, f32), _parent: (f32, f32), scale: f32) -> (f32, f32) {
++pub(crate) fn centred_on_pixels(geom: types::NodeGeom<'_>, nodes: &[Node], i: usize, (x, y): (f32, f32), scale: f32) -> (f32, f32) {
 +    use rune_layout::types::{AlignContentKeyword, AlignItemsKeyword, Display, FlexDirection, Position};
 +    let Some(p) = nodes[i].parent() else { return (x, y) };
++    let taffy = geom.layout;
 +    let (parent, child) = (taffy.style(nodes[p].taffy), taffy.style(nodes[i].taffy));
 +    if scale <= 0.0 || child.position() == Position::Absolute || parent.display() != Display::Flex {
 +        return (x, y);
@@ -195,237 +217,261 @@ index 086fc5440211cf302e88ab6f5d01e1827078d595..87f248cad3e6555d32077372b6117d26
 +    let round = |v: f32, o: f32| ((v + o) * scale + 0.5).floor() / scale - o;
 +    let row = matches!(parent.flex_direction(), FlexDirection::Row | FlexDirection::RowReverse);
 +    let (centre_x, centre_y) = if row { (along, across) } else { (across, along) };
-+    (if centre_x { round(x, 0.0) } else { x }, if centre_y { round(y, y_in_scrolled_row(taffy, nodes, p).unwrap_or(0.0)) } else { y })
++    (if centre_x { round(x, 0.0) } else { x }, if centre_y { round(y, y_in_scrolled_row(geom, nodes, p).unwrap_or(0.0)) } else { y })
++}
++
++/// Places node `i` at `l`, its box from the solver with a right-to-left parent's mirroring done, and
++/// returns its offset in its parent. The solver's boxes stay raw: a node that [`centred_on_pixels`]
++/// moves keeps its rounded offset as a local override, with the size the solver gave it.
++pub(crate) fn set_placed_centred(
++    taffy: &LayoutEngine,
++    overrides: &mut HashMap<NodeId, MRect>,
++    nodes: &mut [Node],
++    i: usize,
++    l: MRect,
++    rtl_parent: bool,
++    scale: f32,
++) -> (f32, f32) {
++    types::set_placed_geom(overrides, &mut nodes[i], rtl_parent);
++    let (x, y) = centred_on_pixels(types::NodeGeom::with_overrides(taffy, overrides), nodes, i, (l.x, l.y), scale);
++    if x.to_bits() != l.x.to_bits() || y.to_bits() != l.y.to_bits() {
++        types::set_local_override(overrides, &mut nodes[i], MRect::new(x, y, l.w, l.h));
++    }
++    (x, y)
 +}
 +
  /// Summary collected during [`Measurement::place_with_reused_for_solve`] so `solve_inner` skips
  /// empty `fit_anchored` scans and clean moved `ReusedSpan` text loops in O(1).
  #[doc(hidden)] pub struct PlaceSummary {
-@@ -378,8 +444,9 @@ impl Measurement<'_> {
+@@ -363,8 +452,9 @@ impl Measurement<'_> {
+             );
+             debug_assert_eq!(cg.inset(&nodes[ni]).map(f32::to_bits), [0.0f32; 4].map(f32::to_bits));
+         } else {
+-            let expected = taffy.box_layout(nodes[ni].taffy);
++            let mut expected = taffy.box_layout(nodes[ni].taffy);
+             let cg = self.curr_geom(taffy);
++            (expected.x, expected.y) = centred_on_pixels(cg, nodes, ni, (expected.x, expected.y), self.env.scale);
+             debug_assert!(
+                 rect_bits_eq(
+                     cg.local(nodes, ni),
+@@ -434,7 +524,7 @@ impl Measurement<'_> {
              if nodes[i].flow() == Flow::Rtl {
                  l.inset.swap(0, 2);
              }
--            nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-             let (px, py) = nodes[i].parent().map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
-+            (l.x, l.y) = centred_on_pixels(taffy, nodes, i, (l.x, l.y), (px, py), self.env.scale);
-+            nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
+-            types::set_placed_geom(&mut self.next_overrides, &mut nodes[i], rtl_parent);
++            (l.x, l.y) = set_placed_centred(taffy, &mut self.next_overrides, nodes, i, MRect::new(l.x, l.y, l.w, l.h), rtl_parent, self.env.scale);
+             let [px, py] = nodes[i].parent().map_or([0.0, 0.0], |p| self.next_origins[p]);
              let (x, y) = (px + l.x, py + l.y);
-             let mut deferred_anchor = false;
-             if let Some(a) = &nodes[i].above {
-@@ -516,12 +583,13 @@ impl Measurement<'_> {
-                         && n.id == old.id && n.taffy == old.taffy && n.flow() != Flow::Rtl && parent_ok
-                         && !n.text_spec().is_some_and(crate::runtime::commit::text_layout::needs_inline_placement)
-                         && n.cold.get().and_then(|c| c.rare.get()).is_none_or(|r| r.above.is_none() && r.span_y_of.is_none());
--                    if !can_copy { break; }
-+                    if !can_copy || (!deferred_now && centring_moved(taffy, nodes, ni, old.local, self.env.scale)) { break; }
-                     if !deferred_now && is_box_written(taffy, n.taffy) {
-                         if !is_sibling { break; }
--                        let l = taffy.box_layout(n.taffy);
-+                        let mut l = taffy.box_layout(n.taffy);
-                         let p = span_parent.expect("is_sibling implies Some(span_parent)");
-                         let (px, py) = (nodes[p].target[0], nodes[p].target[1]);
-+                        (l.x, l.y) = centred_on_pixels(taffy, nodes, ni, (l.x, l.y), (px, py), self.env.scale);
-                         let target = [px + l.x, py + l.y, px + l.x + l.w, py + l.y + l.h];
-                         if !rect_bits_eq(MRect::new(l.x, l.y, l.w, l.h), old.local)
-                             || target.map(f32::to_bits) != old.target.map(f32::to_bits)
-@@ -558,12 +626,14 @@ impl Measurement<'_> {
-                         debug_assert_eq!(nodes[ni].target.map(f32::to_bits), [px, py, px, py].map(f32::to_bits));
-                         debug_assert_eq!(self.tables.node_inset(&nodes[ni]).map(f32::to_bits), [0.0f32; 4].map(f32::to_bits));
-                     } else {
--                        let expected = taffy.box_layout(nodes[ni].taffy);
-+                        let mut expected = taffy.box_layout(nodes[ni].taffy);
-+                        let p = nodes[ni].parent().unwrap();
-+                        let (ppx, ppy) = (nodes[p].target[0], nodes[p].target[1]);
-+                        (expected.x, expected.y) = centred_on_pixels(taffy, nodes, ni, (expected.x, expected.y), (ppx, ppy), self.env.scale);
-                         debug_assert!(
-                             rect_bits_eq(nodes[ni].local, MRect::new(expected.x, expected.y, expected.w, expected.h)),
-                             "reused span interior local mismatch at node {ni}"
-                         );
--                        let p = nodes[ni].parent().unwrap();
-                         let (ex, ey) = (nodes[p].target[0] + expected.x, nodes[p].target[1] + expected.y);
-                         debug_assert_eq!(
-                             nodes[ni].target.map(f32::to_bits),
+             let mut origin = [x, y];
+@@ -538,6 +628,9 @@ impl Measurement<'_> {
+                         let Some(has_text) = can_copy_reused_interior(old, n, parent_ok, false) else {
+                             break;
+                         };
++                        if centring_moved(self.curr_geom(taffy), nodes, ni, || self.prev_geom(taffy).local(self.nodes, oi).y, self.env.scale) {
++                            break;
++                        }
+                         if has_text && interior_text_clean && let Some((te, sb)) = track_text && !node_text_clean_for_skip(n, te, sb) {
+                             interior_text_clean = false;
+                         }
+@@ -567,9 +660,13 @@ impl Measurement<'_> {
+                         let Some(has_text) = can_copy_reused_interior(old, n, parent_ok, deferred_now) else {
+                             break;
+                         };
++                        if !deferred_now && centring_moved(self.curr_geom(taffy), nodes, ni, || self.prev_geom(taffy).local(self.nodes, oi).y, self.env.scale) {
++                            break;
++                        }
+                         if any_written && !deferred_now && is_box_written(taffy, n.taffy) {
+                             if !is_sibling { break; }
+-                            let sl = taffy.box_layout(n.taffy);
++                            let mut sl = taffy.box_layout(n.taffy);
++                            (sl.x, sl.y) = centred_on_pixels(self.curr_geom(taffy), nodes, ni, (sl.x, sl.y), self.env.scale);
+                             let p = span_parent.expect("is_sibling implies Some(span_parent)");
+                             let [px, py] = self.next_origins[p];
+                             let target = [px + sl.x, py + sl.y, px + sl.x + sl.w, py + sl.y + sl.h];
+@@ -727,7 +824,11 @@ impl Measurement<'_> {
+                 let rtl_parent = nodes[c]
+                     .parent()
+                     .is_some_and(|p| nodes[p].flow() == Flow::Rtl && nodes[c].pin() == Pin::Flowing);
+-                types::set_placed_geom(&mut self.next_overrides, &mut nodes[c], rtl_parent);
++                let mut l = taffy.box_layout(nodes[c].taffy);
++                if rtl_parent && let Some(p) = nodes[c].parent() {
++                    l.x = types::NodeGeom::with_overrides(taffy, &self.next_overrides).w(&nodes[p]) - l.x - l.w;
++                }
++                set_placed_centred(taffy, &mut self.next_overrides, nodes, c, MRect::new(l.x, l.y, l.w, l.h), rtl_parent, self.env.scale);
+             }
+             let resolved = {
+                 let a = nodes[fit_idx].above.as_ref().expect("validated above");
 diff --git a/crates/rune-runtime/src/runtime/commit/eager_scroll_cull/materialize.rs b/crates/rune-runtime/src/runtime/commit/eager_scroll_cull/materialize.rs
-index f85f68686b011b50179ca0f0a76f32709d067298..fcb840ed6fcb1485cdaca4e98351eec8178a9bf3 100644
+index 986e0849ffd9a8b9b666bd4c7e39a59bd65b4550..81d2864415c5a46a07e8ce66f3e3373339fc2c85 100644
 --- a/crates/rune-runtime/src/runtime/commit/eager_scroll_cull/materialize.rs
 +++ b/crates/rune-runtime/src/runtime/commit/eager_scroll_cull/materialize.rs
-@@ -130,6 +130,7 @@ fn place_row_descendants(
-     tables: &mut types::NodeTables,
+@@ -128,6 +128,7 @@ fn place_row_descendants(
+     origins: &mut [[f32; 2]],
      row_start: usize,
      row_end: usize,
 +    scale: f32,
  ) {
      for i in (row_start + 1)..row_end {
          let mut l = taffy.box_layout(nodes[i].taffy);
-@@ -142,10 +143,11 @@ fn place_row_descendants(
-         if nodes[i].flow() == Flow::Rtl {
-             l.inset.swap(0, 2);
+@@ -137,7 +138,7 @@ fn place_row_descendants(
+         if rtl_parent && let Some(p) = nodes[i].parent() {
+             l.x = types::NodeGeom::with_overrides(taffy, overrides).w(&nodes[p]) - l.x - l.w;
          }
--        nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-         let (px, py) = nodes[i]
-             .parent()
-             .map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
-+        (l.x, l.y) = crate::runtime::anchor::layout::centred_on_pixels(taffy, nodes, i, (l.x, l.y), (px, py), scale);
-+        nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-         let x = px + l.x;
-         let y = py + l.y;
-         nodes[i].target = [x, y, x + l.w, y + l.h];
-@@ -232,6 +234,7 @@ impl RuntimeCore {
-             &mut self.tree.tables,
+-        types::set_placed_geom(overrides, &mut nodes[i], rtl_parent);
++        (l.x, l.y) = crate::runtime::anchor::layout::set_placed_centred(taffy, overrides, nodes, i, MRect::new(l.x, l.y, l.w, l.h), rtl_parent, scale);
+         let [px, py] = nodes[i].parent().map_or([0.0, 0.0], |p| origins[p]);
+         origins[i] = [px + l.x, py + l.y];
+         nodes[i].set_deferred_offscreen(false);
+@@ -231,6 +232,7 @@ impl RuntimeCore {
+             &mut self.tree.root_origins[..present_len],
              row_start,
              row_end,
 +            scale,
          );
-         let row_target0 = self.tree.nodes[row_start].target;
-         let [rx, ry] = if row_start < self.paint.drawn.len()
+         if had_deferred {
+             self.commit.eager_scroll_cull.release_gen =
 diff --git a/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs b/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs
-index d1f5ede00ce7d2ae56ddbf1620535b1483a671e6..3135e1e3beef730b296fae2ab9e1651e1373d541 100644
+index ede9cf772c576f759c78858887bd2b5351cbe78e..1733f8cbc11a52857a1aacc3fb40b0756993ec68 100644
 --- a/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs
 +++ b/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs
-@@ -580,6 +580,7 @@ fn subtree_has_escaping_fixed(
-     tables: &mut types::NodeTables,
+@@ -581,6 +581,7 @@ fn subtree_has_escaping_fixed(
+     origins: &mut [[f32; 2]],
      start: usize,
      end: usize,
 +    scale: f32,
  ) {
      for i in (start + 1)..end {
          let mut l = taffy.box_layout(nodes[i].taffy);
-@@ -592,10 +593,11 @@ fn subtree_has_escaping_fixed(
-         if nodes[i].flow() == Flow::Rtl {
-             l.inset.swap(0, 2);
+@@ -590,7 +591,7 @@ fn subtree_has_escaping_fixed(
+         if rtl_parent && let Some(p) = nodes[i].parent() {
+             l.x = types::NodeGeom::with_overrides(taffy, overrides).w(&nodes[p]) - l.x - l.w;
          }
--        nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-         let (px, py) = nodes[i]
-             .parent()
-             .map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
-+        (l.x, l.y) = crate::runtime::anchor::layout::centred_on_pixels(taffy, nodes, i, (l.x, l.y), (px, py), scale);
-+        nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-         let x = px + l.x;
-         let y = py + l.y;
-         nodes[i].target = [x, y, x + l.w, y + l.h];
+-        types::set_placed_geom(overrides, &mut nodes[i], rtl_parent);
++        (l.x, l.y) = crate::runtime::anchor::layout::set_placed_centred(taffy, overrides, nodes, i, MRect::new(l.x, l.y, l.w, l.h), rtl_parent, scale);
+         let [px, py] = nodes[i].parent().map_or([0.0, 0.0], |p| origins[p]);
+         origins[i] = [px + l.x, py + l.y];
+     }
 diff --git a/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs b/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs
-index ffb8d4fa48b36d20d6d7bf0ce8230da3ad2b2bfe..1af7f646bfdc1a8681075db01006665efc51f444 100644
+index 2de5060b7fc2aaba7e994ca6f1f77c5fd4974d97..461e7d55fb85b464a39249a55b751d2ab2d5d9bc 100644
 --- a/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs
 +++ b/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs
-@@ -340,7 +340,7 @@ impl RuntimeCore {
+@@ -365,7 +365,7 @@ impl RuntimeCore {
              return None;
          }
          self.stats.layout_nodes = taffy.last_computed_nodes();
--        place_subtree(&taffy, &mut all_nodes[..present_len], &mut self.tree.tables, subroot, sub_end);
-+        place_subtree(&taffy, &mut all_nodes[..present_len], &mut self.tree.tables, subroot, sub_end, scale);
+-        place_subtree(&taffy, &mut all_nodes[..present_len], &mut self.tree.local_overrides, &mut self.tree.root_origins[..present_len], subroot, sub_end);
++        place_subtree(&taffy, &mut all_nodes[..present_len], &mut self.tree.local_overrides, &mut self.tree.root_origins[..present_len], subroot, sub_end, scale);
          let mut released_opt = reuse_text.then_some(&mut scratch.released_text);
          #[cfg(any(test, feature = "test-helpers"))]
          let mut bump_before_relayout = take_subtree_epoch_bump(SUBTREE_BUMP_BEFORE_RELAYOUT);
 diff --git a/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs b/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
-index 81289768a4dac91ab1848ea600f3bc64c1fdcedd..72f41cf5ca55fe72d692515494274c1ce8141fe3 100644
+index f634a2f779d3ad3c7a564bebb16481483bc119e2..97902c3fe583853983fb83eaa291b01ccd033329 100644
 --- a/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
 +++ b/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
-@@ -186,6 +186,7 @@ fn place_interior_node(
-     nodes: &mut [Node],
-     tables: &mut types::NodeTables,
+@@ -187,6 +187,7 @@ fn place_interior_node(
+     overrides: &mut HashMap<NodeId, MRect>,
+     origins: &mut [[f32; 2]],
      i: usize,
 +    scale: f32,
  ) {
      let mut l = taffy.box_layout(nodes[i].taffy);
-     if let Some(p) = nodes[i]
-@@ -197,10 +198,11 @@ fn place_interior_node(
-     if nodes[i].flow() == Flow::Rtl {
-         l.inset.swap(0, 2);
+     let rtl_parent = nodes[i]
+@@ -195,7 +196,7 @@ fn place_interior_node(
+     if rtl_parent && let Some(p) = nodes[i].parent() {
+         l.x = types::NodeGeom::with_overrides(taffy, overrides).w(&nodes[p]) - l.x - l.w;
      }
--    nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-     let (px, py) = nodes[i]
-         .parent()
-         .map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
-+    (l.x, l.y) = crate::runtime::anchor::layout::centred_on_pixels(taffy, nodes, i, (l.x, l.y), (px, py), scale);
-+    nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-     let x = px + l.x;
-     let y = py + l.y;
-     nodes[i].target = [x, y, x + l.w, y + l.h];
-@@ -220,6 +222,7 @@ fn place_interior_subtree(
-     start: usize,
+-    types::set_placed_geom(overrides, &mut nodes[i], rtl_parent);
++    (l.x, l.y) = crate::runtime::anchor::layout::set_placed_centred(taffy, overrides, nodes, i, MRect::new(l.x, l.y, l.w, l.h), rtl_parent, scale);
+     let [px, py] = nodes[i].parent().map_or([0.0, 0.0], |p| origins[p]);
+     origins[i] = [px + l.x, py + l.y];
+ }
+@@ -218,6 +219,7 @@ fn place_interior_subtree(
      end: usize,
      text_check: Option<(u64, u32)>,
+     clean_text_spans: &mut Vec<(usize, usize, bool)>,
 +    scale: f32,
- ) -> (usize, Vec<(usize, usize, bool)>) {
+ ) -> usize {
      let can_fast_span = boxes_clean_since_apply(taffy);
-     let mut clean_text_spans: Vec<(usize, usize, bool)> = Vec::new();
-@@ -228,7 +231,7 @@ fn place_interior_subtree(
+     clean_text_spans.clear();
+@@ -226,7 +228,7 @@ fn place_interior_subtree(
      let mut placed_count = 0usize;
      let mut i = start + 1;
      while i < end {
--        place_interior_node(taffy, nodes, tables, i);
-+        place_interior_node(taffy, nodes, tables, i, scale);
+-        place_interior_node(taffy, nodes, next_overrides, next_origins, i);
++        place_interior_node(taffy, nodes, next_overrides, next_origins, i, scale);
          placed_count += 1;
          while span_idx < reused.len()
              && reused[span_idx].new_start + reused[span_idx].len <= i
-@@ -286,7 +289,7 @@ fn place_interior_subtree(
+@@ -286,7 +288,7 @@ fn place_interior_subtree(
                          && !n
                              .text_spec()
                              .is_some_and(text_layout::needs_inline_placement);
 -                    if !can_copy {
-+                    if !can_copy || crate::runtime::anchor::layout::centring_moved(taffy, nodes, ni, old.local, scale) {
++                    if !can_copy || crate::runtime::anchor::layout::centring_moved(types::NodeGeom::with_overrides(taffy, next_overrides), nodes, ni, || old_geom.local(old_nodes, oi).y, scale) {
                          break;
                      }
                      let p = parent.unwrap();
-@@ -309,7 +312,15 @@ fn place_interior_subtree(
+@@ -307,7 +309,8 @@ fn place_interior_subtree(
                      }
                      #[cfg(debug_assertions)]
                      {
 -                        let expected = taffy.box_layout(nodes[ni].taffy);
 +                        let mut expected = taffy.box_layout(nodes[ni].taffy);
-+                        (expected.x, expected.y) = crate::runtime::anchor::layout::centred_on_pixels(
-+                            taffy,
-+                            nodes,
-+                            ni,
-+                            (expected.x, expected.y),
-+                            (nodes[p].target[0], nodes[p].target[1]),
-+                            scale,
-+                        );
++                        (expected.x, expected.y) = crate::runtime::anchor::layout::centred_on_pixels(types::NodeGeom::with_overrides(taffy, next_overrides), nodes, ni, (expected.x, expected.y), scale);
                          debug_assert!(
                              rect_bits_eq(
-                                 nodes[ni].local,
-@@ -603,6 +614,7 @@ impl Measurement<'_> {
-             new_scroll_idx,
+                                 types::NodeGeom::with_overrides(taffy, next_overrides).local(nodes, ni),
+@@ -612,6 +615,7 @@ impl Measurement<'_> {
              new_scroll_end,
              text_check,
+             &mut clean_text_spans,
 +            scale,
          );
  
          if let Err(blocker) = emit_boundary.layout_reads.check_list_projections(
+diff --git a/crates/rune-runtime/src/runtime/commit/retained/inplace.rs b/crates/rune-runtime/src/runtime/commit/retained/inplace.rs
+index 7923045ca33777feaa735f5a3c4d1287d7753437..0b78a608ea33fcaba2bb956d541f87ec81be1c9c 100644
+--- a/crates/rune-runtime/src/runtime/commit/retained/inplace.rs
++++ b/crates/rune-runtime/src/runtime/commit/retained/inplace.rs
+@@ -439,7 +439,7 @@ impl Measurement<'_> {
+         }
+         let mut old_interior_origins = self.memo_reuse.take_retained_origins_scratch();
+         old_interior_origins.extend_from_slice(&self.prev_origins[start..end]);
+-        place_spliced_subtree(taffy, self.nodes, &mut self.next_overrides, self.prev_origins, container_idx, end);
++        place_spliced_subtree(taffy, self.nodes, &mut self.next_overrides, self.prev_origins, container_idx, end, self.env.scale);
+         let bumped_reused_epoch = layout_in_place_interior_text(
+             taffy,
+             text,
 diff --git a/crates/rune-runtime/src/runtime/commit/retained/solve.rs b/crates/rune-runtime/src/runtime/commit/retained/solve.rs
-index b02d42c01bf043881eec02e0c067dbf34f20134b..d408c92faa57a525e70fd950cfc5aea13d1c4e70 100644
+index 3dd9eb3ce4ac4026c0e4de46a61ca71d9f9bcd29..d159a45efa8b4879e1cbfdf37d1bba67ebd21e6f 100644
 --- a/crates/rune-runtime/src/runtime/commit/retained/solve.rs
 +++ b/crates/rune-runtime/src/runtime/commit/retained/solve.rs
-@@ -225,7 +225,7 @@ impl Measurement<'_> {
-             }
-         }
+@@ -280,7 +280,7 @@ impl Measurement<'_> {
+         #[cfg(debug_assertions)]
+         self.assert_spliced_container_geom(taffy, nodes, plans);
          for plan in plans {
--            place_spliced_subtree(taffy, nodes, self.tables, plan.new_idx, plan.new_subtree_end);
-+            place_spliced_subtree(taffy, nodes, self.tables, plan.new_idx, plan.new_subtree_end, scale);
+-            place_spliced_subtree(taffy, nodes, &mut self.next_overrides, &mut self.next_origins, plan.new_idx, plan.new_subtree_end);
++            place_spliced_subtree(taffy, nodes, &mut self.next_overrides, &mut self.next_origins, plan.new_idx, plan.new_subtree_end, scale);
          }
-         for plan in plans {
-             for i in (plan.new_idx + 1)..plan.new_subtree_end {
-@@ -290,6 +290,7 @@ fn place_spliced_subtree(
-     tables: &mut types::NodeTables,
+         let mut bumped_reused_epoch = false;
+         let mut plan_span_idx = 0usize;
+@@ -381,6 +381,7 @@ pub(super) fn place_spliced_subtree(
+     overrides: &mut HashMap<NodeId, MRect>, origins: &mut [[f32; 2]],
      start: usize,
      end: usize,
 +    scale: f32,
  ) {
      use crate::el::{Flow, Pin};
  
-@@ -304,10 +305,11 @@ fn place_spliced_subtree(
-         if nodes[i].flow() == Flow::Rtl {
-             l.inset.swap(0, 2);
+@@ -392,7 +393,7 @@ pub(super) fn place_spliced_subtree(
+         if rtl_parent && let Some(p) = nodes[i].parent() {
+             l.x = types::NodeGeom::with_overrides(taffy, overrides).w(&nodes[p]) - l.x - l.w;
          }
--        nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-         let (px, py) = nodes[i]
-             .parent()
-             .map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
-+        (l.x, l.y) = crate::runtime::anchor::layout::centred_on_pixels(taffy, nodes, i, (l.x, l.y), (px, py), scale);
-+        nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-         let x = px + l.x;
-         let y = py + l.y;
-         nodes[i].target = [x, y, x + l.w, y + l.h];
+-        types::set_placed_geom(overrides, &mut nodes[i], rtl_parent);
++        (l.x, l.y) = crate::runtime::anchor::layout::set_placed_centred(taffy, overrides, nodes, i, MRect::new(l.x, l.y, l.w, l.h), rtl_parent, scale);
+         let [px, py] = nodes[i].parent().map_or([0.0, 0.0], |p| origins[p]);
+         origins[i] = [px + l.x, py + l.y];
+     }
 diff --git a/crates/rune-runtime/src/runtime/paint/state/pixel_snap.rs b/crates/rune-runtime/src/runtime/paint/state/pixel_snap.rs
 index 274b77b3c36a5f1f9ca5180d134e56ba668b1784..32ece57da8640938b7bcb318e1ec158fad4a642e 100644
 --- a/crates/rune-runtime/src/runtime/paint/state/pixel_snap.rs
@@ -445,7 +491,7 @@ index 274b77b3c36a5f1f9ca5180d134e56ba668b1784..32ece57da8640938b7bcb318e1ec158f
  
      /// Whether any edge of this parent is still gliding.
 diff --git a/crates/rune/src/runtime/tests/row_baseline.rs b/crates/rune/src/runtime/tests/row_baseline.rs
-index 4ab18cfae4ffdfeb47b74e65770edcb73aa73d74..52a67c21455f59d31053783dc272da9058e70a9b 100644
+index 4efa081b8f7b6e37c4651a1ca0929f04f2f14f9d..3bd0d98222ba31f3a30553110b5594526b02c2a7 100644
 --- a/crates/rune/src/runtime/tests/row_baseline.rs
 +++ b/crates/rune/src/runtime/tests/row_baseline.rs
 @@ -122,6 +122,9 @@ fn mixed_size_row_chip_and_nested_container_align_at_1x_and_2x() {

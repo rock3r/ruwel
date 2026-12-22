@@ -15,10 +15,10 @@ index 67c91ecd4b9e6a026032f5de1645035911b7acba..c67c2a3cedf8c31feab06d817cde2d5a
      /// use [`Self::source_point_scaled`]. For drags that leave the image, use
      /// [`Self::source_point_clamped`].
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
-index 9a30f8d66f6b39014cbec905cf1000267855906f..f73a4ff7b90878d846e355e5edc7fd8d254681fd 100644
+index 4185049c23096a188db37129742232b9e61aa0c7..c64076f5f38e982da338e71c4bae74176761fad2 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
-@@ -722,14 +722,23 @@ impl PaintContentShapeCoreExt for RuntimeCore {
+@@ -683,14 +683,23 @@ impl PaintContentShapeCoreExt for RuntimeCore {
                          [0.0, 0.0, 0.0, o]
                      }
                  };

@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
-index c92546c6dc002e44c392fa3115839a5bc7b3292e..49f7aab0b58d3c3f0356d106ce382dbabdbdcb4e 100644
+index 1d1cb1566beb79cf5cdcf65e7594100ca5190bb1..b2c46af4b14f6f2203c3c85f4679f29266e11146 100644
 --- a/crates/rune-el/src/el.rs
 +++ b/crates/rune-el/src/el.rs
 @@ -41,6 +41,7 @@ mod isolates;
@@ -11,7 +11,7 @@ index c92546c6dc002e44c392fa3115839a5bc7b3292e..49f7aab0b58d3c3f0356d106ce382dba
  pub mod motion;
  mod native_popup;
 diff --git a/crates/rune-el/src/el/layout_watch.rs b/crates/rune-el/src/el/layout_watch.rs
-index 269b6e739e4a580ef87aeb95fb232eee28f922e2..f2fb9fb38e224441e52b61889cf61f3a007c907c 100644
+index 02a31a8dbe6569109a00899f873cf75790df3b55..d7aac5fb14d0e258958328853c76114dc1815134 100644
 --- a/crates/rune-el/src/el/layout_watch.rs
 +++ b/crates/rune-el/src/el/layout_watch.rs
 @@ -234,6 +234,21 @@ pub struct IntersectionEntry {
@@ -37,10 +37,10 @@ index 269b6e739e4a580ef87aeb95fb232eee28f922e2..f2fb9fb38e224441e52b61889cf61f3a
      #[inline(never)]
      fn set_on_layout_inner(
 diff --git a/crates/rune-el/src/el/tx.rs b/crates/rune-el/src/el/tx.rs
-index 3df7b8afbbe03b81068ce5a23a53742259812cf6..e018830e5265c6bd8454990ba958658b7bdddf67 100644
+index 950d2b00944f5fff3fc534e354f7f775e685504b..f59833cf11edd7cd15a7530bee52161c7d570fc3 100644
 --- a/crates/rune-el/src/el/tx.rs
 +++ b/crates/rune-el/src/el/tx.rs
-@@ -199,6 +199,8 @@ pub struct Tx {
+@@ -201,6 +201,8 @@ pub struct Tx {
      #[doc(hidden)] pub t: f64,
      /// `Tx::scale` (0 when unset on `Tx::default()`, which reads as 1.0).
      #[doc(hidden)] pub scale: f32,
@@ -49,8 +49,8 @@ index 3df7b8afbbe03b81068ce5a23a53742259812cf6..e018830e5265c6bd8454990ba958658b
      /// `Tx::press_clicks` (1-based consecutive pointer press count; 0 outside pointer presses).
      #[doc(hidden)] pub press_clicks: u32,
      /// `Tx::double_click_interval` (0 when unset on `Tx::default()`, which reads as 0.5).
-@@ -268,7 +270,7 @@ impl Tx {
-             keyboard_cues_latched: _, assistive: _, window_hidden: _, open_urls_natively: _, window_key: _,
+@@ -279,7 +281,7 @@ impl Tx {
+             keyboard_cues_latched: _, assistive: _, system_screen_reader: _, window_hidden: _, open_urls_natively: _, window_key: _,
              window_maximized: _, pointer_mode: _, raw_pointer: _, by_keys: _, selection: _,
              local_only: _, frame_id: _, clock: _, wall_time_ns: _, t: _, scale: _,
 -            press_clicks: _, double_click_interval: _,
@@ -58,7 +58,7 @@ index 3df7b8afbbe03b81068ce5a23a53742259812cf6..e018830e5265c6bd8454990ba958658b
              commit, motion, follow_edge, asked_motion, polled_change, color_motion,
              relayout, preserve_scroll_slack, window_step, wakes, request_poll, blur,
              pointer_mode_set, live_only, cold,
-@@ -540,6 +542,15 @@ impl Tx {
+@@ -552,6 +554,15 @@ impl Tx {
          if self.scale.is_finite() && self.scale > 0.0 { self.scale } else { 1.0 }
      }
  
@@ -75,10 +75,10 @@ index 3df7b8afbbe03b81068ce5a23a53742259812cf6..e018830e5265c6bd8454990ba958658b
      /// infinite or NaN (it never wakes), and a year for a finite deadline past `Duration`'s
      /// range, so a computed deadline can't panic in the app's handler.
 diff --git a/crates/rune-el/src/lib.rs b/crates/rune-el/src/lib.rs
-index 8959e214e89b1f3b62156b930263b86caddb74de..ea290ab588a6709c87988fd8ce3b51260eb3b346 100644
+index 211d34155188e90877f5095d28a42f7dcc54abb9..0d6e55154a077f617e0cc96abc6a834c25dea38a 100644
 --- a/crates/rune-el/src/lib.rs
 +++ b/crates/rune-el/src/lib.rs
-@@ -217,7 +217,7 @@ pub use chrome::Chrome;
+@@ -220,7 +220,7 @@ pub use chrome::Chrome;
  pub use clipboard::{ClipboardReadKind, ClipboardReadRequest};
  pub use el::MultiCaretClick;
  #[doc(hidden)] pub use el::PathBind;
@@ -86,12 +86,12 @@ index 8959e214e89b1f3b62156b930263b86caddb74de..ea290ab588a6709c87988fd8ce3b5126
 +pub use el::layout_watch::{IntersectionEntry, IntersectionSpec, LayoutBound, ScrollPos, ScrollSource};
  pub use el::motion::{MotionBlur, MotionIntent};
  pub use el::{
-     A11yActionHandler, AcceptsDragHandler, AcceptsPayloadHandler, ActionHandler, Align,
+     A11yActionHandler, A11yTextAction, AcceptsDragHandler, AcceptsPayloadHandler, ActionHandler, AdaptiveGlyph, Align,
 diff --git a/crates/rune-runtime/src/runtime/commit.rs b/crates/rune-runtime/src/runtime/commit.rs
-index 9ea3346eaf0f51b6ac76147878f33539076b8434..bfafa8b8c8b73bc263fb3f419e00d9f1055fefcb 100644
+index 5d5eeaf2f2c6ac6492d4de68b2d8fb2feb589f3e..e4e95902c1d8618c61ec68cde3eba24e59945845 100644
 --- a/crates/rune-runtime/src/runtime/commit.rs
 +++ b/crates/rune-runtime/src/runtime/commit.rs
-@@ -194,10 +194,10 @@ macro_rules! measurement {
+@@ -171,10 +171,10 @@ macro_rules! measurement {
      #[doc(hidden)] pub layout_seen: layout_read::LayoutSeen,
      /// What the first commit's view read (`layout_seed`): the next launch's first view starts from it.
      #[doc(hidden)] pub layout_first: Option<crate::LayoutSeed>,
@@ -141,10 +141,10 @@ index a0a1afa2e15e2d87961e3a033e393ae476f44779..664bdf07ab949dd0f7f89cea30e16e32
          if screen {
              self.screen_fired.insert_in_place(id, value);
 diff --git a/crates/rune-runtime/src/runtime/input/action/dispatch.rs b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
-index 39b13af7db8d451d7edbf7beb77c2576405a15e3..33a09e351c820745f8aa42eb5639da9b2ae060d3 100644
+index fd2f96abca39add3403b79933a48a87fff351725..4b50dd92b59b07fe9d50d790d355cc3cc5ab780a 100644
 --- a/crates/rune-runtime/src/runtime/input/action/dispatch.rs
 +++ b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
-@@ -135,7 +135,14 @@ impl RuntimeCore {
+@@ -149,7 +149,14 @@ impl RuntimeCore {
                  .node(&path)
                  .and_then(|n| n.handlers.on_visible_rows_detail.clone())
                  .is_some_and(|f| f(app.states(), visible)),
@@ -161,52 +161,11 @@ index 39b13af7db8d451d7edbf7beb77c2576405a15e3..33a09e351c820745f8aa42eb5639da9b
              Action::DrawnLayout(path, rect, _) => node_tx!(path, on_drawn_layout, rect),
              Action::Visible(path, on) => node_tx!(path, on_visible, on),
 diff --git a/crates/rune-runtime/src/runtime/layout_read/reports.rs b/crates/rune-runtime/src/runtime/layout_read/reports.rs
-index eb202d2eb46ac9e0a090b562499eefd896f20675..adcd89ed55186d67289fa79921899d60e1e8e6f3 100644
+index 7229be2eccf3e451ce3dcbcd32775b3582a9f3ee..097ea05c794f93a6919577d94bff5bc3b8aef5f4 100644
 --- a/crates/rune-runtime/src/runtime/layout_read/reports.rs
 +++ b/crates/rune-runtime/src/runtime/layout_read/reports.rs
-@@ -512,23 +512,25 @@ impl RuntimeCore {
-         oy: f32,
-         k: f32,
-         scale: u32,
--        old: Option<([f32; 4], u32)>,
-+        old: Option<crate::runtime::commit::fired::LayoutFired>,
-         queued: &mut bool,
--    ) -> Option<([f32; 4], u32)> {
-+    ) -> Option<crate::runtime::commit::fired::LayoutFired> {
-         if self.subtree_exiting(i) {
-             return None;
-         }
-         let [x, y, w, h] = self.laid_out(&self.tree.nodes, i);
-         let r = [x * k + ox, y * k + oy, w * k, h * k];
--        let scale_changed = !screen && old.is_some_and(|(_, s)| s != scale);
-+        let scale_changed = !screen && old.is_some_and(|(_, s, _)| s != scale);
-+        let bounds = if screen { Default::default() } else { self.layout_bounds(i) };
-+        let bounds_changed = old.is_some_and(|(_, _, b)| b != bounds);
-         let rect_changed = if !screen && self.tree.nodes[i].handlers.on_layout_exact {
--            old.is_none_or(|(prev, _)| {
-+            old.is_none_or(|(prev, _, _)| {
-                 prev.into_iter().zip(r).any(|(a, b)| (a - b).abs() > 0.0)
-             })
-         } else {
--            moved(old.map(|(r, _)| r), Some(r))
-+            moved(old.map(|(r, _, _)| r), Some(r))
-         };
--        if !quiet && (rect_changed || scale_changed) {
-+        if !quiet && (rect_changed || scale_changed || bounds_changed) {
-             let path = self.tree.nodes[i].path.clone();
-             *queued = true;
-             if screen {
-@@ -549,7 +551,7 @@ impl RuntimeCore {
-             // Unchanged: keep the rect last reported, so drift below the threshold adds up.
-             return Some(old);
-         }
--        Some((r, scale))
-+        Some((r, scale, bounds))
-     }
- 
-     fn rebuild_layout_scrollports(
-@@ -600,8 +602,41 @@ impl RuntimeCore {
-         }
+@@ -556,8 +556,41 @@ impl RuntimeCore {
+         true
      }
  
 +    /// How node `i`'s width and height are bound, as Compose's constraints would bound them
@@ -248,11 +207,56 @@ index eb202d2eb46ac9e0a090b562499eefd896f20675..adcd89ed55186d67289fa79921899d60
      #[inline(never)]
      fn report_rects(&mut self, quiet: bool, screen: bool) -> bool {
          let lists = self.node_lists();
+diff --git a/crates/rune-runtime/src/runtime/layout_read/reports/coalesce.rs b/crates/rune-runtime/src/runtime/layout_read/reports/coalesce.rs
+index 7efe35d3d0bdf2e051703b3f55c9cc36204b7499..c19fd9b17071936a6a8ac6ac6a6960f61b664abb 100644
+--- a/crates/rune-runtime/src/runtime/layout_read/reports/coalesce.rs
++++ b/crates/rune-runtime/src/runtime/layout_read/reports/coalesce.rs
+@@ -238,24 +238,26 @@ impl RuntimeCore {
+         oy: f32,
+         k: f32,
+         scale: u32,
+-        old: Option<([f32; 4], u32)>,
++        old: Option<crate::runtime::commit::fired::LayoutFired>,
+         laid: Option<[f32; 4]>,
+         queued: &mut bool,
+-    ) -> Option<([f32; 4], u32)> {
++    ) -> Option<crate::runtime::commit::fired::LayoutFired> {
+         if self.subtree_exiting(i) {
+             return None;
+         }
+         let [x, y, w, h] = laid.unwrap_or_else(|| self.laid_out_tree(i));
+         let r = [x * k + ox, y * k + oy, w * k, h * k];
+-        let scale_changed = !screen && old.is_some_and(|(_, s)| s != scale);
++        let scale_changed = !screen && old.is_some_and(|(_, s, _)| s != scale);
++        let bounds = if screen { Default::default() } else { self.layout_bounds(i) };
++        let bounds_changed = old.is_some_and(|(_, _, b)| b != bounds);
+         let rect_changed = if !screen && self.tree.node(i).handlers.on_layout_exact {
+-            old.is_none_or(|(prev, _)| {
++            old.is_none_or(|(prev, _, _)| {
+                 prev.into_iter().zip(r).any(|(a, b)| (a - b).abs() > 0.0)
+             })
+         } else {
+-            moved(old.map(|(r, _)| r), Some(r))
++            moved(old.map(|(r, _, _)| r), Some(r))
+         };
+-        if !quiet && (rect_changed || scale_changed) {
++        if !quiet && (rect_changed || scale_changed || bounds_changed) {
+             let path = self.tree.node(i).path.clone();
+             *queued = true;
+             // Coalescing across the queue runs once at the end of `report_rects` via `ObserverBatch`.
+@@ -268,6 +270,6 @@ impl RuntimeCore {
+             // Unchanged: keep the rect last reported, so drift below the threshold adds up.
+             return Some(old);
+         }
+-        Some((r, scale))
++        Some((r, scale, bounds))
+     }
+ }
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 1dc560a50fed902297275229ca8cacb9adb1b3e0..c2eb673ad1e3e79ca10c40429e99c6ea40055d96 100644
+index 7ee0d0e0096f05f0d909f440147c417fe2f7d45f..de5f374b9012924f1ef1378b85afe73b7a915bb6 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -338,7 +338,7 @@ pub use el::MultiCaretClick;
+@@ -335,7 +335,7 @@ pub use el::MultiCaretClick;
  #[doc(hidden)]
  pub use el::PathBind;
  #[cfg(feature = "full-runtime")]
@@ -335,10 +339,10 @@ index 0000000000000000000000000000000000000000..1086bc824510d3099cf98687ac6a97ad
 +    assert_eq!(seen.first().map(|(r, _)| *r), seen.last().map(|(r, _)| *r), "the rect stays the same");
 +}
 diff --git a/crates/rune/tests/integration/main.rs b/crates/rune/tests/integration/main.rs
-index 2333cea27d70f2c21f6c61a3a464b3c8de6d64e8..75494238bc39abe462154f6860fad39289e276dd 100644
+index f7189b97f25aa74fa890c24a7c9890d0e6460b69..7ae661a161818596ba176b88e0d175f2aba47309 100644
 --- a/crates/rune/tests/integration/main.rs
 +++ b/crates/rune/tests/integration/main.rs
-@@ -52,6 +52,7 @@ mod key_paths;
+@@ -55,6 +55,7 @@ mod key_paths;
  mod latest;
  mod launch;
  mod launch_ancestor_spring;

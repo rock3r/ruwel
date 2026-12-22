@@ -1,11 +1,11 @@
 diff --git a/crates/rune-runtime/src/runtime/selection/link_decos.rs b/crates/rune-runtime/src/runtime/selection/link_decos.rs
-index 5a83e2444b12fc31aead0c882c1b2711e9dfb925..45e51b3bbac8086de7348f1bd564c7a768027a5a 100644
+index 5943411116f663a3827e9c47530c3cb402a928fa..76b30866d98f08b70b9718765de43ec349585359 100644
 --- a/crates/rune-runtime/src/runtime/selection/link_decos.rs
 +++ b/crates/rune-runtime/src/runtime/selection/link_decos.rs
-@@ -142,7 +142,13 @@ impl LinkFx {
-                     let line_base = l.metrics().baseline;
-                     let shifted = shifted_baselines.entry(line).or_insert_with(|| collect_shifted_baselines(l, line_base));
-                     let run_base = dominant_baseline(shifted, line_base, bx0, bx1);
+@@ -238,7 +238,13 @@ impl LinkFx {
+                     let (run_base, end) = ul_lines
+                         .get_or_insert_with(UnderlineLineCache::new)
+                         .line_underline_geom(line, l, line_base, (bx0, bx1));
 -                    let y = (origin[1] + run_base + 2.0 * s).round();
 +                    // The font's underline, as for a span's (`text::underline_band`): the first run
 +                    // of the link on this line gives its place and thickness.
@@ -14,10 +14,10 @@ index 5a83e2444b12fc31aead0c882c1b2711e9dfb925..45e51b3bbac8086de7348f1bd564c7a7
 +                        Some(r) => crate::text::underline_band(&r.font_metrics(), r.font_size(), origin[1] + run_base),
 +                        None => ((origin[1] + run_base + 2.0 * s).round(), s.max(1.0)),
 +                    };
-                     let end = *line_ends.entry(line).or_insert_with(|| {
-                         #[cfg(any(test, feature = "test-helpers"))]
-                         count_link_line_end_visits(l);
-@@ -165,7 +171,7 @@ impl LinkFx {
+                     let (x0, x1) = crate::text::underline_edges_with_end(end, origin[0], bb.x0, bb.x1);
+                     let w = x1 - x0;
+                     let found = match ul_index.as_ref() {
+@@ -256,7 +262,7 @@ impl LinkFx {
                          out[idx].color = c;
                      } else {
                          let idx = out.len();
@@ -27,41 +27,69 @@ index 5a83e2444b12fc31aead0c882c1b2711e9dfb925..45e51b3bbac8086de7348f1bd564c7a7
                              index.insert(idx, &out[idx]);
                          }
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index 1dedcd62912cda876a57d72ceb0ff4b3cd8a0285..573c2b9b100fc09e13f010eeec8df9435d205aa8 100644
+index 7bb368e1ecebd7dd84be3a0afab83a21c1499505..e7b91f7137eca5079dec8dc641adad180a582da4 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -324,6 +324,8 @@ pub use crate::layout::underline::line_end;
- pub use crate::layout::underline::underline_edges;
- #[doc(hidden)]
+@@ -326,6 +326,8 @@ pub use crate::layout::underline::underline_edges;
  pub use crate::layout::underline::underline_edges_with_end;
+ #[doc(hidden)]
+ pub use crate::measure::ContentWidthsBatch;
 +#[doc(hidden)]
 +pub use crate::layout::underline::underline_band;
  pub use crate::measure::FamiliesGuard;
  pub use crate::measure::FontsGuard;
  pub use crate::measure::MeasuredLineMetrics;
 diff --git a/crates/rune-text/src/layout/decorations.rs b/crates/rune-text/src/layout/decorations.rs
-index 70ff6bcd078a820eb7f5707b6a4004fb619e7aee..4c0a24833b879e96f0f1fe9fa0ac78b0839cd740 100644
+index 02845a0db23955f1697f7bb05e4e3dcaeed31a83..cf3404c2d60228ff2a55fc8d1b6395107fd43c1d 100644
 --- a/crates/rune-text/src/layout/decorations.rs
 +++ b/crates/rune-text/src/layout/decorations.rs
-@@ -316,14 +316,14 @@ impl TextSystem {
+@@ -302,10 +302,10 @@ impl TextSystem {
+                         }
                      }
-                 }
-                 if let Some(uc) = s.underline.filter(|c| c.a > 0.0) {
--                    let y = (origin[1] + run_base + 2.0 * scale).round();
-+                    let (y, thickness) = super::underline::underline_band(&gr.run().font_metrics(), gr.run().font_size(), origin[1] + run_base);
-                     let end = *line_end.get_or_insert_with(|| super::underline::line_end(&line));
-                     let (l, r) = super::underline::underline_edges_with_end(end, origin[0], gr.offset(), gr.offset() + w);
-                     let rr = gr.run().text_range();
-                     let byte = (rr.end as u32).min(s.end).saturating_sub(1);
-                     let b_start = (rr.start as u32).max(s.start).min(s.end);
-                     let b_end = (rr.end as u32).min(s.end).max(b_start);
--                    out.push(D::new_line_on_line(Deco { rect: [l, y, r - l, scale.max(1.0)], color: uc, radius: 0.0 }, byte, b_start, b_end, li as u32));
-+                    out.push(D::new_line_on_line(Deco { rect: [l, y, r - l, thickness], color: uc, radius: 0.0 }, byte, b_start, b_end, li as u32));
-                 }
-             }
-         }
+                     if let Some(uc) = s.underline.filter(|c| c.a > 0.0) {
+-                        let y = (origin[1] + run_base + 2.0 * scale).round();
++                        let (y, thickness) = super::underline::underline_band(&gr.metrics(), gr.font_size(), origin[1] + run_base);
+                         let lend = *line_end.get_or_insert_with(|| super::underline::line_end(&line));
+                         let (l, r) = super::underline::underline_edges_with_end(lend, origin[0], sub_off, sub_off + w);
+-                        let deco = Deco { rect: [l, y, r - l, scale.max(1.0)], color: uc, radius: 0.0 };
++                        let deco = Deco { rect: [l, y, r - l, thickness], color: uc, radius: 0.0 };
+                         match &mut out { DecoSink::Plain(v) => v.push(deco), DecoSink::Painted(v) => v.push(PaintedDeco::new_line_on_line(deco, byte, start, end, li as u32)) }
+                     }
+                 };
+@@ -1013,25 +1013,26 @@ mod deco_index_tests {
+         let c2 = Color { r: 0.2, g: 0.6, b: 0.9, a: 1.0 };
+         let mut out = Vec::new();
+ 
++        // The fallback metrics have an underline 1 px thick and 1 px below the baseline (`underline_band`).
+         // Underline on `0..4` must include orphaned cont `2..4` (x=10..16), not drop it.
+         ts.decorations(&layout, &[Span::new(0, 4).underline(c1)], 1.0, [0.0, 0.0], &mut out);
+         let rects: Vec<_> = out.iter().map(|d| (d.rect, d.color)).collect();
+-        assert_eq!(rects, vec![([10.0, 14.0, 6.0, 1.0], c1), ([16.0, 14.0, 8.0, 1.0], c1)]);
++        assert_eq!(rects, vec![([10.0, 12.5, 6.0, 1.0], c1), ([16.0, 12.5, 8.0, 1.0], c1)]);
+ 
+         // Underline on `4..6` must stay on `4..6` (x=0..10) and not bleed onto orphaned cont `2..4`.
+         out.clear();
+         ts.decorations(&layout, &[Span::new(4, 6).underline(c1)], 1.0, [0.0, 0.0], &mut out);
+         let rects: Vec<_> = out.iter().map(|d| (d.rect, d.color)).collect();
+-        assert_eq!(rects, vec![([0.0, 14.0, 10.0, 1.0], c1)]);
++        assert_eq!(rects, vec![([0.0, 12.5, 10.0, 1.0], c1)]);
+ 
+         // Distinct spans on `0..4` and `4..6` keep separate colors and boundaries.
+         out.clear();
+         ts.decorations(&layout, &[Span::new(0, 4).underline(c1), Span::new(4, 6).underline(c2)], 1.0, [0.0, 0.0], &mut out);
+         let rects: Vec<_> = out.iter().map(|d| (d.rect, d.color)).collect();
+         assert_eq!(rects, vec![
+-            ([0.0, 14.0, 10.0, 1.0], c2),
+-            ([10.0, 14.0, 6.0, 1.0], c1),
+-            ([16.0, 14.0, 8.0, 1.0], c1),
++            ([0.0, 12.5, 10.0, 1.0], c2),
++            ([10.0, 12.5, 6.0, 1.0], c1),
++            ([16.0, 12.5, 8.0, 1.0], c1),
+         ]);
+     }
+ }
 diff --git a/crates/rune-text/src/layout/decorations_tests.rs b/crates/rune-text/src/layout/decorations_tests.rs
-index a97709678c379a12beabd00adfb31ef79e65073f..504278691c0b3066c1a1337f268ca0c49d7e52c2 100644
+index d1015f093ef32281f6b5d244f397194027686368..7bac4a6cf7e5f3f71017567c2cea410834905b12 100644
 --- a/crates/rune-text/src/layout/decorations_tests.rs
 +++ b/crates/rune-text/src/layout/decorations_tests.rs
 @@ -129,11 +129,10 @@ fn underlined_long_line_scans_items_once_and_matches_underline_edges() {
@@ -77,7 +105,7 @@ index a97709678c379a12beabd00adfb31ef79e65073f..504278691c0b3066c1a1337f268ca0c4
          let (l, r) = underline_edges(&line, origin[0], gr.offset(), gr.offset() + gr.advance());
          expected.push(([l, y, r - l, h], Color::BLACK, 0.0f32));
      }
-@@ -161,7 +160,6 @@ fn underline_and_strikethrough_preserve_positions_and_thickness() {
+@@ -161,13 +160,13 @@ fn underline_and_strikethrough_preserve_positions_and_thickness() {
      ];
      let layout = ts.layout_rich(text, &spans, TextStyle::new(14.0, 400.0), scale, None);
      let line = layout.get(0).expect("single line");
@@ -85,31 +113,42 @@ index a97709678c379a12beabd00adfb31ef79e65073f..504278691c0b3066c1a1337f268ca0c4
  
      let mut decos = Vec::new();
      ts.decorations(&layout, &spans, scale, origin, &mut decos);
-@@ -174,8 +172,9 @@ fn underline_and_strikethrough_preserve_positions_and_thickness() {
+     let mut expected_ul = Vec::new();
+     for item in line.items() {
+         let PositionedItem::GlyphRun(gr) = item else { continue };
++        let (y_ul, h_ul) = super::super::underline::underline_band(&gr.run().font_metrics(), gr.run().font_size(), origin[1] + gr.baseline());
+         let mut cx = gr.offset();
+         let (mut cur, mut sx, mut sw) = (None::<Color>, 0.0f32, 0.0f32);
+         for cl in gr.visual_clusters() {
+@@ -175,12 +174,12 @@ fn underline_and_strikethrough_preserve_positions_and_thickness() {
+             let uc = spans.iter().rev().find(|s| s.start <= b && b < s.end && s.affects_layout()).and_then(|s| s.underline);
+             let adv = cl.advance();
+             if uc == cur { sw += adv; } else {
+-                if let Some(c) = cur { let (l, r) = underline_edges(&line, origin[0], sx, sx + sw); expected_ul.push(([l, y_ul, r - l, scale.max(1.0)], c)); }
++                if let Some(c) = cur { let (l, r) = underline_edges(&line, origin[0], sx, sx + sw); expected_ul.push(([l, y_ul, r - l, h_ul], c)); }
+                 (cur, sx, sw) = (uc, cx, adv);
+             }
+             cx += adv;
          }
-         let s = &spans[ink as usize - 1];
-         if let Some(uc) = s.underline {
-+            let (y_ul, h_ul) = super::super::underline::underline_band(&gr.run().font_metrics(), gr.run().font_size(), origin[1] + gr.baseline());
-             let (l, r) = underline_edges(&line, origin[0], gr.offset(), gr.offset() + gr.advance());
--            expected_ul.push(([l, y_ul, r - l, scale.max(1.0)], uc));
-+            expected_ul.push(([l, y_ul, r - l, h_ul], uc));
-         }
+-        if let Some(c) = cur { let (l, r) = underline_edges(&line, origin[0], sx, sx + sw); expected_ul.push(([l, y_ul, r - l, scale.max(1.0)], c)); }
++        if let Some(c) = cur { let (l, r) = underline_edges(&line, origin[0], sx, sx + sw); expected_ul.push(([l, y_ul, r - l, h_ul], c)); }
      }
      let actual_ul: Vec<_> = decos.iter().map(|d| (d.rect, d.color)).collect();
-@@ -316,11 +315,11 @@ fn reference_decorations_with_rings(
+     assert_eq!(actual_ul, expected_ul);
+@@ -308,11 +307,11 @@ fn reference_decorations_with_rings(
+                     }
+                 }
+                 if let Some(uc) = s.underline.filter(|c| c.a > 0.0) {
+-                    let y = (origin[1] + m.baseline + 2.0 * scale).round();
++                    let (y, thickness) = super::super::underline::underline_band(&gr.run().font_metrics(), gr.run().font_size(), origin[1] + gr.baseline());
+                     let end = *line_end.get_or_insert_with(|| super::super::underline::line_end(&line));
+                     let (l, r) = super::super::underline::underline_edges_with_end(end, origin[0], sub_off, sub_off + w);
+                     let byte = seg_e.min(s.end).saturating_sub(1);
+-                    out.push(PaintedDeco::new(Deco { rect: [l, y, r - l, scale.max(1.0)], color: uc, radius: 0.0 }, None, byte).as_line());
++                    out.push(PaintedDeco::new(Deco { rect: [l, y, r - l, thickness], color: uc, radius: 0.0 }, None, byte).as_line());
                  }
              }
-             if let Some(uc) = s.underline.filter(|c| c.a > 0.0) {
--                let y = (origin[1] + m.baseline + 2.0 * scale).round();
-+                let (y, thickness) = super::super::underline::underline_band(&gr.run().font_metrics(), gr.run().font_size(), origin[1] + gr.baseline());
-                 let end = *line_end.get_or_insert_with(|| super::super::underline::line_end(&line));
-                 let (l, r) = super::super::underline::underline_edges_with_end(end, origin[0], gr.offset(), gr.offset() + w);
-                 let byte = (gr.run().text_range().end as u32).min(s.end).saturating_sub(1);
--                out.push(PaintedDeco::new(Deco { rect: [l, y, r - l, scale.max(1.0)], color: uc, radius: 0.0 }, None, byte).as_line());
-+                out.push(PaintedDeco::new(Deco { rect: [l, y, r - l, thickness], color: uc, radius: 0.0 }, None, byte).as_line());
-             }
          }
-     }
 diff --git a/crates/rune-text/src/layout/line_height_mode_tests.rs b/crates/rune-text/src/layout/line_height_mode_tests.rs
 index a6c573389d983a7fd1eef9abd0edd96cbc211e14..5405573a7a242e698c1fee1c68177064c7cce75c 100644
 --- a/crates/rune-text/src/layout/line_height_mode_tests.rs
@@ -191,7 +230,7 @@ index 55224b786e75ee9ad232bfdacdd1b17456a9aa7b..2380267fba48b177b033e28112e73fda
  pub fn underline_edges_with_end(end: f32, origin_x: f32, a: f32, b: f32) -> (f32, f32) {
      let lo = a.min(end);
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index bccd3c3bebd1d8abe7d332076887f8ff93ca5ee6..09cf9175cc750d503417e9c1331df0cc7ea975f5 100644
+index cb1d7011789030d64b02ec9b1731f3aa20f9f49c..37bdd5539d7cd4387005a585422b449230c953dc 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
 @@ -151,7 +151,7 @@ pub use deco::{
@@ -204,7 +243,7 @@ index bccd3c3bebd1d8abe7d332076887f8ff93ca5ee6..09cf9175cc750d503417e9c1331df0cc
  pub use dir::{
      Direction, Flow, TextDir, collapse_whitespace, collapse_whitespace_owned, first_strong_char,
 diff --git a/crates/rune-text/src/quality_tests.rs b/crates/rune-text/src/quality_tests.rs
-index bc6da449bf7caefd26848a9d679632d927c88df8..beb7564e2ec5a299ab9ca9492ad26f7f29629cbe 100644
+index 0d3de3e24bbf226a5256aceedfdf792264ec1930..67f3e258a072b0cd44149ed982d9d492813bcbaa 100644
 --- a/crates/rune-text/src/quality_tests.rs
 +++ b/crates/rune-text/src/quality_tests.rs
 @@ -952,3 +952,23 @@ fn colour_glyph_zero_and_past_the_list_read_as_empty() {
@@ -232,7 +271,7 @@ index bc6da449bf7caefd26848a9d679632d927c88df8..beb7564e2ec5a299ab9ca9492ad26f7f
 +    assert_eq!(top, 101.0, "centred one thickness below the baseline");
 +}
 diff --git a/crates/rune/src/runtime/selection/links_tests.rs b/crates/rune/src/runtime/selection/links_tests.rs
-index a079e1af9ea6159bd53e4e9ff84adccf367320fd..9dd523a9e99596e4a2133156ac45b3fc3ccef150 100644
+index 09c912c327f0c2d539267d4dad8d8d3703458aec..00a9de489b48c52fc60227692c4cca36432b5122 100644
 --- a/crates/rune/src/runtime/selection/links_tests.rs
 +++ b/crates/rune/src/runtime/selection/links_tests.rs
 @@ -417,12 +417,13 @@ fn link_fx_decos_scans_each_lines_end_once_and_matches_underline_edges() {
@@ -275,15 +314,15 @@ index a079e1af9ea6159bd53e4e9ff84adccf367320fd..9dd523a9e99596e4a2133156ac45b3fc
                          ring_sides: None,
                          corners: None,
 diff --git a/crates/rune/src/text/runtime_tests.rs b/crates/rune/src/text/runtime_tests.rs
-index 6a147a97782faf481cfd95c66761d735afa681ec..78ecc4ec5ae14eae2981ffdf927fe9989d55f45c 100644
+index c9fe4f4b64d2c2ba63e7d1f632cb05e7dd9285a0..6ed7e1fbc2e3b0c7be64863f072d522e32ae985b 100644
 --- a/crates/rune/src/text/runtime_tests.rs
 +++ b/crates/rune/src/text/runtime_tests.rs
-@@ -353,7 +353,7 @@ fn underlines(words: &[&str]) -> Vec<(f32, f32)> {
+@@ -351,7 +351,7 @@ fn underlines(words: &[&str]) -> Vec<(f32, f32)> {
      let mut rt = Runtime::new(words.iter().map(|w| w.to_string()).collect(), view, (600.0, 100.0), Env::new(true, 2.0));
      rt.frame(0.0);
      let mut out: Vec<(f32, f32)> = rt.instances.iter()
--        .filter(|i| i.params[1] == crate::render::KIND_RECT && i.rect[3] == 2.0)
-+        .filter(|i| i.params[1] == crate::render::KIND_RECT && i.rect[3] > 0.0 && i.rect[3] < 4.0)
+-        .filter(|i| i.kind() == Some(crate::render::Kind::Rect) && i.rect[3] == 2.0)
++        .filter(|i| i.kind() == Some(crate::render::Kind::Rect) && i.rect[3] > 0.0 && i.rect[3] < 4.0)
          .map(|i| (i.rect[0], i.rect[0] + i.rect[2]))
          .collect();
      out.sort_by(|a, b| a.0.total_cmp(&b.0));

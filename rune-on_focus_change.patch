@@ -1,30 +1,30 @@
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 8b63af95f7218a6e9b036ef3649182e493ca2bd4..0f1bbccfccdf08311bb95a7899386f2948651f8e 100644
+index 53d2141e297d15ccfb6d5d48772d3411410a6a1f..390a7fb309679b73ddb395163c709c8ef0f96d24 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
-@@ -538,7 +538,10 @@ impl El {
+@@ -550,7 +550,10 @@ impl El {
          ///         s.keyboard = focused && tx.focus_visible();
          ///     });
          /// ```
--        [handlers_cb1(on_focus_change)] on_focus_change<S>(f: impl Fn(&mut S, bool, &mut Tx) + 'static);
+-    #[inline] pub fn on_focus_change<S: 'static>(self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self { self.on_focus_change_handler(BoolHandler(cached_bool::<OnFocusChange, S, _>(f))) }
 +        ///
 +        /// A second focus handler on the same element runs after the first one, which keeps running:
 +        /// a component that styles itself from its focus and an app that adds its own both hear it.
-+        [handlers_chain_cb1(on_focus_change)] on_focus_change<S>(f: impl Fn(&mut S, bool, &mut Tx) + 'static);
++    #[inline] pub fn on_focus_change<S: 'static>(self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self { self.chain_on_focus_change_handler(BoolHandler(cached_bool::<OnFocusChange, S, _>(f))) }
          /// [`El::on_focus_change`] for a component that doesn't read the app's state.
          ///
          /// ```
-@@ -550,7 +553,7 @@ impl El {
+@@ -562,7 +565,7 @@ impl El {
          ///         if focused { tx.live_only(); }
          ///     });
          /// ```
--        [handlers_any1(on_focus_change)] on_focus_change_any(f: impl Fn(bool, &mut Tx) + 'static);
-+        [handlers_chain_any1(on_focus_change)] on_focus_change_any(f: impl Fn(bool, &mut Tx) + 'static);
+-    #[inline] pub fn on_focus_change_any(self, f: impl Fn(bool, &mut Tx) + 'static) -> Self { self.on_focus_change_handler(BoolHandler(cached_bool_any::<OnFocusChangeAny, _>(f))) }
++    #[inline] pub fn on_focus_change_any(self, f: impl Fn(bool, &mut Tx) + 'static) -> Self { self.chain_on_focus_change_handler(BoolHandler(cached_bool_any::<OnFocusChangeAny, _>(f))) }
          /// Called with `true` when focus enters this element or any descendant and `false` when focus
          /// leaves the subtree (DOM `focusin`/`focusout` / CSS `:focus-within`), across keyboard,
          /// pointer, assistive technology, programmatic moves, text-field blur, modal autofocus/return,
 diff --git a/crates/rune-el/src/el/handlers.rs b/crates/rune-el/src/el/handlers.rs
-index 92ba65a9a12c63f463346fa664698845af4bf979..caed39d9191bd666cc902d9e81b444b9fbfd74eb 100644
+index 5d020d1a3706614530a23d0d08beb6b29d10e533..a5fd6380c27b573f85b0056b0b9e17fbdc018273 100644
 --- a/crates/rune-el/src/el/handlers.rs
 +++ b/crates/rune-el/src/el/handlers.rs
 @@ -15,6 +15,7 @@ mod pointer_tests;
@@ -35,7 +35,7 @@ index 92ba65a9a12c63f463346fa664698845af4bf979..caed39d9191bd666cc902d9e81b444b9
  #[cfg(test)]
  mod setters_tests;
  mod system_context_menu;
-@@ -396,9 +397,14 @@ pub type DragOutFn = Rc<dyn Fn(crate::states::StatesRef<'_>) -> Option<crate::Dr
+@@ -408,9 +409,14 @@ pub type DragOutFn = Rc<dyn Fn(crate::states::StatesRef<'_>) -> Option<crate::Dr
  impl El {
      /// On the root, receive native window activation/deactivation (not text-field focus).
      /// Also works on interactive overlays. Headless hosts may call Runtime::window_focus.
@@ -53,7 +53,7 @@ index 92ba65a9a12c63f463346fa664698845af4bf979..caed39d9191bd666cc902d9e81b444b9
  
      /// Requests declarative pointer lock on this element for relative mouse-look (games, 3D
 diff --git a/crates/rune-el/src/el/handlers/setters.rs b/crates/rune-el/src/el/handlers/setters.rs
-index 09b321a28f5cc0e3525a02866510bcba1d60af91..a117caff57d0ca0c9c2f9e931c4d5e47161d81ea 100644
+index 56887026d29eb57f2e37383a78a77664643c6b7c..cc07a563f46ecf14e398fbaf4632dd4bc6fc1f80 100644
 --- a/crates/rune-el/src/el/handlers/setters.rs
 +++ b/crates/rune-el/src/el/handlers/setters.rs
 @@ -71,10 +71,10 @@ macro_rules! define_took_chain_fns {
@@ -69,65 +69,36 @@ index 09b321a28f5cc0e3525a02866510bcba1d60af91..a117caff57d0ca0c9c2f9e931c4d5e47
  }
  
  define_took_chain_fns! {
-diff --git a/crates/rune-el/src/el/layout.rs b/crates/rune-el/src/el/layout.rs
-index 91852a96f9ee281e21fef268013a87fa0ddf2299..68e5b5605593ad653b7cb68940c0780b79e5ac42 100644
---- a/crates/rune-el/src/el/layout.rs
-+++ b/crates/rune-el/src/el/layout.rs
-@@ -181,6 +181,24 @@ macro_rules! el_cold_setters {
-             self
-         }
-     };
-+    (@one $(#[$m:meta])* [handlers_chain_cb1($slot:ident)] $f:ident <$S:ident> ($cb:ident : $CbTy:ty)) => {
-+        $(#[$m])*
-+        pub fn $f<$S: 'static>(mut self, $cb: $CbTy) -> Self {
-+            rune_core::render_used::mark_layer_isolation();
-+            $crate::el::handlers::chain_bool_fn(&mut self.handlers.$slot, std::rc::Rc::new(move |s, a, tx| {
-+                $cb($crate::states::downcast::<$S>(s), a, tx)
-+            }));
-+            self
-+        }
-+    };
-+    (@one $(#[$m:meta])* [handlers_chain_any1($slot:ident)] $f:ident ($cb:ident : $CbTy:ty)) => {
-+        $(#[$m])*
-+        pub fn $f(mut self, $cb: $CbTy) -> Self {
-+            rune_core::render_used::mark_layer_isolation();
-+            $crate::el::handlers::chain_bool_fn(&mut self.handlers.$slot, std::rc::Rc::new(move |_, a, tx| $cb(a, tx)));
-+            self
-+        }
-+    };
-     (@one $(#[$m:meta])* [handlers_cb1($slot:ident)] $f:ident <$S:ident> ($cb:ident : $CbTy:ty)) => {
-         $(#[$m])*
-         pub fn $f<$S: 'static>(mut self, $cb: $CbTy) -> Self {
 diff --git a/crates/rune-el/src/el/layout/pointer.rs b/crates/rune-el/src/el/layout/pointer.rs
-index e3e3c14a47658cb29068c30655b667ac2344672a..286ef4c6205ab8d96fe889d1ffe3903083fc4de7 100644
+index e9f75f9c5fa4b247ab02f8540ad5a8f9b7cd69b3..93eb1c162f3fef1ecb9922e37e149a1a189f5694 100644
 --- a/crates/rune-el/src/el/layout/pointer.rs
 +++ b/crates/rune-el/src/el/layout/pointer.rs
-@@ -186,10 +186,13 @@ impl El {
+@@ -200,10 +200,13 @@ impl El {
  
      /// Observe the pointer moving over this element, in window points, without making a native
      /// overlay input region. [`El::on_pointer_move_local`] gives the element's own points.
 +    ///
 +    /// A second pointer move handler on the same element (this one, `on_pointer_move_local` or
 +    /// `on_pointer_move_any`) runs after the first one, which keeps running.
-     #[track_caller]
+     #[cfg_attr(debug_assertions, track_caller)]
      pub fn on_pointer_move<S: 'static>(mut self, f: impl Fn(&mut S, PointerPress) + 'static) -> Self {
          rune_core::render_used::mark_layer_isolation();
--        self.handlers.on_pointer_move = Some(Rc::new(move |s, p, _| f(downcast::<S>(s), p.window())));
-+        crate::el::handlers::chain_pointer_fn(&mut self.handlers.on_pointer_move, Rc::new(move |s, p, _| f(downcast::<S>(s), p.window())));
+-        self.handlers.on_pointer_move = Some(crate::el::handlers::zst_cache::cached_on_pointer_move::<S, _>(f));
++        crate::el::handlers::chain_pointer_fn(&mut self.handlers.on_pointer_move, crate::el::handlers::zst_cache::cached_on_pointer_move::<S, _>(f));
          #[cfg(debug_assertions)]
          { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
          self
-@@ -209,20 +212,23 @@ impl El {
+@@ -223,20 +226,23 @@ impl El {
      /// })
      /// # ;
      /// ```
 +    ///
 +    /// It runs after any pointer move handler the element already has, as `on_pointer_move` does.
-     #[track_caller]
+     #[cfg_attr(debug_assertions, track_caller)]
      pub fn on_pointer_move_local<S: 'static>(mut self, f: impl Fn(&mut S, PointerEvent, &mut Tx) + 'static) -> Self {
          rune_core::render_used::mark_layer_isolation();
--        self.handlers.on_pointer_move = Some(Rc::new(move |s, p, tx| f(downcast::<S>(s), p, tx)));
-+        crate::el::handlers::chain_pointer_fn(&mut self.handlers.on_pointer_move, Rc::new(move |s, p, tx| f(downcast::<S>(s), p, tx)));
+-        self.handlers.on_pointer_move = Some(crate::el::handlers::zst_cache::cached_on_pointer_move_local::<S, _>(f));
++        crate::el::handlers::chain_pointer_fn(&mut self.handlers.on_pointer_move, crate::el::handlers::zst_cache::cached_on_pointer_move_local::<S, _>(f));
          #[cfg(debug_assertions)]
          { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
          self
@@ -136,26 +107,26 @@ index e3e3c14a47658cb29068c30655b667ac2344672a..286ef4c6205ab8d96fe889d1ffe39030
 -    /// bar that widens under the pointer), so it works in any app.
 +    /// bar that widens under the pointer), so it works in any app. It runs after any pointer move
 +    /// handler the element already has, as `on_pointer_move` does.
-     #[track_caller]
+     #[cfg_attr(debug_assertions, track_caller)]
      pub fn on_pointer_move_any(mut self, f: impl Fn(PointerEvent, &mut Tx) + 'static) -> Self {
          rune_core::render_used::mark_layer_isolation();
--        self.handlers.on_pointer_move = Some(Rc::new(move |_, p, tx| f(p, tx)));
-+        crate::el::handlers::chain_pointer_fn(&mut self.handlers.on_pointer_move, Rc::new(move |_, p, tx| f(p, tx)));
+-        self.handlers.on_pointer_move = Some(crate::el::handlers::zst_cache::cached_on_pointer_move_any(f));
++        crate::el::handlers::chain_pointer_fn(&mut self.handlers.on_pointer_move, crate::el::handlers::zst_cache::cached_on_pointer_move_any(f));
          #[cfg(debug_assertions)]
          { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
          self
-@@ -248,19 +254,23 @@ impl El {
+@@ -262,19 +268,23 @@ impl El {
      /// it leaves, descendants included (moving onto a child button is not a leave). It is not a
      /// hit target, so it never takes presses or hover from its children. A held press keeps the
      /// pointer inside until it releases.
 +    ///
 +    /// A second hover handler on the same element runs after the first one, which keeps running:
 +    /// a component that tracks the hover and an app that adds its own both hear it.
-     #[track_caller]
+     #[cfg_attr(debug_assertions, track_caller)]
      pub fn on_hover_change<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
          rune_core::render_used::mark_layer_isolation();
--        self.handlers.on_hover_change = Some(Rc::new(move |s, inside, tx| f(downcast::<S>(s), inside, tx)));
-+        crate::el::handlers::chain_bool_fn(&mut self.handlers.on_hover_change, Rc::new(move |s, inside, tx| f(downcast::<S>(s), inside, tx)));
+-        self.handlers.on_hover_change = Some(crate::el::handlers::zst_cache::cached_on_hover_change::<S, _>(f));
++        crate::el::handlers::chain_bool_fn(&mut self.handlers.on_hover_change, crate::el::handlers::zst_cache::cached_on_hover_change::<S, _>(f));
          #[cfg(debug_assertions)]
          { self.handlers.sites.hover_change = Some(std::panic::Location::caller()); }
          self
@@ -163,44 +134,14 @@ index e3e3c14a47658cb29068c30655b667ac2344672a..286ef4c6205ab8d96fe889d1ffe39030
 -    /// [`El::on_hover_change`] for a component that doesn't read the app's state.
 +    /// [`El::on_hover_change`] for a component that doesn't read the app's state. It runs after
 +    /// any hover handler the element already has, as `on_hover_change` does.
-     #[track_caller]
+     #[cfg_attr(debug_assertions, track_caller)]
      pub fn on_hover_change_any(mut self, f: impl Fn(bool, &mut Tx) + 'static) -> Self {
          rune_core::render_used::mark_layer_isolation();
--        self.handlers.on_hover_change = Some(Rc::new(move |_, inside, tx| f(inside, tx)));
-+        crate::el::handlers::chain_bool_fn(&mut self.handlers.on_hover_change, Rc::new(move |_, inside, tx| f(inside, tx)));
+-        self.handlers.on_hover_change = Some(crate::el::handlers::zst_cache::cached_on_hover_change_any(f));
++        crate::el::handlers::chain_bool_fn(&mut self.handlers.on_hover_change, crate::el::handlers::zst_cache::cached_on_hover_change_any(f));
          #[cfg(debug_assertions)]
          { self.handlers.sites.hover_change = Some(std::panic::Location::caller()); }
          self
-diff --git a/crates/rune/src/a11y/roles_tests.rs b/crates/rune/src/a11y/roles_tests.rs
-index ddf2983e93fc6b22dcec00b0b899ce029700ae96..62ac6263ed75c7860dbe42022f05a10c9b4494b7 100644
---- a/crates/rune/src/a11y/roles_tests.rs
-+++ b/crates/rune/src/a11y/roles_tests.rs
-@@ -666,8 +666,11 @@ fn intern_role_round_trips_every_canonical_role_and_rejects_invalid_and_non_cano
-         let owned = row.name.to_owned();
-         let interned = intern_role(&owned).unwrap_or_else(|| panic!("missing role {}", row.name));
-         assert_eq!(interned, row.name);
-+        // The result is a static string, not a view of the caller's `owned`. Whether the linker
-+        // also merges it with the copy of the same literal that `ROLES` gives this crate depends on
-+        // how the build splits the code, so the test does not compare those two addresses.
-         assert!(
--            std::ptr::eq(interned, row.name),
-+            !std::ptr::eq(interned.as_ptr(), owned.as_ptr()),
-             "intern_role must return the static slice from ROLES for {}",
-             row.name
-         );
-diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index 1af34e78718c18eec43de5c0a00d9694fc3b8de5..9ca02c4b8a5560603db36ab42497232186352b5d 100644
---- a/crates/rune/src/el.rs
-+++ b/crates/rune/src/el.rs
-@@ -7,6 +7,8 @@ mod focus_tests;
- #[cfg(test)]
- mod key_tests;
- #[cfg(test)]
-+mod observer_chain_tests;
-+#[cfg(test)]
- mod pool_tests;
- #[cfg(test)]
- #[path = "el"]
 diff --git a/crates/rune/src/el/observer_chain_tests.rs b/crates/rune/src/el/observer_chain_tests.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..b85790ba8a89d17de890d90e7d110a906213bddd
@@ -314,3 +255,15 @@ index 0000000000000000000000000000000000000000..b85790ba8a89d17de890d90e7d110a90
 +    for _ in 0..3 { rt.frame(1.0 / 60.0); }
 +    assert_eq!(*rt.state.log.borrow(), ["window", "local", "any"]);
 +}
+diff --git a/crates/rune/tests/host_app_input.rs b/crates/rune/tests/host_app_input.rs
+index caec83123842c6416d0af0f36230c93004611b1c..85be02ac5223b870a8f7a35da175e29434d08765 100644
+--- a/crates/rune/tests/host_app_input.rs
++++ b/crates/rune/tests/host_app_input.rs
+@@ -52,6 +52,7 @@ pub mod el {
+     mod focus_tests;
+     mod key_tests;
+     mod noop_cold_tests;
++    mod observer_chain_tests;
+     mod pool_tests;
+     #[path = "."]
+     mod t_el_effect {

@@ -1,8 +1,8 @@
 diff --git a/crates/rune-a11y/src/filter.rs b/crates/rune-a11y/src/filter.rs
-index fe9d3740eea424aeacc250fc9156a1075c6906eb..847e6fb770dad59d02c44ed98c1a07005b737ce6 100644
+index db344fa7e2c740e000ae0e8d7225f537f5bfcad4..47ba84d7d5818d65d74574292f8ce46053a86b9e 100644
 --- a/crates/rune-a11y/src/filter.rs
 +++ b/crates/rune-a11y/src/filter.rs
-@@ -52,6 +52,10 @@ pub(crate) fn is_clipped_by_scroll_parent(
+@@ -54,6 +54,10 @@ pub(crate) fn is_clipped_by_scroll_parent(
  ) -> bool {
      if let Some(parent) = node.filtered_parent(base_filter)
          && parent.clips_children()
@@ -14,7 +14,7 @@ index fe9d3740eea424aeacc250fc9156a1075c6906eb..847e6fb770dad59d02c44ed98c1a0700
          && let Some(parent_bbox) = parent.bounding_box()
          && bbox.intersect(parent_bbox).is_empty()
 diff --git a/crates/rune/src/a11y/tests.rs b/crates/rune/src/a11y/tests.rs
-index 5a275ada116ddf75db8dc73333cd292240a92365..c9ae586f9e81b5efe1f71bb5872fc21cc033e6b0 100644
+index 9614101db290ed5ca154dc37baf8811e448708c0..c639de2ca078b279c939387fce73c10af11119a0 100644
 --- a/crates/rune/src/a11y/tests.rs
 +++ b/crates/rune/src/a11y/tests.rs
 @@ -997,3 +997,33 @@ fn settings_notification_updates_reduced_transparency_and_queues_rebuild() {

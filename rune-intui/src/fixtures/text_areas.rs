@@ -114,6 +114,7 @@ mod tests {
         let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
         let target = Offscreen::new(&gpu.device, w, h);
         renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+        renderer.set_spatial_nodes(rt.spatial_nodes());
         renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (w, h));
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         renderer.draw(&mut enc, &target.view, rt.clear_color());

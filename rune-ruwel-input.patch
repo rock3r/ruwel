@@ -1,8 +1,8 @@
 diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
-index f3d7f0e0c85c7f49716977a61dd30dd7bc94e042..74a34f5d934708580df9621c61e8f0366b76f5d8 100644
+index 79f1f5c70ef63cc080ed2dc619b792536ab768ae..c59d070ff2e5e9233d1231f0a41211f357cdcad5 100644
 --- a/crates/rune-el/src/el.rs
 +++ b/crates/rune-el/src/el.rs
-@@ -90,7 +90,7 @@ pub use direction::Direction;
+@@ -91,7 +91,7 @@ pub use direction::Direction;
  pub use drop::{DropDescription, DropDescriptionKind, DropFeedback, DropInfo, FileDragId};
  #[doc(hidden)] pub use drop::{DropHoverFn, DropSpec};
  pub use focus::{FocusGroupAxis, FocusGroupMove};
@@ -11,7 +11,7 @@ index f3d7f0e0c85c7f49716977a61dd30dd7bc94e042..74a34f5d934708580df9621c61e8f036
  pub use handler_set::{CustomA11yAction, FarFromBottomBasis, Handlers, HandlersMid, HandlersRare, IntersectionObserver, ModifiedPress};
  pub use grid::{GridRow, grid};
  pub use handlers::{
-@@ -102,7 +102,7 @@ pub use handlers::{
+@@ -103,7 +103,7 @@ pub use handlers::{
      KeyHandler, LayoutHandler, LinkFocusHandler, LinkHandler, LinkHoverHandler,
      LinkSecondaryHandler, MagicTapHandler, MagnifyHandler, PasteContentHandler, PasteHandler,
      PayloadDragEndHandler, PayloadDragStartHandler, PayloadDropHandler, PayloadHoverHandler, Phase,
@@ -21,11 +21,11 @@ index f3d7f0e0c85c7f49716977a61dd30dd7bc94e042..74a34f5d934708580df9621c61e8f036
      ScrollSnapHandler, SecretEditLens, SelectionChangeHandler, SelectionMenuBuildHandler,
      SelectionMenuPickHandler, SmartMagnifyHandler, SpellcheckLanguagesHandler, StepHandler,
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 0f1bbccfccdf08311bb95a7899386f2948651f8e..078f5668cce7bf934121d8da64ec820884b292b5 100644
+index 390a7fb309679b73ddb395163c709c8ef0f96d24..6dca55c9a7fce077f41bc23c0fb70e2658f49440 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
-@@ -16,6 +16,10 @@ use crate::el::{
- };
+@@ -16,6 +16,10 @@ use crate::el::{BoolHandler, El, InputKeyFn, KeyHandler, Outline, PressFn,
+     SetValueFn, StepFn, StepHandler, StepLimitFn, Tx, ValueHandler, WindowFocusFn};
  use crate::states::downcast;
  
 +/// An [`crate::El::on_any_press_seen`] handler: what the press was and where it landed.
@@ -66,10 +66,10 @@ index 0f1bbccfccdf08311bb95a7899386f2948651f8e..078f5668cce7bf934121d8da64ec8208
          caret_row_stops: false,
 +        window: None,
      };
- }
  
-@@ -795,6 +805,33 @@ impl El {
-         self
+     const RECYCLES: bool = true;
+@@ -807,6 +817,33 @@ impl El {
+         self.chain_on_focus_within_change_handler(handler)
      }
  
 +    /// Observes each press in the window, of any button, without taking it: `f` gets a
@@ -103,7 +103,7 @@ index 0f1bbccfccdf08311bb95a7899386f2948651f8e..078f5668cce7bf934121d8da64ec8208
      /// and Down call `f` with -1, Right and Up with +1, Page Down with -10 and Page Up with +10,
      /// repeating while held. On a text field, Left and Right stay with the caret while Up, Down,
 diff --git a/crates/rune-el/src/el/handlers.rs b/crates/rune-el/src/el/handlers.rs
-index caed39d9191bd666cc902d9e81b444b9fbfd74eb..f0a1fca164d66dec0088c4f459946b700ad900ab 100644
+index a5fd6380c27b573f85b0056b0b9e17fbdc018273..858e01bf3ead69ee012d54b51b44b8a0cc3d7c43 100644
 --- a/crates/rune-el/src/el/handlers.rs
 +++ b/crates/rune-el/src/el/handlers.rs
 @@ -87,6 +87,22 @@ pub enum Phase {
@@ -130,10 +130,10 @@ index caed39d9191bd666cc902d9e81b444b9fbfd74eb..f0a1fca164d66dec0088c4f459946b70
  /// element's own layout points: from its top-left as drawn (after scrolling and live
  /// offsets), divided by any scale it draws at, so they hold on a zoomed canvas.
 diff --git a/crates/rune-el/src/el/input.rs b/crates/rune-el/src/el/input.rs
-index 55cbffd9e58fd052a3fb314328479cf79c1cf176..b12b851868c5e2aa761efe52b2f572fd3c1a4968 100644
+index 2ce3fb7d741306b0d92dc27d775797fa47f50c25..6ab11d284941d84a1f87b6839e8734fc248fa9cf 100644
 --- a/crates/rune-el/src/el/input.rs
 +++ b/crates/rune-el/src/el/input.rs
-@@ -176,6 +176,32 @@ pub fn edit_access<S, F: for<'a> Fn(&'a mut S) -> &'a mut TextEdit>(f: F) -> F {
+@@ -183,6 +183,32 @@ pub fn edit_access<S, F: for<'a> Fn(&'a mut S) -> &'a mut TextEdit>(f: F) -> F {
  }
  
  impl El {
@@ -166,13 +166,37 @@ index 55cbffd9e58fd052a3fb314328479cf79c1cf176..b12b851868c5e2aa761efe52b2f572fd
      /// The most characters this text field takes (Unicode scalar values, as PDF's `MaxLen`
      /// counts them), kept by the field itself as HTML's `maxlength`: typing past it does
      /// nothing, and a paste or an input method's commit is cut to fit, at a grapheme's edge. A
+diff --git a/crates/rune-el/src/el/input/clone.rs b/crates/rune-el/src/el/input/clone.rs
+index b3ceee5490825736728c39d3816a8339a5eb7ab9..39df45de48802758c9f15c5a84278aa0b21d6fac 100644
+--- a/crates/rune-el/src/el/input/clone.rs
++++ b/crates/rune-el/src/el/input/clone.rs
+@@ -44,6 +44,9 @@ impl InputSpec {
+             caret,
+             selection,
+             single_line,
++            press_drags,
++            empty_focus_on_release,
++            selection_unfocused,
+             input_budget,
+             placeholder_inked,
+             caret_inked,
+@@ -130,6 +133,9 @@ impl InputSpec {
+             caret: *caret,
+             selection: *selection,
+             single_line: *single_line,
++            press_drags: *press_drags,
++            empty_focus_on_release: *empty_focus_on_release,
++            selection_unfocused: *selection_unfocused,
+             input_budget: input_budget.clone(),
+             placeholder_inked: *placeholder_inked,
+             caret_inked: *caret_inked,
 diff --git a/crates/rune-el/src/el/input/types.rs b/crates/rune-el/src/el/input/types.rs
-index e6448592dcd4b0479ef8e413129fbf528e0dc58b..b3dc46a82fe4ef6633d216d0894dcf21182efa9c 100644
+index 9969afdeaa85e65fe88bbd6aaba4d50a92be1bfe..f3c3eba10a37924ea7655972bd0119be3f612c08 100644
 --- a/crates/rune-el/src/el/input/types.rs
 +++ b/crates/rune-el/src/el/input/types.rs
-@@ -320,6 +320,13 @@ impl TextGeometryLine {
- /// A text field bound to a [`TextEdit`] in app state.
- #[derive(Clone)]
+@@ -324,6 +324,13 @@ impl TextGeometryLine {
+ /// (and preserves its `(ptr, len)` edit hint and certified hash) while keeping per-node styling
+ /// and override flags independent. Secure snapshots are always deep-cloned on clone/flatten.
  pub struct InputSpec {
 +    /// `El::input_press_drags`: a press on the field goes to its `on_drag` too, down and up.
 +    pub press_drags: bool,
@@ -183,8 +207,8 @@ index e6448592dcd4b0479ef8e413129fbf528e0dc58b..b3dc46a82fe4ef6633d216d0894dcf21
 +    pub selection_unfocused: bool,
      /// Text edits are immediate, but dependent layout (e.g. filtered results) may animate.
      pub animate_layout: bool,
-     pub edit: TextEdit,
-@@ -613,6 +620,9 @@ impl InputSpec {
+     pub edit: crate::cold::SharedBox<TextEdit>,
+@@ -657,6 +664,9 @@ impl InputSpec {
              on_pill_press: None,
              on_pill_secondary: None,
              on_input_press: None,
@@ -195,10 +219,10 @@ index e6448592dcd4b0479ef8e413129fbf528e0dc58b..b3dc46a82fe4ef6633d216d0894dcf21
              submit: None,
              key: None,
 diff --git a/crates/rune-el/src/lib.rs b/crates/rune-el/src/lib.rs
-index 43ab727a8c2b8120564d05fa0a899f059d9f58c6..8959e214e89b1f3b62156b930263b86caddb74de 100644
+index 2472cb5ea17b1e343d08e4135514c89a6f2f9c41..211d34155188e90877f5095d28a42f7dcc54abb9 100644
 --- a/crates/rune-el/src/lib.rs
 +++ b/crates/rune-el/src/lib.rs
-@@ -309,7 +309,7 @@ pub use runtime::{
+@@ -313,7 +313,7 @@ pub use runtime::{
      VirtualDocumentEndpoint, VirtualEndpointGeometry, VirtualEndpointState, VirtualRangeGeometry,
      VirtualSelectionAffinity, VirtualSelectionEndpoint, VirtualSelectionHit, VirtualSelectionQuery,
      VirtualSelectionRange, VirtualSelectionRect, WheelCurve, commit_generation, gesture_arena,
@@ -208,10 +232,10 @@ index 43ab727a8c2b8120564d05fa0a899f059d9f58c6..8959e214e89b1f3b62156b930263b86c
  #[doc(hidden)] pub use runtime::{child_path, path_segment, scroll_watch_state};
  pub use share::{Share, ShareError, ShareResult};
 diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index f2d82c4ba1b4532fcf23763039b7e117ca371ed4..8cbc03d1ab90a2bc4d21d668db62f7624eac38e2 100644
+index d9b5060ea926726b4b1815e8b5c5b04011f59a89..93a81be8c2b9e735b7f32331423dcae9061297d4 100644
 --- a/crates/rune-el/src/memo/verify/diff/handlers.rs
 +++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
-@@ -10,6 +10,8 @@ use super::{MemoDiff, diff, f32_eq, opt_box_eq, opt_f32_eq, snippet};
+@@ -10,6 +10,8 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
      let FocusSpec {
          physical,
          focus_lost,
@@ -220,7 +244,7 @@ index f2d82c4ba1b4532fcf23763039b7e117ca371ed4..8cbc03d1ab90a2bc4d21d668db62f762
          enabled,
          opt_out,
          disabled,
-@@ -60,6 +62,8 @@ use super::{MemoDiff, diff, f32_eq, opt_box_eq, opt_f32_eq, snippet};
+@@ -60,6 +62,8 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
      } = b;
      a.physical.is_some() == physical.is_some()
          && a.focus_lost.is_some() == focus_lost.is_some()
@@ -230,12 +254,12 @@ index f2d82c4ba1b4532fcf23763039b7e117ca371ed4..8cbc03d1ab90a2bc4d21d668db62f762
          && a.opt_out == *opt_out
          && a.disabled == *disabled
 diff --git a/crates/rune-el/src/runtime/cx.rs b/crates/rune-el/src/runtime/cx.rs
-index b040d389bbcec7991908178c37c20d5513b997ca..1e63f8da52c23fa43b9e081ff6b33141deb16aad 100644
+index 41b865984fb2908f99a0215a167f64def18078c3..26048a226ebd87fcd5293d1a02b0621b2dbeb6af 100644
 --- a/crates/rune-el/src/runtime/cx.rs
 +++ b/crates/rune-el/src/runtime/cx.rs
 @@ -57,6 +57,14 @@ pub use rune_core::Waker;
  
- thread_local! {
+ rune_core::tls::thread_local! {
      #[doc(hidden)] pub static COMMITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 +    #[doc(hidden)] pub static WINDOW_BLURS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 +}
@@ -249,13 +273,13 @@ index b040d389bbcec7991908178c37c20d5513b997ca..1e63f8da52c23fa43b9e081ff6b33141
  
  /// How many commits (runs of a view that go on to the screen) have started on this thread,
 diff --git a/crates/rune-el/src/runtime/mod.rs b/crates/rune-el/src/runtime/mod.rs
-index 1387519b0df407d1ddbf9c3d79f0377815aa0e14..02bea3ffb2b403abee1ee74d675a9e0265124b46 100644
+index bee502523b69f1eced1de75a52b9953ab74bda88..c613b478561910f76a76f842476fe982b6aaa06d 100644
 --- a/crates/rune-el/src/runtime/mod.rs
 +++ b/crates/rune-el/src/runtime/mod.rs
 @@ -33,10 +33,10 @@
  pub use cx::{
      Cx, DISPLAY_FEATURES_ENV, DisplayFeature, DisplayFeatureKind, DisplayFeatureOcclusion, DisplayFeatureOrientation,
-     DisplayFeatureState, EdrHeadroom, Env, KeyboardCurve, Provided, Waker, commit_generation,
+     DisplayFeatureState, EdrHeadroom, Env, KeyboardCurve, KeyboardShift, Provided, Waker, commit_generation,
 -    provided,
 +    provided, window_blur_generation,
  };
@@ -266,10 +290,10 @@ index 1387519b0df407d1ddbf9c3d79f0377815aa0e14..02bea3ffb2b403abee1ee74d675a9e02
      note_shader_read, safe_area_insets, with_provided,
  };
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 2b0b0ca1d2b998915d537bea1bcfc2a54329a522..3b02a8c55316019623ccf44f539760f3bbbdd94f 100644
+index ea566fd6d2708d875790bccfe3583cdbcc4a21f3..df880b1c52246082cf90cc8e5cb1f30b5dcfef30 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
-@@ -281,7 +281,7 @@ pub use web::export::{
+@@ -282,7 +282,7 @@ pub use web::export::{
  
  #[doc(hidden)] pub use anchor::anchor_position;
  use anchor::{anchor_ancestors, anchor_index, anchor_index_live, anchor_index_live_in, step_up};
@@ -277,8 +301,8 @@ index 2b0b0ca1d2b998915d537bea1bcfc2a54329a522..3b02a8c55316019623ccf44f539760f3
 +pub use cx::{Cx, Env, Waker, commit_generation, window_blur_generation};
  pub use cx::display_features::{DISPLAY_FEATURES_ENV, DisplayFeature, DisplayFeatureKind, DisplayFeatureOcclusion, DisplayFeatureOrientation, DisplayFeatureState};
  pub use cx::edr_headroom::EdrHeadroom;
- pub use cx::keyboard_inset::KeyboardCurve;
-@@ -420,6 +420,12 @@ runtime_core_fields! {
+ pub use cx::keyboard_inset::{KeyboardCurve, KeyboardShift};
+@@ -421,6 +421,12 @@ runtime_core_fields! {
      /// AppKit's own tooltips, unless the view sets its own look (`Cx::help_look`), whose delay
      /// may replace this one.
      pub help_delay: f64,
@@ -292,7 +316,7 @@ index 2b0b0ca1d2b998915d537bea1bcfc2a54329a522..3b02a8c55316019623ccf44f539760f3
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index 21d6a4b9fa07fcfa56118a68e77c47e61542ea17..0caeacac38a06389d0136bb7b09a6556187207b3 100644
+index 21d312cd30acbe287192fb3dd9bfb331dbba1ba2..f45eda2b4679019cbe41f1a47abef60f227194ad 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 @@ -12,6 +12,8 @@ use super::*;
@@ -314,7 +338,7 @@ index 21d6a4b9fa07fcfa56118a68e77c47e61542ea17..0caeacac38a06389d0136bb7b09a6556
          && a.opt_out == *opt_out
          && a.disabled == *disabled
 diff --git a/crates/rune-runtime/src/runtime/cx.rs b/crates/rune-runtime/src/runtime/cx.rs
-index b2ef8cf410ed4efb318d9242e4dbf2060afd0020..0470b0ba9890ff58eeeacc17be6611764d198b78 100644
+index 117d98a6fce9605762b353637dfa13f47bf21451..d607f6d265dfef33afbbcf5fe21007694821e5d4 100644
 --- a/crates/rune-runtime/src/runtime/cx.rs
 +++ b/crates/rune-runtime/src/runtime/cx.rs
 @@ -1,7 +1,7 @@
@@ -328,10 +352,10 @@ index b2ef8cf410ed4efb318d9242e4dbf2060afd0020..0470b0ba9890ff58eeeacc17be661176
  #[cfg(any(test, feature = "test-helpers"))]
  #[doc(hidden)] pub use rune_el::runtime::cx::{
 diff --git a/crates/rune-runtime/src/runtime/frame/step.rs b/crates/rune-runtime/src/runtime/frame/step.rs
-index 906405cb1b15b3b63376eb607303e183b16ba49e..f2134a5586792ecf095947c7345963460315c851 100644
+index e5b188fd32a13dacd9c8b2d40288e1d77b31b3be..b2b2c6a1189a6af70f5becf568f4a54a24a0e79a 100644
 --- a/crates/rune-runtime/src/runtime/frame/step.rs
 +++ b/crates/rune-runtime/src/runtime/frame/step.rs
-@@ -177,6 +177,8 @@ impl RuntimeCore {
+@@ -186,6 +186,8 @@ impl RuntimeCore {
          {
              self.commit(app, &Tx::default());
          }
@@ -341,7 +365,7 @@ index 906405cb1b15b3b63376eb607303e183b16ba49e..f2134a5586792ecf095947c734596346
          if !self.commit.virtuals.is_empty() {
              let _commit = stage_if(self.commit.commits != commits0, FrameStage::Commit);
 diff --git a/crates/rune-runtime/src/runtime/frame/wakes.rs b/crates/rune-runtime/src/runtime/frame/wakes.rs
-index c78a6a4c428060fba15a5ed9c76a433c6c09e0d9..b19f0721a244bccf447ead200fb133c10e7101b5 100644
+index 388957cd704bd4e3c214277c2dc31d227e0781cd..9547e89a244123c3ff52cd56d6b638ead9033939 100644
 --- a/crates/rune-runtime/src/runtime/frame/wakes.rs
 +++ b/crates/rune-runtime/src/runtime/frame/wakes.rs
 @@ -168,6 +168,7 @@ impl RuntimeCore {
@@ -353,7 +377,7 @@ index c78a6a4c428060fba15a5ed9c76a433c6c09e0d9..b19f0721a244bccf447ead200fb133c1
                  let (mut one, stall) = self.begin_update(app);
                  if self.panic_recovery_enabled() {
 diff --git a/crates/rune-runtime/src/runtime/hooks/edit.rs b/crates/rune-runtime/src/runtime/hooks/edit.rs
-index 4c175c23ff97411eb575563f0562482cd43240a6..90addb27082366415fb96550e383e9b87019000c 100644
+index 0ca0b6a8f698b8fecf67f1651b82ed863e0e3262..42c211e16ce0343bf29ed14c428aee0e96ce8a5c 100644
 --- a/crates/rune-runtime/src/runtime/hooks/edit.rs
 +++ b/crates/rune-runtime/src/runtime/hooks/edit.rs
 @@ -154,6 +154,7 @@ pub const DEFAULT_EDIT_PAINT_HOOKS: EditPaintHooks = EditPaintHooks {
@@ -364,7 +388,7 @@ index 4c175c23ff97411eb575563f0562482cd43240a6..90addb27082366415fb96550e383e9b8
      #[doc(hidden)] pub input_touch_down:
          fn(&mut RuntimeCore, usize, (f32, f32), f64, bool, Option<usize>),
      #[doc(hidden)] pub input_drag: fn(&mut RuntimeCore, f32, f32, bool),
-@@ -334,6 +335,7 @@ fn register_edit_cold() {
+@@ -331,6 +332,7 @@ fn register_edit_cold() {
          run_keyboard_edit: RuntimeCore::run_keyboard_edit_impl,
          run_keyboard_closed: RuntimeCore::run_keyboard_closed_impl,
          input_down: RuntimeCore::input_down_impl,
@@ -373,7 +397,7 @@ index 4c175c23ff97411eb575563f0562482cd43240a6..90addb27082366415fb96550e383e9b8
          input_drag: RuntimeCore::input_drag_impl,
          focus_input: RuntimeCore::focus_input_impl,
 diff --git a/crates/rune-runtime/src/runtime/hooks/edit/runtime.rs b/crates/rune-runtime/src/runtime/hooks/edit/runtime.rs
-index 37ccf833a69af5f3b73f1bc6dbd2c3ffbf7dcbea..8a8d07a9d3bfd866009ffbf72cc70ac8e134eb33 100644
+index 9466306af1d7cf95f167486dddd66131c3be9959..55882b5b3f4e07bdb5520e0fc3c2aa8bb7100d9a 100644
 --- a/crates/rune-runtime/src/runtime/hooks/edit/runtime.rs
 +++ b/crates/rune-runtime/src/runtime/hooks/edit/runtime.rs
 @@ -302,6 +302,14 @@ impl RuntimeCore {
@@ -392,10 +416,10 @@ index 37ccf833a69af5f3b73f1bc6dbd2c3ffbf7dcbea..8a8d07a9d3bfd866009ffbf72cc70ac8
      #[doc(hidden)] pub fn input_touch_down(
          &mut self,
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index c7c6b6c8893e8f8638a1b42322748e3936186bf2..81881adb2d554e127e334a6304eba235a287d331 100644
+index b4646a687c191706e4d3517d51488cc05df793fc..70eaa68ee5c37943b7ee176df952073aac6c39da 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -68,6 +68,8 @@ impl RuntimeCore {
+@@ -89,6 +89,8 @@ impl RuntimeCore {
              ambient: None,
              double_click_interval: 0.5,
              help_delay: 0.5,
@@ -405,7 +429,7 @@ index c7c6b6c8893e8f8638a1b42322748e3936186bf2..81881adb2d554e127e334a6304eba235
          }
      }
 diff --git a/crates/rune-runtime/src/runtime/input.rs b/crates/rune-runtime/src/runtime/input.rs
-index 78d7bdef0fb817f3b985ead51bf1c4fada08f764..705654990a1d1d51fe1f687aaa018eaa377639b0 100644
+index f4c4c8fe913bbda28a5795d608642a4a515a635e..0c39b3d47343bd1fe0e9640f3446e31f96719b11 100644
 --- a/crates/rune-runtime/src/runtime/input.rs
 +++ b/crates/rune-runtime/src/runtime/input.rs
 @@ -41,6 +41,7 @@ pub use hit::LargeContentItem;
@@ -417,10 +441,10 @@ index 78d7bdef0fb817f3b985ead51bf1c4fada08f764..705654990a1d1d51fe1f687aaa018eaa
  #[doc(hidden)] pub mod press_run;
  #[cfg(any(target_os = "linux", any(test, feature = "test-helpers")))]
 diff --git a/crates/rune-runtime/src/runtime/input/focus/query.rs b/crates/rune-runtime/src/runtime/input/focus/query.rs
-index 08ca27b5e8fd1c761a3e148e794d38c78611cdf3..2e732492a373ee4906be18026f9a77c5b3ed50b9 100644
+index 8cb78e60acf12a3d9ff82072930492914ecd75ef..6baac68deb2a2494f1141e40320bc789d775bf5e 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/query.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/query.rs
-@@ -575,11 +575,13 @@ impl RuntimeCore {
+@@ -581,11 +581,13 @@ impl RuntimeCore {
              .then_some(i)
      }
  
@@ -437,10 +461,10 @@ index 08ca27b5e8fd1c761a3e148e794d38c78611cdf3..2e732492a373ee4906be18026f9a77c5
  }
  
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index 9db6ef0ed3cf66dc96ad30b7ce9d229a43e3ab41..f655dd0d705414cfd26284f5a22cf198d10ec060 100644
+index c4f6411ed8cc20345fad0a9eaddb7c9e2d1ef5d3..155d6d0bbf3d451403da4d3d1e3f39c4bdfe330c 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
-@@ -695,6 +695,9 @@ impl RuntimeCore {
+@@ -693,6 +693,9 @@ impl RuntimeCore {
          self.interrupt_scroll_coast(None);
          let starts_gesture = !self.pointer.any_button_down() && !self.pointer.captured();
          self.pointer.note_button_down(button);
@@ -451,7 +475,7 @@ index 9db6ef0ed3cf66dc96ad30b7ce9d229a43e3ab41..f655dd0d705414cfd26284f5a22cf198
          if self.pointer.autoscroll_press(button) { let _ = self.disarm_space_for_pointer(None); self.pointer.clear_press_clicks(); self.pointer.pos = Some((x, y)); return; }
          if self.pointer.press.is_held() { self.pointer.clear_press_clicks(); return; }
 diff --git a/crates/rune-runtime/src/runtime/input/hit/register.rs b/crates/rune-runtime/src/runtime/input/hit/register.rs
-index 04e3cec4b49a78cf0035e801977fc300e15137a7..0d468fa82658a0f74bcc353148c386691dd0535f 100644
+index 21b699ef884289648d06dcf8c2cb9cc007e7dc47..d753a4a95920579c6315bda98f0f295162009fa9 100644
 --- a/crates/rune-runtime/src/runtime/input/hit/register.rs
 +++ b/crates/rune-runtime/src/runtime/input/hit/register.rs
 @@ -11,6 +11,16 @@ impl RuntimeCore {
@@ -472,7 +496,7 @@ index 04e3cec4b49a78cf0035e801977fc300e15137a7..0d468fa82658a0f74bcc353148c38669
              return;
          }
 diff --git a/crates/rune-runtime/src/runtime/input/keys.rs b/crates/rune-runtime/src/runtime/input/keys.rs
-index b934cbc0b3767b5d646d1b1bb76d41265d4ff4bc..fa62b038e27c20cb2d50a29cab6f65a1562dc465 100644
+index 63239fcfc33b061e4e5c9712d3166eab909f2b9c..b1245a6d9d968031c9ca2016348ed39c59302af6 100644
 --- a/crates/rune-runtime/src/runtime/input/keys.rs
 +++ b/crates/rune-runtime/src/runtime/input/keys.rs
 @@ -107,6 +107,17 @@ impl RuntimeCore {
@@ -493,7 +517,7 @@ index b934cbc0b3767b5d646d1b1bb76d41265d4ff4bc..fa62b038e27c20cb2d50a29cab6f65a1
      fn route_key_inner(
          &mut self,
          app: &mut dyn AppDriver,
-@@ -144,6 +155,9 @@ impl RuntimeCore {
+@@ -142,6 +153,9 @@ impl RuntimeCore {
              return Handled;
          }
          if !repeat && !composing && !app.playground_typing() && self.dispatch_menu_shortcut(app, ev, one, false) { self.cancel_pending_keymap(); return Handled; }
@@ -504,7 +528,7 @@ index b934cbc0b3767b5d646d1b1bb76d41265d4ff4bc..fa62b038e27c20cb2d50a29cab6f65a1
          let layer_scope = active_layer.filter(|&l| self.focus_inside_layer(l));
          if let Some(layer) = active_layer && layer_scope.is_none() && self.run_key_layer(app, layer, ev, one) {
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-index 0c40ee789b52b3889a932d8786f28832c276c2f1..2c78a79a835c3b5b58b62a9113f38194d4b98d2e 100644
+index f86b78a85e8fe60e9335f206c5ca0928d7a14f6f..21dab8bed47a87ea84ddd1d2e401f0b964696506 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
 +++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
 @@ -125,6 +125,9 @@ impl RuntimeCore {
@@ -517,19 +541,20 @@ index 0c40ee789b52b3889a932d8786f28832c276c2f1..2c78a79a835c3b5b58b62a9113f38194
          // A press ends a middle-click autoscroll, and does nothing else.
          if self.pointer.autoscroll_press(crate::PointerButton::Primary) {
              let _ = self.disarm_space_for_pointer(None);
-@@ -626,6 +629,21 @@ impl RuntimeCore {
+@@ -640,6 +643,22 @@ impl RuntimeCore {
              {
                  self.link_up(&path, k, x, y, button, held.touch, press_clicks, activation);
              }
 +            self.input_up(&path, x, y);
 +            // `El::input_press_drags`: the field's drag hears the press it heard go down come up.
-+            if self.live_index(&path)
-+                .is_some_and(|i| self.tree.nodes[i].input.as_ref().is_some_and(|inp| inp.press_drags) && self.tree.nodes[i].handlers.on_drag.is_some())
++            if let Some(i) = self.live_index(&path)
++                .filter(|&i| self.tree.nodes[i].input.as_ref().is_some_and(|inp| inp.press_drags) && self.tree.nodes[i].handlers.on_drag.is_some())
 +            {
++                let node_path = self.tree.nodes[i].path.clone();
 +                let (dx, dy) = (x - at.0, y - at.1);
 +                self.frame.queue.push_press(
 +                    Action::Drag(
-+                        path.clone(),
++                        node_path,
 +                        Drag { phase: Phase::Up, x: d.start_x + dx, y: d.start_y + dy, dx, dy, window: [x, y], screen: self.screen_at(x, y), velocity: self.sample_drag_velocity(&vel), time: self.sample_drag_time(&vel), frame_id: self.frame.active_frame_id(), telemetry: self.pointer.drag_telemetry(d.telemetry), ..d },
 +                        button,
 +                    ),
@@ -541,10 +566,10 @@ index 0c40ee789b52b3889a932d8786f28832c276c2f1..2c78a79a835c3b5b58b62a9113f38194
          }
 diff --git a/crates/rune-runtime/src/runtime/input/press_observer.rs b/crates/rune-runtime/src/runtime/input/press_observer.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..e35fe62c3ec6203f1e5dc46d4dbaaff52d9daff7
+index 0000000000000000000000000000000000000000..b28f155d5383b0b968286675cb653ab530d3e49d
 --- /dev/null
 +++ b/crates/rune-runtime/src/runtime/input/press_observer.rs
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,75 @@
 +//! `El::on_any_press_seen`: an element observes each press in the window without taking it, so an
 +//! in-window popup that isn't focusable can close on a press outside it while the press still
 +//! reaches what it lands on, as Compose's outside listener does (`CanvasLayersComposeScene.skiko.kt`
@@ -597,7 +622,9 @@ index 0000000000000000000000000000000000000000..e35fe62c3ec6203f1e5dc46d4dbaaff5
 +    fn press_lands_on(&self, i: usize, top: Option<(usize, usize)>, x: f32, y: f32) -> bool {
 +        let id = self.tree.nodes[i].id;
 +        let Some(&(_, r, before)) = self.press_observer_hits.iter().find(|h| h.0 == id) else { return false };
-+        if !(x >= r[0] && y >= r[1] && x < r[2] && y < r[3]) { return false }
++        // The rect is in the space the observer paints in, as a hit target's is: a scroller's content
++        // has one of its own.
++        if !self.hit_contains(id, r, x, y) { return false }
 +        match top {
 +            Some((k, t)) if k >= before => std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent()).any(|j| j == i),
 +            _ => true,
@@ -619,7 +646,7 @@ index 0000000000000000000000000000000000000000..e35fe62c3ec6203f1e5dc46d4dbaaff5
 +    }
 +}
 diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
-index d1f21562731f6b8ec7b91cfa3a06173172c0333f..cd7bf1a9422d2370e6a8c72016af9c16210225b7 100644
+index 0520b13f18e2c2ec17d35e2cd1a595778c9ace77..d8ecdf1c3b071eceda6ef296089471fe9428f3cc 100644
 --- a/crates/rune-runtime/src/runtime/input/secondary.rs
 +++ b/crates/rune-runtime/src/runtime/input/secondary.rs
 @@ -311,6 +311,9 @@ impl RuntimeCore {
@@ -633,7 +660,7 @@ index d1f21562731f6b8ec7b91cfa3a06173172c0333f..cd7bf1a9422d2370e6a8c72016af9c16
          self.pointer.pos = Some((x, y));
          self.queue_press_finish_ime();
 diff --git a/crates/rune-runtime/src/runtime/selection/click.rs b/crates/rune-runtime/src/runtime/selection/click.rs
-index d6d57fc89a766364355c6b6dc17b1baacefbd11f..260b5180cc94bd71aab08ff795805f2ae4fa12b1 100644
+index eb76fa405257ccef818437a72b698604155674d1..d8abaa117cf8f18f09bbf9b54dac3943a35bfce8 100644
 --- a/crates/rune-runtime/src/runtime/selection/click.rs
 +++ b/crates/rune-runtime/src/runtime/selection/click.rs
 @@ -52,6 +52,9 @@ use super::*;
@@ -693,7 +720,7 @@ index d6d57fc89a766364355c6b6dc17b1baacefbd11f..260b5180cc94bd71aab08ff795805f2a
 +    fn queue_press_drag_down(&mut self, ji: usize, (x, y): (f32, f32), clicks: u8) {
 +        let n = &self.tree.nodes[ji];
 +        if n.input.as_deref().is_some_and(|i| i.press_drags) && n.handlers.on_drag.is_some() {
-+            let path = n.path.to_string();
++            let path = n.path.clone();
 +            let d = self.down_drag(ji, x, y, u32::from(clicks), false);
 +            self.frame.queue.push(Action::Drag(path, d, crate::PointerButton::Primary));
 +        }
@@ -709,7 +736,7 @@ index d6d57fc89a766364355c6b6dc17b1baacefbd11f..260b5180cc94bd71aab08ff795805f2a
 +        }
 +        let Some(ji) = self.live_index(path).filter(|&i| self.tree.nodes[i].input.is_some()) else { return };
 +        let [lx, ly] = self.to_local(ji, x, y);
-+        let r = self.tree.nodes[ji].target;
++        let r = self.node_target(ji);
 +        if lx < 0.0 || ly < 0.0 || lx > r[2] - r[0] || ly > r[3] - r[1] {
 +            return;
 +        }
@@ -720,19 +747,6 @@ index d6d57fc89a766364355c6b6dc17b1baacefbd11f..260b5180cc94bd71aab08ff795805f2a
      /// Touch down on text field `ji`: holds the press for active feedback and link tracking
      /// without moving focus, caret or selection until the finger lifts as a tap.
      #[doc(hidden)] pub fn input_touch_down_impl(&mut self, ji: usize, (x, y): (f32, f32), down_at: f64, second: bool, link: Option<usize>) {
-diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index 9ca02c4b8a5560603db36ab42497232186352b5d..bfdbd73234e621b0aa79734ebf11a101b49cedf8 100644
---- a/crates/rune/src/el.rs
-+++ b/crates/rune/src/el.rs
-@@ -11,6 +11,8 @@ mod observer_chain_tests;
- #[cfg(test)]
- mod pool_tests;
- #[cfg(test)]
-+mod selection_unfocused_tests;
-+#[cfg(test)]
- #[path = "el"]
- mod t_el_effect {
-     #[allow(unused_imports)] use rune_el::el::effect::*;
 diff --git a/crates/rune/src/el/selection_unfocused_tests.rs b/crates/rune/src/el/selection_unfocused_tests.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..7b24532ec9a0d95fc083174cac52e8b4a86328ac
@@ -768,39 +782,18 @@ index 0000000000000000000000000000000000000000..7b24532ec9a0d95fc083174cac52e8b4
 +    assert!(selection_rects(true) > 0);
 +}
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index b2970e030a2c7176a50452d55b5740f821f88867..f514a3eb9ea5a26b22bdba8c81cc95614717b77f 100644
+index 265868b10a3f8052a47511e185150d111bd2b458..95e7f1ebb08441a497c88d38348f9cc365262958 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -949,7 +949,7 @@ pub use runtime::{
+@@ -964,7 +964,7 @@ pub use runtime::{
      VirtualSelectionRange, VirtualSelectionRect, Waker, WheelCurve, commit_generation,
-     gesture_arena, is_live_commit, provided, register_thread_rest_hook, register_thread_trim_hook,
+     gesture_arena, is_live_commit, panic_boundary, provided, register_thread_rest_hook, register_thread_trim_hook,
      runtime_commit_generation, runtime_slot, runtime_slot_with_trim, scene_clock, scene_focus,
 -    scene_hover,
 +    scene_hover, window_blur_generation,
  };
  #[cfg(feature = "full-runtime")]
  #[doc(hidden)]
-diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 20802dbf46caefac4205ba35f5ceee39dec2ca69..504f5e8898cc27141264d8256d6e096d990f0b8a 100644
---- a/crates/rune/src/runtime.rs
-+++ b/crates/rune/src/runtime.rs
-@@ -2093,6 +2093,16 @@ pub mod input {
-     }
-     #[doc(hidden)]
-     #[path = "."]
-+    pub mod press_observer {
-+        #[allow(unused_imports)]
-+        use super::*;
-+        #[allow(unused_imports)]
-+        pub use rune_runtime::runtime::input::press_observer::*;
-+        #[path = "input/press_observer_tests.rs"]
-+        mod tests;
-+    }
-+    #[doc(hidden)]
-+    #[path = "."]
-     pub mod press_repeat {
-         #[allow(unused_imports)]
-         use super::*;
 diff --git a/crates/rune/src/runtime/input/press_observer_tests.rs b/crates/rune/src/runtime/input/press_observer_tests.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..f7003d6d5c43dfb962d420acd2f2ad6b7cd81ec7
@@ -1027,7 +1020,7 @@ index 0000000000000000000000000000000000000000..f7003d6d5c43dfb962d420acd2f2ad6b
 +    }
 +}
 diff --git a/crates/rune/src/runtime/input_click_tests.rs b/crates/rune/src/runtime/input_click_tests.rs
-index e097a1e257b1b97fb7f4acb875fce7a7b32a62aa..ac4c1fdadcae914417fe47c6697c2c001f4874b5 100644
+index db9026ae52711907ae01f6011ef14df04967ba57..ecd1e25647dbb6280b44ce2d435610d2f518c9eb 100644
 --- a/crates/rune/src/runtime/input_click_tests.rs
 +++ b/crates/rune/src/runtime/input_click_tests.rs
 @@ -14,6 +14,8 @@ struct Form {
@@ -1205,13 +1198,13 @@ index e097a1e257b1b97fb7f4acb875fce7a7b32a62aa..ac4c1fdadcae914417fe47c6697c2c00
 +    assert!(rt.state.full.anchor != rt.state.full.focus, "the drag selected");
 +}
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index a829a0b3286108be868767f2b44ead86b80ddb7f..d752930be63285afdbcc2fbfecffb729c745ebf7 100644
+index 887886277f50eb2d171feeb389d172bfcbcb7c7d..fc43bf77e0d8347627bdedcfd26824f5a8afa2b3 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
-@@ -34,3 +34,26 @@ pub mod pixel_compare {
-     #[path = "pixel_compare_tests.rs"]
-     mod tests;
- }
+@@ -3,3 +3,26 @@
+ 
+ #[allow(unused_imports, ambiguous_glob_reexports)]
+ pub use rune_host::text::*;
 +
 +/// The word of `text` around byte `offset`, as a double-click selects it in a text input: Unicode
 +/// word boundaries (ICU's word segmenter), so a click on a space or punctuation takes that run.
@@ -1235,3 +1228,36 @@ index a829a0b3286108be868767f2b44ead86b80ddb7f..d752930be63285afdbcc2fbfecffb729
 +        assert_eq!(super::word_at("", 0), 0..0);
 +    }
 +}
+diff --git a/crates/rune/tests/host_app_input.rs b/crates/rune/tests/host_app_input.rs
+index 85be02ac5223b870a8f7a35da175e29434d08765..73d5507bd0f472393fb7e5b9f96f4fda70fc9be6 100644
+--- a/crates/rune/tests/host_app_input.rs
++++ b/crates/rune/tests/host_app_input.rs
+@@ -54,6 +54,7 @@ pub mod el {
+     mod noop_cold_tests;
+     mod observer_chain_tests;
+     mod pool_tests;
++    mod selection_unfocused_tests;
+     #[path = "."]
+     mod t_el_effect {
+         #[allow(unused_imports)]
+diff --git a/crates/rune/tests/runtime_input.rs b/crates/rune/tests/runtime_input.rs
+index 3f1aefb428bb062febf3f8fbc3c714babf086ff1..3e6cc4b93382ee39c85e9d9c771e52a4b2e38a1b 100644
+--- a/crates/rune/tests/runtime_input.rs
++++ b/crates/rune/tests/runtime_input.rs
+@@ -446,6 +446,16 @@ pub mod runtime {
+         }
+         #[doc(hidden)]
+         #[path = "."]
++        pub mod press_observer {
++            #[allow(unused_imports)]
++            use super::*;
++            #[allow(unused_imports)]
++            pub use rune_runtime::runtime::input::press_observer::*;
++            #[path = "input/press_observer_tests.rs"]
++            mod tests;
++        }
++        #[doc(hidden)]
++        #[path = "."]
+         pub mod keys {
+             #[allow(unused_imports)]
+             use super::*;

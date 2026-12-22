@@ -1,8 +1,8 @@
 diff --git a/crates/rune-host/src/app/options.rs b/crates/rune-host/src/app/options.rs
-index 4e58d2d2954113e7fae2ee4c787346f64751a351..13462fff870f18ed52d1c69adb2e03856d6dc879 100644
+index 9cb5890aef751c624191b228726ef3df403f79aa..d89f1fcd47e79b8044c5200f6f968a3690ab422b 100644
 --- a/crates/rune-host/src/app/options.rs
 +++ b/crates/rune-host/src/app/options.rs
-@@ -312,6 +312,14 @@ impl<S: 'static> App<S> {
+@@ -332,6 +332,14 @@ impl<S: 'static> App<S> {
          frame_latency(frames: u32) => frame_latency = Some(frames.clamp(1, 2));
      }
  
@@ -31,10 +31,10 @@ index aa265d83ad6c78c479295452de469954c6c66725..91ea5f8fed237a2b1981595f62db2722
          fit_content_height();
          /// Which edge or corner stays fixed when Rune resizes this window, like [`App::resize_anchor`].
 diff --git a/crates/rune-runtime/src/runtime/api/config.rs b/crates/rune-runtime/src/runtime/api/config.rs
-index ba626112791e2bd8e354380868d60e7669f7c8ac..cb0db4d635693e927c034280ec96f2019bd21085 100644
+index 5facea20912d08861d4bb0e203c720ee31c1060a..826e850165c8a58cf426b3979e4bb252f1261593 100644
 --- a/crates/rune-runtime/src/runtime/api/config.rs
 +++ b/crates/rune-runtime/src/runtime/api/config.rs
-@@ -193,6 +193,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+@@ -195,6 +195,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
      #[doc(hidden)] pub wheel_line: Option<f32>,
      #[doc(hidden)] pub trackpad_momentum: Option<bool>,
      #[doc(hidden)] pub test_id_attribute: Option<String>,
@@ -43,7 +43,7 @@ index ba626112791e2bd8e354380868d60e7669f7c8ac..cb0db4d635693e927c034280ec96f201
      #[doc(hidden)] pub dev_stats: Option<fn() -> String>,
      #[doc(hidden)] pub scene_setup: Option<crate::SceneSetup>,
      #[doc(hidden)] pub recover_panics: bool,
-@@ -293,6 +295,7 @@ fn default_core_config() -> CoreConfig {
+@@ -306,6 +308,7 @@ fn default_core_config() -> CoreConfig {
          wheel_line: None,
          trackpad_momentum: None,
          test_id_attribute: None,
@@ -52,10 +52,10 @@ index ba626112791e2bd8e354380868d60e7669f7c8ac..cb0db4d635693e927c034280ec96f201
          scene_setup: None,
          recover_panics: false,
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index bc901d3ca4a559a169ce9f22cf7d829863e6388c..d8b1b0280d85cceb7504b31b1e08b5f0d8d12010 100644
+index 81ad1d6fb63499aa76a8833aacc98ef2529fb6c3..b5e19342ef54d58f017213b424080092e69b40ad 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -110,6 +110,7 @@ impl RuntimeCore {
+@@ -133,6 +133,7 @@ impl RuntimeCore {
              wheel_line,
              trackpad_momentum,
              test_id_attribute,
@@ -63,7 +63,7 @@ index bc901d3ca4a559a169ce9f22cf7d829863e6388c..d8b1b0280d85cceb7504b31b1e08b5f0
              dev_stats,
              scene_setup,
              recover_panics,
-@@ -128,6 +129,7 @@ impl RuntimeCore {
+@@ -152,6 +153,7 @@ impl RuntimeCore {
          self.set_srgb_blend(srgb_blend);
          self.set_respect_user_font_smoothing(respect_user_font_smoothing);
          self.set_font_smoothing(font_smoothing);
@@ -72,7 +72,7 @@ index bc901d3ca4a559a169ce9f22cf7d829863e6388c..d8b1b0280d85cceb7504b31b1e08b5f0
              self.set_emoji_family(Some(&emoji));
          }
 diff --git a/crates/rune-runtime/src/runtime/paint/blend.rs b/crates/rune-runtime/src/runtime/paint/blend.rs
-index 193d08883501aae408ce00c6e21ba7b9d8df8285..f2cd939cd99d6414d88d16d9a7b59d3c9216fd46 100644
+index 94e11fc845ed4d2d066b0e3c15b53108070ba385..9f39c9bf98190f441c2941acfc4cea7734925659 100644
 --- a/crates/rune-runtime/src/runtime/paint/blend.rs
 +++ b/crates/rune-runtime/src/runtime/paint/blend.rs
 @@ -135,6 +135,19 @@ impl RuntimeCore {
@@ -96,10 +96,10 @@ index 193d08883501aae408ce00c6e21ba7b9d8df8285..f2cd939cd99d6414d88d16d9a7b59d3c
          self.text.font_smoothing()
      }
 diff --git a/crates/rune-text-raster/src/atlas/place.rs b/crates/rune-text-raster/src/atlas/place.rs
-index 7a7792a706c618e05357392d7b630e9982b554be..ab63bfdbc11826436cefff4e32113f5268f889b3 100644
+index b34e8d5da06104d4d4fe314e21f7535fb756a87d..ac7224ced5613015d54da09dcc3b0e5546d97dcf 100644
 --- a/crates/rune-text-raster/src/atlas/place.rs
 +++ b/crates/rune-text-raster/src/atlas/place.rs
-@@ -52,7 +52,7 @@ impl crate::raster::RasterState {
+@@ -72,7 +72,7 @@ impl crate::raster::RasterState {
              self.apple.radius(ink, font_size) * if windfoil { outline::TEXT_WEIGHT } else { 1.0 }
          };
          let gamma = self.windows.bucket(ink);
@@ -108,7 +108,7 @@ index 7a7792a706c618e05357392d7b630e9982b554be..ab63bfdbc11826436cefff4e32113f52
          let key = GlyphKey::new(
              font.data.id(),
              font.index,
-@@ -412,6 +412,15 @@ impl crate::raster::RasterState {
+@@ -461,6 +461,15 @@ impl crate::raster::RasterState {
      pub fn set_glide(&mut self, glide: [f32; 2]) {
          self.glide = glide;
      }
@@ -125,10 +125,10 @@ index 7a7792a706c618e05357392d7b630e9982b554be..ab63bfdbc11826436cefff4e32113f52
  
  /// The glyph key tag of a DirectWrite mask (CoreGraphics' pipelines use the low bits).
 diff --git a/crates/rune-text-raster/src/raster/state.rs b/crates/rune-text-raster/src/raster/state.rs
-index 95ab1e3f573d0cb44720d05a6734a7b19d37899c..6c535cd40d6071b95bfd3f31cf01ef279165b811 100644
+index e4e420878bd389135c3dcc4630be45cc44cec924..e208381abe6a31ecc97e6852c4adb7d314411680 100644
 --- a/crates/rune-text-raster/src/raster/state.rs
 +++ b/crates/rune-text-raster/src/raster/state.rs
-@@ -62,6 +62,8 @@ pub struct RasterState {
+@@ -65,6 +65,8 @@ pub struct RasterState {
      pub windows: windows::Rasterizer,
      /// Device px `[x, y]` the next glyphs glide from their resting pixel (`set_glide`).
      pub glide: [f32; 2],
@@ -137,7 +137,7 @@ index 95ab1e3f573d0cb44720d05a6734a7b19d37899c..6c535cd40d6071b95bfd3f31cf01ef27
      /// How the glyphs placed next draw (`begin_text`, `set_emit`).
      pub emit: outline::Emit,
      /// Whether fixed-scale translation/scroll glides may switch Windfoil text to per-pixel
-@@ -107,6 +109,7 @@ impl RasterState {
+@@ -111,6 +113,7 @@ impl RasterState {
              apple: Default::default(),
              windows: Default::default(),
              glide: [0.0; 2],
@@ -146,10 +146,10 @@ index 95ab1e3f573d0cb44720d05a6734a7b19d37899c..6c535cd40d6071b95bfd3f31cf01ef27
              outline_gliding: true,
              glyph_effect: None,
 diff --git a/crates/rune-text-raster/src/raster/windfoil.rs b/crates/rune-text-raster/src/raster/windfoil.rs
-index e0c8fbfe21eec630eff8182b0057ca898af35695..9c7c15c3ea6a12016647b2c0238b9db88260ccd9 100644
+index 779b637b891e9aac854c70455ecbd1981bd74099..c87b0ec4b061b13888739ead30a1741077220cbe 100644
 --- a/crates/rune-text-raster/src/raster/windfoil.rs
 +++ b/crates/rune-text-raster/src/raster/windfoil.rs
-@@ -56,7 +56,7 @@ impl RasterState {
+@@ -90,7 +90,7 @@ impl RasterState {
  
      /// Whether pens sit on quarter pixels (Skia's) rather than CoreGraphics' steps.
      pub fn quarter_pens(&mut self, smoothing: FontSmoothing) -> bool {
@@ -159,7 +159,7 @@ index e0c8fbfe21eec630eff8182b0057ca898af35695..9c7c15c3ea6a12016647b2c0238b9db8
  
      /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
 diff --git a/crates/rune-text/src/lite_api/system.rs b/crates/rune-text/src/lite_api/system.rs
-index f7295e4d2c1acfe6482d82a3b5538ed4e4b4b3b0..d403dff0603a13561a4908074deaafde05a0f727 100644
+index 6126a4a3c80e8d0513aec3e023a20f2e7609fe04..e3b6b62d0885408864104367a1f0880a976635dc 100644
 --- a/crates/rune-text/src/lite_api/system.rs
 +++ b/crates/rune-text/src/lite_api/system.rs
 @@ -119,6 +119,7 @@ pub struct TextSystem {
@@ -178,7 +178,7 @@ index f7295e4d2c1acfe6482d82a3b5538ed4e4b4b3b0..d403dff0603a13561a4908074deaafde
              respect_user_smoothing: false,
              emit: Emit::Atlas,
              isolated: false,
-@@ -406,6 +408,8 @@ impl TextSystem {
+@@ -418,6 +420,8 @@ impl TextSystem {
      pub fn apple_pipeline(&self) -> ApplePipeline { self.apple_pipeline }
      pub fn set_apple_pipeline(&mut self, pipeline: ApplePipeline) { self.apple_pipeline = pipeline; }
      pub fn set_glide(&mut self, _glide: [f32; 2]) {}
@@ -212,7 +212,7 @@ index 86a5f0a99cfa237d4e49d6902337001898adfc86..f585b69eff467efd9107266f9f745a34
 +    assert!(!ts.quarter_pens());
 +}
 diff --git a/crates/rune-text/src/system/pipelines.rs b/crates/rune-text/src/system/pipelines.rs
-index de0a8522ffe425cb1a8a0d78648578c3c40d8f27..38a2125701111b3e824a48bc2835e7346996667c 100644
+index e9937081d3d70be0772db368ba5d91cad6749235..6634028404f2e3c1c2405b96e3c69d4193c51fff 100644
 --- a/crates/rune-text/src/system/pipelines.rs
 +++ b/crates/rune-text/src/system/pipelines.rs
 @@ -232,6 +232,16 @@ impl TextSystem {

@@ -49,8 +49,10 @@ are in `rune-el`; the runtime (commit, input, selection, popups) in `rune-runtim
 AccessKit); layout in `rune-layout` (which replaces Taffy); text in `rune-text`, `rune-text-raster`
 and `rune-text-types`; windows, popups and applications in `rune-host` and `rune-window` (which
 replaces winit); images in `rune-image`; media in `rune-media-av`; the macOS menu in `rune-shell`;
-and the tooling that runs a headless snap in `rune-devtools`. `crates/rune` keeps most unit tests,
-and re-exports the public API.
+and the tooling that runs a headless snap in `rune-devtools`. `crates/rune` re-exports the public API
+and keeps most unit tests. Since Rune e216ae82, those tests are no longer part of the library: the
+harnesses in `crates/rune/tests/*.rs` include the test files under `crates/rune/src` by path, so a
+patch that adds a test file there also names it in a harness.
 
 Which patches share files, in the order they go on:
 
@@ -152,10 +154,9 @@ set. Other handlers, such as `on_drag`, still replace.
 The code is in `rune-el`. The setters of `on_hover_change`, `on_hover_change_any`, the pointer move
 handlers (`crates/rune-el/src/el/layout/pointer.rs`) and `on_window_focus`
 (`crates/rune-el/src/el/handlers.rs`) call `chain_pointer_fn` or `chain_bool_fn`, which
-`crates/rune-el/src/el/handlers/setters.rs` defines and `handlers.rs` re-exports for the crate. Two
-macro arms in `crates/rune-el/src/el/layout.rs`, `handlers_chain_cb1` and `handlers_chain_any1`, make
-the chaining setters of the other bool handlers, and `on_focus_change` uses them
-(`crates/rune-el/src/el/focus.rs`).
+`crates/rune-el/src/el/handlers/setters.rs` defines and `handlers.rs` re-exports for the crate.
+`on_focus_change` and `on_focus_change_any` (`crates/rune-el/src/el/focus.rs`) call Rune's own
+`El::chain_on_focus_change_handler`.
 
 Measured before the change, with the tests in `rune-intui/src/ruwel/interaction.rs`: an app handler
 set before `interactive` never ran, and with one set after `interactive`, `Ix` didn't track the
@@ -206,10 +207,16 @@ Every code path that places a node calls it, so a node lands at the same place h
 laid out: the full pass (`anchor/layout.rs`), the cut rows of an eager scroll
 (`runtime/commit/eager_scroll_cull/materialize.rs`), a live-size reflow
 (`commit/live_size/reflow.rs` and `reflow/pass.rs`), a remount boundary
-(`commit/remount/boundary/solve.rs`) and the retained solve (`commit/retained/solve.rs`), all in
-`rune-runtime`. Two of them copy the offsets of a subtree that a commit reuses (the full pass and the
+(`commit/remount/boundary/solve.rs`) and the retained solve (`commit/retained/solve.rs`, called from
+`retained/inplace.rs` too), all in `rune-runtime`. Two of them copy the offsets of a subtree that a commit reuses (the full pass and the
 remount boundary). They place a node again when `centring_moved` says its rounding changed, as when only
 the padding around the reused subtree did.
+
+Since Rune e216ae82, a node keeps no rectangle of its own: Rune reads it from the layout engine's
+boxes, and keeps a sparse map of overrides for the nodes that sit elsewhere. `set_placed_centred` in
+`anchor/layout.rs` stores the rounded offset of a centred child as such an override, and stores
+nothing when the rounding does not move the child. The engine's boxes stay unrounded, so a later
+layout rounds from the exact offset again.
 
 `rune-intui/src/ruwel/pixel_centring_tests.rs` checks the rounding at 1x, 1.5x, 2x and 3x, and
 that labels in a scroll viewport stay on their pixels when content above them changes height, in
@@ -426,6 +433,10 @@ nothing. `a_secondary_press_in_a_submenu_is_not_outside_the_menu` in
 the menu. Both fail without the observer. `a_press_outside_dismisses_and_goes_no_further` in
 `rune-intui/src/ruwel/popup.rs` checks the secondary button with the others.
 
+An observer in a scroll viewport is noted in the space Rune paints it in, which since Rune e216ae82 is
+the content's own. `press_lands_on` tests the press with Rune's `hit_contains`, which maps the point
+into that space and clips it to the viewport.
+
 ### rune::window_blur_generation (inactive-window hover)
 
 Compose keeps the hover of a window that loses its focus, and Ruwel gives that hover back
@@ -576,7 +587,7 @@ lines bound them:
 | `rune-runtime/src/runtime/selection/caret.rs`, `caret/reflow.rs`, `caret_browse/mod.rs`, `field_lines.rs` | A field's caret for scrolling |
 | `rune-runtime/src/runtime/selection/links.rs` | Link boxes, and the boxes of a selection that the view reads |
 | `rune-runtime/src/runtime/elements.rs` | The text size on `ElementInfo` |
-| `rune-runtime/src/runtime/motion/live_latch/latch.rs`, `selection/stub/runtime.rs` | The same top, for a live latch and for builds without selection |
+| `rune-runtime/src/runtime/motion/live_latch/cold.rs`, `selection/stub/runtime.rs` | The same top, for a live latch and for builds without selection |
 
 The helpers `trim_box`, `top_trim`, `text_height` and `height_to_line` are in
 `crates/rune-runtime/src/line_trim.rs` and take a `TextFlow`. They read `TextSpec` and so cannot
@@ -629,10 +640,11 @@ The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-reque
   paint hooks are in `crates/rune-runtime-paint/src/runtime/paint/build.rs` and
   `build/finish/frame.rs`. The part that draws on a surface, `PopupRenderer` and `render_offscreen`,
   is `crates/rune-host/src/popup_surface.rs`, added by `rune-popup-api.patch`; `crates/rune/src/popup_surface.rs`
-  re-exports it and mounts the tests (`popup_surface/tests.rs`). The glyph atlas and outline code that
+  re-exports it. The harness `crates/rune/tests/popups.rs`, which the popup patches add, runs the
+  popup tests under `crates/rune/src` (`popup_surface/tests.rs` for this patch). The glyph atlas and outline code that
   the popup's atlas needs is in `rune-text-raster` (`atlas.rs`, `atlas/fill.rs`, `atlas/sparse/backing.rs`,
   `outline/store.rs`), `rune-text` (`lite_api/atlas.rs`, `lite_api/outline.rs`) and `rune-paint`
-  (`atlas.rs`); `rune-render-core/src/upload.rs` takes a small change too.
+  (`atlas.rs`); `rune-render-core/src/upload/pages.rs` takes a small change too.
 - The popup's glyph instances point into the window's atlas. The popup's atlas copies each mask
   they read from the window atlas's CPU pages, once, and points the instance at the copy. The
   window's atlas moves a mask only when it evicts a page, so a copy is kept by where it came from
@@ -651,6 +663,14 @@ The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-reque
   texture is only as tall as the rows its shelves used. The popup's atlas places its copies
   itself, so `Atlas::hold_rows` (in `rune-text-raster/src/atlas.rs`, mirrored in `rune-text/src/lite_api/atlas.rs`) makes the CPU copy and counts the copies'
   rows. `the_popup_page_counts_the_rows_of_its_copies` checks the rows.
+- Since Rune e216ae82, Rune paints the content of a scroll viewport in the content's own pixels, and
+  moves it with a table of nodes for the whole stream. A popup's renderer has no such table, so while
+  the tree holds a popup root, the frame paints scrolled content in window pixels (`Split::rooted`).
+  The cost is that the window's own scrolling takes the slower path while a popup is open.
+- The paint cache compares what it copies with the viewport. A popup is painted outside the window, so
+  `keep_viewports` (`rune-runtime-paint/src/runtime/paint.rs`) gives it no viewport. Without that,
+  scrolling a popup's list below the window would have copied rows that differ. A caret or a dot cycle
+  inside a popup stays in the stream and does not become a Core Animation layer of the window.
 - The popup root must be a trailing child of the window root, as Ruwel attaches popups. It takes
   part in the window's hit test like any element (`rune-popup-api.patch` routes a native
   surface's input to it).
@@ -662,7 +682,7 @@ The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-reque
   the window's own paint again. `PopupRenderer::draw_scaled` draws the result
   ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 4).
 
-`cargo test -p rune --lib popup_surface` in `vendor/rune` runs its tests (they are in `crates/rune`). One renders a popup
+`cargo test -p rune --test popups popup_surface` in `vendor/rune` runs its tests (they are in `crates/rune`). One renders a popup
 with text offscreen and checks it pixel for pixel against the window's own render of it. Three
 paint a popup at another scale (1x, 2x, 1.5x) and check it pixel for pixel against a window at
 that scale.
@@ -676,7 +696,7 @@ measure.
 - `rune-popup-api.patch`: `rune::runtime::popup_api` (`crates/rune-runtime/src/runtime/popup_api.rs`:
   `place`, `PopupRequest`, `PopupEvent`, the `xdg_positioner` placement in `popup_api/place.rs`),
   input routing from a popup's surface (`Runtime::popup_input`), dismissal, the reports, and
-  `crates/rune-host/src/window/native_popup.rs`, the one place the window calls a host, with `restack`: the order in which a host closes popups when it may close only the topmost one (Wayland). `cargo test -p rune --lib popup` in `vendor/rune` runs its tests (in `crates/rune`, because the tests of
+  `crates/rune-host/src/window/native_popup.rs`, the one place the window calls a host, with `restack`: the order in which a host closes popups when it may close only the topmost one (Wayland). `cargo test -p rune --test popups` in `vendor/rune` runs its tests (in `crates/rune`, because the tests of
   `rune-host` code do not build alone).
 - `rune-popup-macos.patch` (`rune-host/src/window/native_popup/macos.rs`): each popup on a borderless, non-activating `NSPanel`, a child window
   of the window, placed before its first frame shows and closed as soon as its root starts to
@@ -686,7 +706,7 @@ measure.
   mouse and a local event monitor routes it to the popup. A global event monitor dismisses the
   popups on a press in another app. Each panel draws at its display's scale. The request it prototypes is
   [rune-requests/NATIVE_POPUP.md](rune-requests/NATIVE_POPUP.md). That draft was not filed as written; its need was filed as [anomalyco/rune#1369](https://github.com/anomalyco/rune/issues/1369).
-  `cargo test -p rune --lib native_popup` runs its test (`crates/rune/src/native_popup_macos_tests.rs`).
+  `cargo test -p rune --test popups native_popup` runs its test (`crates/rune/src/native_popup_macos_tests.rs`).
 - `rune-popup-windows.patch` (`native_popup/windows.rs`): the Windows host. Each popup is a window of its own that never
   takes the keyboard (`WS_EX_NOACTIVATE`), owned by the window, and drawn at its display's scale.
   [POPUP_HOSTS.md](POPUP_HOSTS.md) section 10 says what it does and what was measured.
@@ -816,7 +836,7 @@ shows a new picture only every 125 ms, as Jewel's does.
 at full amplitude, the time of its next step boundary, where a frame samples the same step as a
 frame drawn on every refresh. It is `None` for every other loop, and while a stepped slide
 waits for its delay or warms up or cools down, which keep their continuous frames. Where
-`rune-runtime/src/runtime/motion/tracks.rs` marks a running loop active, a loop with a next change
+`rune-runtime/src/runtime/motion/tracks/cold.rs` marks a running loop active, a loop with a next change
 sets the loop wake to it instead, converted to the window clock as a pending start is, and marked as a deadline for Rune's
 loop-only steps as a pending start is (`paint_keep.cycles.other_deadline`), so the frame at a step
 is a full one. The visibility, hidden window, Reduce Motion and time scale checks stay as they
@@ -833,7 +853,7 @@ Measured on screen with a window holding only the spinner, at 60 Hz: 60.0 frames
 the patch, 8.0 with it. The request this patch prototypes is
 [rune-requests/STEPPED_LOOPS.md](rune-requests/STEPPED_LOOPS.md), a draft that is not filed.
 
-The patch changes `rune-motion/src/looping.rs` and `rune-runtime/src/runtime/motion/tracks.rs`, and
+The patch changes `rune-motion/src/looping.rs` and `rune-runtime/src/runtime/motion/tracks/cold.rs`, and
 adds `crates/rune/src/runtime/tests/stepped_loops.rs` to `runtime/tests/mod.rs`.
 
 ## rune-whole-pixel-widths.patch
@@ -1016,11 +1036,11 @@ What stays as before:
 The flag is inherited like `instant_changes`. `El::keeps_motion` (`crates/rune-el/src/el/motion.rs`) sets
 `keeps_motion` in the element's rare record (`el/rare/mod.rs`). `Node::keeps_motion` is a `bool` field
 of `Node` itself (`crates/rune-runtime/src/runtime/types.rs`), not a bit of `NodeFlags`: every bit of
-`NodeFlags` is taken, and the byte fits in the padding, so `Node` stays 136 bytes. It is set in both
-flatten paths of `runtime/commit/flatten.rs` (and `flatten/plain_reuse*`), and carried by
+`NodeFlags` is taken, and the byte fits in the padding, so `Node` stays 104 bytes. It is set in
+`runtime/commit/flatten/enter.rs` (and `flatten/plain_reuse*`), and carried by
 `InheritedFlatten` in `runtime/commit/memo_reuse.rs` (and `memo_reuse/same.rs`), so a memoised subtree
 is rebuilt when its parent gains or loses it. Handler comparisons that decide whether a subtree is
-the same are in `rune-el/src/memo/verify/diff/handlers.rs`.
+the same are in `rune-el/src/memo/verify/diff/props.rs`.
 
 Ruwel's tests are in `rune-intui/src/ruwel/scoped_motion_tests.rs`. Its `keeps_motion` module
 drives Rune alone: a section and a footer in a `keeps_motion` column animate in an `instant`
@@ -1419,7 +1439,7 @@ On Rune it would play out unseen and first draw at full opacity (#727, for the c
 The patch adds `Sequence::from_first_draw()` (`crates/rune-motion/src/sequence.rs`). A one-shot
 sequence with it starts its track in a new phase, `Waiting`, in `rune-motion/src/looping.rs`: the track samples its first beat, is not
 active, asks for no wake, and a catch-up or a shift leaves it where it is. `LoopTrack::drawn(now)`
-moves it to `Playing` from `now` plus the sequence's delay. `crates/rune-runtime-paint/src/runtime/paint/build.rs` calls it,
+moves it to `Playing` from `now` plus the sequence's delay. `crates/rune-runtime-paint/src/runtime/paint/build/cold.rs` calls it,
 through `Motion::loop_drawn` (`rune-runtime/src/runtime/motion/tracks/loops.rs`), where it already marks a loop that shows active: the window shows,
 the element's opacity without the loop is at least one 8-bit step, Reduce Motion is off, and the
 element's box meets the window and every clip above it. That frame has drawn the first beat, so
@@ -1620,7 +1640,7 @@ renderer draws them from the window's own textures. The draft of the request is
 It changes lines of `rune-popup-surface.patch`, `rune-popup-api.patch`, the four hosts' patches and
 `rune-popup-headless.patch`, so it goes on after all of them.
 
-`cargo test -p rune --lib popup_surface` in `vendor/rune` runs its three tests
+`cargo test -p rune --test popups popup_surface` in `vendor/rune` runs its three tests
 (`crates/rune/src/popup_surface/tests.rs`):
 `a_popup_draws_its_images_as_the_window_would` (pixel for pixel),
 `a_popup_on_another_display_draws_its_images_at_that_scale` and
@@ -1642,7 +1662,7 @@ It changes `crates/rune-host/src/render/surface_alpha.rs`, `crates/rune-render-c
 `crates/rune/src/tooling/tests.rs`. It changes a line next to one of `rune-popup-images.patch`, so it
 goes on after it.
 
-`cargo test -p rune --lib a_popup_frames_corners_keep_the_popups_colour` in `vendor/rune` checks
+`cargo test -p rune --test tooling_devtools a_popup_frames_corners_keep_the_popups_colour` in `vendor/rune` checks
 it, and fails without it.
 
 ## rune-layout-bounds.patch
@@ -1661,7 +1681,7 @@ not filed.
   as `rune::LayoutBound`.
 - `crates/rune-el/src/el/tx.rs`: `Tx::layout_bounds`, the width's and the height's bound, set while an
   `on_layout` handler runs and `Bounded` elsewhere.
-- `crates/rune-runtime/src/runtime/layout_read/reports.rs`: `layout_bounds` gives an axis `Fixed` when the
+- `crates/rune-runtime/src/runtime/layout_read/reports.rs` and `reports/coalesce.rs`: `layout_bounds` gives an axis `Fixed` when the
   element's own size on it is a length, `Unbounded` when, walking up, a scroll viewport on the axis
   comes before any length size or maximum (`El::max_w`, `El::max_h`) on the element or an
   ancestor, and `Bounded` otherwise, as Compose's `widthIn(max)` gives a finite maximum. `on_layout` runs
@@ -1706,11 +1726,13 @@ It changes `place.rs` after `rune-content-scales.patch`, so it goes on after it.
 Rune's web player loads a hidden `<video>` with `preload="metadata"` and copies its first frame to the
 GPU as soon as the element reports one. In Chromium a paused clip loaded that way reports a frame
 (`readyState` 4, `loadeddata`) that can't be copied: `copyExternalImageToTexture` throws, wgpu 30.0.1
-unwraps the error, and the app stops. The showcase's Media page did that when it opened.
+unwraps the error, and the app stops. The showcase's Media page did that when it opened. Rune's own GPU
+crate, which replaced wgpu, catches the failed copy and logs it (read in source, not run in a browser),
+so without the patch the clip probably shows no first frame now, but the app goes on.
 
 Chromium makes that first frame when a `requestVideoFrameCallback` waits while the clip loads. Rune
 has the callback, but asked for it only while a clip plays. In
-`crates/rune-media-av/src/video/web.rs` the patch asks for it before it sets the element's `src`.
+`crates/rune-media-av/src/video/web/element.rs` the patch asks for it before it sets the element's `src`.
 `preload` stays `metadata`: `auto` works too, but downloaded about twice as much of a 68 MB clip. The
 measurements and the draft of the request are in
 [rune-requests/WEB_VIDEO_FIRST_FRAME.md](rune-requests/WEB_VIDEO_FIRST_FRAME.md), not filed.

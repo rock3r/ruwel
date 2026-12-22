@@ -19,7 +19,7 @@ old code until it is measured again.
 
 | Part | State | How it was checked | Re-checked on `main` (#387) |
 | --- | --- | --- | --- |
-| Shared API, placement, reports, input routing, dismissal plumbing | Built | Unit tests in `vendor/rune`. `cargo test -p rune --lib popup`: 81 pass on Windows, 75 on Linux | Yes, on macOS: 76 pass, 0 fail. With the Wayland close order (`restack`, section 5), 82 pass |
+| Shared API, placement, reports, input routing, dismissal plumbing | Built | Unit tests in `vendor/rune`. `cargo test -p rune --lib popup` (since Rune e216ae82, `--test popups`): 81 pass on Windows, 75 on Linux | Yes, on macOS: 76 pass, 0 fail. With the Wayland close order (`restack`, section 5), 82 pass |
 | Shared: drawing a popup at its display's scale, renderer reuse | Built | Unit tests that compare pixels (section 4) | Yes, on macOS: in the 76 above |
 | Shared: popup text with the default font smoothing (Windfoil) on Windows and Linux | Built | Measured on screen on Windows, X11 and sway: the popup's label draws at 1x, 1.5x and 2x (section 4) | No |
 | macOS host: panels, placement, input, dismissal | Built | Measured on screen with events posted to the probe only (section 7) | Yes: `--input` (all 12 rows as in section 7) and `--placement --rounds 5` (0 frames at a wrong place) |
@@ -301,7 +301,7 @@ The tests in `crates/rune-runtime/src/runtime/popup_api/place_tests.rs` pin each
 | Window points, and the in-window fallback | `placing_in_a_window_works_in_window_points_with_the_displays_scale` |
 
 Each rule was checked by removing it from `place.rs` and running these tests
-(`cargo test -p rune --lib popup_api::place`, 18 tests in step 4, 21 now). Every removal made
+(`cargo test -p rune-runtime --lib popup_api::place`, 18 tests in step 4, 21 now). Every removal made
 tests fail. The first six rows are from step 4:
 
 | Rule removed | Tests that failed |

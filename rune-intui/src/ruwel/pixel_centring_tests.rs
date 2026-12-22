@@ -52,13 +52,24 @@ fn rows_under(s: &Above, _: &mut Cx<Above>) -> El {
 }
 
 /// Centred text stays on the same device pixels when content above it changes height and the scroll
-/// keeps the rows where they are, as the rows themselves do (#779).
+/// keeps the rows where they are (#779). Where a row is a whole number of pixels tall, that is in
+/// the window. Elsewhere (1.8x, 50.4 px) Rune rounds the content's offset and each row's place in it
+/// apart, so a row itself can move by a pixel, and the text must keep its place in the row.
 #[test]
 fn centred_text_in_a_scroll_stays_put_when_content_above_it_changes_height() {
     for (scale, filled) in [1.25, 1.5, 1.8, 2.0].into_iter().flat_map(|s| [(s, false), (s, true)]) {
+        let whole = (28.0_f32 * scale).fract() == 0.0;
+        if !whole && !filled { continue } // No row box to compare with.
         let mut rt = crate::ruwel::fonts::runtime(Above(200.0, filled), rows_under, (200.0, 150.0), Env::new(true, scale));
         rt.frame(0.0);
-        let drawn = |rt: &Runtime<Above>| rt.instances.iter().map(|i| (i.params[1] == KIND_GLYPH, i.rect[1])).collect::<Vec<_>>();
+        let drawn = |rt: &Runtime<Above>| {
+            let mut row = 0.0;
+            super::layout_lint::window_instances(rt).iter().map(|i| {
+                let glyph = i.params[1] == KIND_GLYPH;
+                if !glyph && !whole { row = i.rect[1]; }
+                (glyph, i.rect[1] - row)
+            }).collect::<Vec<_>>()
+        };
         let before = drawn(&rt);
         assert!(before.iter().any(|&(glyph, _)| glyph));
         for above in [200.3, 210.7, 180.4, 200.0] {

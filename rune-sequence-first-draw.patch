@@ -102,22 +102,22 @@ index 534a5b1f07a18f8bcdd1be313af7b38ee09970e4..fcb32ac9e3a38d4018af07cfad37dc52
      pub fn duration(self) -> f64 { self.frames.last().unwrap().at }
      /// Whether any beat moves the element (a translate or a rotate), so the runtime drives
      /// its offset and rotation from this sequence.
-diff --git a/crates/rune-runtime-paint/src/runtime/paint/build.rs b/crates/rune-runtime-paint/src/runtime/paint/build.rs
-index c97540ad4c706cfd6c6399262c3dc068e51c2a63..eccbee171177d93629b49bcd0ca78f2f94f27ec3 100644
---- a/crates/rune-runtime-paint/src/runtime/paint/build.rs
-+++ b/crates/rune-runtime-paint/src/runtime/paint/build.rs
-@@ -660,6 +660,9 @@ impl PaintBuildCoreExt for RuntimeCore {
-             // A loop at its brightest under one 8-bit step can't be seen: let it sleep.
-             let loop_vis = pose::loop_visible(&self.tree.nodes, &self.scene, i, counter_slide_parent, r, loop_clip, loop_pinh_clip, vp, filter_margin, s, node_turn, direct_shape_turn.is_some());
-             if has_loop && self.frame.live.visible() && base_opacity >= 1.0 / 255.0 && !loop_held && loop_vis {
-+                // This frame draws the element: a sequence that waits for its first draw starts
-+                // here, having drawn its first beat.
-+                self.motion.loop_drawn(node_id, lnow);
-                 self.motion.schedule_loop_wake(&mut self.paint, &self.scene, self.clock, self.time_scale, node_id, lnow, now, &mut ambient);
-             }
- 
+diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs b/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
+index 58409451146f3a8b8cb993df413c2a55068c184d..f9c9352a7c04d9e7e21e8f9e4d9486a27a6c6cb5 100644
+--- a/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
++++ b/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
+@@ -676,6 +676,9 @@ pub(super) fn eval_loop_visibility_and_wake_cold(rt: &mut RuntimeCore, a: &LoopW
+     };
+     let loop_vis = pose::loop_visible_in(&rt.tree, &rt.scene, a.i, a.counter_slide_parent, a.r, lc, lp, a.node_vp, a.filter_margin, a.s, a.node_turn, a.flags[3]);
+     if a.flags[1] && rt.frame.live.visible() && a.base_opacity >= 1.0 / 255.0 && !a.flags[2] && loop_vis {
++        // This frame draws the element: a sequence that waits for its first draw starts here,
++        // having drawn its first beat.
++        rt.motion.loop_drawn(a.node_id, a.lnow);
+         rt.motion.schedule_loop_wake(&mut rt.paint, &rt.scene, rt.clock, rt.time_scale, a.node_id, a.lnow, a.now, ambient);
+     }
+     loop_vis
 diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
-index f59b5d3b409ddcafac7a932305acae8bc8efd9b1..9ebb77eb254fcc180367b2173af140535b0f535d 100644
+index 66695896c7968c58aaf623415d9cced396b17210..9da66c91d4678dbce50a8cda81b38b4090326b1a 100644
 --- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 +++ b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 @@ -49,6 +49,11 @@ impl MotionState {
@@ -254,10 +254,10 @@ index 0000000000000000000000000000000000000000..6b89bb6bc7c28ab91d5d23c8fbd4f80f
 +    assert_eq!(after(&mut rt, 100), 0.5);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 05ce64fb1b6dd985bbef23b48a9715bbec6a52c0..1b611f51c215a7c25dcf0e69a926c0d28611f7d2 100644
+index 6cdab93989cfdad489546b3de27353bf8688f86b..fa44b2110535e4b9a9bca6b636e8cf885c05e0cb 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -111,6 +111,7 @@ mod span_box_overline;
+@@ -112,6 +112,7 @@ mod span_box_overline;
  mod span_styles;
  mod springs;
  mod stepped_loops;

@@ -1,5 +1,5 @@
 diff --git a/crates/rune-host/src/window/mod.rs b/crates/rune-host/src/window/mod.rs
-index d0d868c2dd6da229348d53f9d362d8c4240d1cab..e060f11d6b618d0a4abe95ff265896eee6f11f84 100644
+index 73da339b67215fe79f3089f3b25eeb9540a2a5dc..685dc7ab9008353f0cdb00ae86c2d3d26de0dceb 100644
 --- a/crates/rune-host/src/window/mod.rs
 +++ b/crates/rune-host/src/window/mod.rs
 @@ -247,7 +247,9 @@ use surface::acquire;
@@ -626,10 +626,10 @@ index 0000000000000000000000000000000000000000..f19518f6fc02954d35b7909da1d443bd
 +    }
 +}
 diff --git a/crates/rune-host/src/window/surface.rs b/crates/rune-host/src/window/surface.rs
-index b9568565b29022703a09a0e8341176ccf8e4bf69..4fc75cb3e4f21e677036eb65ce1b694e1390f1e1 100644
+index a38fdffbc0586e1ae402aa8c61db0875fa1d0af4..3130637ef1f46a4cab9dd84cca8501bcf946049b 100644
 --- a/crates/rune-host/src/window/surface.rs
 +++ b/crates/rune-host/src/window/surface.rs
-@@ -278,7 +278,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
+@@ -283,7 +283,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
  /// when the surface paces every frame on Wayland's `wl_surface.frame` callback so
  /// [`present_mode`] can pick `Mailbox` when offered instead of stacking a `wp_fifo_v1` barrier on
  /// top of it.
@@ -638,7 +638,7 @@ index b9568565b29022703a09a0e8341176ccf8e4bf69..4fc75cb3e4f21e677036eb65ce1b694e
  #[doc(hidden)] pub fn surface_config(
      surface: &rune_gpu::Surface,
      adapter: &rune_gpu::Adapter,
-@@ -298,7 +298,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
+@@ -303,7 +303,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
  /// `vsync == false` selects `PresentMode::AutoNoVsync` (resolving `Immediate -> Mailbox -> Fifo`
  /// per surface capabilities, and disabling `CAMetalLayer.displaySyncEnabled` on macOS). Mobile
  /// platforms and the web keep default vsync pacing.
@@ -647,7 +647,7 @@ index b9568565b29022703a09a0e8341176ccf8e4bf69..4fc75cb3e4f21e677036eb65ce1b694e
  #[doc(hidden)] pub fn surface_config_with(
      surface: &rune_gpu::Surface,
      adapter: &rune_gpu::Adapter,
-@@ -523,7 +523,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
+@@ -528,7 +528,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
  
  /// Like [`surface_config_with`], selecting `ExtendedSrgb` when `wide_color` is set and
  /// `wide_color_blend == WideColorBlend::Srgb` (honouring `srgb_blend`).
@@ -731,17 +731,14 @@ index 0000000000000000000000000000000000000000..91058675a7c52640e59df2e5770a9e9e
 +    r.route(ev::MOVED, NSPoint::new(160.0, 300.0), 0, (0.0, 0.0));
 +    assert_eq!(events(&mut r), [], "the parent's own move has the pointer");
 +}
-diff --git a/crates/rune/src/window/mod.rs b/crates/rune/src/window/mod.rs
-index dd3ad2d0aa3bf756718aaa43af487ae765636ded..4ba4fd951a81204a3ff6fe82c4e8c391b8828c2d 100644
---- a/crates/rune/src/window/mod.rs
-+++ b/crates/rune/src/window/mod.rs
-@@ -3,6 +3,9 @@
+diff --git a/crates/rune/tests/popups.rs b/crates/rune/tests/popups.rs
+index a79736f0c540cdbe23debc26fd755da2eb117771..d7e136d33eea19f689b0f69646314d8f35359f75 100644
+--- a/crates/rune/tests/popups.rs
++++ b/crates/rune/tests/popups.rs
+@@ -16,3 +16,6 @@ pub mod popup_surface {
  
- #[allow(unused_imports, ambiguous_glob_reexports)]
- pub use rune_host::window::*;
-+#[cfg(all(test, target_os = "macos"))]
-+#[path = "../native_popup_macos_tests.rs"]
+ #[path = "../src/popup_api_tests.rs"]
+ mod popup_api_tests;
++#[cfg(target_os = "macos")]
++#[path = "../src/native_popup_macos_tests.rs"]
 +mod native_popup_macos_tests;
- #[cfg(test)]
- #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
- #[allow(unused_imports)]

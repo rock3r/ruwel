@@ -49,6 +49,7 @@ fn render_rt<S: 'static>(gpu: &Gpu, rt: &mut Runtime<S>) -> (u32, u32, Vec<u8>) 
     renderer.set_srgb_blend(rt.srgb_blend());
     let target = Offscreen::with_format(&gpu.device, w, h, format);
     renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+    renderer.set_spatial_nodes(rt.spatial_nodes());
     renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (w, h));
     renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
     let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -451,6 +452,7 @@ fn extended_linux_media_benchmarks() {
         let format = OFFSCREEN_FORMAT;
         let mut renderer = Renderer::new(&gpu.device, format);
         let target = Offscreen::with_format(&gpu.device, 640, 360, format);
+        renderer.set_spatial_nodes(rt.spatial_nodes());
         renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (640, 360));
         renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (640, 360));
         let t_loop = Instant::now();
@@ -458,6 +460,7 @@ fn extended_linux_media_benchmarks() {
         for _ in 0..n_frames {
             rt.frame(1.0 / 30.0);
             renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.set_spatial_nodes(rt.spatial_nodes());
             renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (640, 360));
             renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (640, 360));
             let mut enc = gpu.device.create_command_encoder(&Default::default());

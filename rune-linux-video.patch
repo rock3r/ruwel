@@ -1,10 +1,10 @@
 diff --git a/crates/rune-media-av/src/video/linux/mod.rs b/crates/rune-media-av/src/video/linux/mod.rs
-index 39c46a6e7a87bba2b84d80afbeae9062ad901b97..c7122cada1e099b7056f2710b05e7bc62184c555 100644
+index e6e44431da09126e8d8bc756463d1313ef3b1014..3099c1f0cb186af4d6cf0af8c9c3b67c3ce6ca19 100644
 --- a/crates/rune-media-av/src/video/linux/mod.rs
 +++ b/crates/rune-media-av/src/video/linux/mod.rs
-@@ -50,7 +50,7 @@ mod pool;
+@@ -50,7 +50,7 @@ mod pipeline;
  mod pool_tests;
- mod state;
+ pub(crate) mod state;
  #[cfg(target_os = "linux")]
 -mod still;
 +pub(in crate::video) mod still;
@@ -12,10 +12,10 @@ index 39c46a6e7a87bba2b84d80afbeae9062ad901b97..c7122cada1e099b7056f2710b05e7bc6
  mod tests;
  
 diff --git a/crates/rune-media-av/src/video/linux/pipeline.rs b/crates/rune-media-av/src/video/linux/pipeline.rs
-index d13dbfc8b855e7a48522e3242c3096835decae12..77d29bed5c55dd187adb35285497cfd9eb4da036 100644
+index 9879b4cbc5fea59d7d1e7390eeff4935eff53fe1..1040bff594dc8bdc2620da7a9708312f447d9d0c 100644
 --- a/crates/rune-media-av/src/video/linux/pipeline.rs
 +++ b/crates/rune-media-av/src/video/linux/pipeline.rs
-@@ -220,6 +220,15 @@ impl GstPipeline {
+@@ -232,6 +232,15 @@ impl GstPipeline {
          if let Some(gpu) = gpu {
              playbin.connect_gpu_decoder_sort(gpu);
          }
@@ -32,7 +32,7 @@ index d13dbfc8b855e7a48522e3242c3096835decae12..77d29bed5c55dd187adb35285497cfd9
              playbin.connect_skip_audio_autoplug();
          }
 diff --git a/crates/rune-media-av/src/video/linux/still.rs b/crates/rune-media-av/src/video/linux/still.rs
-index 083b606c895704f05721ea9b09909b76039bf1c4..00fb4b34322a2e423fa5cbe24bdb5c9199b2b070 100644
+index f61023a5a6d061170615e5dac221c51056d8fa32..058fab70cda70cd2e6f67f3943784ad7bbbd562f 100644
 --- a/crates/rune-media-av/src/video/linux/still.rs
 +++ b/crates/rune-media-av/src/video/linux/still.rs
 @@ -1,14 +1,15 @@
@@ -189,7 +189,7 @@ index 083b606c895704f05721ea9b09909b76039bf1c4..00fb4b34322a2e423fa5cbe24bdb5c91
 +    }
 +}
 diff --git a/crates/rune-media-av/src/video/mod.rs b/crates/rune-media-av/src/video/mod.rs
-index 053e2a98db9dbefa3c3b6db343775caa8d5a28c8..040a4248ae5540772a39119e858a9bfb018a1d30 100644
+index 9e413c3218eb1fb046231102cdba025269941de9..4780f4845f842f27efdc0bec2fe1b392cfa4220a 100644
 --- a/crates/rune-media-av/src/video/mod.rs
 +++ b/crates/rune-media-av/src/video/mod.rs
 @@ -59,7 +59,7 @@ use self::linux as backend;

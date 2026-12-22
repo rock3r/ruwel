@@ -2365,6 +2365,7 @@ mod tests {
             renderer.set_srgb_blend(rt.srgb_blend());
             let target = Offscreen::with_format(&gpu.device, w, h, format);
             renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.set_spatial_nodes(rt.spatial_nodes());
             renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (w, h));
             let mut enc = gpu.device.create_command_encoder(&Default::default());
             renderer.draw(&mut enc, &target.view, rt.clear_color());
@@ -2618,9 +2619,10 @@ mod tests {
             let mut rt = super::super::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, scale));
             for _ in 0..10 { rt.frame(1.0 / 60.0); }
             // The frame's border is the one box drawn with a border: its inner bottom edge.
-            let border = rt.instances.iter().find(|i| i.params[0] > 0.0 && i.border[3] > 0.0).expect("the frame draws its border");
+            let drawn = super::super::layout_lint::window_instances(&rt);
+            let border = drawn.iter().find(|i| i.params[0] > 0.0 && i.border[3] > 0.0).expect("the frame draws its border");
             let inner = border.rect[1] + border.rect[3] - border.params[0];
-            let glyphs: Vec<_> = rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).collect();
+            let glyphs: Vec<_> = drawn.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).collect();
             assert!(glyphs.iter().any(|g| g.rect[1] + g.rect[3] > inner), "at {scale}x a row is cut at the bottom");
             for g in glyphs { assert!(g.clip[3] <= inner, "at {scale}x a glyph clips at {} past the border's inside {inner}", g.clip[3]) }
         }
@@ -2646,7 +2648,8 @@ mod tests {
                 }
                 for _ in 0..10 { rt.frame(1.0 / 60.0); }
                 let cr = c_pt.map(|v| v * scale);
-                let border = rt.instances.iter()
+                let drawn = super::super::layout_lint::window_instances(&rt);
+                let border = drawn.iter()
                     .find(|i| i.params[0] > 0.0 && i.border[3] > 0.0
                         && i.rect[0] <= cr[0] + 0.5 && i.rect[1] <= cr[1] + 0.5
                         && i.rect[0] + i.rect[2] >= cr[0] + cr[2] - 0.5
@@ -2655,7 +2658,7 @@ mod tests {
                     .unwrap_or_else(|| panic!("missing frame border around {key} at {scale}x"));
                 let bw = border.params[0];
                 let inner = [border.rect[0] + bw, border.rect[1] + bw, border.rect[0] + border.rect[2] - bw, border.rect[1] + border.rect[3] - bw];
-                let glyphs: Vec<_> = rt.instances.iter()
+                let glyphs: Vec<_> = drawn.iter()
                     .filter(|i| i.params[1] == rune::render::KIND_GLYPH
                         && i.rect[0] >= border.rect[0] && i.rect[0] < border.rect[0] + border.rect[2]
                         && i.rect[1] >= border.rect[1] && i.rect[1] < border.rect[1] + border.rect[3])
@@ -3018,6 +3021,7 @@ mod tests {
             renderer.set_srgb_blend(rt.srgb_blend());
             let target = Offscreen::with_format(&gpu.device, w, h, format);
             renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.set_spatial_nodes(rt.spatial_nodes());
             renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (w, h));
             let mut enc = gpu.device.create_command_encoder(&Default::default());
             renderer.draw(&mut enc, &target.view, rt.clear_color());

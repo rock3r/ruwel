@@ -103,6 +103,7 @@ mod tests {
         renderer.set_srgb_blend(rt.srgb_blend());
         let target = Offscreen::with_format(&gpu.device, w, h, format);
         renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+        renderer.set_spatial_nodes(rt.spatial_nodes());
         renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (w, h));
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         renderer.draw(&mut enc, &target.view, rt.clear_color());

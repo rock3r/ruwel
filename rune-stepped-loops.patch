@@ -22,29 +22,28 @@ index 297be5c04388b1df099b9f4a9ba5b3095d3fb66d..def255a83ce813274d5602bd4fcafd2a
      /// A paced loop's timer interval. Continuous tracks use the host's frame request.
      pub fn frame_interval(&self) -> Option<f64> {
          match self.spec.kind {
-diff --git a/crates/rune-runtime/src/runtime/motion/tracks.rs b/crates/rune-runtime/src/runtime/motion/tracks.rs
-index 256051d505e1f14461b06c612cb5fdadf18486f4..918fc8b3b73f4c4eac075c24741d169a988cfd68 100644
---- a/crates/rune-runtime/src/runtime/motion/tracks.rs
-+++ b/crates/rune-runtime/src/runtime/motion/tracks.rs
-@@ -1072,6 +1072,13 @@ impl MotionState {
-                     let wake = clock + dt;
-                     self.arm_loop_wake(wake, now + dt * time_scale as f64);
-                 }
-+            } else if running && let Some(next) = track.next_change(lnow) {
-+                // A stepped slide holds its pose between steps: wake at the next one, a
-+                // deadline as a pending start's is.
-+                let window_next = now + (next - lnow) / node_k;
-+                paint.note_cycle_other_deadline();
-+                let wake = clock + (window_next - now) / time_scale as f64;
-+                self.arm_loop_wake(wake, window_next);
-             } else if running {
-                 self.mark_loops_active(active);
-             }
+diff --git a/crates/rune-runtime/src/runtime/motion/tracks/cold.rs b/crates/rune-runtime/src/runtime/motion/tracks/cold.rs
+index b63d9d58c0da18300bcb8e054b7bf35af019c3e0..faf35b1c40024a1e9461158cbb850f23f6c7d398 100644
+--- a/crates/rune-runtime/src/runtime/motion/tracks/cold.rs
++++ b/crates/rune-runtime/src/runtime/motion/tracks/cold.rs
+@@ -392,6 +392,12 @@ pub(super) fn schedule_loop_wake(
+             *ambient = Some(ambient.map_or(dt, |a| a.min(dt)));
+             motion.arm_loop_wake(clock + dt, now + dt * time_scale as f64);
+         }
++    } else if running && let Some(next) = track.next_change(lnow) {
++        // A stepped slide holds its pose between steps: wake at the next one, a deadline as a
++        // pending start's is.
++        let window_next = now + (next - lnow) / node_k;
++        paint.note_cycle_other_deadline();
++        motion.arm_loop_wake(clock + (window_next - now) / time_scale as f64, window_next);
+     } else if running {
+         motion.mark_loops_active(active);
+     }
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index b2bdf96ba38ad7e4d9157ed3250e7b949ab9125e..21bfa5cae72a05da766e9b1ad21a980d02ddf952 100644
+index 68737c42ac19f677e3d3a58cc855b73d479b00fe..0a46cb3c95e2a45cbdd7c21a231cc8fcbb833007 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -108,6 +108,7 @@ mod shimmer;
+@@ -109,6 +109,7 @@ mod shimmer;
  mod span_box_overline;
  mod span_styles;
  mod springs;

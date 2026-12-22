@@ -1192,20 +1192,17 @@ index 0000000000000000000000000000000000000000..7081b3c105720f305da9342174bffa04
 +    assert_eq!(axis_points(-60, 0.0), 60.0, "half a click up (a high-resolution wheel)");
 +    assert_eq!(axis_points(0, 7.5), -7.5, "a trackpad's pixels");
 +}
-diff --git a/crates/rune/src/window/mod.rs b/crates/rune/src/window/mod.rs
-index 2978dc6586d3957c69a7c566846a07da4f7e3091..b6574ea720c5a718e90d7b4b08e10c56f69b7076 100644
---- a/crates/rune/src/window/mod.rs
-+++ b/crates/rune/src/window/mod.rs
-@@ -18,6 +18,12 @@ mod native_popup_restack_tests;
- #[cfg(all(test, target_os = "linux", feature = "x11"))]
- #[path = "../native_popup/x11_wheel_tests.rs"]
+diff --git a/crates/rune/tests/popups.rs b/crates/rune/tests/popups.rs
+index dbb26a23edff52e43803f15d825c6275cb363495..59ef586db27abb285c4b0408a8ce64648708f797 100644
+--- a/crates/rune/tests/popups.rs
++++ b/crates/rune/tests/popups.rs
+@@ -28,3 +28,9 @@ mod native_popup_restack_tests;
+ #[cfg(all(target_os = "linux", feature = "x11"))]
+ #[path = "../src/native_popup/x11_wheel_tests.rs"]
  mod native_popup_x11_wheel_tests;
-+#[cfg(all(test, target_os = "linux"))]
-+#[path = "../native_popup/wayland_wheel_tests.rs"]
++#[cfg(target_os = "linux")]
++#[path = "../src/native_popup/wayland_wheel_tests.rs"]
 +mod native_popup_wayland_wheel_tests;
-+#[cfg(all(test, target_os = "linux"))]
-+#[path = "../native_popup/wayland_touch_tests.rs"]
++#[cfg(target_os = "linux")]
++#[path = "../src/native_popup/wayland_touch_tests.rs"]
 +mod native_popup_wayland_touch_tests;
- #[cfg(test)]
- #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
- #[allow(unused_imports)]

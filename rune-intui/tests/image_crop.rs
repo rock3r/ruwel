@@ -18,6 +18,7 @@ fn draw(gpu: &Gpu, image: &Pixels, size: (u32, u32)) -> Vec<[u8; 4]> {
     renderer.set_srgb_blend(rt.srgb_blend());
     let target = Offscreen::new(&gpu.device, size.0, size.1);
     renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+    renderer.set_spatial_nodes(rt.spatial_nodes());
     renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, size);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     renderer.draw(&mut encoder, &target.view, [0.0, 0.0, 0.0, 1.0]);

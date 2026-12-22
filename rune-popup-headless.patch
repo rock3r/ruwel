@@ -63,10 +63,10 @@ index 677308d6db8348afcb222dc6abf619538d5cb963..7e9abf43692ea21377bbdfd3eae24187
          Pos::Rel(dx, dy) => (last_down.0 + dx, last_down.1 + dy),
          Pos::Toward(key, f) => {
 diff --git a/crates/rune-devtools/src/tooling/headless.rs b/crates/rune-devtools/src/tooling/headless.rs
-index cd5d9f3b7ab918f8d4fd6d5e9da1aa876e07b0ec..beaab723a5bedca4c6925ba3f6cfa4019573dcd6 100644
+index 85013270b06eba857d886f2f0be6384fd3e53792..ace2fcb548aa3372e880732ee6dccabafc92d229 100644
 --- a/crates/rune-devtools/src/tooling/headless.rs
 +++ b/crates/rune-devtools/src/tooling/headless.rs
-@@ -598,3 +598,32 @@ pub fn headless<S: 'static>(app: crate::app::App<S>, args: Args) {
+@@ -607,3 +607,32 @@ fn build_hosted_windows(
          }
      }
  }
@@ -100,45 +100,33 @@ index cd5d9f3b7ab918f8d4fd6d5e9da1aa876e07b0ec..beaab723a5bedca4c6925ba3f6cfa401
 +        .unwrap_or_else(|e| die(&format!("{}: {e}", path.display())));
 +}
 diff --git a/crates/rune-devtools/src/tooling/headless/frame/host.rs b/crates/rune-devtools/src/tooling/headless/frame/host.rs
-index 85ea1169bbd96eb92f4a9c3b9df6820a7c389ed7..867c6f839f1eb58ce697a1edc1c51b206b2199a7 100644
+index 466db5dd5a399d3f62778d2844971a0be7a0808d..c7ffcce87f2497cd151b97b4273d59dbed4cc58b 100644
 --- a/crates/rune-devtools/src/tooling/headless/frame/host.rs
 +++ b/crates/rune-devtools/src/tooling/headless/frame/host.rs
-@@ -343,16 +343,25 @@ impl<F: FnMut(FrameShot, crate::tooling::record::DecodedFrame) -> Result<(), Str
+@@ -391,6 +391,14 @@ impl ErasedFrame<'_, '_, '_> {
                  let opacity = self.app.overlay_opacity();
                  let rt = self.app.rt_mut();
                  let clear = rt.clear_color_for([wp as f32, hp as f32]);
--                #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
--                if opacity < 1.0 - 1e-4 {
--                    crate::overlay::headless::draw_ui_faded(&mut g.renderer, &g.gpu, &mut prepared.encoder, view, rt, (wp, hp), clear, opacity);
-+                if rt.popups_hosted() {
-+                    // A popup a host shows is not the window's to draw (`--popup-screen`).
++                // A popup a host shows is not the window's to draw (`--popup-screen`): the window
++                // draws the rest of the stream, as `Host::hide_popup_stream` has it.
++                let mut whole = None;
++                if rt.popups_hosted() && !rt.popup_paints().is_empty() {
 +                    let mut scratch = Vec::new();
 +                    let own = rt.popup_runs.window_instances(&rt.instances, &mut scratch).to_vec();
-+                    let paint = rt.paint_buffers_mut();
-+                    g.renderer.prepare_ui(&g.gpu.device, &g.gpu.queue, paint.atlas, &own, (wp, hp));
-+                    g.renderer.draw(&mut prepared.encoder, view, clear);
-                 } else {
--                    draw_ui(&mut g.renderer, &g.gpu, &mut prepared.encoder, view, rt, (wp, hp), clear);
--                }
--                #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
--                {
--                    let _ = opacity;
--                    draw_ui(&mut g.renderer, &g.gpu, &mut prepared.encoder, view, rt, (wp, hp), clear);
-+                    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-+                    if opacity < 1.0 - 1e-4 {
-+                        crate::overlay::headless::draw_ui_faded(&mut g.renderer, &g.gpu, &mut prepared.encoder, view, rt, (wp, hp), clear, opacity);
-+                    } else {
-+                        draw_ui(&mut g.renderer, &g.gpu, &mut prepared.encoder, view, rt, (wp, hp), clear);
-+                    }
-+                    #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
-+                    {
-+                        let _ = opacity;
-+                        draw_ui(&mut g.renderer, &g.gpu, &mut prepared.encoder, view, rt, (wp, hp), clear);
-+                    }
++                    whole = Some(std::mem::replace(&mut rt.instances, own));
++                }
+                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+                 if opacity < 1.0 - 1e-4 {
+                     crate::overlay::headless::draw_ui_faded(&mut g.renderer, &g.gpu, &mut prepared.encoder, view, rt, (wp, hp), clear, opacity);
+@@ -402,6 +410,7 @@ impl ErasedFrame<'_, '_, '_> {
+                     let _ = opacity;
+                     draw_ui(&mut g.renderer, &g.gpu, &mut prepared.encoder, view, rt, (wp, hp), clear);
                  }
++                if let Some(whole) = whole { rt.instances = whole; }
                  false
              };
-@@ -591,6 +600,11 @@ impl<F: FnMut(FrameShot, crate::tooling::record::DecodedFrame) -> Result<(), Str
+             if let Some((ov, ui)) = g.overlay.as_mut() {
+@@ -622,6 +631,11 @@ impl ErasedFrame<'_, '_, '_> {
          {
              report_traffic_light_overlaps(self.app.rt(), &lights);
          }
@@ -151,10 +139,10 @@ index 85ea1169bbd96eb92f4a9c3b9df6820a7c389ed7..867c6f839f1eb58ce697a1edc1c51b20
              let at_snap = self.k == s.snap_frame;
              let has_extra = s.tree_frames.iter().any(|&(f, _)| f == self.k);
 diff --git a/crates/rune-devtools/src/tooling/headless/windows.rs b/crates/rune-devtools/src/tooling/headless/windows.rs
-index 66af4de0b1fe0ae4d57be67b38c497f3afbd86fb..b67fa831b4c72a8cef3323267acaf0e7b373d8f0 100644
+index f9a8d181d13a97120bbabc516de94380bbfbc801..66113218b61d673f260fc739dd2b42b0331c4a4e 100644
 --- a/crates/rune-devtools/src/tooling/headless/windows.rs
 +++ b/crates/rune-devtools/src/tooling/headless/windows.rs
-@@ -158,6 +158,9 @@ impl HostedWindow {
+@@ -164,6 +164,9 @@ impl HostedWindow {
          };
          rt.core_mut().set_window_key(Some(&key));
          own.apply_accessibility_preferences_with(args, rt.core_mut());
@@ -165,7 +153,7 @@ index 66af4de0b1fe0ae4d57be67b38c497f3afbd86fb..b67fa831b4c72a8cef3323267acaf0e7
              attach(&mut rt, playground, &spec, own.playground.clone(), own.variant.clone(), false)
                  .map_err(crate::tooling::StartError::Headless)?;
 diff --git a/crates/rune-devtools/src/tooling/headless/windows/spec.rs b/crates/rune-devtools/src/tooling/headless/windows/spec.rs
-index 1dd1e038327856a74fa4541fb73882e7995c6208..e3c38db7d25729f3b75f0dfc29121c07e8a4a89e 100644
+index 1bf4e79c3f1487c6f63f64de8142fe4d6d12092b..49797c97eef9125efe88084d08f6b3857936c485 100644
 --- a/crates/rune-devtools/src/tooling/headless/windows/spec.rs
 +++ b/crates/rune-devtools/src/tooling/headless/windows/spec.rs
 @@ -106,6 +106,12 @@
@@ -221,7 +209,7 @@ index ad504ded9d31693d3eba4e912c46e989c9dfb063..73510d2e4162b65cf54eba532e7db5a6
          name: "--scene",
          value: FlagValue::Required("NAME"),
 diff --git a/crates/rune-runtime/src/runtime/driver.rs b/crates/rune-runtime/src/runtime/driver.rs
-index 79f6378b5cf0c832f7afaf5ae00315871a5de2c5..5c1db67d63ae156f9734d8c9c6287858b9f36117 100644
+index 604e43a3c9a1d2091e013e5cdafbccffa629d0fa..4471f8f169766bc3df248a88efdd4c82991216a3 100644
 --- a/crates/rune-runtime/src/runtime/driver.rs
 +++ b/crates/rune-runtime/src/runtime/driver.rs
 @@ -174,6 +174,9 @@ use crate::states::{States, StatesRef};
@@ -234,7 +222,7 @@ index 79f6378b5cf0c832f7afaf5ae00315871a5de2c5..5c1db67d63ae156f9734d8c9c6287858
      #[cfg(feature = "hot")]
      fn has_hot_setup(&self) -> bool;
      #[cfg(feature = "hot")]
-@@ -655,6 +658,12 @@ impl<S: 'static> AppDriver for AppRefMut<'_, S> {
+@@ -634,6 +637,12 @@ impl<S: 'static> AppDriver for AppRefMut<'_, S> {
          }
      }
  
@@ -369,7 +357,7 @@ index 216bdb8b52666e8445a80acfd725077776b1d7fc..8d7087284d8ee7cf1aa51223a87adc25
      }
  
 diff --git a/crates/rune/src/tooling/args_tests.rs b/crates/rune/src/tooling/args_tests.rs
-index afabf751767131c7a956b637262f5547f9d952f0..120da2dde2cd2656d113d6b921c1b855747f6419 100644
+index b3887e5c24eee3a8028ff2bc7dd8c11e89ad10e2..ecea3ab9753b517862d5a8bb47b3c0bffc8138b1 100644
 --- a/crates/rune/src/tooling/args_tests.rs
 +++ b/crates/rune/src/tooling/args_tests.rs
 @@ -188,6 +188,7 @@ fn flags_and_parser_stay_synchronized() {

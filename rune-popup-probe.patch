@@ -1,8 +1,8 @@
 diff --git a/crates/rune-host/src/lib.rs b/crates/rune-host/src/lib.rs
-index 1ad69f4c51a5bdd4ec81e778c690624a13126604..7c259ba63f3ce9846d6cbe6836e6d3f82e9a419a 100644
+index 372322388615d78d829453114b3ff998184f24e4..4e530ff38a7d1a1c30f0d0ad4398f3375694bef9 100644
 --- a/crates/rune-host/src/lib.rs
 +++ b/crates/rune-host/src/lib.rs
-@@ -77,6 +77,10 @@ pub mod text;
+@@ -79,6 +79,10 @@ pub mod watchdog;
  #[doc(hidden)]
  pub mod web_image;
  pub mod window;
@@ -574,10 +574,10 @@ index 71875c40d1b70a73f191605e24d8f02138941275..30c97c119c6bd808868f2f364e733ff1
                      let first = conn.sample(p.root);
                      trace!("sample name={} at=map changed-from-under={} of={}", p.name, changed(&under, &first), first.len());
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index f514a3eb9ea5a26b22bdba8c81cc95614717b77f..1dc560a50fed902297275229ca8cacb9adb1b3e0 100644
+index 95e7f1ebb08441a497c88d38348f9cc365262958..7ee0d0e0096f05f0d909f440147c417fe2f7d45f 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -150,6 +150,9 @@ pub mod motion_gate;
+@@ -147,6 +147,9 @@ pub mod motion_gate;
  #[allow(unused_imports)]
  pub use rune_devtools::motion_gate;
  #[cfg(feature = "full-runtime")]

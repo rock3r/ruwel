@@ -1,8 +1,8 @@
 diff --git a/crates/rune-host/src/app/options.rs b/crates/rune-host/src/app/options.rs
-index 13462fff870f18ed52d1c69adb2e03856d6dc879..efcf737512c88580c9ab37b86c0846575fef3fd7 100644
+index d89f1fcd47e79b8044c5200f6f968a3690ab422b..8e1752aaff1ffa3a0d56223d2d7a9bd0125f0603 100644
 --- a/crates/rune-host/src/app/options.rs
 +++ b/crates/rune-host/src/app/options.rs
-@@ -320,6 +320,13 @@ impl<S: 'static> App<S> {
+@@ -340,6 +340,13 @@ impl<S: 'static> App<S> {
          self
      }
  
@@ -30,10 +30,10 @@ index 91ea5f8fed237a2b1981595f62db27223bbc737c..bc33a4fcf8ccdf92316b44db919f97b8
          fit_content_height();
          /// Which edge or corner stays fixed when Rune resizes this window, like [`App::resize_anchor`].
 diff --git a/crates/rune-runtime/src/runtime/api/config.rs b/crates/rune-runtime/src/runtime/api/config.rs
-index cb0db4d635693e927c034280ec96f2019bd21085..01f0dc92e06cdb834be5eee8ba3f5f4afbce9afc 100644
+index 826e850165c8a58cf426b3979e4bb252f1261593..3eca7599abc952dacad8dba065b8187947a245e5 100644
 --- a/crates/rune-runtime/src/runtime/api/config.rs
 +++ b/crates/rune-runtime/src/runtime/api/config.rs
-@@ -195,6 +195,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+@@ -197,6 +197,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
      #[doc(hidden)] pub test_id_attribute: Option<String>,
      /// See `App::skia_pens`.
      #[doc(hidden)] pub skia_pens: bool,
@@ -42,7 +42,7 @@ index cb0db4d635693e927c034280ec96f2019bd21085..01f0dc92e06cdb834be5eee8ba3f5f4a
      #[doc(hidden)] pub dev_stats: Option<fn() -> String>,
      #[doc(hidden)] pub scene_setup: Option<crate::SceneSetup>,
      #[doc(hidden)] pub recover_panics: bool,
-@@ -296,6 +298,7 @@ fn default_core_config() -> CoreConfig {
+@@ -309,6 +311,7 @@ fn default_core_config() -> CoreConfig {
          trackpad_momentum: None,
          test_id_attribute: None,
          skia_pens: false,
@@ -66,10 +66,10 @@ index 4fe259003fefde5ef891e1f821b9c271d698ef5e..b665ded190af87c12d95c169af7a8e6f
          /// per-pixel outlines (`true` by default). Setting this to `false` keeps fixed-scale glides
          /// on cached atlas quads while actual scale animations still emit per-pixel outlines.
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index d8b1b0280d85cceb7504b31b1e08b5f0d8d12010..e02bc24eb3130a3316e32ee9526c6bd3dfde14f6 100644
+index b5e19342ef54d58f017213b424080092e69b40ad..51c4c1ffe9e1777f092fc48830ea9a9f6b3008c8 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -111,6 +111,7 @@ impl RuntimeCore {
+@@ -134,6 +134,7 @@ impl RuntimeCore {
              trackpad_momentum,
              test_id_attribute,
              skia_pens,
@@ -77,7 +77,7 @@ index d8b1b0280d85cceb7504b31b1e08b5f0d8d12010..e02bc24eb3130a3316e32ee9526c6bd3
              dev_stats,
              scene_setup,
              recover_panics,
-@@ -130,6 +131,7 @@ impl RuntimeCore {
+@@ -154,6 +155,7 @@ impl RuntimeCore {
          self.set_respect_user_font_smoothing(respect_user_font_smoothing);
          self.set_font_smoothing(font_smoothing);
          self.set_skia_pens(skia_pens);
@@ -86,7 +86,7 @@ index d8b1b0280d85cceb7504b31b1e08b5f0d8d12010..e02bc24eb3130a3316e32ee9526c6bd3
              self.set_emoji_family(Some(&emoji));
          }
 diff --git a/crates/rune-runtime/src/runtime/input/focus/set.rs b/crates/rune-runtime/src/runtime/input/focus/set.rs
-index 9c628321b4da754db195c78a99136e9db1d7f7f8..edc960c4ee369bd74a6c8e42324bef1f1170ad52 100644
+index ba1acc2609f578cc7fb318c391c79e409339f1a0..e276d648a8529ce71dee7a6f7dd546f4588c2cdd 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/set.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/set.rs
 @@ -5,6 +5,13 @@ use super::*;
@@ -104,12 +104,12 @@ index 9c628321b4da754db195c78a99136e9db1d7f7f8..edc960c4ee369bd74a6c8e42324bef1f
      /// a text field there.
      fn menu_item(&self, path: &str) -> bool {
 diff --git a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
-index 8fd493c98c763a2a1e4fba873d98090c9c850e74..29b2be2e7f95de1ff48a586b213e27fdbc4d6e57 100644
+index 43b82386e18dc7ad98fd2c58fd761d433c71c122..956f9a19765800661a474c16a4c804a2f9463ffa 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
-@@ -28,6 +28,11 @@ impl RuntimeCore {
-         &self,
-         nodes: &[Node],
+@@ -127,6 +127,11 @@ impl RuntimeCore {
+         new_geom: types::NodeGeom<'_>,
+         old_geom: types::NodeGeom<'_>,
      ) -> Option<String> {
 +        // `Runtime::set_focus_fallback(false)`: nothing takes it, as Compose clears the focus of a
 +        // node that leaves its tree.
@@ -120,7 +120,7 @@ index 8fd493c98c763a2a1e4fba873d98090c9c850e74..29b2be2e7f95de1ff48a586b213e27fd
          // its exit ends) counts as focused: the keyboard was on it, and nothing took focus since.
          let gone = self.kbd.focus.path().or_else(|| {
 diff --git a/crates/rune-runtime/src/runtime/input/focus_machine.rs b/crates/rune-runtime/src/runtime/input/focus_machine.rs
-index 6efaa3718575bc83b55a79b9fb4910a6397464b6..364bd2d5ec603b3c68e8563081bec40def3f13c9 100644
+index 0c5ec0eb5930036956c061927f011c5bfe454299..8a97ba74e5be33a394b2dff223c5c6863bdaac6c 100644
 --- a/crates/rune-runtime/src/runtime/input/focus_machine.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus_machine.rs
 @@ -108,6 +108,9 @@ impl Default for Focus {
@@ -133,19 +133,6 @@ index 6efaa3718575bc83b55a79b9fb4910a6397464b6..364bd2d5ec603b3c68e8563081bec40d
  }
  
  /// How many panes F6 remembers a focus for.
-diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index e3940f75683144fb8fca37a6a5b31718b1d4519d..163388efa0b72eb24efc855902f6f1c0aa078d7b 100644
---- a/crates/rune/src/runtime.rs
-+++ b/crates/rune/src/runtime.rs
-@@ -1688,6 +1688,8 @@ pub mod input {
-         mod group_config_tests;
-         #[path = "input/focus/group_ring_tests.rs"]
-         mod group_ring_tests;
-+        #[path = "input/focus_fallback_tests.rs"]
-+        mod fallback_tests;
-         #[path = "input/focus_key_tests.rs"]
-         mod key_tests;
-         #[path = "input/focus/keyboard_only_tests.rs"]
 diff --git a/crates/rune/src/runtime/input/focus_fallback_tests.rs b/crates/rune/src/runtime/input/focus_fallback_tests.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..22a3b579a6c365eae0c7cae02e67dd4428ee236a
@@ -194,3 +181,16 @@ index 0000000000000000000000000000000000000000..22a3b579a6c365eae0c7cae02e67dd44
 +fn without_the_fallback_focus_goes_nowhere_as_in_compose() {
 +    assert_eq!(focus_after_clear(false), None);
 +}
+diff --git a/crates/rune/tests/runtime_input.rs b/crates/rune/tests/runtime_input.rs
+index 3e6cc4b93382ee39c85e9d9c771e52a4b2e38a1b..03c05b3218c778b8892ee8c9ba404f9e523f324a 100644
+--- a/crates/rune/tests/runtime_input.rs
++++ b/crates/rune/tests/runtime_input.rs
+@@ -223,6 +223,8 @@ pub mod runtime {
+             mod back_gesture_tests;
+             #[path = "input/focus/boundary_exit_tests.rs"]
+             mod boundary_exit_tests;
++            #[path = "input/focus_fallback_tests.rs"]
++            mod fallback_tests;
+             #[path = "input/focus_change_tests.rs"]
+             mod change_tests;
+             #[path = "input/focus/disabled_request_tests.rs"]

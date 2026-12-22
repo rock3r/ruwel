@@ -42,10 +42,10 @@ index b4a877a62ada6bef50c93fc989a6f2acb4a2f4f3..6b067c6a91b66e431c05a3a2475b0222
              obj.push(("f".into(), Value::String(fit.into())));
          }
 diff --git a/crates/rune-image/src/cache/load.rs b/crates/rune-image/src/cache/load.rs
-index e9d7bec5698bdecb65dd44189e9d208a89282af5..5f747fd13e348dc3cafa305095c505d2b11eee06 100644
+index 2a79be2958ebabcc1f6818bfe0def2e3654aad09..25c2d3b5b5f3b238a6bac72fec89eecdce280ad2 100644
 --- a/crates/rune-image/src/cache/load.rs
 +++ b/crates/rune-image/src/cache/load.rs
-@@ -13,6 +13,9 @@ const fn fit_tag(fit: SurfaceFit) -> u8 {
+@@ -24,6 +24,9 @@ const fn fit_tag(fit: SurfaceFit) -> u8 {
          SurfaceFit::Fit => 0,
          SurfaceFit::Fill => 1,
          SurfaceFit::Stretch => 2,
@@ -56,10 +56,10 @@ index e9d7bec5698bdecb65dd44189e9d208a89282af5..5f747fd13e348dc3cafa305095c505d2
  }
  
 diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
-index d4776530060226a3364fa64a1d563555c4e2851c..c577baef8533153ad20c066f459ddf1b4d9311fa 100644
+index 78c27b4b99777e5d4c5c3249762bf19dadfd1f9f..6a231584bcc125b159b3128365084c0870c865cd 100644
 --- a/crates/rune-image/src/decode.rs
 +++ b/crates/rune-image/src/decode.rs
-@@ -73,12 +73,6 @@ use crate::from_url;
+@@ -74,12 +74,6 @@ use crate::from_url;
  #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
  static DECODING: Mutex<DecodeQueue> = Mutex::new(DecodeQueue::new());
  
@@ -73,7 +73,7 @@ index d4776530060226a3364fa64a1d563555c4e2851c..c577baef8533153ad20c066f459ddf1b
  #[allow(dead_code)]
  pub(crate) fn reset_aging_if_empty_for_test() {
 diff --git a/crates/rune-image/src/decode_tests.rs b/crates/rune-image/src/decode_tests.rs
-index b85ca24debf569d1a4494d5801d84f0eefbd5f4e..9a24ca565c90202fb3d673d08e56d98f54f1f450 100644
+index b9d77910bcd7dd2ced9c2cac5ec72dd923a4ec92..ba500835a2c7601be5c673d105156c1535605cda 100644
 --- a/crates/rune-image/src/decode_tests.rs
 +++ b/crates/rune-image/src/decode_tests.rs
 @@ -24,7 +24,7 @@ impl Drop for DropSignal {
@@ -94,7 +94,7 @@ index b85ca24debf569d1a4494d5801d84f0eefbd5f4e..9a24ca565c90202fb3d673d08e56d98f
          let serial = WORKER_BARRIER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
          let most = DECODERS.min(std::thread::available_parallelism().map_or(1, |n| n.get()));
          let cache = ImageCache::new(Arc::new(|| {}));
-@@ -81,7 +81,13 @@ impl BlockedDecoders {
+@@ -82,7 +82,13 @@ impl BlockedDecoders {
          panic!("could not occupy all {most} decoder workers");
      }
  
@@ -110,10 +110,10 @@ index b85ca24debf569d1a4494d5801d84f0eefbd5f4e..9a24ca565c90202fb3d673d08e56d98f
              tx.send(()).ok();
          }
 diff --git a/crates/rune-image/src/mips.rs b/crates/rune-image/src/mips.rs
-index 532d8f848f2427e9d5fb9c2492ba6665afd3eb12..86189a57f92d70761518ed52eb6f96b41ec87629 100644
+index 3b6a94e7b19191bd1ae01ec7a0f93c5d6e193846..91110c63e4b7500f804c69b350a3be70f506026e 100644
 --- a/crates/rune-image/src/mips.rs
 +++ b/crates/rune-image/src/mips.rs
-@@ -361,7 +361,8 @@ pub(crate) fn resized_dimensions(
+@@ -330,7 +330,8 @@ pub(crate) fn resized_dimensions(
          return (w, h);
      }
      match fit {
@@ -123,7 +123,7 @@ index 532d8f848f2427e9d5fb9c2492ba6665afd3eb12..86189a57f92d70761518ed52eb6f96b4
              if w <= target_w && h <= target_h {
                  return (w, h);
              }
-@@ -394,6 +395,21 @@ pub(crate) fn resized_dimensions(
+@@ -363,6 +364,21 @@ pub(crate) fn resized_dimensions(
              }
          }
          crate::place::SurfaceFit::Stretch => (w.min(target_w), h.min(target_h)),
@@ -327,10 +327,10 @@ index 127738b37c0b2286cf5c722c28a14e122d8aa7b5..68e707e28c212c5146e594f935db3f7f
 +    near(at(Inside, [0.0, 0.0, 144.0, 80.0]), at(Fit, [0.0, 0.0, 144.0, 80.0]), "inside, smaller box");
 +}
 diff --git a/crates/rune-image/src/scaled.rs b/crates/rune-image/src/scaled.rs
-index 1e4de645f35ed031a847540253fe68434c36ea00..1d2a146149c3142991109f6d8db1211329c1978d 100644
+index 8fbab39eec5c29e6b6964fae42e14f4bc001a327..438899dceab1665e061216831020817317edea03 100644
 --- a/crates/rune-image/src/scaled.rs
 +++ b/crates/rune-image/src/scaled.rs
-@@ -576,9 +576,12 @@ fn svg_target_px(bytes: &[u8], target: crate::mips::ResizeTarget, limits: ImageL
+@@ -704,9 +704,12 @@ fn svg_target_px(
      let (twf, thf) = (f64::from(target.width), f64::from(target.height));
      let scale = match target.fit {
          crate::place::SurfaceFit::Fit => (twf / iwf).min(thf / ihf),
@@ -344,7 +344,7 @@ index 1e4de645f35ed031a847540253fe68434c36ea00..1d2a146149c3142991109f6d8db12113
      (iwf.max(ihf) * scale).round().clamp(1.0, f64::from(crate::MAX_SIDE)) as u32
  }
 diff --git a/crates/rune-image/src/skip_tests.rs b/crates/rune-image/src/skip_tests.rs
-index 0ef889c9d629d648ab293067c033697576e91aeb..367ba1a28b165f15315c0884e9eaa73bcdb46cf6 100644
+index c96c392f0c4fcd19028b5e756602fb3a1a6fef16..367ba1a28b165f15315c0884e9eaa73bcdb46cf6 100644
 --- a/crates/rune-image/src/skip_tests.rs
 +++ b/crates/rune-image/src/skip_tests.rs
 @@ -1,6 +1,6 @@
@@ -372,7 +372,7 @@ index 0ef889c9d629d648ab293067c033697576e91aeb..367ba1a28b165f15315c0884e9eaa73b
 -        .map(|i| {
 -            let (release, gate) = mpsc::channel();
 -            let input = Input::Rgba(128, 128, vec![128; 128 * 128 * 4].into());
--            (cache.request([seed.wrapping_add(i); 32], Input::Gated(Box::new(input), gate)), release)
+-            (cache.request([seed.wrapping_add(i); 32], crate::cache::SvgFontSnapshot::empty(), Input::Gated(Box::new(input), gate)), release)
 -        })
 -        .unzip()
 -}
@@ -409,10 +409,10 @@ index 0ef889c9d629d648ab293067c033697576e91aeb..367ba1a28b165f15315c0884e9eaa73b
      assert!(!queued.is_ready(), "it waits behind the gated jobs");
      let opener = std::thread::spawn(move || {
 diff --git a/crates/rune-runtime-a11y/src/runtime/web/export.rs b/crates/rune-runtime-a11y/src/runtime/web/export.rs
-index 7623ccbdd3ae839a294d52f91b9d79dd9f635b5b..06e95f65fe4ffd887c108cc3a7fdd8b53171c88f 100644
+index 25f3363f2ab84ace09e656bd245e4d67c1cc6f21..fd7673ff5ba638712e92554f8ba58f370419c36d 100644
 --- a/crates/rune-runtime-a11y/src/runtime/web/export.rs
 +++ b/crates/rune-runtime-a11y/src/runtime/web/export.rs
-@@ -587,9 +587,10 @@ impl WebExportHelpers for RuntimeCore {
+@@ -602,9 +602,10 @@ impl WebExportHelpers for RuntimeCore {
          }
          if tag == "img" {
              let fit = if let Some(w) = web_img {

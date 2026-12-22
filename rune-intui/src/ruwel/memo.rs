@@ -221,7 +221,11 @@ mod shadow {
                     break;
                 }
             }
-            let differ = memo_pixels.chunks(4).zip(fresh_pixels.chunks(4)).filter(|(a, b)| a != b).count();
+            // One level in 255 is not stale. On Linux Rune can draw a text that just changed from its
+            // outlines, and draws it from the glyph atlas when it paints it again, which only the pass
+            // without memos does. The two differ by one level at the glyphs' edges.
+            let far = |(a, b): &(&[u8], &[u8])| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 1);
+            let differ = memo_pixels.chunks(4).zip(fresh_pixels.chunks(4)).filter(far).count();
             if differ > 0 || memo_pixels.len() != fresh_pixels.len() {
                 issues.push(format!("{differ} pixels differ"));
             }
@@ -241,6 +245,7 @@ mod shadow {
             }
             let (renderer, target, _) = self.renderer.as_mut().expect("renderer");
             renderer.upload_images(device, &self.gpu.queue, &mut rt.images);
+            renderer.set_spatial_nodes(rt.spatial_nodes());
             renderer.prepare(device, &self.gpu.queue, &mut rt.text.atlas, &rt.instances, size);
             let mut enc = device.create_command_encoder(&Default::default());
             renderer.draw(&mut enc, &target.view, rt.clear_color());

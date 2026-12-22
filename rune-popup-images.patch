@@ -1,8 +1,8 @@
 diff --git a/crates/rune-devtools/src/tooling/headless.rs b/crates/rune-devtools/src/tooling/headless.rs
-index beaab723a5bedca4c6925ba3f6cfa4019573dcd6..2216920e11aed98ac14003ce8241ef35dddffe73 100644
+index ace2fcb548aa3372e880732ee6dccabafc92d229..01eeab2f980b87b0db6dc3fc40c048e7c5582e25 100644
 --- a/crates/rune-devtools/src/tooling/headless.rs
 +++ b/crates/rune-devtools/src/tooling/headless.rs
-@@ -611,12 +611,13 @@ pub(crate) fn virtual_popup_screen(size: (f32, f32), scale: f32, margin: f32) ->
+@@ -620,12 +620,13 @@ pub(crate) fn virtual_popup_screen(size: (f32, f32), scale: f32, margin: f32) ->
  /// transparent), next to the snap, and `<snap>.popups.json`, which lists each popup's name, its
  /// rect in window points (which may lie outside the window) and its frame's file name.
  #[cfg(not(target_arch = "wasm32"))]
@@ -20,10 +20,10 @@ index beaab723a5bedca4c6925ba3f6cfa4019573dcd6..2216920e11aed98ac14003ce8241ef35
          let file = format!("{stem}.popup.{}.png", p.name);
          let path = dir.join(&file);
 diff --git a/crates/rune-devtools/src/tooling/headless/frame/host.rs b/crates/rune-devtools/src/tooling/headless/frame/host.rs
-index 867c6f839f1eb58ce697a1edc1c51b206b2199a7..ffe851222ce4604212d79bc8e75614b5b3358fed 100644
+index c7ffcce87f2497cd151b97b4273d59dbed4cc58b..dfc5fcc7108870864ce62ce11644384aab1e0c21 100644
 --- a/crates/rune-devtools/src/tooling/headless/frame/host.rs
 +++ b/crates/rune-devtools/src/tooling/headless/frame/host.rs
-@@ -603,7 +603,8 @@ impl<F: FnMut(FrameShot, crate::tooling::record::DecodedFrame) -> Result<(), Str
+@@ -634,7 +634,8 @@ impl ErasedFrame<'_, '_, '_> {
          // Native popup hosts and their offscreen surfaces exist only off the web.
          #[cfg(not(target_arch = "wasm32"))]
          if self.k == s.snap_frame && self.app.rt().popups_hosted() && let Some(path) = &s.args.snap {
@@ -132,10 +132,10 @@ index 5fa1e70f68b49999313410520cc391db383a2cdc..d2d396c5d22f9d55b6b8233a65f50b5b
      popups.submit(&gpu.queue, encoder);
      (target.read(&gpu.device), size)
 diff --git a/crates/rune-host/src/window/host/draw/frame.rs b/crates/rune-host/src/window/host/draw/frame.rs
-index 6779f040e4bb2c48e79e7da76172821482bf23e9..d56216e44f80e5d2e4fead4160234cae73eb8000 100644
+index 08f30a0ae78f8dcb5228e18e6d8c9eb43b90e737..ec9591a7b43ab73612c89d87c8b59007d1aa7b86 100644
 --- a/crates/rune-host/src/window/host/draw/frame.rs
 +++ b/crates/rune-host/src/window/host/draw/frame.rs
-@@ -807,9 +807,9 @@ impl FrameHost for WindowFrame<'_> {
+@@ -735,9 +735,9 @@ impl FrameHost for WindowFrame<'_> {
          self.host.restore_popup_stream();
          let host = &mut *self.host;
          if host.popups_hosted
@@ -383,10 +383,10 @@ index 30c97c119c6bd808868f2f364e733ff1bb4ecf64..ebed808ae339fa7c803bcdd03ca4c8d9
          enc.copy_texture_to_buffer(
              rune_gpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: rune_gpu::Origin3d::ZERO, aspect: rune_gpu::TextureAspect::All },
 diff --git a/crates/rune-render-core/src/upload/images.rs b/crates/rune-render-core/src/upload/images.rs
-index d47a6c48a80014a6beddf73a184cf7efe47492e5..c603c0c61f74bcca805c02fa6e3420e3c46d144c 100644
+index fd9608d907f1f7da7cae3d223f83f9e21af0242d..a1eba090b0edbf71226ed705f3bc017b0de633d1 100644
 --- a/crates/rune-render-core/src/upload/images.rs
 +++ b/crates/rune-render-core/src/upload/images.rs
-@@ -25,6 +25,69 @@ impl Renderer {
+@@ -25,6 +25,70 @@ impl Renderer {
          self.upload_images_inner(device, queue, images, true);
      }
  
@@ -432,6 +432,7 @@ index d47a6c48a80014a6beddf73a184cf7efe47492e5..c603c0c61f74bcca805c02fa6e3420e3
 +                        device,
 +                        &self.bind_layout,
 +                        &self.globals,
++                        &self.spatial_buf,
 +                        self.uber.outlines(),
 +                        &self.atlas,
 +                        texture,
@@ -457,7 +458,7 @@ index d47a6c48a80014a6beddf73a184cf7efe47492e5..c603c0c61f74bcca805c02fa6e3420e3
      fn upload_images_inner(&mut self, device: &rune_gpu::Device, queue: &rune_gpu::Queue, images: &mut ImageAtlas, retain_cpu: bool) {
          super::hooks::upload_images_dispatch(self, device, queue, images, retain_cpu);
 diff --git a/crates/rune-runtime/src/runtime/popup_surface.rs b/crates/rune-runtime/src/runtime/popup_surface.rs
-index 6392dfe395544e906ce6574c54356d619a8887d8..8fc9dd092870d15943dd6eb5c3395b4cb9d5a9e2 100644
+index 583ff7a5593d8635f1f2c56d31a38044c32b1c51..4dbb6292454453c43ef3baaa1c3e884298abe9f6 100644
 --- a/crates/rune-runtime/src/runtime/popup_surface.rs
 +++ b/crates/rune-runtime/src/runtime/popup_surface.rs
 @@ -18,14 +18,14 @@
@@ -477,7 +478,7 @@ index 6392dfe395544e906ce6574c54356d619a8887d8..8fc9dd092870d15943dd6eb5c3395b4c
  use crate::runtime::RuntimeCore;
  use crate::runtime::paint::state::PixelSnapSlot;
  use crate::text::{ATLAS_SIZE, Atlas};
-@@ -230,6 +230,11 @@ pub fn shifted(mut i: Instance, dx: f32, dy: f32) -> Instance {
+@@ -251,6 +251,11 @@ pub fn shifted(mut i: Instance, dx: f32, dy: f32) -> Instance {
          i.radii[0] += dx;
          i.radii[1] += dy;
      }
@@ -490,7 +491,7 @@ index 6392dfe395544e906ce6574c54356d619a8887d8..8fc9dd092870d15943dd6eb5c3395b4c
          i.border[2] += dx;
          i.border[3] += dy;
 diff --git a/crates/rune/src/popup_surface/tests.rs b/crates/rune/src/popup_surface/tests.rs
-index a3ad872f58164f5bae70cc57dc171a682db84f27..8dd47a0949023944083643b416deac792075cc6c 100644
+index 1efecb5e00f2821a99dbe73657997c3a368f482a..5f05e8e062a407c6cda9b2bc88aa1f0fd6274ac6 100644
 --- a/crates/rune/src/popup_surface/tests.rs
 +++ b/crates/rune/src/popup_surface/tests.rs
 @@ -218,9 +218,9 @@ fn a_second_popup_takes_the_first_ones_renderer_and_draws_the_same() {
@@ -528,7 +529,7 @@ index a3ad872f58164f5bae70cc57dc171a682db84f27..8dd47a0949023944083643b416deac79
      assert_eq!(size, expect_size, "a surface of the display's pixels");
      assert_eq!(size, ((220.0 * display) as u32, (300.0 * display) as u32));
      let differ = pixels.chunks(4).zip(expect.chunks(4)).filter(|(a, b)| a != b).count();
-@@ -377,7 +377,7 @@ fn a_popup_draws_text_whose_masks_the_gpu_fills() {
+@@ -415,7 +415,7 @@ fn a_popup_draws_text_whose_masks_the_gpu_fills() {
      let filled = rt.text.atlas.filled_in(0, [0, 0, ATLAS_SIZE, ATLAS_SIZE]);
      assert!(filled.is_some(), "the window's text masks are GPU fills");
      let popup = rt.popup_runs.popups()[0].clone();
@@ -537,7 +538,7 @@ index a3ad872f58164f5bae70cc57dc171a682db84f27..8dd47a0949023944083643b416deac79
      if matches!(crate::FontSmoothing::Windfoil.support(), crate::SmoothingSupport::Fallback(_)) {
          eprintln!("skipped: this GPU can't build the outline shader");
          return;
-@@ -426,7 +426,7 @@ fn a_popup_opened_after_the_window_uploaded_still_draws_its_text() {
+@@ -464,7 +464,7 @@ fn a_popup_opened_after_the_window_uploaded_still_draws_its_text() {
      renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
      let window = target.read(&gpu.device);
      let popup = rt.popup_runs.popups()[0].clone();
@@ -546,7 +547,7 @@ index a3ad872f58164f5bae70cc57dc171a682db84f27..8dd47a0949023944083643b416deac79
      assert_eq!((w, h), (440, 600));
      let (ox, oy) = (40usize, 364usize);
      let (mut text, mut differ) = (0, 0);
-@@ -470,7 +470,7 @@ fn a_popup_draws_text_drawn_from_its_outlines() {
+@@ -508,7 +508,7 @@ fn a_popup_draws_text_drawn_from_its_outlines() {
          outlines += 1;
      }
      assert!(outlines > 20, "the labels' glyphs draw from outlines now: {outlines}");
@@ -555,11 +556,10 @@ index a3ad872f58164f5bae70cc57dc171a682db84f27..8dd47a0949023944083643b416deac79
      if matches!(crate::FontSmoothing::Windfoil.support(), crate::SmoothingSupport::Fallback(_)) {
          eprintln!("skipped: this GPU can't build the outline shader");
          return;
-@@ -512,3 +512,102 @@ fn the_popup_page_counts_the_rows_of_its_copies() {
-     popup.remap(&window, &mut run);
+@@ -551,6 +551,105 @@ fn the_popup_page_counts_the_rows_of_its_copies() {
      assert!(popup.atlas.page_rows(0) as f32 >= run[0].uv[1] + 3.0, "rows {} for a copy at {}", popup.atlas.page_rows(0), run[0].uv[1]);
  }
-+
+ 
 +thread_local! {
 +    /// 16x16 pixels in four colours.
 +    static PICTURE: crate::Pixels = {
@@ -658,3 +658,26 @@ index a3ad872f58164f5bae70cc57dc171a682db84f27..8dd47a0949023944083643b416deac79
 +    let next = PopupRenderer::new(&gpu.device, rune_gpu::TextureFormat::Rgba8Unorm, true);
 +    assert!(!next.renderer.as_ref().is_some_and(|r| r.has_images()), "a spare renderer keeps none of the window's textures");
 +}
++
+ struct Scrolled { open: bool }
+ 
+ /// A 300x200 window with a scrolled column of rows, and a popup past its bottom edge with
+@@ -585,7 +684,7 @@ fn scrolled_content_is_in_window_pixels_while_a_popup_exists() {
+     for _ in 0..60 { rt.frame(1.0 / 60.0); }
+     assert!(rt.instances.iter().all(|i| i.spatial_id() == 0), "with one, no instance has");
+     let popup = rt.popup_runs.popups()[0].clone();
+-    let (pixels, (w, _)) = render_offscreen(&gpu, rt.core(), &popup);
++    let (pixels, (w, _)) = render_offscreen(&gpu, rt.core_mut(), &mut Renderer::new(&gpu.device, rune_gpu::TextureFormat::Rgba8Unorm), &popup);
+     // Row 2 is at the popup's top now: its green is 2/40 of 255 in the blending's own encoding.
+     let top = &pixels[(10 * w as usize + 50) * 4..][..4];
+     let below = &pixels[(30 * w as usize + 50) * 4..][..4];
+@@ -594,7 +693,8 @@ fn scrolled_content_is_in_window_pixels_while_a_popup_exists() {
+             .children((2..7).map(|k| el().size(100.0, 20.0).fill(crate::Color { r: 0.8, g: k as f32 / 40.0, b: 0.5, a: 1.0 })))
+             .native_popup("menu")), (300.0, 200.0), Env::new(true, 1.0));
+     for _ in 0..5 { plain.frame(1.0 / 60.0); }
+-    let (expect, _) = render_offscreen(&gpu, plain.core(), &plain.popup_runs.popups()[0].clone());
++    let popup = plain.popup_runs.popups()[0].clone();
++    let (expect, _) = render_offscreen(&gpu, plain.core_mut(), &mut Renderer::new(&gpu.device, rune_gpu::TextureFormat::Rgba8Unorm), &popup);
+     assert_eq!(top, &expect[(10 * w as usize + 50) * 4..][..4], "the row scrolled to the popup's top");
+     assert_eq!(below, &expect[(30 * w as usize + 50) * 4..][..4], "and the one below it");
+     rt.update(|s, _| s.open = false);

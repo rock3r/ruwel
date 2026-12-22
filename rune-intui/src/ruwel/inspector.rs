@@ -851,7 +851,7 @@ fn build_snapshot<S: HasIx>(rt: &Runtime<S>, bridge: &mut BridgeInner) -> Inspec
 
     let (mut rects, mut glyphs, mut images, mut layers) = (0usize, 0usize, 0usize, 0usize);
     for inst in &rt.instances {
-        match inst.params[1] as u32 {
+        match inst.with_spatial_id(0).params[1] as u32 {
             x if x == KIND_RECT as u32 => rects += 1,
             x if x == KIND_GLYPH as u32 => glyphs += 1,
             x if x == KIND_IMAGE as u32 => images += 1,
@@ -5129,6 +5129,7 @@ mod tests {
             renderer.set_srgb_blend(rt.srgb_blend());
             let target = Offscreen::with_format(&gpu.device, size.0, size.1, format);
             renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.set_spatial_nodes(rt.spatial_nodes());
             renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, size);
             let mut enc = gpu.device.create_command_encoder(&Default::default());
             renderer.draw(&mut enc, &target.view, rt.clear_color());

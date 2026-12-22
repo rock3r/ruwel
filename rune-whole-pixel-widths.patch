@@ -1,5 +1,5 @@
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index cfee4cccf81684a34a2584525f87fb6984eba1b2..606887523e482a342c603d0d4e3538160eae1c31 100644
+index 91a748e6bfd4bd7e2f91dc49d271a31cc994cf30..8e9be7b1ef0b596210c8a9bb19b24f5ad05a96c2 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
 @@ -252,6 +252,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line, content_bottom, con
@@ -30,7 +30,7 @@ index 5bca18230c92f82c962b7e27cd7a6d9751a9550f..e3fcd9d57579a792317d21585a36e98d
  
  /// Whether `l` carries text bytes or inline boxes rather than Parley's synthetic empty-string
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index fd47f0fdc9e426ca15934c7061bc2a4779f07d71..e71f823fd08910c23656d278816fa3fec4b2d348 100644
+index 3f1a3d7bcf54e10f2206fe63260f46861f54d7d6..bd4ea03a4bbe9adb5f3a6395d52f446792a4b0c7 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
 @@ -75,6 +75,9 @@ mod system;
@@ -44,7 +44,7 @@ index fd47f0fdc9e426ca15934c7061bc2a4779f07d71..e71f823fd08910c23656d278816fa3fe
  #[cfg(feature = "text-full")]
  pub use exports::*;
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index c65b35519909240886c85693416a1fdae182c912..61c62eb947630f267485d65c1138aa7ef81d7841 100644
+index ace39f6f387f23b6884ad1f1450fc304fb06c6f4..59a8d679fba9b23fa70a5dc8b337bd1ea68dee89 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
 @@ -189,6 +189,7 @@ pub use fonts::{
@@ -100,7 +100,7 @@ index 0000000000000000000000000000000000000000..3aeabc8da1c812f1e3fd07661d07bf75
 +    }
 +}
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index d752930be63285afdbcc2fbfecffb729c745ebf7..d70bdb83d8d2c8b0f7963074c1350c91637230f0 100644
+index fc43bf77e0d8347627bdedcfd26824f5a8afa2b3..83358f1584424fefc5d088a02028c1cbadea5a40 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
 @@ -3,6 +3,8 @@
@@ -109,6 +109,6 @@ index d752930be63285afdbcc2fbfecffb729c745ebf7..d70bdb83d8d2c8b0f7963074c1350c91
  pub use rune_host::text::*;
 +/// Named, not only through the glob above, so the tools that read Rune's sources find it.
 +pub use rune_host::text::set_whole_pixel_widths;
- #[cfg(test)]
- #[path = "text/measurer_tests.rs"]
- mod measurer_tests;
+ 
+ /// The word of `text` around byte `offset`, as a double-click selects it in a text input: Unicode
+ /// word boundaries (ICU's word segmenter), so a click on a space or punctuation takes that run.

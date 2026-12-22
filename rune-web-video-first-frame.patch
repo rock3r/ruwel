@@ -1,32 +1,40 @@
-diff --git a/crates/rune-media-av/src/video/web.rs b/crates/rune-media-av/src/video/web.rs
-index e76d9adc7da05dea03b116be0d7ff1a89dbe0e2d..0004cd261358fe8577ee54fc3116d069d05da0ab 100644
---- a/crates/rune-media-av/src/video/web.rs
-+++ b/crates/rune-media-av/src/video/web.rs
-@@ -234,6 +234,12 @@ impl WebElement {
-             })
-         });
- 
-+        // Chromium decodes no frame for a paused `preload="metadata"` clip unless a frame callback
-+        // waits when it loads, yet reports it ready: copying that clip to the GPU then panics.
-+        #[cfg(feature = "web-video")]
-+        if let (Some(video), Some(cb)) = (&video, &rvfc_cb) {
-+            arm_rvfc(video, cb, &rvfc_handle);
-+        }
-         media.set_src(url);
- 
-         // A stalled load may emit no more events, and audio has no surface to pull it.
-@@ -279,19 +285,8 @@ impl WebElement {
+diff --git a/crates/rune-media-av/src/video/web/element.rs b/crates/rune-media-av/src/video/web/element.rs
+index 2f1d5ff43758c182175b2e56da045d0c5400be1a..17d788ddc6fd988614a765d7fbe5faccce38f5af 100644
+--- a/crates/rune-media-av/src/video/web/element.rs
++++ b/crates/rune-media-av/src/video/web/element.rs
+@@ -277,6 +277,13 @@ impl WebElement {
+         let mut live_stream = None;
+         let object_url = match source {
+             WebSource::Url { url, object_url } => {
++                // Chromium decodes no frame for a paused `preload="metadata"` clip unless a frame
++                // callback waits when it loads, yet reports it ready: copying that clip to the GPU
++                // then fails.
++                #[cfg(feature = "web-video")]
++                if let (Some(video), Some(cb)) = (&video, &rvfc_cb) {
++                    arm_rvfc(video, cb, &rvfc_handle);
++                }
+                 media.set_src(url);
+                 object_url
+             }
+@@ -397,26 +404,10 @@ impl WebElement {
  
      #[cfg(feature = "web-video")]
-     fn arm_rvfc(&self) {
+     pub(super) fn arm_rvfc(&self) {
 -        if self.rvfc_handle.get().is_some() {
 -            return;
 -        }
-         let (Some(video), Some(cb)) = (&self.video, &self.rvfc_cb) else { return };
--        let Ok(func) = js_sys::Reflect::get(video.as_ref(), &JsValue::from_str("requestVideoFrameCallback")) else {
+         let (Some(video), Some(cb)) = (&self.video, &self.rvfc_cb) else {
+             return;
+         };
+-        let Ok(func) = js_sys::Reflect::get(
+-            video.as_ref(),
+-            &JsValue::from_str("requestVideoFrameCallback"),
+-        ) else {
 -            return;
 -        };
--        let Ok(func) = func.dyn_into::<js_sys::Function>() else { return };
+-        let Ok(func) = func.dyn_into::<js_sys::Function>() else {
+-            return;
+-        };
 -        if let Ok(id) = func.call1(video.as_ref(), cb.as_ref())
 -            && let Some(id) = id.as_f64()
 -        {
@@ -36,20 +44,29 @@ index e76d9adc7da05dea03b116be0d7ff1a89dbe0e2d..0004cd261358fe8577ee54fc3116d069
      }
  
      #[cfg(feature = "web-video")]
-@@ -380,6 +375,23 @@ impl Drop for WebElement {
+@@ -526,6 +517,32 @@ impl Drop for WebElement {
      }
  }
  
 +/// Asks the browser for a call at `video`'s next frame, unless one is already waiting.
-+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "web-video"))]
-+fn arm_rvfc(video: &web_sys::HtmlVideoElement, cb: &Closure<dyn FnMut(f64, JsValue)>, handle: &Cell<Option<u32>>) {
++#[cfg(feature = "web-video")]
++fn arm_rvfc(
++    video: &web_sys::HtmlVideoElement,
++    cb: &Closure<dyn FnMut(f64, JsValue)>,
++    handle: &Cell<Option<u32>>,
++) {
 +    if handle.get().is_some() {
 +        return;
 +    }
-+    let Ok(func) = js_sys::Reflect::get(video.as_ref(), &JsValue::from_str("requestVideoFrameCallback")) else {
++    let Ok(func) = js_sys::Reflect::get(
++        video.as_ref(),
++        &JsValue::from_str("requestVideoFrameCallback"),
++    ) else {
 +        return;
 +    };
-+    let Ok(func) = func.dyn_into::<js_sys::Function>() else { return };
++    let Ok(func) = func.dyn_into::<js_sys::Function>() else {
++        return;
++    };
 +    if let Ok(id) = func.call1(video.as_ref(), cb.as_ref())
 +        && let Some(id) = id.as_f64()
 +    {
@@ -57,6 +74,6 @@ index e76d9adc7da05dea03b116be0d7ff1a89dbe0e2d..0004cd261358fe8577ee54fc3116d069
 +    }
 +}
 +
- #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "web-audio"))]
- fn set_playback_rate(media: &web_sys::HtmlMediaElement, rate: f32) {
+ pub(super) fn set_playback_rate(media: &web_sys::HtmlMediaElement, rate: f32) {
      // Browsers can throw for a rate outside their supported range. Try the requested rate
+     // first, then fall back to the range common to browser media elements.

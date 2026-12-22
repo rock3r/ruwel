@@ -1,8 +1,8 @@
 diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
-index c577baef8533153ad20c066f459ddf1b4d9311fa..d4776530060226a3364fa64a1d563555c4e2851c 100644
+index 6a231584bcc125b159b3128365084c0870c865cd..78c27b4b99777e5d4c5c3249762bf19dadfd1f9f 100644
 --- a/crates/rune-image/src/decode.rs
 +++ b/crates/rune-image/src/decode.rs
-@@ -73,6 +73,12 @@ use crate::from_url;
+@@ -74,6 +74,12 @@ use crate::from_url;
  #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
  static DECODING: Mutex<DecodeQueue> = Mutex::new(DecodeQueue::new());
  
@@ -16,10 +16,10 @@ index c577baef8533153ad20c066f459ddf1b4d9311fa..d4776530060226a3364fa64a1d563555
  #[allow(dead_code)]
  pub(crate) fn reset_aging_if_empty_for_test() {
 diff --git a/crates/rune-image/src/image.rs b/crates/rune-image/src/image.rs
-index 1495974f1cc4d62caf3691a3ce3abf13474bc876..812855cfb2fbcd464f6cae46bf0901faf0cf3808 100644
+index e1abdf192167637297f42ecace50e8868a8d9709..41614e2635034689ae52e727352499f02afd3aea 100644
 --- a/crates/rune-image/src/image.rs
 +++ b/crates/rune-image/src/image.rs
-@@ -246,6 +246,31 @@ impl Image {
+@@ -244,6 +244,31 @@ impl Image {
      pub fn is_resident_on(&self, device_key: u64) -> bool {
          self.0.gpu.is_resident_on(device_key)
      }
@@ -51,7 +51,7 @@ index 1495974f1cc4d62caf3691a3ce3abf13474bc876..812855cfb2fbcd464f6cae46bf0901fa
      pub fn error(&self) -> Option<&ImageError> { self.0.decoded.get()?.as_ref().err().map(|f| &f.error) }
      /// Returns `true` when this image finished resolving and failed specifically because the
      /// requested icon or file was not found (as opposed to still pending, decoded, or failing
-@@ -417,6 +442,11 @@ impl Drop for crate::State {
+@@ -444,6 +469,11 @@ impl std::ops::Deref for EncodedBytes {
      }
  }
  
@@ -64,7 +64,7 @@ index 1495974f1cc4d62caf3691a3ce3abf13474bc876..812855cfb2fbcd464f6cae46bf0901fa
      Encoded(Arc<[u8]>),
      EncodedLimited(Arc<[u8]>, Box<ImageLimits>),
 diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
-index 672fc9ff4b3da955ec61039bf3dc2b968dc913ac..16cbec427fe5aac6a741b1e1b9af357e814f1d9e 100644
+index cc6aafbbe1efe5d9f3bcb7674b694d1317415bc7..b37870ca8c278a4c36e89c13878fc94a9b75aceb 100644
 --- a/crates/rune-image/src/lib.rs
 +++ b/crates/rune-image/src/lib.rs
 @@ -333,6 +333,8 @@ mod webp {
@@ -76,7 +76,7 @@ index 672fc9ff4b3da955ec61039bf3dc2b968dc913ac..16cbec427fe5aac6a741b1e1b9af357e
  
  pub use animated::AnimationControl;
  pub use app_icon::app_icon_rgba;
-@@ -749,6 +751,13 @@ impl State {
+@@ -753,6 +755,13 @@ impl State {
          }
          #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
          {
@@ -91,10 +91,10 @@ index 672fc9ff4b3da955ec61039bf3dc2b968dc913ac..16cbec427fe5aac6a741b1e1b9af357e
              let ptr = Arc::as_ptr(&ready_wait).addr();
              ACTIVE_READY_NOTIFY.try_with(|stack| stack.borrow_mut().push(ptr)).ok();
 diff --git a/crates/rune-image/src/runtime_stub/cache.rs b/crates/rune-image/src/runtime_stub/cache.rs
-index ce6215240951d8f29009d0f5c2f32c63256cc9e7..c8ebf27df871e265830dd71e659374ecad0b9f15 100644
+index 102ac72a31ef71aa0d5246ff25f481bdcecb942b..2e68eb72be048cb5ac42931f1b50b5d78c22bfb8 100644
 --- a/crates/rune-image/src/runtime_stub/cache.rs
 +++ b/crates/rune-image/src/runtime_stub/cache.rs
-@@ -571,6 +571,12 @@ pub(crate) mod image {
+@@ -576,6 +576,12 @@ pub(crate) mod image {
              Err(runtime_disabled_error_ref())
          }
  
@@ -109,7 +109,7 @@ index ce6215240951d8f29009d0f5c2f32c63256cc9e7..c8ebf27df871e265830dd71e659374ec
              None
 diff --git a/crates/rune-image/src/skip_tests.rs b/crates/rune-image/src/skip_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..0ef889c9d629d648ab293067c033697576e91aeb
+index 0000000000000000000000000000000000000000..c96c392f0c4fcd19028b5e756602fb3a1a6fef16
 --- /dev/null
 +++ b/crates/rune-image/src/skip_tests.rs
 @@ -0,0 +1,86 @@
@@ -138,7 +138,7 @@ index 0000000000000000000000000000000000000000..0ef889c9d629d648ab293067c0336975
 +        .map(|i| {
 +            let (release, gate) = mpsc::channel();
 +            let input = Input::Rgba(128, 128, vec![128; 128 * 128 * 4].into());
-+            (cache.request([seed.wrapping_add(i); 32], Input::Gated(Box::new(input), gate)), release)
++            (cache.request([seed.wrapping_add(i); 32], crate::cache::SvgFontSnapshot::empty(), Input::Gated(Box::new(input), gate)), release)
 +        })
 +        .unzip()
 +}

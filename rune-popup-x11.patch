@@ -1391,13 +1391,13 @@ index 0000000000000000000000000000000000000000..71875c40d1b70a73f191605e24d8f021
 +    match button { 4 => Some((0.0, line)), 5 => Some((0.0, -line)), 6 => Some((line, 0.0)), 7 => Some((-line, 0.0)), _ => None }
 +}
 diff --git a/crates/rune-window/src/platform/x11.rs b/crates/rune-window/src/platform/x11.rs
-index ab52c2bc2b34a07977fe9a9f9d88d6fe1ef6b040..664126c42e4831444ce2aedab84e3deff3fcd7d0 100644
+index 2d7f65f85da9b1abe5924a0bc271e5905806f384..6080b76e3deaec86c092265f5d69682f870bf3ce 100644
 --- a/crates/rune-window/src/platform/x11.rs
 +++ b/crates/rune-window/src/platform/x11.rs
-@@ -205,6 +205,10 @@ pub trait WindowExtX11 {
-     fn x11_root_geometry(&self) -> Option<(i32, i32, u32, u32)>;
-     fn take_wm_state_changed(&self) -> bool;
-     fn ack_sync_request(&self) -> bool;
+@@ -225,6 +225,10 @@ pub trait WindowExtX11 {
+     fn x11_dnd_hover_root_position(&self) -> Option<(i32, i32)>;
+     /// Returns the latched root-window coordinates `(x, y)` of an accepted promised XDND drop.
+     fn x11_dnd_drop_root_position(&self) -> Option<(i32, i32)>;
 +    /// The latest X server timestamp of an event that this window's connection read, or
 +    /// [`None`] if the window is not an X11 window. A pointer grab made in answer to an input
 +    /// event uses it.
@@ -1405,9 +1405,9 @@ index ab52c2bc2b34a07977fe9a9f9d88d6fe1ef6b040..664126c42e4831444ce2aedab84e3def
  }
  
  impl WindowExtX11 for Window {
-@@ -291,6 +295,9 @@ impl WindowExtX11 for Window {
-     fn ack_sync_request(&self) -> bool {
-         if_x11!(as_x11_window(self).is_some_and(|w| w.inner.ack_sync_request()), else false)
+@@ -329,6 +333,9 @@ impl WindowExtX11 for Window {
+     fn x11_dnd_drop_root_position(&self) -> Option<(i32, i32)> {
+         if_x11!(as_x11_window(self).and_then(|w| w.inner.dnd_drop_root_position()), else None)
      }
 +    fn x11_timestamp(&self) -> Option<u32> {
 +        if_x11!(as_x11_window(self).map(|w| w.inner.xconn.timestamp()), else None)
@@ -1416,10 +1416,10 @@ index ab52c2bc2b34a07977fe9a9f9d88d6fe1ef6b040..664126c42e4831444ce2aedab84e3def
  
  /// X11-specific methods on [`ActiveEventLoop`].
 diff --git a/crates/rune-window/src/unix/x11/connection.rs b/crates/rune-window/src/unix/x11/connection.rs
-index 6e570e55d2a1028900d121546215c3f5a61bc5b2..b1e09050881e3400418e2835e478115124ab4b42 100644
+index 8819142f2f42c9e444f77f0d8b8eaf19cf69a6c9..7d0d471d06dc851ca5f91832fb802b3f07370b4c 100644
 --- a/crates/rune-window/src/unix/x11/connection.rs
 +++ b/crates/rune-window/src/unix/x11/connection.rs
-@@ -223,6 +223,12 @@ impl XConnection {
+@@ -249,6 +249,12 @@ impl XConnection {
          self.xi2_opcode
      }
  
@@ -1808,26 +1808,20 @@ index 0000000000000000000000000000000000000000..6591ce8efc072dc95364d921f06224ae
 +    assert_eq!(wheel_points(5), Some((0.0, -120.0)), "120 points a click on Linux");
 +    assert_eq!(wheel_points(1), None, "not a wheel button");
 +}
-diff --git a/crates/rune/src/window/mod.rs b/crates/rune/src/window/mod.rs
-index 4ba4fd951a81204a3ff6fe82c4e8c391b8828c2d..2978dc6586d3957c69a7c566846a07da4f7e3091 100644
---- a/crates/rune/src/window/mod.rs
-+++ b/crates/rune/src/window/mod.rs
-@@ -7,6 +7,18 @@ pub use rune_host::window::*;
- #[path = "../native_popup_macos_tests.rs"]
+diff --git a/crates/rune/tests/popups.rs b/crates/rune/tests/popups.rs
+index d7e136d33eea19f689b0f69646314d8f35359f75..dbb26a23edff52e43803f15d825c6275cb363495 100644
+--- a/crates/rune/tests/popups.rs
++++ b/crates/rune/tests/popups.rs
+@@ -19,3 +19,12 @@ mod popup_api_tests;
+ #[cfg(target_os = "macos")]
+ #[path = "../src/native_popup_macos_tests.rs"]
  mod native_popup_macos_tests;
- #[cfg(test)]
-+#[path = "../native_popup/batch_tests.rs"]
++#[path = "../src/native_popup/batch_tests.rs"]
 +mod native_popup_batch_tests;
-+#[cfg(test)]
-+#[path = "../native_popup/grab_tests.rs"]
++#[path = "../src/native_popup/grab_tests.rs"]
 +mod native_popup_grab_tests;
-+#[cfg(test)]
-+#[path = "../native_popup/restack_tests.rs"]
++#[path = "../src/native_popup/restack_tests.rs"]
 +mod native_popup_restack_tests;
-+#[cfg(all(test, target_os = "linux", feature = "x11"))]
-+#[path = "../native_popup/x11_wheel_tests.rs"]
++#[cfg(all(target_os = "linux", feature = "x11"))]
++#[path = "../src/native_popup/x11_wheel_tests.rs"]
 +mod native_popup_x11_wheel_tests;
-+#[cfg(test)]
- #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
- #[allow(unused_imports)]
- use crate::time::Instant;

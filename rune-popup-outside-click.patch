@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 078f5668cce7bf934121d8da64ec820884b292b5..3b9dc1aacd55b521373893af83ee63eac9bc2f9f 100644
+index 6dca55c9a7fce077f41bc23c0fb70e2658f49440..cda6341d58943e1062b70036912783638a53f443 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
 @@ -49,6 +49,8 @@ use crate::states::downcast;
@@ -19,7 +19,7 @@ index 078f5668cce7bf934121d8da64ec820884b292b5..3b9dc1aacd55b521373893af83ee63ea
          enabled: false,
          opt_out: false,
          disabled: false,
-@@ -820,6 +823,20 @@ impl El {
+@@ -832,6 +835,20 @@ impl El {
          }));
          self
      }
@@ -41,10 +41,10 @@ index 078f5668cce7bf934121d8da64ec820884b292b5..3b9dc1aacd55b521373893af83ee63ea
      /// Escape and the focused element's handlers, as AWT's `KeyEventDispatcher` sees a window's
      /// keys before its focus owner. A tool around the whole view, such as an inspector in pick mode,
 diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index 8cbc03d1ab90a2bc4d21d668db62f7624eac38e2..b9ff0a342f3c19bbd9a4a483144d6ada6db2c508 100644
+index 93a81be8c2b9e735b7f32331423dcae9061297d4..e6324d830bc70db9b63ecb4ec9c34d1b871bf7bb 100644
 --- a/crates/rune-el/src/memo/verify/diff/handlers.rs
 +++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
-@@ -11,6 +11,7 @@ use super::{MemoDiff, diff, f32_eq, opt_box_eq, opt_f32_eq, snippet};
+@@ -11,6 +11,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
          physical,
          focus_lost,
          press_observer,
@@ -52,7 +52,7 @@ index 8cbc03d1ab90a2bc4d21d668db62f7624eac38e2..b9ff0a342f3c19bbd9a4a483144d6ada
          window,
          enabled,
          opt_out,
-@@ -63,6 +64,7 @@ use super::{MemoDiff, diff, f32_eq, opt_box_eq, opt_f32_eq, snippet};
+@@ -63,6 +64,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
      a.physical.is_some() == physical.is_some()
          && a.focus_lost.is_some() == focus_lost.is_some()
          && a.press_observer.is_some() == press_observer.is_some()
@@ -74,10 +74,10 @@ index 69f2adeb8f7168646902e48725ccf0a5e2e2a3f3..6d5b41bb9e1ef63d372dcde391ddf570
                  let source = match event {
                      crate::PhysicalInput::Key { key, .. } => Some(InputSource::Key(key)),
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 80451fcaa04f73c87d4a7fe6cde624e68866dd2f..d2273c1863b595a356888a1d7ce212cf3fd0d001 100644
+index 801e4db4760a36b0f5a03a8f736c7b6b9773efbb..5be9d2f24b051d6446575750848795567185d88e 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
-@@ -426,6 +426,10 @@ runtime_core_fields! {
+@@ -427,6 +427,10 @@ runtime_core_fields! {
      pub help_delay: f64,
      /// Ruwel's input requests (`rune-ruwel-input.patch`).
      /// Presses `El::on_any_press_seen` observers are told of, before this frame's other input.
@@ -89,7 +89,7 @@ index 80451fcaa04f73c87d4a7fe6cde624e68866dd2f..d2273c1863b595a356888a1d7ce212cf
      /// Each `El::on_any_press_seen` observer's rect, clipped by its ancestors as a hit target's is,
      /// and the number of hit targets registered before it, drawn under it: whether a press lands on it.
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index 0caeacac38a06389d0136bb7b09a6556187207b3..a2c62ff90457a9cc2c41b9109f59a3bd6c8a7823 100644
+index f45eda2b4679019cbe41f1a47abef60f227194ad..ec019d7a81ca2940492b3c0d20f7383a0d73da96 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 @@ -13,6 +13,7 @@ use super::*;
@@ -109,10 +109,10 @@ index 0caeacac38a06389d0136bb7b09a6556187207b3..a2c62ff90457a9cc2c41b9109f59a3bd
          && a.enabled == *enabled
          && a.opt_out == *opt_out
 diff --git a/crates/rune-runtime/src/runtime/frame/step.rs b/crates/rune-runtime/src/runtime/frame/step.rs
-index f2134a5586792ecf095947c7345963460315c851..a528b1a94c9a3b758865a4c513a91af4c24fc604 100644
+index b2b2c6a1189a6af70f5becf568f4a54a24a0e79a..295a4338d949f4c7f6d27ba6cad6b5373c42b4ee 100644
 --- a/crates/rune-runtime/src/runtime/frame/step.rs
 +++ b/crates/rune-runtime/src/runtime/frame/step.rs
-@@ -284,6 +284,8 @@ impl RuntimeCore {
+@@ -294,6 +294,8 @@ impl RuntimeCore {
                  &mut ran_other,
              );
          }
@@ -122,23 +122,23 @@ index f2134a5586792ecf095947c7345963460315c851..a528b1a94c9a3b758865a4c513a91af4
          self.latch_requests(app, &mut tx);
          // A handler asked for a menu: the hover it takes ends in this commit, not a frame later.
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index e02bc24eb3130a3316e32ee9526c6bd3dfde14f6..a403681e944ad6282a75dbf86498406d99127771 100644
+index 51c4c1ffe9e1777f092fc48830ea9a9f6b3008c8..fc1711dff394d22f2d97dfb5cc69036ae622acd5 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -70,6 +70,8 @@ impl RuntimeCore {
+@@ -89,6 +89,8 @@ impl RuntimeCore {
+             ambient: None,
+             double_click_interval: 0.5,
              help_delay: 0.5,
-             popup_runs: Default::default(),
-             native_popups: Default::default(),
 +            observed_releases: Vec::new(),
 +            due_releases: Vec::new(),
              observed_presses: Vec::new(),
              press_observer_hits: Vec::new(),
-             _core_end: CoreEnd,
+             popup_runs: Default::default(),
 diff --git a/crates/rune-runtime/src/runtime/input/capture.rs b/crates/rune-runtime/src/runtime/input/capture.rs
-index af82dfbbd4af47d8d68ad7e3b4d1801e009da9fa..0342c754204a993b34e6c38a3f2789551889a0b0 100644
+index 0ef3bb227dc0bcac35c67f0a1d42bcb6d2d222b3..930ee79037159bc4f0db04810d737864a1147ecd 100644
 --- a/crates/rune-runtime/src/runtime/input/capture.rs
 +++ b/crates/rune-runtime/src/runtime/input/capture.rs
-@@ -343,6 +343,17 @@ impl PointerState {
+@@ -346,6 +346,17 @@ impl PointerState {
          }
      }
  
@@ -157,10 +157,10 @@ index af82dfbbd4af47d8d68ad7e3b4d1801e009da9fa..0342c754204a993b34e6c38a3f278955
      #[doc(hidden)] pub fn note_button_up(&mut self, button: PointerButton) {
          if let PointerButton::Other(id) = button {
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index f655dd0d705414cfd26284f5a22cf198d10ec060..c1b07305550a31d602e2ae9aced9c77bab3f9c00 100644
+index 155d6d0bbf3d451403da4d3d1e3f39c4bdfe330c..508b4670c6617d3bd4d6bdb561c43d7259fb9851 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
-@@ -778,6 +778,7 @@ impl RuntimeCore {
+@@ -776,6 +776,7 @@ impl RuntimeCore {
              return;
          }
          let (x, y) = self.locked_point(x, y);
@@ -169,7 +169,7 @@ index f655dd0d705414cfd26284f5a22cf198d10ec060..c1b07305550a31d602e2ae9aced9c77b
          self.pointer.release_tint(button);
          if button == PointerButton::Middle { self.frame.queue.note_middle_button_up(x, y); }
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-index 2c78a79a835c3b5b58b62a9113f38194d4b98d2e..ff9ab565dbea985cec402ab2e8c631fc77daf87a 100644
+index 21dab8bed47a87ea84ddd1d2e401f0b964696506..5fd31b0cd4a9946f8ea13ad023e0e1a46c6b3ca9 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
 +++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
 @@ -421,6 +421,7 @@ impl RuntimeCore {
@@ -181,10 +181,10 @@ index 2c78a79a835c3b5b58b62a9113f38194d4b98d2e..ff9ab565dbea985cec402ab2e8c631fc
          if !self.pointer.is_touch_input() && self.pointer.gesture_arena.has_mouse_contact() {
              let left = self.pointer.left();
 diff --git a/crates/rune-runtime/src/runtime/input/press_observer.rs b/crates/rune-runtime/src/runtime/input/press_observer.rs
-index e35fe62c3ec6203f1e5dc46d4dbaaff52d9daff7..60ecbe32be66fa665902b7b11c2ad9b19893db93 100644
+index b28f155d5383b0b968286675cb653ab530d3e49d..8ae516d8e1c11c04edb78fa73eab66067307c49f 100644
 --- a/crates/rune-runtime/src/runtime/input/press_observer.rs
 +++ b/crates/rune-runtime/src/runtime/input/press_observer.rs
-@@ -57,6 +57,46 @@ impl RuntimeCore {
+@@ -59,6 +59,46 @@ impl RuntimeCore {
          }
      }
  
@@ -232,7 +232,7 @@ index e35fe62c3ec6203f1e5dc46d4dbaaff52d9daff7..60ecbe32be66fa665902b7b11c2ad9b1
      pub(in crate::runtime) fn run_press_observers(&mut self, app: &mut dyn AppDriver, tx: &mut Tx) -> bool {
          let mut ran = false;
 diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
-index cd7bf1a9422d2370e6a8c72016af9c16210225b7..52bcd1af15fd539f38ac0ff9ff74aa71da640f87 100644
+index d8ecdf1c3b071eceda6ef296089471fe9428f3cc..896a0b165f89b8d8f1f21bed307c83a7dfdf82f4 100644
 --- a/crates/rune-runtime/src/runtime/input/secondary.rs
 +++ b/crates/rune-runtime/src/runtime/input/secondary.rs
 @@ -533,6 +533,7 @@ impl RuntimeCore {

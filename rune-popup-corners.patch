@@ -1,8 +1,8 @@
 diff --git a/crates/rune-devtools/src/tooling/headless.rs b/crates/rune-devtools/src/tooling/headless.rs
-index 2216920e11aed98ac14003ce8241ef35dddffe73..50c3521f358a089ec6cea471dc58eb08862140eb 100644
+index 01eeab2f980b87b0db6dc3fc40c048e7c5582e25..03a101655ea1e69c1eba48fd46d3caf22f404254 100644
 --- a/crates/rune-devtools/src/tooling/headless.rs
 +++ b/crates/rune-devtools/src/tooling/headless.rs
-@@ -618,7 +618,8 @@ fn write_popup_frames(gpu: &crate::render::Gpu, window: &mut crate::render::Rend
+@@ -627,7 +627,8 @@ fn write_popup_frames(gpu: &crate::render::Gpu, window: &mut crate::render::Rend
      let popups: Vec<_> = rt.popup_paints().iter().filter(|p| !p.exiting).cloned().collect();
      for p in &popups {
          let (mut px, (w, h)) = crate::popup_surface::render_offscreen(gpu, rt, window, p);
@@ -23,11 +23,11 @@ index 22dab913c4669baf0ddc748d44a1bbef34dc14ee..db6b4bbff69c725ac8de77725085dc77
 -#[doc(hidden)] pub use rune_render_core::surface_alpha::straight_alpha;
 +#[doc(hidden)] pub use rune_render_core::surface_alpha::{straight_alpha, straight_alpha_encoded};
 diff --git a/crates/rune-paint/src/subtree_capture.rs b/crates/rune-paint/src/subtree_capture.rs
-index 5d74c30a87932e8c775a0af28277a0dd6dc1b31a..872b368355d7ff589e104511e2ff0bc0daee2d12 100644
+index 06149e9c16f9bc0fef0be071129cb9e1654f3b98..d3ea88efe5a4d23b1064ad9df901fbcb10dfbe0d 100644
 --- a/crates/rune-paint/src/subtree_capture.rs
 +++ b/crates/rune-paint/src/subtree_capture.rs
-@@ -532,6 +532,17 @@ pub fn straight_alpha(pixels: &mut [u8]) {
-     }
+@@ -737,6 +737,17 @@ pub fn straight_alpha(pixels: &mut [u8]) {
+     srgb_unpremul_in_place::<false>(pixels);
  }
  
 +/// [`straight_alpha`] for a target whose premultiplied colours are sRGB-encoded (`srgb_blend`): each
