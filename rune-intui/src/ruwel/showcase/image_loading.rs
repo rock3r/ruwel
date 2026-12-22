@@ -7,7 +7,7 @@
 //! an embedded resource. Another row loads three images with the pixel transformations that a
 //! picker selects (#709). Then a list of Markdown image sources and what the source resolver
 //! makes of each (#643). The network row loads images from the network (#631), only when its
-//! button is pressed, so the scenes and the tests stay off the network. The last one (#629) loads
+//! button is pressed or its scene is shown; in tests, stand-ins answer its URLs. The last one (#629) loads
 //! an account's image into two slots with one fetch, lists the work in flight, and switches the
 //! account. The loader runs the requests on its workers, writes each result into its slot and
 //! wakes the window; the page's `poll` sees the slots' revisions move and runs the view again.
@@ -224,6 +224,32 @@ impl Fetcher for SizeFetcher {
     }
 }
 
+/// Answers the network row's URLs in tests, which stay off the network: a PNG, an SVG and a 404.
+#[cfg(test)]
+struct RemoteStandIns;
+#[cfg(test)]
+struct RemoteStandIn(usize);
+#[cfg(test)]
+impl FetcherFactory for RemoteStandIns {
+    fn create(&self, data: &ImageData, _: &Options, _: &ImageLoader) -> Option<Box<dyn Fetcher>> {
+        let ImageData::Url(url) = data else { return None };
+        let index = REMOTE.iter().position(|(_, _, remote)| url.as_str() == *remote)?;
+        Some(Box::new(RemoteStandIn(index)))
+    }
+    fn identity(&self) -> Option<String> { Some("showcase.remote-stand-ins".into()) }
+}
+#[cfg(test)]
+impl Fetcher for RemoteStandIn {
+    fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
+        let (source, mime) = match self.0 {
+            0 => (size_source(0), None),
+            1 => (size_source(2), Some("image/svg+xml".to_string())),
+            _ => return Err(LoadError::HttpStatus(404)),
+        };
+        Ok(Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(source.into()), mime_type: mime, data_source: DataSource::Network, vary: Vary::None })))
+    }
+}
+
 /// The page's loader runs two requests at once, so the third waits in the queue.
 const WORKERS: usize = 2;
 
@@ -345,6 +371,18 @@ impl Fetcher for DelayFetcher {
     }
 }
 
+/// True when `slot` changes no more until its next request: its request ended, and Rune knows the
+/// size of its image, which the tiles show. The state alone does not say it: a slot keeps its last
+/// image while its next request waits in the queue (#793).
+fn ended(slot: &ImageSlot) -> bool {
+    slot.request_handle().is_some_and(|h| h.is_disposed())
+        && match slot.state() {
+            ImageState::Success { image, .. } => image.size().is_some(),
+            ImageState::Error { .. } => true,
+            _ => false,
+        }
+}
+
 /// A state of the page for the showcase's scenes.
 #[derive(Clone, Copy, Debug)]
 pub enum Stage {
@@ -405,7 +443,10 @@ impl Default for ImageLoadingState {
                 w();
             }
         })));
-        let components = ComponentRegistry::new()
+        let components = ComponentRegistry::new();
+        #[cfg(test)]
+        let components = components.add_fetcher_factory(RemoteStandIns);
+        let components = components
             .add_fetcher_factory(DelayFetchers { images: images.clone(), hold: hold.clone() })
             .add_fetcher_factory(SizeFetchers)
             .add_fetcher_factory(ResourceFetcherFactory::new().add(RESOURCE, &include_bytes!("app-icons/ruwel.svg")[..]))
@@ -463,7 +504,7 @@ impl ImageLoadingState {
     /// The bare page's scene: waits until the sizing row loaded.
     pub fn show_sizes(&mut self) {
         self.load_sizes();
-        self.settle(|s| s.size_slots.iter().chain(&s.local_slots).chain(&s.transform_slots).all(|slot| matches!(slot.state(), ImageState::Success { .. } | ImageState::Error { .. })));
+        self.settle(|s| s.size_slots.iter().chain(&s.local_slots).chain(&s.transform_slots).all(ended));
         self.poll();
     }
 
@@ -533,7 +574,7 @@ impl ImageLoadingState {
         for _ in 0..2 {
             self.clear_cache();
             self.load_remote();
-            self.settle(|s| s.remote_slots.iter().all(|slot| slot.try_snapshot().is_some_and(|snap| matches!(snap.state, ImageState::Success { .. } | ImageState::Error { .. }))));
+            self.settle(|s| s.remote_slots.iter().all(ended));
         }
         self.poll();
     }
@@ -619,6 +660,7 @@ impl ImageLoadingState {
         while !done(self) && std::time::Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
+        assert!(!cfg!(test) || done(self), "the scene did not settle in 10 s");
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -908,4 +950,22 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
             })))
         .child(caption(t, "In flight"))
         .child(flights)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The network scene loads its row twice. It is set up only when the second load ended, not
+    /// while a slot still shows the first one's image (#793): the page would change its height later.
+    #[test]
+    fn the_network_scene_waits_for_its_second_load() {
+        for _ in 0..50 {
+            let mut state = ImageLoadingState::default();
+            state.show_network();
+            let slots = state.remote_slots.each_ref().map(|slot| slot.state());
+            let [ImageState::Success { image: webp, .. }, ImageState::Success { image: svg, .. }, ImageState::Error { .. }] = &slots else { panic!("{slots:?}") };
+            assert!(webp.size().is_some() && svg.size().is_some(), "the tiles show the images' sizes");
+        }
+    }
 }
