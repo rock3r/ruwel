@@ -1,0 +1,10 @@
+# Finding: a struck Markdown link loses its strike under the pointer
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+The same link with and without ~~ around it, with the GitHub strikethrough extension.
+
+Pixels that differ at rest: 325
+Pixels that differ under the pointer: 0
+
+Result: under the pointer a struck link looks like one that is not struck. Reproduced.

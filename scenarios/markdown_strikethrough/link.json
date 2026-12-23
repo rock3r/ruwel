@@ -1,0 +1,25 @@
+{
+  "name": "link",
+  "doc": "A struck link, and a link with struck text in it: the pointer and Tab on each, and a click.",
+  "steps": [
+    {
+      "op": "move",
+      "key": "struck_2.link_0",
+      "snap": "struck_hovered"
+    },
+    {
+      "op": "click",
+      "key": "struck_2.link_0"
+    },
+    {
+      "op": "move",
+      "key": "dark_struck_2.link_1",
+      "snap": "dark_half_hovered"
+    },
+    {
+      "op": "key",
+      "name": "Tab",
+      "snap": "half_focused"
+    }
+  ]
+}

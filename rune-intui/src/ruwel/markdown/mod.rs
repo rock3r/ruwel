@@ -6,7 +6,7 @@ mod blanks;
 mod parse;
 mod style;
 
-pub use parse::MarkdownDocument;
+pub use parse::{MarkdownDocument, MarkdownExtension};
 use parse::{Block, Inlines, List, Marker};
 use style::{BLOCK_SPACING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, bullet, code_background, item_spacing, number, quote_colors, rule_look};
 
@@ -125,9 +125,10 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
     fn text(&self, key: String, style: &InlineStyle, inlines: &Inlines, width: f32) -> El {
         let code = style.code(self.t);
         let spans = spans(style, code.font_size, inlines, self.enabled);
-        let lines = Lines { text: &inlines.text, spans: &spans, style: rune::TextStyle { line_height: 100.0, ..style.text.to_rune() }, width };
+        let lines = Lines::new(&inlines.text, &spans, style.text.to_rune(), width);
         let backgrounds = lines.code_backgrounds(inlines, style.code_bg);
-        let mut text = rune::rich(inlines.text.clone(), backgrounds).color(style.color).span_radius(0.0);
+        let mut text = rune::rich(inlines.text.clone(), backgrounds).color(style.color).span_radius(0.0)
+            .strikes(inlines.runs.iter().filter(|r| r.struck).flat_map(|r| lines.drawn(r.range.clone())).map(|r| (r.start, r.end, None)));
         for run in inlines.runs.iter().filter(|r| r.code) { text = text.span_features(run.range.clone(), CODE_LIGATURES); }
         if self.enabled && !inlines.links.is_empty() {
             let on = LinkPaint::new().color(style.link).underline(style.link);
@@ -141,7 +142,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
                 if let Some((_, url)) = urls.iter().find(|(k, _)| k == id) { on_url_click(s, url) }
             });
         }
-        let count = lines.count(inlines.text.len());
+        let count = lines.count();
         // Measured once: `mixed_growth` asks about every line.
         let coded: Vec<_> = inlines.runs.iter().filter(|r| r.code).map(|r| lines.of(r.range.clone())).collect();
         let growth = mixed_growth(&style.text, &code, self.scale, count, |i| coded.iter().any(|on| on.contains(&i)));
@@ -163,17 +164,20 @@ fn spans(style: &InlineStyle, code_size: f32, inlines: &Inlines, enabled: bool) 
     }).collect()
 }
 
-/// Where a text's lines break at a width, measured with lines of 100 points, so that a height is a
-/// number of lines whatever the style's line height is.
-struct Lines<'a> { text: &'a str, spans: &'a [Span], style: rune::TextStyle, width: f32 }
+/// Where a text's lines start, in bytes, when it is laid out at a width.
+struct Lines<'a> { text: &'a str, spans: &'a [Span], starts: Vec<usize> }
 
-impl Lines<'_> {
-    /// How many lines the text up to `end` takes. Lines break the same way whatever follows them.
-    fn count(&self, end: usize) -> usize {
-        let spans: Vec<Span> = self.spans.iter().filter(|s| (s.start as usize) < end).map(|s| Span { end: s.end.min(end as u32), ..s.clone() }).collect();
-        let (_, h) = rune::text::measure(&self.text[..end], &spans, self.style, Some(self.width.max(1.0)));
-        ((h / 100.0).round() as usize).max(1)
+impl<'a> Lines<'a> {
+    /// One layout for the whole text, as asking about each word would lay out a long one hundreds of times.
+    fn new(text: &'a str, spans: &'a [Span], style: rune::TextStyle, width: f32) -> Lines<'a> {
+        let lines = rune::text::measure_lines_styled(text, spans, style, Some(width.max(1.0)), rune::text::RichLayoutOptions::default());
+        Lines { text, spans, starts: lines.into_iter().map(|(range, _)| range.start).collect() }
     }
+
+    fn count(&self) -> usize { self.starts.len().max(1) }
+
+    /// The line that the byte at `at` is on.
+    fn line(&self, at: usize) -> usize { self.starts.partition_point(|&start| start <= at).saturating_sub(1) }
 
     /// The spans with the code's background `bg`, which leaves out a space that ends a line: Skia
     /// draws none behind it, and Rune would.
@@ -182,26 +186,31 @@ impl Lines<'_> {
         for (run, span) in inlines.runs.iter().zip(self.spans) {
             if !run.code { out.push(span.clone()); continue }
             let mut from = span.start;
-            for (i, space) in self.text[run.range.clone()].match_indices(' ') {
-                let (at, after) = (run.range.start + i, run.range.start + i + space.len());
-                if self.count(at) == self.count(self.word_end(after)) { continue }
-                out.push(Span { start: from, end: at as u32, ..span.clone() }.bg(bg, 0.0));
-                out.push(Span { start: at as u32, end: after as u32, ..span.clone() });
-                from = after as u32;
+            for part in self.drawn(run.range.clone()) {
+                let (start, end) = (part.start as u32, part.end as u32);
+                if from < start { out.push(Span { start: from, end: start, ..span.clone() }) }
+                out.push(Span { start, end, ..span.clone() }.bg(bg, 0.0));
+                from = end;
             }
-            out.push(Span { start: from, ..span.clone() }.bg(bg, 0.0));
+            if from < span.end { out.push(Span { start: from, ..span.clone() }) }
         }
         out
     }
 
-    /// Where the word at `at` ends. A word counts whole, as what follows it without a space goes to
-    /// the next line with it.
-    fn word_end(&self, at: usize) -> usize { self.text[at..].find(char::is_whitespace).map_or(self.text.len(), |i| at + i) }
-
-    /// The lines that `range` is on: from its first word's to its last word's.
-    fn of(&self, range: std::ops::Range<usize>) -> std::ops::RangeInclusive<usize> {
-        self.count(self.word_end(range.start)) - 1..=self.count(self.word_end(range.end)) - 1
+    /// The parts of `range` that a background or a strike is drawn on: all but the spaces that end a line.
+    fn drawn(&self, range: std::ops::Range<usize>) -> Vec<std::ops::Range<usize>> {
+        let (mut out, mut from) = (Vec::new(), range.start);
+        for &start in self.starts.iter().filter(|&&start| range.start < start && start <= range.end) {
+            let end = self.text[..start].trim_end_matches(' ').len();
+            if from < end { out.push(from..end) }
+            from = start;
+        }
+        if from < range.end { out.push(from..range.end) }
+        out
     }
+
+    /// The lines that `range` is on.
+    fn of(&self, range: std::ops::Range<usize>) -> std::ops::RangeInclusive<usize> { self.line(range.start)..=self.line(range.end - 1) }
 }
 
 #[cfg(test)]
@@ -217,8 +226,10 @@ mod tests {
 
     impl HasScrolls for Page { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 
-    fn show(source: &str, enabled: bool) -> rune::Runtime<Page> {
-        let page = Page { ix: Ix::default(), scrolls: Scrolls::default(), doc: MarkdownDocument::parse(source), enabled, opened: Vec::new() };
+    fn show(source: &str, enabled: bool) -> rune::Runtime<Page> { show_document(MarkdownDocument::parse(source), enabled) }
+
+    fn show_document(doc: MarkdownDocument, enabled: bool) -> rune::Runtime<Page> {
+        let page = Page { ix: Ix::default(), scrolls: Scrolls::default(), doc, enabled, opened: Vec::new() };
         let view = |s: &Page, cx: &mut rune::Cx<Page>| col().items_start()
             .child(markdown(s, cx, &Theme::light(), "doc", &s.doc, 296.0, s.enabled, &Theme::light().scrollbar.system_style(cx), |s: &mut Page, url: &str| s.opened.push(url.into())));
         let mut rt = crate::ruwel::fonts::runtime(page, view, (320.0, 400.0), rune::Env::new(false, 2.0));
@@ -242,6 +253,56 @@ mod tests {
             let [x0, y0, x1, y1] = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0")).unwrap().rect;
             assert_eq!([x1 - x0, y1 - y0], size, "{source}");
         }
+    }
+
+    /// A strike ends with the last word of a line and not with the space after it, as in Compose.
+    #[test]
+    fn a_strike_ends_with_the_lines_last_word() {
+        let rt = show_document(MarkdownDocument::parse_with("~~A text that is struck on both of the lines that it wraps onto.~~", &[MarkdownExtension::Strikethrough]), true);
+        let rects = |glyph: bool| -> Vec<[f32; 4]> {
+            rt.instances.iter().filter(|i| (i.params[1] == rune::render::KIND_GLYPH) == glyph && i.rect[2] > 0.0).map(|i| i.rect).collect()
+        };
+        // How far each strike goes past the last glyph on its line, in pixels.
+        let past: Vec<f32> = rects(false).iter().map(|s| {
+            let on_line = rects(true).into_iter().filter(|g| g[1] < s[1] + 8.0 && g[1] + g[3] > s[1] - 8.0);
+            s[0] + s[2] - on_line.map(|g| g[0] + g[2]).fold(0.0, f32::max)
+        }).collect();
+        assert!(past.len() == 2 && past.iter().all(|p| p.abs() < 3.0), "{past:?}");
+    }
+
+    /// A struck link keeps its strike under the pointer and gets the underline too, where Jewel's
+    /// loses the strike (docs/JEWEL_FINDINGS.md). The parity run can't tell: the strike's two rows of
+    /// pixels are under its tolerance for text.
+    #[test]
+    fn a_struck_link_keeps_its_strike_under_the_pointer() {
+        let mut rt = show_document(MarkdownDocument::parse_with("~~[struck](url)~~", &[MarkdownExtension::Strikethrough]), true);
+        let lines = |rt: &rune::Runtime<Page>| -> Vec<[f32; 4]> {
+            rt.instances.iter().filter(|i| i.params[1] != rune::render::KIND_GLYPH && i.rect[2] > 0.0).map(|i| i.rect).collect()
+        };
+        let strike = lines(&rt);
+        assert_eq!(strike.len(), 1, "{strike:?}");
+        let (x, y) = rt.find("doc_0.link_0").unwrap();
+        rt.pointer_move(x, y);
+        for _ in 0..3 { rt.frame(0.1); }
+        let hovered = lines(&rt);
+        assert!(hovered.len() == 2 && hovered.contains(&strike[0]), "at rest {strike:?}, under the pointer {hovered:?}");
+    }
+
+    /// A long struck text is laid out once, not once for each space: 800 words took 502 ms that way
+    /// in a debug build on an M-series Mac, and take 0.04 ms.
+    #[test]
+    fn a_long_struck_text_is_laid_out_once() {
+        let document = MarkdownDocument::parse_with(&format!("~~{}~~", ["word"; 800].join(" ")), &[MarkdownExtension::Strikethrough]);
+        let [Block::Paragraph(inlines)] = document.blocks.as_slice() else { panic!("{document:?}") };
+        let style = InlineStyle::paragraph(&Theme::light(), Color::BLACK);
+        let spans = spans(&style, 11.0, inlines, true);
+        let fastest = (0..3).map(|_| {
+            let start = std::time::Instant::now();
+            let lines = Lines::new(&inlines.text, &spans, style.text.to_rune(), 296.0);
+            assert_eq!(lines.drawn(0..inlines.text.len()).len(), lines.count());
+            start.elapsed()
+        }).min().unwrap();
+        assert!(fastest.as_millis() < 50, "{fastest:?}");
     }
 
     /// Code draws JetBrains Mono's ligatures (#789), in a paragraph and in a block: `->` is one wide

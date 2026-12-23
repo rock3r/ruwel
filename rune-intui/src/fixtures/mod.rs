@@ -195,6 +195,7 @@ registry! {
     markdown_headings,
     markdown_lists,
     markdown_quotes,
+    markdown_strikethrough,
     markdown_code,
 }
 

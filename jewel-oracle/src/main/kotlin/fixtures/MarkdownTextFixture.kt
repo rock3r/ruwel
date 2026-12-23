@@ -17,9 +17,15 @@ import kotlinx.serialization.json.putJsonArray
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.markdown.standalone.ProvideMarkdownStyling
+import org.jetbrains.jewel.intui.markdown.standalone.dark
+import org.jetbrains.jewel.intui.markdown.standalone.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.markdown.Markdown
+import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughProcessorExtension
+import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughRendererExtension
 import org.jetbrains.jewel.markdown.extensions.markdownProcessor
+import org.jetbrains.jewel.markdown.processing.MarkdownProcessor
+import org.jetbrains.jewel.markdown.rendering.MarkdownBlockRenderer
 
 /**
  * [markdown] as Jewel draws it. The fixture parses it in the composition, where Jewel's own overload
@@ -33,14 +39,20 @@ internal fun MarkdownDocument(tag: String, markdown: String, enabled: Boolean = 
     Markdown(blocks, markdown, Modifier.testTag(tag).fillMaxWidth(), enabled = enabled, onUrlClick = onUrlClick)
 }
 
-/** A light pane and a dark pane side by side, each with [content] in Jewel's Markdown styling. */
+/**
+ * A light pane and a dark pane side by side, each with [content] in Jewel's Markdown styling, with its
+ * strikethrough extension if [strikethrough].
+ */
 @OptIn(ExperimentalJewelApi::class)
 @Composable
-internal fun MarkdownPanes(content: @Composable (prefix: String) -> Unit) {
+internal fun MarkdownPanes(strikethrough: Boolean = false, content: @Composable (prefix: String) -> Unit) {
     Row(Modifier.fillMaxSize()) {
         for (dark in listOf(false, true)) {
             IntUiTheme(isDark = dark) {
-                ProvideMarkdownStyling {
+                val extensions = if (strikethrough) listOf(GitHubStrikethroughRendererExtension) else emptyList()
+                val renderer = remember(extensions) { if (dark) MarkdownBlockRenderer.dark(rendererExtensions = extensions) else MarkdownBlockRenderer.light(rendererExtensions = extensions) }
+                val processor = remember { MarkdownProcessor(if (strikethrough) listOf(GitHubStrikethroughProcessorExtension()) else emptyList()) }
+                ProvideMarkdownStyling(markdownProcessor = processor, markdownBlockRenderer = renderer) {
                     Column(
                         Modifier.width(320.dp).fillMaxHeight().background(JewelTheme.globalColors.panelBackground).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),

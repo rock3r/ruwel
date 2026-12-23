@@ -1,6 +1,6 @@
 //! The showcase's Markdown page (#422): documents with text, links, every heading level, lists,
-//! quotes, code and a rule, and the text disabled.
-use crate::ruwel::{HasIx, HasScrolls, MarkdownDocument, Theme, group_header, markdown};
+//! quotes, code and a rule, struck text, and the text disabled.
+use crate::ruwel::{HasIx, HasScrolls, MarkdownDocument, MarkdownExtension, Theme, group_header, markdown};
 use rune::{Cx, El, col, text};
 
 const TEXT: &str = "Markdown draws *emphasis*, **strong text** and `inline code` in a paragraph, and wraps \
@@ -14,16 +14,18 @@ const LISTS: &str = "1. Numbers on the first level\n   1. Numerals on the second
     * Items with a blank line between them\n\n* are further apart";
 const QUOTES: &str = "> A quote can hold [links](https://github.com/rock3r/ruwel), lists and other quotes.\n>\n> - Like this item\n>\n> > or this quote";
 const CODE: &str = "```rust\nlet document = MarkdownDocument::parse(source);\nlet bar = theme.scrollbar.system_style(cx); // a line wider than the document scrolls sideways\n```\n\n---\n\n    Indented code looks the same";
+const STRUCK: &str = "- ~~Write the parser~~\n- ~~Draw **every** block~~\n- Rest";
 /// The documents' width, in points.
 const WIDTH: f32 = 420.0;
 
 /// The page's documents, parsed once, and the last link that a click or Enter opened.
-pub struct MarkdownPage { text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, opened: Option<String> }
+pub struct MarkdownPage { text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, struck: MarkdownDocument, opened: Option<String> }
 
 impl Default for MarkdownPage {
     fn default() -> Self {
         let [text, headings, lists, quotes, code] = [TEXT, HEADINGS, LISTS, QUOTES, CODE].map(MarkdownDocument::parse);
-        MarkdownPage { text, headings, lists, quotes, code, opened: None }
+        let struck = MarkdownDocument::parse_with(STRUCK, &[MarkdownExtension::Strikethrough]);
+        MarkdownPage { text, headings, lists, quotes, code, struck, opened: None }
     }
 }
 
@@ -46,4 +48,6 @@ pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &
         .child(markdown(s, cx, t, "md_quotes", &state.quotes, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown code", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_code", &state.code, WIDTH, true, bar, open))
+        .child(group_header(t, "Markdown strikethrough", true, None, None).w(WIDTH))
+        .child(markdown(s, cx, t, "md_struck", &state.struck, WIDTH, true, bar, open))
 }

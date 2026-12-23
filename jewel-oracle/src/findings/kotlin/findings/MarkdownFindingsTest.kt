@@ -1,6 +1,7 @@
 // Findings in Jewel's Markdown (jewel-markdown-core and its Int UI standalone styling): the dark
 // theme's headings and inline code take the light theme's colours, a disabled link loses its colour,
-// and the keyboard cannot reach a link in a heading.
+// the keyboard cannot
+// reach a link in a heading, and a struck link loses its strike under the pointer.
 @file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
 
 package findings
@@ -13,8 +14,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -28,10 +31,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.markdown.standalone.ProvideMarkdownStyling
+import org.jetbrains.jewel.intui.markdown.standalone.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.markdown.Markdown
+import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughProcessorExtension
+import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughRendererExtension
 import org.jetbrains.jewel.markdown.extensions.markdownProcessor
 import org.jetbrains.jewel.markdown.extensions.markdownStyling
+import org.jetbrains.jewel.markdown.processing.MarkdownProcessor
+import org.jetbrains.jewel.markdown.rendering.MarkdownBlockRenderer
 import org.jetbrains.jewel.markdown.rendering.MarkdownStyling
 import org.jetbrains.jewel.ui.component.Text
 
@@ -133,5 +141,42 @@ class MarkdownFindingsTest {
         }
         line()
         line("Result: only the pointer can open a heading's link. Reproduced.")
+    }
+
+    @Test
+    fun aStruckLinkLosesItsStrikeUnderThePointer() = evidence("44-markdown-struck-link.txt",
+        "Finding: a struck Markdown link loses its strike under the pointer") {
+        /** The pixels of [markdown] at rest and with the pointer on its link. */
+        fun draw(markdown: String): Pair<List<Color>, List<Color>> {
+            lateinit var frames: Pair<List<Color>, List<Color>>
+            runSkikoComposeUiTest(size = Size(200f, 40f), density = Density(2f)) {
+                fun pixels() = onRoot().captureToImage().toPixelMap().let { map -> (0 until map.height).flatMap { y -> (0 until map.width).map { x -> map[x, y] } } }
+                setContent {
+                    IntUiTheme(isDark = false) {
+                        val processor = remember { MarkdownProcessor(listOf(GitHubStrikethroughProcessorExtension())) }
+                        val renderer = remember { MarkdownBlockRenderer.light(rendererExtensions = listOf(GitHubStrikethroughRendererExtension)) }
+                        ProvideMarkdownStyling(markdownProcessor = processor, markdownBlockRenderer = renderer) { Document(markdown) }
+                    }
+                }
+                waitForIdle()
+                val rest = pixels()
+                onNodeWithTag("document").performMouseInput { moveTo(Offset(20f, 16f)) }
+                waitForIdle()
+                frames = rest to pixels()
+            }
+            return frames
+        }
+        val (struck, struckHovered) = draw("~~[the guide](https://example.com)~~")
+        val (plain, plainHovered) = draw("[the guide](https://example.com)")
+        fun differing(a: List<Color>, b: List<Color>) = a.zip(b).count { (x, y) -> x != y }
+        line("The same link with and without ~~ around it, with the GitHub strikethrough extension.")
+        line()
+        line("Pixels that differ at rest: ${differing(struck, plain)}")
+        line("Pixels that differ under the pointer: ${differing(struckHovered, plainHovered)}")
+        assertNotEquals(struck, plain, "the strike shows at rest")
+        assertNotEquals(plain, plainHovered, "the pointer is on the link")
+        assertEquals(plainHovered, struckHovered, "the strike is gone under the pointer")
+        line()
+        line("Result: under the pointer a struck link looks like one that is not struck. Reproduced.")
     }
 }

@@ -66,6 +66,29 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A struck Markdown link loses its strike under the pointer
+
+- **Status:** open
+- **Found:** 2026-12-22, while working on #423 (Markdown strikethrough)
+- **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
+- **Source:** `markdown/extensions/gfm-strikethrough/src/main/kotlin/org/jetbrains/jewel/markdown/extensions/github/strikethrough/GitHubStrikethroughInlineRendererExtension.kt`: the strike is the span's `textDecoration`, and the underline of a hovered, focused or pressed link is one too, so the inner of the two replaces the other.
+- **Certainty:** measured in a headless Compose test on macOS.
+
+**What happens.** `~~[text](url)~~` shows a struck link. With the pointer or the focus on it, the link is
+underlined and no longer struck. In `[some ~~text~~](url)` the struck words stay struck, and
+get no underline.
+
+**What should happen.** The link should have both lines, as `TextDecoration.combine` draws them: the
+strike says that the text no longer holds, also while the reader is about to open the link.
+
+**How we found it.** The `link` scenario of the oracle's `markdown_strikethrough` fixture.
+
+**Minimal repro.** `MarkdownFindingsTest.aStruckLinkLosesItsStrikeUnderThePointer` (`./gradlew findingsTest`
+in `jewel-oracle/`), output `docs/jewel-findings/44-markdown-struck-link.txt`. Under the pointer, a
+struck link and the same link without the strike have the same pixels.
+
+**Effect on Ruwel.** Ruwel does not copy it: a struck link keeps its strike and gets the underline.
+
 ### Markdown headings in the dark theme have the light theme's link and line colours
 
 - **Status:** filed upstream as [JEWEL-1534](https://youtrack.jetbrains.com/issue/JEWEL-1534)

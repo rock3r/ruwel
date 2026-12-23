@@ -103,6 +103,19 @@ transparent.
 
 A rule is a grey line 2 points thick.
 
+## Markdown strikethrough
+
+![Two panes, light and dark, with struck words, a struck text that wraps, a struck link, a link with a struck word, a heading with a struck word, and a disabled document](img/markdown-strikethrough.png)
+
+GitHub's strikethrough is an extension, off unless the app asks for it, as in Jewel:
+
+```rust
+MarkdownDocument::parse_with("~~Done~~", &[MarkdownExtension::Strikethrough])
+```
+
+One tilde or two on each side strike a text, and the styles in it stay. Without the extension the
+tildes show.
+
 ## Differences from Jewel
 
 - **The background of inline code** is up to 3 device pixels shorter at the bottom than Jewel's at 2x. Skia
@@ -113,6 +126,10 @@ A rule is a grey line 2 points thick.
   not the height of the line.
 - **Tab reaches a link in a heading.** Jewel's skips it, so only the pointer can open it
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **A struck link keeps its line** under the pointer or with the focus, next to the underline. In Jewel's one
+  line replaces the other ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **A strike** sits up to about one device pixel lower at 2x, because Rune draws it on whole pixels
+  ([#808](https://github.com/rock3r/ruwel/issues/808)).
 - **A roman numeral** ends at 3999, and a larger number is decimal. Jewel writes an m for each thousand.
 - **Code between fences has no syntax highlighting** when Jewel knows its language, such as Kotlin or JSON
   ([#424](https://github.com/rock3r/ruwel/issues/424)).
@@ -142,9 +159,9 @@ The code is in `rune-intui/src/ruwel/markdown/`:
   commonmark-java.
 - `blanks.rs` tells which blank lines make a list loose, by commonmark-java's rules.
 - `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt`.
-- `mod.rs` draws each block as one text with styled spans. It counts the lines up to each run of code to
-  find the lines that hold code, because Compose makes some of those a pixel taller
-  (`wrapping::mixed_growth`).
+- `mod.rs` draws each block as one text with styled spans. It lays a text out once
+  to find where its lines start: Compose makes some of the lines that hold code a pixel taller
+  (`wrapping::mixed_growth`), and draws no background or strike on a space that ends a line.
 
 ### Why Ruwel has its own renderer
 
@@ -176,8 +193,8 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 
 ### Tests
 
-The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes` and `markdown_code` fixtures
-compare the two panes with Jewel's, also with the pointer and the keyboard on the links and the wheel on a
-code block (`scenarios/<fixture>/`). The
-tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens, those in
-`parse.rs` check the parser, and those in `style.rs` check how items are numbered.
+The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`
+and `markdown_strikethrough` fixtures compare the two panes with Jewel's, also with the pointer and the
+keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
+The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens,
+those in `parse.rs` check the parser, and those in `style.rs` check how items are numbered.

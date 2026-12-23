@@ -1,7 +1,7 @@
 //! Markdown source to blocks: pulldown-cmark's CommonMark events, gathered into the blocks and the
 //! inline runs that the view draws. Jewel does the same with commonmark-java (`MarkdownProcessor`).
 use super::blanks::Blanks;
-use pulldown_cmark::{CodeBlockKind, Event, OffsetIter, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, OffsetIter, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 
 /// A parsed Markdown document. Parse it once, when its source changes, and keep it in the app's
@@ -37,11 +37,19 @@ pub(super) struct Inlines { pub text: String, pub runs: Vec<Run>, pub links: Vec
 
 /// The styles of a range of bytes. Styles add up, as `***both***` is italic and bold.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Run { pub range: Range<usize>, pub emphasis: bool, pub strong: bool, pub code: bool, pub link: bool }
+pub(super) struct Run { pub range: Range<usize>, pub emphasis: bool, pub strong: bool, pub code: bool, pub link: bool, pub struck: bool }
 
 /// A link's range of bytes and its destination.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LinkRun { pub range: Range<usize>, pub url: String }
+
+/// An addition to CommonMark that a document can have. Each is off unless the app asks for it, as in Jewel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MarkdownExtension {
+    /// GitHub's `~~struck~~` text, with one tilde or two on each side.
+    Strikethrough,
+}
 
 /// How deep quotes and lists nest. What is deeper is left out, as a source made of thousands of `>`
 /// would overflow the stack.
@@ -50,7 +58,16 @@ const MAX_DEPTH: usize = 32;
 impl MarkdownDocument {
     /// Parses `source` as CommonMark. It leaves out HTML and images, which are not drawn yet (#422).
     pub fn parse(source: &str) -> MarkdownDocument {
-        let mut reader = Reader { source, events: Parser::new(source).into_offset_iter(), blanks: Blanks::new(source) };
+        MarkdownDocument::parse_with(source, &[])
+    }
+
+    /// Parses `source` as [`parse`](MarkdownDocument::parse) does, with `extensions` to CommonMark.
+    pub fn parse_with(source: &str, extensions: &[MarkdownExtension]) -> MarkdownDocument {
+        let mut options = Options::empty();
+        for extension in extensions {
+            options |= match extension { MarkdownExtension::Strikethrough => Options::ENABLE_STRIKETHROUGH };
+        }
+        let mut reader = Reader { source, events: Parser::new_ext(source, options).into_offset_iter(), blanks: Blanks::new(source) };
         MarkdownDocument { blocks: reader.blocks(0).0 }
     }
 }
@@ -166,7 +183,7 @@ impl Reader<'_> {
 
 /// The inlines of the open block, and the styles open around the next text.
 #[derive(Default)]
-struct Builder { inlines: Inlines, emphasis: usize, strong: usize, image: usize, link: Option<(usize, String)> }
+struct Builder { inlines: Inlines, emphasis: usize, strong: usize, struck: usize, image: usize, link: Option<(usize, String)> }
 
 impl Builder {
     fn push(&mut self, event: Event) {
@@ -175,6 +192,8 @@ impl Builder {
             Event::End(TagEnd::Emphasis) => self.emphasis -= 1,
             Event::Start(Tag::Strong) => self.strong += 1,
             Event::End(TagEnd::Strong) => self.strong -= 1,
+            Event::Start(Tag::Strikethrough) => self.struck += 1,
+            Event::End(TagEnd::Strikethrough) => self.struck -= 1,
             Event::Start(Tag::Image { .. }) => self.image += 1,
             Event::End(TagEnd::Image) => self.image -= 1,
             Event::Start(Tag::Link { dest_url, .. }) => self.link = Some((self.inlines.text.len(), dest_url.into_string())),
@@ -195,8 +214,8 @@ impl Builder {
         if self.image > 0 || t.is_empty() { return }
         let start = self.inlines.text.len();
         self.inlines.text.push_str(t);
-        let run = Run { range: start..self.inlines.text.len(), emphasis: self.emphasis > 0, strong: self.strong > 0, code, link: self.link.is_some() };
-        if run.emphasis || run.strong || run.code || run.link { self.inlines.runs.push(run) }
+        let run = Run { range: start..self.inlines.text.len(), emphasis: self.emphasis > 0, strong: self.strong > 0, code, link: self.link.is_some(), struck: self.struck > 0 };
+        if run.emphasis || run.strong || run.code || run.link || run.struck { self.inlines.runs.push(run) }
     }
 }
 
@@ -267,6 +286,17 @@ mod tests {
         ] {
             assert_eq!(outline(&MarkdownDocument::parse(source).blocks), blocks, "{source}");
         }
+    }
+
+    /// Struck text loses its tildes and keeps the styles in it, and only with the extension.
+    #[test]
+    fn strikethrough_is_an_extension() {
+        let source = "~~a **b**~~ ~c~";
+        assert_eq!(only(source).text, "~~a b~~ ~c~");
+        let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::Strikethrough]);
+        let [Block::Paragraph(i)] = document.blocks.as_slice() else { panic!("{document:?}") };
+        let runs: Vec<_> = i.runs.iter().map(|r| (&i.text[r.range.clone()], r.struck, r.strong)).collect();
+        assert_eq!((i.text.as_str(), runs), ("a b c", vec![("a ", true, false), ("b", true, true), ("c", true, false)]));
     }
 
     /// What is not drawn yet leaves nothing: neither its text nor an empty paragraph.
