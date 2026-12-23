@@ -68,7 +68,7 @@ index e6324d830bc70db9b63ecb4ec9c34d1b871bf7bb..9d68bfd7f4515d2ee27938b69109bc46
          && a.on_scroll_offset.is_some() == on_scroll_offset.is_some()
          && a.on_scroll_offset_tx.is_some() == on_scroll_offset_tx.is_some()
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index 6269342af3d3e9000090c5e135f2ac717dba79ba..b6755b89876826663021a3f49ab3cb313f98569e 100644
+index 22a2e1bfb1e8f8216866ded61c031993cb0a860c..6c9488d3a567c7606b3f54e76d47dd2aa9af7869 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
 @@ -280,6 +280,8 @@ pub struct LoopTrack {
@@ -329,12 +329,12 @@ index 0000000000000000000000000000000000000000..4382952c815812619756b3823d2c32cd
 +    }
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index fa44b2110535e4b9a9bca6b636e8cf885c05e0cb..9cecc51f1c9917cc417dab78060bd1624606cbae 100644
+index e1cad942163e1efec60c50f9b787c109340434d8..631ed35e2ccc8e894c8a8b0b453dcae2998e7b42 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -113,6 +113,7 @@ mod span_styles;
+@@ -112,6 +112,7 @@ mod span_box_overline;
+ mod span_styles;
  mod springs;
- mod stepped_loops;
  mod first_draw_sequence;
 +mod sequence_end;
  mod stream_overflow;

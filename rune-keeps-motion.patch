@@ -631,7 +631,7 @@ index 0000000000000000000000000000000000000000..4bae5a32c6982e2082e270d0f7d59765
 +    assert_eq!(find(&rt, "section").unwrap().opacity, 1.0);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 0a46cb3c95e2a45cbdd7c21a231cc8fcbb833007..cdd7cd1f99e13397a738a4fd3923a84f96317d79 100644
+index 68737c42ac19f677e3d3a58cc855b73d479b00fe..afbe943fb79e6dbf89b552cc2e41c0d861675b70 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
 @@ -40,6 +40,7 @@ mod inline_box;

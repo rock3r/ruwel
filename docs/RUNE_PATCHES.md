@@ -827,37 +827,6 @@ checks such a field's first line and its new empty last line. The patch changes 
 changes too, and `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs`; it goes on after
 the line patches.
 
-## rune-stepped-loops.patch
-
-This patch lets a slide loop on `Easing::Steps(n, _)` sleep between its steps (#434). Rune counts
-every running periodic loop as active, so a window with a spinner on screen draws on every display
-refresh, 60 frames a second at 60 Hz, though Ruwel's spinner (a slide on `Easing::Steps(8, End)`)
-shows a new picture only every 125 ms, as Jewel's does.
-
-`LoopTrack::next_change(now)` in `rune-motion/src/looping.rs` gives, for a running stepped slide
-at full amplitude, the time of its next step boundary, where a frame samples the same step as a
-frame drawn on every refresh. It is `None` for every other loop, and while a stepped slide
-waits for its delay or warms up or cools down, which keep their continuous frames. Where
-`rune-runtime/src/runtime/motion/tracks/cold.rs` marks a running loop active, a loop with a next change
-sets the loop wake to it instead, converted to the window clock as a pending start is, and marked as a deadline for Rune's
-loop-only steps as a pending start is (`paint_keep.cycles.other_deadline`), so the frame at a step
-is a full one. The visibility, hidden window, Reduce Motion and time scale checks stay as they
-were.
-
-Rune's `a_stepped_slide_wakes_only_at_its_steps` checks that a 1 s slide on 8 steps asks for no
-continuous frame, draws 8 frames a second, each within a frame of its step, and shows at each the
-pose of a slide drawn every frame; `an_eased_slide_still_draws_every_frame` checks that an
-ease-in-out slide keeps its 60. Ruwel's `the_spinner_turns_by_itself_at_jewels_pace` now counts
-2 frames in 250 ms, one for each step, where it counted 15. The indeterminate bar, a linear slide,
-draws every frame as before.
-
-Measured on screen with a window holding only the spinner, at 60 Hz: 60.0 frames a second without
-the patch, 8.0 with it. The request this patch prototypes is
-[rune-requests/STEPPED_LOOPS.md](rune-requests/STEPPED_LOOPS.md), a draft that is not filed.
-
-The patch changes `rune-motion/src/looping.rs` and `rune-runtime/src/runtime/motion/tracks/cold.rs`, and
-adds `crates/rune/src/runtime/tests/stepped_loops.rs` to `runtime/tests/mod.rs`.
-
 ## rune-whole-pixel-widths.patch
 
 This patch lets an app size its texts to whole device pixels, as Compose does (#532). Rune
@@ -1473,9 +1442,9 @@ viewport starts in the frame that scrolls it in; Reduce Motion lands it at 1. Th
 patch prototypes is [rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md),
 withdrawn because Rune's own API covers it.
 
-The patch changes `rune-motion/src/looping.rs` and `sequence.rs`, which `rune-stepped-loops.patch`
-changes too (`looping.rs`), in other lines, `rune-runtime-paint/src/runtime/paint/build.rs`, which
-`rune-popup-surface.patch` changes too, and `rune-runtime/src/runtime/motion/tracks/loops.rs`. It adds
+The patch changes `rune-motion/src/looping.rs` and `sequence.rs`,
+`rune-runtime-paint/src/runtime/paint/build.rs`, which `rune-popup-surface.patch` changes too, and
+`rune-runtime/src/runtime/motion/tracks/loops.rs`. It adds
 `runtime/tests/first_draw_sequence.rs` to `crates/rune/src/runtime/tests/mod.rs`. It goes on after
 `rune-image-loader.patch`.
 

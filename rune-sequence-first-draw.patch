@@ -1,5 +1,5 @@
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index def255a83ce813274d5602bd4fcafd2ab73b3f06..6269342af3d3e9000090c5e135f2ac717dba79ba 100644
+index 297be5c04388b1df099b9f4a9ba5b3095d3fb66d..22a2e1bfb1e8f8216866ded61c031993cb0a860c 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
 @@ -252,6 +252,11 @@ const fn normalize_fps(fps: f32) -> f32 {
@@ -254,13 +254,13 @@ index 0000000000000000000000000000000000000000..6b89bb6bc7c28ab91d5d23c8fbd4f80f
 +    assert_eq!(after(&mut rt, 100), 0.5);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 6cdab93989cfdad489546b3de27353bf8688f86b..fa44b2110535e4b9a9bca6b636e8cf885c05e0cb 100644
+index 4350a983f1e5ac2a6435d1934a5737184f95f591..e1cad942163e1efec60c50f9b787c109340434d8 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -112,6 +112,7 @@ mod span_box_overline;
+@@ -111,6 +111,7 @@ mod shimmer;
+ mod span_box_overline;
  mod span_styles;
  mod springs;
- mod stepped_loops;
 +mod first_draw_sequence;
  mod stream_overflow;
  mod stream_pace;

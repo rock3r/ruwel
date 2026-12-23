@@ -1,7 +1,7 @@
 # A loop on `Easing::Steps` draws every refresh, though the same steps as `Easing::Piecewise` sleep
 
-Draft of an issue for Rune, for #434. Not filed. The prototype is `rune-stepped-loops.patch`
-([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue. It was measured again on Rune's
+Draft of an issue for Rune, for #434. Not filed. Ruwel no longer needs it: its spinner writes the steps
+as `Easing::Piecewise` (#804). The text below is the issue. It was measured again on Rune's
 unpatched `dev` branch on 2026-12-22.
 
 **Version:** `dev` at `6b12813ddc`.
