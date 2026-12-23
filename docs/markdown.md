@@ -128,8 +128,8 @@ tildes show.
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 - **A struck link keeps its line** under the pointer or with the focus, next to the underline. In Jewel's one
   line replaces the other ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
-- **A strike** sits up to about one device pixel lower at 2x, because Rune draws it on whole pixels
-  ([#808](https://github.com/rock3r/ruwel/issues/808)).
+- **A strike** sits up to about 0.3 device pixels lower at 2x. It has the font's place and thickness, as in
+  Jewel, but Rune's baseline is that much lower.
 - **A roman numeral** ends at 3999, and a larger number is decimal. Jewel writes an m for each thousand.
 - **Code between fences has no syntax highlighting** when Jewel knows its language, such as Kotlin or JSON
   ([#424](https://github.com/rock3r/ruwel/issues/424)).

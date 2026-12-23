@@ -37,6 +37,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-crop-origin.patch` | A cropped image that starts between two texels drawn from there, not from the nearest whole texel (#647) |
 | `rune-web-video-first-frame.patch` | A paused clip in the browser shows its first frame, where it stopped the app in Chromium (#781) |
 | `rune-unicode-line-breaks.patch` | `rune::text::set_unicode_line_breaks`: lines break by Unicode's rules alone, as in Compose, without Chromium's table for ASCII (#792) |
+| `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1789,3 +1790,32 @@ the patch. The draft of the request is in
 
 It changes `exports.rs`, `lib.rs`, `lite_api/mod.rs` and `crates/rune/src/text.rs` next to
 `rune-whole-pixel-widths.patch`'s lines, so it goes on after it.
+
+## rune-strike.patch
+
+This patch draws a strike (`El::strikes`) where Skia's paragraph draws Jewel's, as `rune-underline.patch`
+does for an underline.
+
+Rune and Skia both take the strike's place and thickness from the font's `OS/2` table. Rune puts the
+top of the line at the font's strikeout position, and rounds the place and the thickness to a device
+pixel. Skia centres the line on that position and draws it at fractional pixels
+(`Decorations::calculatePosition` and `draw_line_as_rect` in `modules/skparagraph/src/Decorations.cpp`). So
+Rune's strike sat up to a pixel lower than Jewel's at 2x.
+
+The patch changes the single strike in `crates/rune-text/src/layout/decorations.rs`: half its thickness
+higher, and not rounded. Double strikes stay as they were, as Ruwel draws none. Rune's own tests in
+`decorations_tests.rs` follow.
+
+Measured headless at 2x, fixture `markdown_strikethrough`, scene `normal`. The number is how much of each
+device row the strike covers, in percent:
+
+| Text | Rows | Jewel | Before | After |
+| --- | --- | --- | --- | --- |
+| Struck link | 15 / 16 / 17 | 69 / 100 / 10 | 0 / 100 / 100 | 44 / 100 / 40 |
+| Paragraph, second line | 17 / 18 / 19 | 68 / 100 / 10 | 0 / 100 / 100 | 42 / 100 / 39 |
+| Heading | 19 / 20 / 21 / 22 | 86 / 100 / 89 / 0 | 0 / 100 / 100 / 100 | 100 / 100 / 73 / 0 |
+
+What is left is at most 0.3 of a pixel, and comes from the baseline, which Rune's line and Compose's put
+at different fractions of a pixel (see `rune-underline.patch`).
+
+`a_strike_takes_its_place_and_thickness_from_the_font` in `rune-intui/src/tests.rs` fails without the patch.

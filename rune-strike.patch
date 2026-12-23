@@ -1,0 +1,53 @@
+--- a/crates/rune-text/src/layout/decorations.rs
++++ b/crates/rune-text/src/layout/decorations.rs
+@@ -421,7 +421,9 @@
+                 };
+                 let (base, (off, h, gap)) = best.unwrap_or((m.baseline, fallback));
+                 let x0 = origin[0] + bb.x0;
+-                let y = (origin[1] + base - off).round();
++                let top = origin[1] + base - off;
++                // A single strike stays at fractional pixels, as Skia draws it and as an underline does.
++                let y = if matches!(kind, LineDecoKind::Strike) { top } else { top.round() };
+                 let lr = line.text_range();
+                 let byte = lr.end.min(raw_b).saturating_sub(1) as u32;
+                 let multi_frag = (bi > 0 && boxes[bi - 1].1 == line_idx) || (bi + 1 < boxes.len() && boxes[bi + 1].1 == line_idx);
+@@ -590,7 +592,9 @@
+     match kind {
+         LineDecoKind::Strike => {
+             let off = if fm.strikethrough_offset != 0.0 { fm.strikethrough_offset } else { fm.ascent * 0.32 };
+-            (off, fm.strikethrough_size.max(scale).round().max(1.0), 0.0)
++            let h = if fm.strikethrough_size > 0.0 { fm.strikethrough_size } else { scale };
++            // Skia's paragraph centres the band on the font's strikeout position (`draw_line_as_rect`).
++            (off + h / 2.0, h, 0.0)
+         }
+         LineDecoKind::DoubleStrike => {
+             let raw_off = if fm.strikethrough_offset != 0.0 { fm.strikethrough_offset } else { fm.ascent * 0.32 };
+--- a/crates/rune-text/src/layout/decorations_tests.rs
++++ b/crates/rune-text/src/layout/decorations_tests.rs
+@@ -15,9 +15,8 @@
+     } else {
+         fm.ascent * 0.32
+     };
+-    let y = (origin_y + line.metrics().baseline - off).round();
+-    let h = fm.strikethrough_size.max(scale).round().max(1.0);
+-    (y, h)
++    let h = if fm.strikethrough_size > 0.0 { fm.strikethrough_size } else { scale };
++    (origin_y + line.metrics().baseline - (off + h / 2.0), h)
+ }
+ 
+ #[test]
+@@ -365,11 +364,12 @@
+                     } else {
+                         fm.ascent * 0.32
+                     };
+-                    h = fm.strikethrough_size.max(scale).round().max(1.0);
++                    h = if fm.strikethrough_size > 0.0 { fm.strikethrough_size } else { scale };
++                    strike_off += h / 2.0;
+                 }
+             }
+             let x0 = origin[0] + bb.x0;
+-            let y = (origin[1] + m.baseline - strike_off).round();
++            let y = origin[1] + m.baseline - strike_off;
+             let byte = line.text_range().end.min(b).saturating_sub(1) as u32;
+             out.push(PaintedDeco::new(Deco { rect: [x0, y, w, h], color, radius: 0.0 }, None, byte).as_line());
+         }

@@ -947,3 +947,17 @@ fn lint_fixture_checks_forced_scenes_and_1x_scale() {
         "1x scale frame must catch 1x-only offscreen button: {frames:?}"
     );
 }
+
+/// A strike is centred on the font's strikeout position with the font's thickness, at fractional
+/// pixels, as Skia draws Jewel's (#808, `rune-strike.patch`). Inter's thickness is 140 of 2048 units
+/// per em: 1.777 px at 13 pt and 2x. Rounded, it was 2 px thick and started on a whole pixel.
+#[test]
+fn a_strike_takes_its_place_and_thickness_from_the_font() {
+    let view = |_: &(), _: &mut rune::Cx<()>| rune::col().items_start().child(rune::rich("struck", Vec::new()).strikes([(0, 6, None)]));
+    let mut rt = ruwel::fonts::runtime((), view, (100.0, 40.0), Env::new(false, 2.0));
+    rt.frame(0.0);
+    let strikes: Vec<[f32; 4]> = rt.instances.iter().map(|i| i.rect).filter(|r| r[2] > 20.0 && r[3] > 0.0 && r[3] < 5.0).collect();
+    let [[_, top, _, thickness]] = strikes[..] else { panic!("{strikes:?}") };
+    assert!((thickness - 26.0 * 140.0 / 2048.0).abs() < 1e-3, "{thickness}");
+    assert!((top - 15.593).abs() < 0.01, "{top}");
+}
