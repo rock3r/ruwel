@@ -113,7 +113,37 @@
       },
       "allow": {},
       "reason": "Jewel puts a space on each side of an image's Markdown source, which is this link's whole text, so the link's text ends with a space; Ruwel's does the same.",
-      "owner": "#648"
+      "owner": "#625"
+    },
+    {
+      "id": "markdown-failed-image-space-at-line-end",
+      "scope": "fixture",
+      "rule": "clip",
+      "target": {
+        "fixture": "markdown_failed_images",
+        "scene": "*",
+        "key": "*failing_6.image_1*"
+      },
+      "allow": {
+        "max_overflow_pt": 3.96
+      },
+      "reason": "The link in place of this failed image wraps, and the space that ends its first line is a part of it. The text is as wide as its longest line without that space, so the link's box is a space wider than the text. Nothing is drawn there.",
+      "owner": "#625"
+    },
+    {
+      "id": "markdown-loading-stretches-on-purpose",
+      "scope": "fixture",
+      "rule": "icon-raster-mismatch",
+      "target": {
+        "fixture": "markdown_loading",
+        "scene": "*",
+        "key": "ml_doc_0.image_1"
+      },
+      "allow": {
+        "max_overflow_pt": 22.0
+      },
+      "reason": "The fixture gives a 20 by 20 px image a size of 40 by 60 px in the text, which stretches it, as Jewel's extension does (ContentScale.FillBounds).",
+      "owner": "#625"
     }
   ]
 }

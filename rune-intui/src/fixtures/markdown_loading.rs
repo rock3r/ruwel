@@ -1,6 +1,6 @@
 //! Images that load in a Markdown document (#644), as the Jewel oracle's `MarkdownLoadingFixture.kt`
 //! has them: each button shows a document whose images load, fail, change or move. A source is
-//! `fixture://<colour>/<width>x<height>/<ms>`: an image of one colour, which its load gives after that
+//! `fixture://<colour>/<width>x<height>/<ms>`: an image of that colour with a dark quarter, which its load gives after that
 //! time. One that starts with `fixture://bad` fails. The fixture is timed, and starts without images.
 //!
 //! The debounce and the loads run on other threads. So the clock's hook waits for each one that is due
@@ -25,7 +25,7 @@ const NEW: Shot = ("New", "fixture://59A869/48x24/320", None);
 const TYPING: f64 = 96.0;
 
 /// The buttons' names and the documents they show.
-const DOCUMENTS: [(&str, &[Shot]); 9] = [
+const DOCUMENTS: [(&str, &[Shot]); 10] = [
     ("Slow", &[("Slow", "fixture://3574F0/64x40/480", None), ("Reserved", "fixture://E55765/80x40/480", Some((80, 40)))]),
     ("First", &[("Edited", "fixture://59A869/48x24/64", None)]),
     ("Typed", &[("Edited", "fixture://E55765/80x30/64", None)]),
@@ -35,6 +35,7 @@ const DOCUMENTS: [(&str, &[Shot]); 9] = [
     ("Insert", &[NEW, BLUE, BROKEN, RED]),
     ("Sort", &[RED, BROKEN, NEW, BLUE]),
     ("Same", &[("One", "fixture://3574F0/20x20/same/64", None), ("Two", "fixture://3574F0/20x20/same/64", Some((40, 60))), ("Three", "fixture://bad/same/64", None), ("Four", "fixture://bad/same/64", None)]),
+    ("Wide", &[("Wide", "fixture://3574F0/1200x60/64", None), BROKEN]),
 ];
 
 fn source(shots: &[Shot]) -> String {
@@ -90,7 +91,9 @@ impl Fetcher for Load {
 fn picture(colour: &str, size: &str) -> Image {
     let colour = u32::from_str_radix(colour, 16).expect("a colour").to_be_bytes();
     let (w, h) = size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).expect("a size");
-    let pixels = [colour[1], colour[2], colour[3], 255].repeat((w * h) as usize);
+    // Its top left quarter is dark, so that an image that is stretched or cut shows.
+    let dark = |i: u32| i % w < w / 2 && i / w < h / 2;
+    let pixels: Vec<u8> = (0..w * h).flat_map(|i| if dark(i) { [0x27, 0x28, 0x2E, 255] } else { [colour[1], colour[2], colour[3], 255] }).collect();
     ImageCache::new(Arc::new(|| {})).rgba(w, h, pixels)
 }
 
@@ -104,6 +107,7 @@ pub struct State {
     next: Option<(f64, &'static [Shot])>,
     /// Whether the images are neither loaded nor failed, as an extension can say.
     dropped: bool,
+    dark: bool,
 }
 
 impl Default for State {
@@ -111,7 +115,7 @@ impl Default for State {
         let net = Fetchers::default();
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(net.clone())).build();
         let images = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
-        State { ix: Ix::default(), scrolls: Scrolls::default(), net, images, shots: &[], document: MarkdownDocument::parse("No images."), changed: 0.0, next: None, dropped: false }
+        State { ix: Ix::default(), scrolls: Scrolls::default(), net, images, shots: &[], document: MarkdownDocument::parse("No images."), changed: 0.0, next: None, dropped: false, dark: false }
     }
 }
 impl HasIx for State {
@@ -173,26 +177,28 @@ impl State {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let (t, scale) = (Theme::light(), cx.env().scale);
+    let (t, scale) = (if s.dark { Theme::dark() } else { Theme::light() }, cx.env().scale);
     let show = DOCUMENTS.iter().map(|&(name, shots)| button(s, &t, format!("ml_{}", name.to_lowercase()), name, ButtonKind::Outlined, true, move |s: &mut State| {
         s.show(shots);
         s.next = (name == "Typed").then(|| (s.changed + TYPING, DOCUMENTS[3].1));
     }));
     let retry = button(s, &t, "ml_retry", "Retry", ButtonKind::Outlined, true, State::retry);
     let drop = button(s, &t, "ml_drop", "Drop", ButtonKind::Outlined, true, |s: &mut State| s.dropped = true);
-    let mut buttons: Vec<El> = show.chain([retry, drop]).collect();
-    let second = buttons.split_off(6);
+    let dark = button(s, &t, "ml_dark", "Dark", ButtonKind::Outlined, true, |s: &mut State| s.dark = true);
+    let mut buttons: Vec<El> = show.chain([retry, drop, dark]).collect();
+    let mut second = buttons.split_off(6);
+    let third = second.split_off(6);
     let images = |image: MarkdownImage| if s.dropped { None } else { s.images.content(image, scale) };
     let bar = t.scrollbar.system_style(cx);
     track_window_activation::<State>(col().w_full().h_full()).role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true)
         .fill(t.global_colors.panel_background).padding(12.0).gap(12.0).items_start()
-        .child(row().gap(8.0).children(buttons)).child(row().gap(8.0).children(second))
+        .child(row().gap(8.0).children(buttons)).child(row().gap(8.0).children(second)).child(row().gap(8.0).children(third))
         .child(markdown_with_images(s, cx, &t, "ml_doc", &s.document, 496.0, true, &bar, |_, _| {}, &images))
 }
 
 impl Spec for State {
     const NAME: &'static str = "markdown_loading";
-    const SIZE: (f32, f32) = (520.0, 160.0);
+    const SIZE: (f32, f32) = (520.0, 200.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     const TIMED: bool = true;
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }

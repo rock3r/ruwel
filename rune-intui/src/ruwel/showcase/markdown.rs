@@ -22,12 +22,14 @@ const HTML: &str = "Press <kbd>Enter</kbd> to go on.\n\nAn image: ![a cat](cat.p
 const IMAGES: &str = "The accent ![Accent colour](accent) and the panel ![Panel colour](panel) of this theme, and an image \
     wider than the text:\n\n![Accent colour](wide)\n\n\
     A click on this one opens a link: [![The project's page](accent)](https://github.com/rock3r/ruwel)";
+const FAILED: &str = "An image with a text: ![The project's logo](logo.png), one without: ![](images/map.png), and one in a link: \
+    [the ![build badge](badge.svg) of the project](https://github.com/rock3r/ruwel)";
 const STRUCK: &str = "- ~~Write the parser~~\n- ~~Draw **every** block~~\n- Rest";
 const AUTOLINKS: &str = "Read https://example.com/guide, or write to me@example.com.";
 /// The document whose images load: the second one is the button's.
 const LOADING: [&str; 2] = [
-    "This image takes two seconds: ![Slow](demo://blue \"A blue gradient\"){width=128 height=128}\n\nThis one fails: ![Broken](demo://broken)",
-    "This image takes two seconds: ![Slow](demo://orange \"An orange gradient\"){width=128 height=128}\n\nThis one fails: ![Broken](demo://broken)",
+    "This image takes two seconds: ![Slow](demo://blue \"A blue gradient\"){width=128 height=128}\n\nThis one fails: ![a broken image](demo://broken)",
+    "This image takes two seconds: ![Slow](demo://orange \"An orange gradient\"){width=128 height=128}\n\nThis one fails: ![a broken image](demo://broken)",
 ];
 /// The documents' width, in points.
 const WIDTH: f32 = 420.0;
@@ -61,7 +63,7 @@ impl Fetcher for DemoLoad {
 pub struct MarkdownPage {
     text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument,
     images: MarkdownDocument, struck: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String>,
-    loading: MarkdownDocument,
+    failed: MarkdownDocument, loading: MarkdownDocument,
     loads: MarkdownImages,
     /// The document that loads, an index into [`LOADING`]. `None` until the page shows.
     source: Option<usize>,
@@ -71,14 +73,14 @@ pub struct MarkdownPage {
 
 impl Default for MarkdownPage {
     fn default() -> Self {
-        let [text, headings, lists, quotes, code, html, images, loading] = [TEXT, HEADINGS, LISTS, QUOTES, CODE, HTML, IMAGES, LOADING[0]].map(MarkdownDocument::parse);
+        let [text, headings, lists, quotes, code, html, images, failed, loading] = [TEXT, HEADINGS, LISTS, QUOTES, CODE, HTML, IMAGES, FAILED, LOADING[0]].map(MarkdownDocument::parse);
         let struck = MarkdownDocument::parse_with(STRUCK, &[MarkdownExtension::Strikethrough]);
         let autolinks = MarkdownDocument::parse_with(AUTOLINKS, &[MarkdownExtension::Autolinks]);
         // Without a memory cache, so that the buttons show the load each time.
         let demo = Demo(Arc::new(ImageCache::new(Arc::new(|| {}))));
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(demo)).no_memory_cache().build();
         let loads = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
-        MarkdownPage { text, headings, lists, quotes, code, html, images, struck, autolinks, opened: None, loading, loads, source: None, seen: 0 }
+        MarkdownPage { text, headings, lists, quotes, code, html, images, struck, autolinks, opened: None, failed, loading, loads, source: None, seen: 0 }
     }
 }
 
@@ -136,6 +138,8 @@ pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &
             .child(act("md_load_again", "Load again", MarkdownPage::load_again))
             .child(act("md_change_source", "Change the source", |p| p.load(1 - p.source.unwrap_or(0)))))
         .child(caption("The old image stays until the new one has loaded".into()))
+        .child(group_header(t, "Markdown: failed images", true, None, None).w(WIDTH))
+        .child(markdown_with_images(s, cx, t, "md_failed", &state.failed, WIDTH, true, bar, open, &|_| Some(MarkdownImageContent::failed())))
         .child(group_header(t, "Markdown strikethrough", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_struck", &state.struck, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown autolinks", true, None, None).w(WIDTH))

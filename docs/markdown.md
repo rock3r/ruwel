@@ -139,7 +139,7 @@ markdown_with_images(s, cx, t, "notes", &s.notes, 420.0, true, &bar, |s: &mut Ap
 
 ## Markdown: loading images
 
-![A document while its image loads, with a loading indicator, and then with the image, a gradient. Below it is the source of an image that failed](img/markdown-loading.png)
+![A document while its image loads, with a loading indicator, and then with the image, a gradient. Below it is the link in place of an image that failed](img/markdown-loading.png)
 
 `MarkdownImages` loads a document's images, as Jewel's Coil extension does. It works on Ruwel's
 [image loader](image-loading.md). Keep it in the app's state, next to the document, and give it the
@@ -170,8 +170,11 @@ An app with a poll hook also returns true there when `images.revision()` went up
   indicator". It is as large as the size in the text, or 1 point where the text gives none.
 - **A changed source loads after 300 ms** without another change, so a URL that is being typed loads once. The
   old image stays until the new one has loaded, with no loading indicator.
-- **An image that fails goes**, also one that showed before, and its source shows in the text. `images.retry()`
-  loads the failed images again. They show as failed until they load.
+- **A loaded image has its own size**, one device pixel for each of its pixels. The text can give another in pixels,
+  as `![](cat.png){width=100 height=50}`. With both sides the image is stretched to them, and with one the other
+  follows the image's proportions.
+- **An image that fails goes**, also one that showed before, and [a link](#markdown-failed-images) takes its place.
+  `images.retry()` loads the failed images again. They show as failed until they load.
 - **An image keeps its state when an edit moves it.** `set` finds it by its source. A source that was not in the
   document is an edit of the image between the same neighbours, or else a new image.
 - **The size** is the loaded image's, in pixels: an image 200 pixels wide is 100 points wide at 2x. The text can
@@ -181,6 +184,20 @@ An app with a poll hook also returns true there when `images.revision()` went up
 `MarkdownImages::default_loader` sets what Jewel's `withDefaultLoader` does: a memory cache of 20 MiB and a disk
 cache in the app's cache folder. The [resolver](image-loading.md) turns a source into something to load, such as a
 path relative to the document's folder.
+
+## Markdown: failed images
+
+![Two panes, light and dark, with a small framed picture and a link in place of each image: in a sentence, in emphasis and bold, in a link, in a heading, next to an image that shows, and in a disabled document](img/markdown-failed-images.png)
+
+A link takes the place of an image that fails to load. It starts with a small framed picture, and its text is the
+image's alternative text in the style of the text around it. A click opens the image's URL.
+
+- Without an alternative text, the link shows its URL.
+- In a link, it is a part of that link and opens the same place.
+- The link has the key that the image had, `notes_<i>.image_<n>`.
+
+An app that draws the images itself returns `MarkdownImageContent::failed()` for one that it can't show. With `None`
+the image's source shows instead.
 
 ## Markdown strikethrough
 
@@ -250,10 +267,15 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
 - **An image keeps its state when an edit moves it.** Jewel's goes by its place in the document, so after an insertion
   or a move it can show another image, or that one's failure, until its own has loaded
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **The picture before a failed image's text** is upright in emphasis. Jewel's is slanted with
+  the text.
+- **A line with a failed image** has Jewel's height on macOS, where the picture makes it taller. On other systems it
+  has the height of the text: Ruwel doesn't know the metrics of their emoji fonts. Any other emoji in a text also
+  makes its line taller in Jewel, and not in Ruwel.
 - **The loading indicator** can be up to half a device pixel to the side of Jewel's, which is on a whole one.
 - **Images with the same source** load once when they load together. Jewel loads one for each.
-- **A failed image** shows its source for now. Jewel shows a link to it
-  ([#648](https://github.com/rock3r/ruwel/issues/648)).
+- **A failed image in a link** is a part of that link. Jewel cuts the link in up to three, all to the same place,
+  so Tab stops at each and the pointer shows only one at a time.
 - **The focus of a link that has only images** is an outline around the first. Jewel's is a background behind them,
   which shows only in the space next to the image.
 - **Tab goes to the links with text first** in a paragraph that also has links of only images, and then to
@@ -273,7 +295,7 @@ The code is in `rune-intui/src/ruwel/markdown/`:
 - `blanks.rs` tells which blank lines make a list loose, by commonmark-java's rules.
 - `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt`.
 - `mod.rs` draws each block as one text with styled spans. It lays a text out once
-  to find where its lines start: Compose makes some of the lines that hold code a pixel taller
+  to find where its lines start: Compose makes some of the lines that hold code, or the picture of a failed image, taller
   (`wrapping::mixed_growth`), and draws no background or strike on a space that ends a line. An image is
   an inline box in that text, in the place of its source. `wrapping::bottom_boxes` works out how far
   Compose's lines and images are from Rune's.
@@ -313,7 +335,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 ### Tests
 
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`,
-`markdown_html`, `markdown_images`, `markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
+`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The `markdown_loading` fixture loads images on the scenario's clock, through Jewel's own extension on the other
 side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.

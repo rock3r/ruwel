@@ -48,9 +48,41 @@ impl Inlines {
         let mut text = self.text.clone();
         for cut in cuts.iter().rev() { text.replace_range((*cut).clone(), "") }
         let runs = self.runs.iter().map(|r| Run { range: range(&r.range), ..r.clone() }).filter(|r| !r.range.is_empty()).collect();
-        let links = self.links.iter().map(|l| LinkRun { range: range(&l.range), url: l.url.clone() }).collect();
+        let links = self.links.iter().map(|l| LinkRun { range: range(&l.range), ..l.clone() }).collect();
         let at = cuts.iter().map(|cut| moved(cut.start)).collect();
         (Inlines { text, runs, links, images: Vec::new() }, at)
+    }
+
+    /// These inlines with a link in place of each image that `failed` holds, by number: Jewel's
+    /// `rebuildWithFailedImagesAsLinks`. The link has the image's alternative text, or without one the place
+    /// it goes to, and the styles around the image. In a link, it is a part of that one.
+    pub fn with_failed(&self, failed: &[usize]) -> Inlines {
+        let mut out = self.clone();
+        for &n in failed {
+            let ImageRun { range: old, url, alt, .. } = out.images[n].clone();
+            let around = out.links.iter().find(|l| l.range.start <= old.start && old.end <= l.range.end).map(|l| l.url.clone());
+            let label = format!("{BROKEN_IMAGE}{}", if alt.is_empty() { around.as_ref().unwrap_or(&url) } else { &alt });
+            let new = old.start..old.start + label.len();
+            out.text.replace_range(old.clone(), &label);
+            let moved = |at: usize| if at >= old.end { at - old.end + new.end } else { at };
+            let range = |r: &Range<usize>| moved(r.start)..moved(r.end);
+            for image in &mut out.images { image.range = range(&image.range) }
+            for link in &mut out.links { link.range = range(&link.range) }
+            for run in &mut out.runs { run.range = range(&run.range) }
+            if around.is_some() { continue }
+            let at = out.links.partition_point(|l| l.range.start < new.start);
+            out.links.insert(at, LinkRun { range: new.clone(), url, image: Some(n) });
+            // The run that the image is in becomes three: before the link, the link, and after it.
+            let at = out.runs.partition_point(|r| r.range.end <= new.start);
+            match out.runs.get(at).filter(|r| r.range.start <= new.start).cloned() {
+                Some(run) => {
+                    let parts = [run.range.start..new.start, new.clone(), new.end..run.range.end];
+                    out.runs.splice(at..=at, parts.into_iter().filter(|r| !r.is_empty()).map(|r| Run { link: r == new, range: r, ..run.clone() }));
+                }
+                None => out.runs.insert(at, Run { range: new, emphasis: false, strong: false, code: None, link: true, struck: false }),
+            }
+        }
+        out
     }
 }
 
@@ -62,9 +94,13 @@ pub(super) struct Run { pub range: Range<usize>, pub emphasis: bool, pub strong:
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Code { Inline, Html }
 
-/// A link's range of bytes and its destination.
+/// A link's range of bytes, its destination, and the number of the failed image that it stands for.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct LinkRun { pub range: Range<usize>, pub url: String }
+pub(super) struct LinkRun { pub range: Range<usize>, pub url: String, pub image: Option<usize> }
+
+/// What the link to a failed image starts with: a framed picture and a space that doesn't break. Jewel's
+/// `BROKEN_IMAGE_INDICATOR`.
+pub(super) const BROKEN_IMAGE: &str = "\u{1F5BC}\u{A0}";
 
 /// An image: its number in the document, the range of bytes of its source, its destination, its
 /// alternative text, its title, and the width and the height that the text gives it.
@@ -138,12 +174,12 @@ fn given_size(text: &str) -> Option<(Option<u32>, Option<u32>, usize)> {
     let (mut width, mut height) = (None, None);
     let mut rest = text[..end].strip_prefix('{')?;
     while !rest.is_empty() {
-        rest = rest.trim_start();
+        rest = rest.trim_start_matches(is_space);
         if let Some((side, value, after)) = attribute(rest) {
             *(if side == "width" { &mut width } else { &mut height }) = pixels(value);
             rest = after;
         }
-        rest = rest.find(char::is_whitespace).map_or("", |i| &rest[i..]);
+        rest = rest.find(is_space).map_or("", |i| &rest[i..]);
     }
     (width.is_some() || height.is_some()).then_some((width, height, end + 1))
 }
@@ -151,11 +187,16 @@ fn given_size(text: &str) -> Option<(Option<u32>, Option<u32>, usize)> {
 /// The attribute that `text` starts with, if it is a width or a height, its value, and the text after it.
 fn attribute(text: &str) -> Option<(&str, &str, &str)> {
     let side = ["width", "height"].into_iter().find(|side| text.starts_with(side))?;
-    let value = text[side.len()..].trim_start().strip_prefix('=')?.trim_start();
+    let value = text[side.len()..].trim_start_matches(is_space).strip_prefix('=')?.trim_start_matches(is_space);
     let quoted = ['"', '\''].into_iter().find_map(|quote| value.strip_prefix(quote)?.split_once(quote));
-    let (value, after) = quoted.unwrap_or_else(|| value.split_at(value.find(char::is_whitespace).unwrap_or(value.len())));
+    // Between quotes a value can be empty.
+    if value.is_empty() { return None }
+    let (value, after) = quoted.unwrap_or_else(|| value.split_at(value.find(is_space).unwrap_or(value.len())));
     Some((side, value, after))
 }
+
+/// Whether Java's `\s` matches `c`: no space outside ASCII, such as one that doesn't break.
+fn is_space(c: char) -> bool { matches!(c, ' ' | '\t'..='\r') }
 
 /// A number of pixels, with or without its unit. Jewel's `parseDimensionSize`.
 fn pixels(value: &str) -> Option<u32> {
@@ -291,10 +332,9 @@ impl Builder {
     /// two, also in the middle of an address, so it is searched only when something else follows.
     fn plain(&mut self) {
         let mut text = std::mem::take(&mut self.plain);
-        if let (true, Some(image)) = (std::mem::take(&mut self.after_image), self.inlines.images.last_mut())
-            && let Some((width, height, end)) = given_size(&text)
-        {
-            (image.width, image.height) = (width, height);
+        if std::mem::take(&mut self.after_image) && let Some((width, height, end)) = given_size(&text) {
+            // That of an image in another's alternative text goes: only the text of that one counts.
+            if let (None, Some(image)) = (&self.image, self.inlines.images.last_mut()) { (image.width, image.height) = (width, height) }
             text.drain(..end);
             if text.trim().is_empty() { text.clear() }
         }
@@ -315,7 +355,7 @@ impl Builder {
     fn end_link(&mut self) {
         if let Some((start, url)) = self.link.take() {
             let end = self.inlines.text.len();
-            if start < end { self.inlines.links.push(LinkRun { range: start..end, url }) }
+            if start < end { self.inlines.links.push(LinkRun { range: start..end, url, image: None }) }
         }
     }
 
@@ -334,7 +374,10 @@ impl Builder {
                 None => self.image = Some(Image { nested: 0, alt: String::new(), url: dest_url.into_string(), title: title.into_string() }),
             },
             Event::End(TagEnd::Image) => match self.image.take() {
-                Some(outer) if outer.nested > 0 => self.image = Some(Image { nested: outer.nested - 1, ..outer }),
+                Some(outer) if outer.nested > 0 => {
+                    self.image = Some(Image { nested: outer.nested - 1, ..outer });
+                    self.after_image = true;
+                }
                 Some(Image { alt, url, title, .. }) => {
                     let (alt, title) = (alt.trim().to_owned(), Some(title).filter(|t| !t.trim().is_empty()));
                     let quoted = title.as_ref().map_or(String::new(), |t| format!(" \"{t}\""));
@@ -383,7 +426,7 @@ mod tests {
         assert_eq!((&i.text[both.range.clone()], both.emphasis, both.strong), ("both", true, true));
         let full = i.runs.iter().find(|r| &i.text[r.range.clone()] == "full").unwrap();
         assert!(full.strong && full.link);
-        assert_eq!(i.links, [LinkRun { range: 5..18, url: "https://example.com/list".into() }]);
+        assert_eq!(i.links, [LinkRun { range: 5..18, url: "https://example.com/list".into(), image: None }]);
     }
 
     /// The document's images, in the order of the text, are numbered through its blocks.
@@ -407,6 +450,9 @@ mod tests {
             ("{width=??? height=200px}", (None, Some(200)), ""),
             ("{width=200 height=-100}", (Some(200), None), ""),
             ("{width=10 width=20}", (Some(20), None), ""),
+            ("{width=100 width=}", (Some(100), None), ""),
+            ("{height=5 width=100 width=\"\"}", (None, Some(5)), ""),
+            ("{width=\u{A0}100\u{A0}height=5}", (None, None), "{width=\u{A0}100\u{A0}height=5}"),
             ("{width=50%}", (None, None), "{width=50%}"),
             ("{maxwidth=5}", (None, None), "{maxwidth=5}"),
             ("{random}", (None, None), "{random}"),
@@ -417,6 +463,7 @@ mod tests {
             assert_eq!(((i.images[0].width, i.images[0].height), &i.text[i.images[0].range.end..]), (size, text), "{after}");
         }
         assert_eq!(only("![](a)*b*{width=100}").images[0].width, None, "not right after it");
+        assert_eq!(only("![a ![b](c){width=10} d](e)").images[0].alt, "a b d", "an image in the alternative text");
     }
 
     /// The blocks as a short text: `p:`, `h1:`, `c:`, `rule`, `>(…)`, `-(item|item)` or `3)(item|item)`, with a `~`

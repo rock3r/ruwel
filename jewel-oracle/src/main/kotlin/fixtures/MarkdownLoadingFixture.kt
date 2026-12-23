@@ -1,6 +1,6 @@
 // Images that load in a Markdown document (#644), through Jewel's Coil3ImageRendererExtension: each
 // button shows a document whose images load, fail, change or move. A source is
-// `fixture://<colour>/<width>x<height>/<ms>`: an image of one colour, which its load gives after that
+// `fixture://<colour>/<width>x<height>/<ms>`: an image of that colour with a dark quarter, which its load gives after that
 // time. One that starts with `fixture://bad` fails. The loads and Jewel's debounce wait on the test's
 // clock, so the fixture is timed (#282). It starts without images: on screen, nothing holds that clock.
 // Rune side: rune-intui/src/fixtures/markdown_loading.rs. Scenarios: scenarios/markdown_loading/.
@@ -21,9 +21,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import coil3.ColorImage
+import coil3.Image
 import coil3.PlatformContext
 import coil3.Uri
+import coil3.asImage
 import coil3.compose.LocalPlatformContext
 import coil3.decode.DataSource
 import coil3.fetch.Fetcher
@@ -36,9 +37,12 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.IRect
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.markdown.standalone.ProvideMarkdownStyling
+import org.jetbrains.jewel.intui.markdown.standalone.dark
 import org.jetbrains.jewel.intui.markdown.standalone.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.markdown.InlineMarkdown
@@ -55,7 +59,7 @@ import org.jetbrains.jewel.ui.component.Text
 object MarkdownLoadingFixture : Fixture {
     override val name = "markdown_loading"
     override val width = 520
-    override val height = 160
+    override val height = 200
 
     override val scenes = listOf(Scene("normal"))
     override val timed = true
@@ -82,11 +86,13 @@ object MarkdownLoadingFixture : Fixture {
             Shot("One", "fixture://3574F0/20x20/same/64"), Shot("Two", "fixture://3574F0/20x20/same/64", 40 to 60),
             Shot("Three", "fixture://bad/same/64"), Shot("Four", "fixture://bad/same/64"),
         ),
+        "Wide" to listOf(Shot("Wide", "fixture://3574F0/1200x60/64"), BROKEN),
     )
 
     private var shots by mutableStateOf(emptyList<Shot>())
     /** Whether the extension says that the images load, with nothing to show for it. */
     private var dropped by mutableStateOf(false)
+    private var dark by mutableStateOf(false)
     /** Jewel loads the images again when this changes, and only then. */
     private var context by mutableStateOf(PlatformContext.INSTANCE)
     /** What each image shows, by title: its size in pixels, or a word. */
@@ -134,23 +140,32 @@ object MarkdownLoadingFixture : Fixture {
             delay(parts.last().toLong())
             check(parts[2] != "bad") { "the fixture's failing load" }
             val (w, h) = parts[3].split('x').map { it.toInt() }
-            ImageFetchResult(ColorImage((0xFF000000 or parts[2].toLong(16)).toInt(), w, h), isSampled = false, dataSource = DataSource.NETWORK)
+            ImageFetchResult(picture((0xFF000000 or parts[2].toLong(16)).toInt(), w, h), isSampled = false, dataSource = DataSource.NETWORK)
         }
     }
+
+    /** An image of one [colour] with a dark top left quarter, so that one that is stretched or cut shows. */
+    private fun picture(colour: Int, w: Int, h: Int): Image = Bitmap().apply {
+        allocN32Pixels(w, h)
+        erase(colour)
+        erase(0xFF27282E.toInt(), IRect.makeWH(w / 2, h / 2))
+        setImmutable()
+    }.asImage()
 
     @Composable
     override fun Content() {
         remember { reset() }
-        IntUiTheme(isDark = false) {
+        IntUiTheme(isDark = dark) {
             // Where the composition's effects run, so the loads wait on the test's clock too.
             val dispatcher = rememberCoroutineScope().coroutineContext[ContinuationInterceptor]!!
-            val renderer = remember {
+            val images = remember {
                 val jewel = Coil3ImageRendererExtension.withDefaultLoader(PlatformContext.INSTANCE) {
                     components { add(fetchers) }
                     coroutineContext(dispatcher)
                 }
-                MarkdownBlockRenderer.light(rendererExtensions = listOf(Recorded(jewel)))
+                listOf(Recorded(jewel))
             }
+            val renderer = remember(dark) { if (dark) MarkdownBlockRenderer.dark(rendererExtensions = images) else MarkdownBlockRenderer.light(rendererExtensions = images) }
             // The Typed button's document shows for 96 ms, and the Last one's takes its place.
             LaunchedEffect(shots) {
                 if (shots !== DOCUMENTS[2].second) return@LaunchedEffect
@@ -164,8 +179,8 @@ object MarkdownLoadingFixture : Fixture {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     val buttons = DOCUMENTS.map { (name, shots) -> name to { this@MarkdownLoadingFixture.shots = shots } } +
-                        listOf("Retry" to { context = otherContext() }, "Drop" to { dropped = true })
-                    for (line in listOf(buttons.take(6), buttons.drop(6))) {
+                        listOf("Retry" to { context = otherContext() }, "Drop" to { dropped = true }, "Dark" to { dark = true })
+                    for (line in buttons.chunked(6)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for ((name, press) in line) OutlinedButton(press, Modifier.testTag("ml_${name.lowercase()}")) { Text(name) }
                         }
@@ -182,11 +197,15 @@ object MarkdownLoadingFixture : Fixture {
 
     /** The paragraph by its text, which has the source of the images drawn in it. A failed image changes it, so it is lazy. */
     override val derivedKeys get() = listOf(oracle.DerivedKey("ml_doc_0", "ml_doc", "",
-        if (shots.isEmpty()) "No images." else "Images: " + shots.joinToString(" ") { " ![](${it.url} \"${it.title}\") " }, lazy = true))
+        if (shots.isEmpty()) "No images." else "Images: " + shots.joinToString("") {
+            // Jewel drops the space after an image with a size (`parseImageWithAttributes`).
+            if (shown[it.title] == "failed") "\uD83D\uDDBC\u00A0${it.url} " else " ![](${it.url} \"${it.title}\") " + if (it.size == null) " " else ""
+        }.dropLast(if (shots.last().size == null) 1 else 0), lazy = true))
 
     override fun reset() {
         shots = emptyList()
         dropped = false
+        dark = false
         context = PlatformContext.INSTANCE
         shown.clear()
         loads.clear()

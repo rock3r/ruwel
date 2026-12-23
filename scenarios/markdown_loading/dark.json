@@ -1,0 +1,13 @@
+{
+  "name": "dark",
+  "doc": "In the dark theme: a loading indicator, loaded images, and then an image that is scaled down to the page's width, with one that failed after it.",
+  "steps": [
+    {"op": "click", "key": "ml_dark"},
+    {"op": "clock", "ms": 640},
+    {"op": "click", "key": "ml_slow"},
+    {"op": "clock", "ms": 240, "snap": "dark_loading"},
+    {"op": "clock", "ms": 480, "snap": "dark_loaded"},
+    {"op": "click", "key": "ml_wide"},
+    {"op": "clock", "ms": 640, "snap": "dark_wide"}
+  ]
+}

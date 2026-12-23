@@ -8,12 +8,12 @@ mod parse;
 mod style;
 
 pub use parse::{MarkdownDocument, MarkdownExtension};
-use parse::{Block, Code, Inlines, List, Marker};
+use parse::{BROKEN_IMAGE, Block, Code, Inlines, LinkRun, List, Marker};
 use style::{BLOCK_SPACING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, bullet, code_background, item_spacing, number, quote_colors, rule_look};
 
 use super::divider::{DividerLook, Orientation, divider_with};
 use super::fonts::CODE_LIGATURES;
-use super::wrapping::{LineText, bottom_boxes, mixed_growth, wrapping, wrapping_on_bottom, wrapping_text};
+use super::wrapping::{LineText, RunFont, bottom_boxes, mixed_growth, wrapping, wrapping_on_bottom, wrapping_text};
 use super::scrollable_container::{HasScrolls, ScrollKeys, horizontal_scroll_around};
 use super::theme::{ScrollbarStyle, TextStyle};
 use super::activation::on_activation_keys_tx;
@@ -50,15 +50,19 @@ pub struct MarkdownImageContent {
     pub content: El,
     /// The accessible name, if it is not the image's title or alternative text.
     pub name: Option<String>,
+    pub(super) failed: bool,
 }
 
 impl MarkdownImageContent {
-    pub fn new(size: (f32, f32), content: El) -> Self { MarkdownImageContent { size, content, name: None } }
+    pub fn new(size: (f32, f32), content: El) -> Self { MarkdownImageContent { size, content, name: None, failed: false } }
+
+    /// An image that can't be shown: a link to it takes its place in the text.
+    pub fn failed() -> Self { MarkdownImageContent { failed: true, ..MarkdownImageContent::new((0.0, 0.0), el()) } }
 }
 
 /// [`markdown`] with the images that `images` gives a content for, each in the line it is in, as Jewel
-/// draws them with an image renderer. An image without one shows as its source. The image `n` of a block
-/// is keyed `<block>.image_<n>`.
+/// draws them with an image renderer. An image without one shows as its source, and one that
+/// [failed](MarkdownImageContent::failed) as a link. The image `n` of a block is keyed `<block>.image_<n>`.
 #[allow(clippy::too_many_arguments)]
 pub fn markdown_with_images<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
                                                    scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static,
@@ -171,15 +175,21 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
     /// One block's text. A paragraph that wraps is `width` wide, and one that doesn't as wide as its
     /// longest line, as Compose sizes them.
     fn text(&self, key: String, style: &InlineStyle, inlines: &Inlines, width: f32) -> El {
-        let (drawn, images): (Vec<usize>, Vec<Image>) = inlines.images.iter().enumerate().filter_map(|(n, i)| {
-            let MarkdownImageContent { size, content, name } = (self.images)(MarkdownImage { number: i.number, url: &i.url, alt: &i.alt, title: i.title.as_deref(), width: i.width, height: i.height })?;
+        let contents: Vec<(usize, MarkdownImageContent)> = inlines.images.iter().enumerate().filter_map(|(n, i)| {
+            Some((n, (self.images)(MarkdownImage { number: i.number, url: &i.url, alt: &i.alt, title: i.title.as_deref(), width: i.width, height: i.height })?))
+        }).collect();
+        let (failed, contents): (Vec<_>, Vec<_>) = contents.into_iter().partition(|(_, c)| c.failed);
+        let with_failed = (!failed.is_empty()).then(|| inlines.with_failed(&failed.iter().map(|f| f.0).collect::<Vec<_>>()));
+        let inlines = with_failed.as_ref().unwrap_or(inlines);
+        let (drawn, images): (Vec<usize>, Vec<Image>) = contents.into_iter().map(|(n, MarkdownImageContent { size, content, name, .. })| {
+            let i = &inlines.images[n];
             let link = inlines.links.iter().position(|l| l.range.start <= i.range.start && i.range.end <= l.range.end);
-            Some((n, Image { size: self.fit(size, width), content, name: name.unwrap_or_else(|| i.title.clone().unwrap_or_else(|| i.alt.clone())), link }))
+            (n, Image { size: self.fit(size, width), content, name: name.unwrap_or_else(|| i.title.clone().unwrap_or_else(|| i.alt.clone())), link })
         }).unzip();
         let (without, at) = inlines.without_images(&drawn);
         let inlines = if drawn.is_empty() { inlines } else { &without };
         // Without the spaces that were around the sources of the images.
-        let name = if drawn.is_empty() { inlines.text.clone() } else { inlines.text.split_whitespace().collect::<Vec<_>>().join(" ") };
+        let name = if drawn.is_empty() { inlines.text.clone() } else { inlines.text.split([' ', '\n']).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ") };
         let boxes: Vec<(usize, f32)> = at.iter().zip(&images).map(|(&at, i)| (at, i.size.0)).collect();
         let code = style.code(self.t);
         let spans = spans(style, code.font_size, inlines, self.enabled);
@@ -196,13 +206,18 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
                 if state.pressed { *span = span.clone().bg(style.link_pressed_bg, 2.0) }
             }
         }
+        // The document's links keep their keys when an image fails.
+        let link_key = |n: usize, l: &LinkRun| match l.image {
+            Some(image) => format!("{key}.image_{image}"),
+            None => format!("{key}.link_{}", inlines.links[..n].iter().filter(|l| l.image.is_none()).count()),
+        };
         let mut text = rune::rich(inlines.text.clone(), backgrounds).color(style.color).span_radius(0.0)
             .strikes(inlines.runs.iter().filter(|r| r.struck).flat_map(|r| lines.drawn(r.range.clone())).map(|r| (r.start, r.end, None)));
         for run in inlines.runs.iter().filter(|r| r.code.is_some()) { text = text.span_features(run.range.clone(), CODE_LIGATURES); }
         if self.enabled && !inlines.links.is_empty() {
             // Without a colour, as each run keeps its own: a tag in a link is grey also under the pointer.
             let on = LinkPaint::new().underline(style.link);
-            let urls: Vec<(String, String)> = inlines.links.iter().enumerate().map(|(n, l)| (format!("{key}.link_{n}"), l.url.clone())).collect();
+            let urls: Vec<(String, String)> = inlines.links.iter().enumerate().map(|(n, l)| (link_key(n, l), l.url.clone())).collect();
             for (l, (id, _)) in inlines.links.iter().zip(&urls).filter(|(l, _)| !l.range.is_empty()) {
                 text = text.link(Link::new(l.range.clone(), id.as_str()).hover(on).focused(on.bg(style.link_focused_bg)).pressed(on.bg(style.link_pressed_bg)));
             }
@@ -213,13 +228,14 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             });
         }
         let count = lines.count();
-        // Measured once: `mixed_growth` asks about every line.
-        let coded: Vec<_> = inlines.runs.iter().filter(|r| r.code.is_some()).map(|r| lines.of(r.range.clone())).collect();
-        let has_code = |i: usize| coded.iter().any(|on| on.contains(&i));
+        let mut on_line: Vec<LineText> = (0..count).map(|i| lines.text_on(i)).collect();
+        for run in inlines.runs.iter().filter(|r| r.code.is_some()) {
+            for i in lines.of(run.range.clone()) { on_line[i].code = RunFont::of(&code, self.scale) }
+        }
+        for (at, _) in inlines.text.match_indices(BROKEN_IMAGE) { on_line[lines.line(at)].emoji = RunFont::emoji(&style.text, self.scale) }
         let on_lines: Vec<(usize, f32)> = lines.boxes.iter().zip(&images).map(|(&line, i)| (line, i.size.1)).collect();
-        let on_line: Vec<LineText> = (0..count).map(|i| LineText { run: has_code(i), ..lines.text_on(i) }).collect();
-        let placed = bottom_boxes(&style.text, &code, self.scale, &on_line, &on_lines).filter(|_| !images.is_empty());
-        let growth = if placed.is_some() { 0.0 } else { mixed_growth(&style.text, &code, self.scale, count, has_code) };
+        let placed = bottom_boxes(&style.text, self.scale, &on_line, &on_lines).filter(|_| !images.is_empty());
+        let (above, below) = if placed.is_some() { (0.0, 0.0) } else { mixed_growth(&style.text, self.scale, &on_line) };
         let descent = style.text.font_extents(self.scale).map_or(0.0, |(_, descent)| descent / self.scale);
         let mut linked = None;
         for (i, (image, at)) in images.into_iter().zip(at).enumerate() {
@@ -238,7 +254,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             if let Some(link) = image.link.filter(|_| self.enabled) {
                 let url = &inlines.links[link].url;
                 // The first image of a link without text is where the link takes the focus.
-                if inlines.links[link].range.is_empty() && linked != Some(link) { content = self.image_link(format!("{key}.link_{link}"), url, image_name, content).size(floor(w), floor(h)) }
+                if inlines.links[link].range.is_empty() && linked != Some(link) { content = self.image_link(link_key(link, &inlines.links[link]), url, image_name, content).size(floor(w), floor(h)) }
                 linked = Some(link);
                 let (on_url_click, url) = (self.on_url_click.clone(), url.clone());
                 content = interactive::<S>(content, image_key, true).cursor(rune::Cursor::Pointer).preserve_focus_on_press(true).on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); on_url_click(s, &url) });
@@ -246,7 +262,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             text = text.inline(at, room, el().child(content.mt(shift)));
         }
         let text = match &placed { Some(p) => wrapping_on_bottom(&style.text, self.scale, text, p), None => wrapping(&style.text, self.scale, text) };
-        let block = col().items_start().key(key).label(name).pb(growth).child(text);
+        let block = col().items_start().key(key).label(name).pt(above).pb(below).child(text);
         if count > inlines.text.matches('\n').count() + 1 { block.w(width) } else { block }
     }
 }
@@ -285,7 +301,7 @@ impl<'a> Lines<'a> {
     /// What text a line has besides its boxes.
     fn text_on(&self, line: usize) -> LineText {
         let text = &self.text[self.starts[line]..self.starts.get(line + 1).copied().unwrap_or(self.text.len())];
-        LineText { any: !text.is_empty(), text: !text.trim_end_matches('\n').is_empty(), shown: !text.trim().is_empty(), run: false }
+        LineText { any: !text.is_empty(), text: !text.trim_end_matches('\n').is_empty(), shown: !text.trim().is_empty(), ..LineText::default() }
     }
 
     /// Rune tells where the lines of a text start, but only the size of one with boxes. So this lays out
@@ -572,6 +588,7 @@ mod tests {
         let page = Page { ix: Ix::default(), scrolls: Scrolls::default(), doc: MarkdownDocument::parse(source), enabled: true, opened: Vec::new() };
         let view = |s: &Page, cx: &mut rune::Cx<Page>| {
             let sized = |image: MarkdownImage| {
+                if image.url.starts_with("bad") { return Some(MarkdownImageContent::failed()) }
                 let (w, h) = image.url.split_once('x')?;
                 Some(MarkdownImageContent::new((w.parse().ok()?, h.parse().ok()?), el().fill(Color::BLACK)))
             };
@@ -581,6 +598,44 @@ mod tests {
         let mut rt = crate::ruwel::fonts::runtime(page, view, (320.0, 400.0), rune::Env::new(false, scale));
         for _ in 0..3 { rt.frame(0.0); }
         rt
+    }
+
+    /// A failed image is a link with its alternative text, or else with where the link goes: to the image,
+    /// or where the link around it goes. Jewel's `rebuildWithFailedImagesAsLinks`.
+    #[test]
+    fn a_failed_image_is_a_link() {
+        for (source, enabled, text, link, url) in [
+            ("One ![a cat](bad \"Cat\") and **two ![](bad2)** end", true, "One \u{1F5BC}\u{A0}a cat and two \u{1F5BC}\u{A0}bad2 end", "doc_0.image_0", "bad"),
+            ("One ![a cat](bad) and **two ![](bad2)** end", true, "One \u{1F5BC}\u{A0}a cat and two \u{1F5BC}\u{A0}bad2 end", "doc_0.image_1", "bad2"),
+            ("![a cat](bad) then ![](40x20) and [a link](url)", true, "\u{1F5BC}\u{A0}a cat then and a link", "doc_0.link_0", "url"),
+            ("[To ![](bad)](url)", true, "To \u{1F5BC}\u{A0}url", "doc_0.link_0", "url"),
+            ("![a cat](bad)", false, "\u{1F5BC}\u{A0}a cat", "doc_0.image_0", ""),
+        ] {
+            let mut rt = show_images(source);
+            rt.update(|s, _| s.enabled = enabled);
+            for _ in 0..3 { rt.frame(0.1); }
+            let label = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0")).unwrap().label.clone();
+            assert_eq!(label.as_deref(), Some(text), "{source}");
+            if let Some((x, y)) = rt.find(link) { rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.1); rt.pointer_up(x, y); rt.frame(0.1); }
+            assert_eq!(rt.state.opened.concat(), url, "{source}");
+        }
+    }
+
+    /// The emoji of a failed image has more above and below the baseline than the text around it, so its
+    /// line is taller and its letters lower: Jewel's heights at 2x, and where the letters start.
+    #[test]
+    #[cfg(target_vendor = "apple")]
+    fn a_failed_image_makes_its_line_taller() {
+        for (source, height, down) in [("A ![](bad)", 17.0, 0.5), ("### A ![](bad)", 21.5, 1.0), ("A `b`", 16.0, 0.0), ("A b", 15.5, 0.0)] {
+            let first_letter = |source: &str| {
+                let mut rt = show_images(source);
+                for _ in 0..3 { rt.frame(0.1); }
+                let rect = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0")).unwrap().rect;
+                (rect[3], rt.instances.iter().find(|i| i.params[1] == rune::render::KIND_GLYPH).unwrap().rect[1] / 2.0 - rect[1])
+            };
+            let (h, y) = first_letter(source);
+            assert_eq!((h, y - first_letter(if source.starts_with('#') { "### A" } else { "A" }).1), (height, down), "{source}");
+        }
     }
 
     /// A strike ends with the last word of a line and not with the space after it, as in Compose.

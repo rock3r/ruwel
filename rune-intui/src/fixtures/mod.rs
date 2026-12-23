@@ -195,6 +195,7 @@ registry! {
     markdown_headings,
     markdown_html,
     markdown_images,
+    markdown_failed_images,
     markdown_loading,
     markdown_lists,
     markdown_quotes,

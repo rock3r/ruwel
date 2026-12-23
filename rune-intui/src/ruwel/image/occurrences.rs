@@ -194,14 +194,14 @@ impl MarkdownImages {
     pub fn state(&self, n: usize) -> MarkdownImageState { self.items.get(n).map_or(MarkdownImageState::Loading, |item| item.load.lock().shown()) }
 
     /// What `image` draws in a window at `scale`, for [`markdown_with_images`](crate::ruwel::markdown_with_images):
-    /// the image, a loading indicator until there is one, or `None` after a failure.
+    /// the image, a loading indicator until there is one, or a failure, which a link stands for.
     ///
     /// The sizes are Jewel's (`computePlaceholder`). One that the text gives is in pixels, as the image's
     /// own. Of a side that isn't given, the loaded image's proportions tell the length, in whole pixels.
     pub fn content(&self, image: MarkdownImage, scale: f32) -> Option<MarkdownImageContent> {
         let points = |px: u32| px as f32 / scale;
         match self.state(image.number) {
-            MarkdownImageState::Failed => None,
+            MarkdownImageState::Failed => Some(MarkdownImageContent::failed()),
             MarkdownImageState::Loading => {
                 let (w, h) = (image.width.map_or(1.0, points), image.height.map_or(1.0, points));
                 // Jewel's `DefaultLoadingIndicatorStyle`: Compose's `Color.Gray` in every theme.

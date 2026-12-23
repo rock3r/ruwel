@@ -1,0 +1,12 @@
+{
+  "name": "link",
+  "doc": "The link in place of an image that failed goes to the image, and one in another link goes where that one goes. The pointer and Tab show it as any link.",
+  "steps": [
+    {"op": "move", "key": "failing_0.image_0", "snap": "hovered"},
+    {"op": "click", "key": "failing_0.image_0"},
+    {"op": "click", "key": "failing_3.link_0"},
+    {"op": "click", "key": "dark_failing_2.image_1"},
+    {"op": "key", "name": "Tab", "snap": "focused"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

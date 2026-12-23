@@ -30,14 +30,17 @@ import org.jetbrains.jewel.markdown.extensions.MarkdownRendererExtension
 /**
  * Draws an image whose source is its size in points, such as `64x40`, as a coloured box on the bottom
  * of its line, where Jewel's own image extension puts a loaded image, with the role that extension's `Image`
- * gives it. [keys] has each image's key by title, and one without a key draws nothing.
+ * gives it. [keys] has each image's key by title, and one without a key draws nothing. One with another
+ * source fails.
  */
 @OptIn(ExperimentalJewelApi::class)
 internal class SizedImages(private val prefix: String, private val keys: Map<String, String>) : MarkdownRendererExtension {
+    private val SIZE = Regex("(\\d+)x(\\d+)")
+
     override val imageRendererExtension = object : ImageRendererExtension {
         @Composable
         override fun renderImage(image: InlineMarkdown.Image): ImageRenderResult {
-            val (width, height) = image.source.split('x').map { it.toInt() }
+            val (width, height) = SIZE.matchEntire(image.source)?.destructured?.toList()?.map { it.toInt() } ?: return ImageRenderResult.Failed
             val title = image.title.orEmpty()
             return ImageRenderResult.Success(
                 InlineTextContent(Placeholder(width.sp, height.sp, PlaceholderVerticalAlign.Bottom)) {

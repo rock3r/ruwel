@@ -259,12 +259,12 @@ fn an_edited_document_draws_each_image_as_itself() {
     settle(&mut rt);
     let want = [("Image loading indicator", 1.0, 1.0), ("Horses", 6.0, 1.0), ("Cat", 3.0, 1.0)];
     assert_eq!(drawn(&rt, 1.0), want.map(|(name, w, h)| (name.to_owned(), w, h)));
-    // A source that fails stays in the text.
+    // One that fails is a link.
     net.open("bad");
     rt.state.show("![](bad \"Bad\")");
     eventually("the failure", || matches!(rt.state.images.state(0), MarkdownImageState::Failed));
     settle(&mut rt);
-    assert_eq!(drawn(&rt, 1.0), []);
+    assert_eq!(drawn(&rt, 1.0).into_iter().map(|image| image.0).collect::<Vec<_>>(), ["\u{1F5BC}\u{A0}bad"]);
 }
 
 /// An app's poll hook runs the view when the revision goes up, so each change has to move it, also a

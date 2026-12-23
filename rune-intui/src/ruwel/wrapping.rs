@@ -86,28 +86,55 @@ pub fn boxed_shifts(style: &TextStyle, scale: f32, lines: usize, boxes: &[(usize
     boxes.iter().map(|&(i, _)| (b.baselines.get(i).copied().unwrap_or(0.0) - rune_baseline(i)) / scale).collect()
 }
 
-/// How much taller Compose makes a paragraph of `lines` lines in `style` because some of its lines hold
-/// a run in another font, `run`, such as Markdown's inline code: in points, to add below the text.
-/// `mixed` says whether a line, from 0, holds such a run; `run` has the paragraph's line height.
+/// The ascent and descent of a run in another font than its text's, and its line height, in device pixels.
+#[derive(Clone, Copy)]
+pub struct RunFont { ascent: f32, descent: f32, line: f32 }
+
+impl RunFont {
+    /// `style`'s font, or none for a family whose metrics Ruwel does not know.
+    pub fn of(style: &TextStyle, scale: f32) -> Option<RunFont> {
+        style.font_extents(scale).map(|(ascent, descent)| RunFont { ascent, descent, line: style.line_height * scale })
+    }
+
+    /// The font of an emoji in a text in `style`: Apple Color Emoji's `hhea` table. None on other systems,
+    /// whose emoji fonts Ruwel does not know.
+    pub fn emoji(style: &TextStyle, scale: f32) -> Option<RunFont> {
+        let em = style.font_size * scale;
+        cfg!(target_vendor = "apple").then_some(RunFont { ascent: em, descent: 0.3125 * em, line: style.line_height * scale })
+    }
+
+    /// The larger of `extents` and the run's own on a line, which Skia scales to the line height but where
+    /// the first line's ascent and the last line's descent are cut.
+    fn grow(&self, (over, under): (f32, f32), first: bool, last: bool) -> (f32, f32) {
+        let stretch = self.line / (self.ascent + self.descent);
+        (over.max(self.ascent * if first { 1.0 } else { stretch }), under.max(self.descent * if last { 1.0 } else { stretch }))
+    }
+}
+
+/// How much taller Compose makes a paragraph with these `lines` in `style` because some of them hold runs
+/// in other fonts, such as Markdown's inline code: in points, to add above and below the text.
 ///
 /// Skia scales each run's ascent and descent to the line height, but not those the trims cut (the
 /// first line's ascent and the last line's descent), and a line takes the largest of each. JetBrains
 /// Mono 11.05 has less above the baseline than Inter 13 and more below it, so at 2x on a 17 sp line it
-/// adds a pixel to a paragraph's first line, or to its only line, and nothing to the others. Zero for a
-/// family whose metrics Ruwel does not know.
-pub fn mixed_growth(style: &TextStyle, run: &TextStyle, scale: f32, lines: usize, mixed: impl Fn(usize) -> bool) -> f32 {
-    let (Some(c), Some((ascent, descent)), Some((run_ascent, run_descent))) = (style.compose_lines(scale), style.font_extents(scale), run.font_extents(scale)) else { return 0.0 };
+/// adds a pixel to a paragraph's first line, or to its only line, and nothing to the others. A run with
+/// more above the baseline, such as an emoji, moves the first line's letters down. Zero for a family whose
+/// metrics Ruwel does not know.
+pub fn mixed_growth(style: &TextStyle, scale: f32, lines: &[LineText]) -> (f32, f32) {
+    let (Some(c), Some((ascent, descent))) = (style.compose_lines(scale), style.font_extents(scale)) else { return (0.0, 0.0) };
     // A middle line's ascent over the font's own: how much the line height stretches the text.
-    let Some((_, middle_ascent)) = style.compose_box_line(scale, false, false, 0.0) else { return 0.0 };
+    let Some((_, middle_ascent)) = style.compose_box_line(scale, false, false, 0.0) else { return (0.0, 0.0) };
     let stretch = middle_ascent / ascent;
-    let run_stretch = run.line_height * scale / (run_ascent + run_descent);
-    (0..lines).filter(|&i| mixed(i)).map(|i| {
-        let (first, last) = (i == 0, i + 1 == lines);
+    let mut top = 0.0;
+    let growth = lines.iter().enumerate().filter(|(_, line)| line.runs().next().is_some()).map(|(i, line)| {
+        let (first, last) = (i == 0, i + 1 == lines.len());
         let plain = match (first, last) { (true, true) => c.single, (true, false) => c.first, (false, true) => c.last, (false, false) => c.middle };
-        let above = if first { ascent.max(run_ascent) } else { (ascent * stretch).max(run_ascent * run_stretch) };
-        let below = if last { descent.max(run_descent) } else { (descent * stretch).max(run_descent * run_stretch) };
+        let own = (if first { ascent } else { ascent * stretch }, if last { descent } else { descent * stretch });
+        let (above, below) = line.runs().fold(own, |extents, run| run.grow(extents, first, last));
+        if first { top = above.round() - ascent.round() }
         ((above + below).round() - plain).max(0.0)
-    }).sum::<f32>() / scale
+    }).sum::<f32>();
+    (top / scale, (growth - top) / scale)
 }
 
 /// What a line of a text with boxes has besides them.
@@ -119,8 +146,14 @@ pub struct LineText {
     pub text: bool,
     /// Text that shows.
     pub shown: bool,
-    /// A run in the text's other font, such as inline code.
-    pub run: bool,
+    /// The font of the inline code on the line, if any.
+    pub code: Option<RunFont>,
+    /// The font of the emoji on the line, if any.
+    pub emoji: Option<RunFont>,
+}
+
+impl LineText {
+    fn runs(&self) -> impl Iterator<Item = RunFont> { self.code.into_iter().chain(self.emoji) }
 }
 
 /// What a text with boxes on the bottom of its lines (`El::inline`, each with the font's descent below
@@ -129,8 +162,7 @@ pub struct LineText {
 /// is in it moves down.
 pub struct BottomBoxes { top: f32, bottom: f32, pub baselines: Vec<f32>, pub shifts: Vec<f32> }
 
-/// [`BottomBoxes`] for a text with these `lines` in `style`, whose other font is `run`'s, with `boxes`,
-/// each one's line and height in points. None for text in a family whose metrics Ruwel does not know.
+/// [`BottomBoxes`] for a text with these `lines` in `style`, with `boxes`, each one's line and height in points. None for text in a family whose metrics Ruwel does not know.
 ///
 /// Both put the font's descent below the baseline and the rest of the box above it, and grow the
 /// line's ascent to that. Skia rounds each line's height to whole pixels. It reports the baseline the
@@ -139,12 +171,10 @@ pub struct BottomBoxes { top: f32, bottom: f32, pub baselines: Vec<f32>, pub shi
 /// each line with one takes the ascent that puts its text on Skia's row, or the next line's if it shows
 /// none. Rune trims the leading above the first line's content and below the last line's
 /// (`El::trim_lines`), so the text's box stays in its paragraph's.
-pub fn bottom_boxes(style: &TextStyle, run: &TextStyle, scale: f32, lines: &[LineText], boxes: &[(usize, f32)]) -> Option<BottomBoxes> {
+pub fn bottom_boxes(style: &TextStyle, scale: f32, lines: &[LineText], boxes: &[(usize, f32)]) -> Option<BottomBoxes> {
     let c = style.compose_lines(scale)?;
     let (ascent, descent) = style.font_extents(scale)?;
-    let (run_ascent, run_descent) = if lines.iter().any(|l| l.run) { run.font_extents(scale)? } else { (ascent, descent) };
     let stretch = style.compose_box_line(scale, false, false, 0.0)?.1 / ascent;
-    let run_stretch = run.line_height * scale / (run_ascent + run_descent);
     // Without text, Skia takes the metrics of an empty line, whose font height is rounded.
     let empty_stretch = style.line_height * scale / (ascent + descent).round();
     let above = |h: f32| h * scale - descent;
@@ -156,12 +186,9 @@ pub fn bottom_boxes(style: &TextStyle, run: &TextStyle, scale: f32, lines: &[Lin
         let scaled = |v: f32, by: f32, trims: bool| if trims { v } else { v * by };
         let (first, last) = (i == 0, i + 1 == lines.len());
         let stretch = if line.text { stretch } else { empty_stretch };
-        let (mut over, mut under) = (scaled(ascent, stretch, first), scaled(descent, stretch, last));
-        if line.run {
-            over = over.max(scaled(run_ascent, run_stretch, first));
-            under = under.max(scaled(run_descent, run_stretch, last));
-        }
-        over = over.max(tallest(i).unwrap_or(0.0));
+        let own = (scaled(ascent, stretch, first), scaled(descent, stretch, last));
+        let (over, under) = line.runs().fold(own, |extents, run| run.grow(extents, first, last));
+        let over = over.max(tallest(i).unwrap_or(0.0));
         let drawn = height + over.round();
         height += (over + under).round();
         (height - under, drawn)
@@ -191,13 +218,13 @@ pub fn bottom_boxes(style: &TextStyle, run: &TextStyle, scale: f32, lines: &[Lin
         (at / scale, shift / scale)
     }).unzip();
 
-    // What Rune trims: a line without text has the font's rounded height, and one with a run in the
-    // other font the taller of the two.
-    let edge = |v: f32, run: f32, line: &LineText| if !line.any { v.round() } else if line.run { v.max(run) } else { v };
+    // What Rune trims: a line without text has the font's rounded height, and one with a run in another
+    // font the taller of the two.
+    let edge = |v: f32, run: fn(RunFont) -> f32, line: &LineText| if line.any { line.runs().map(run).fold(v, f32::max) } else { v.round() };
     let (first, last) = (lines.first()?, lines.last()?);
     let over = rune[0].0;
-    let trim = over - if over > rune_ascent { over } else { tallest(0).map(f32::round).filter(|&t| t > ascent.round()).unwrap_or(edge(ascent, run_ascent, first)) };
-    let trimmed = (rune[lines.len() - 1].1 + edge(descent, run_descent, last).max(descent) - trim).round();
+    let trim = over - if over > rune_ascent { over } else { tallest(0).map(f32::round).filter(|&t| t > ascent.round()).unwrap_or(edge(ascent, |r| r.ascent, first)) };
+    let trimmed = (rune[lines.len() - 1].1 + edge(descent, |r| r.descent, last).max(descent) - trim).round();
     let top = top + trim;
     Some(BottomBoxes { top: top / scale, bottom: (height - trimmed - top) / scale, baselines, shifts })
 }
