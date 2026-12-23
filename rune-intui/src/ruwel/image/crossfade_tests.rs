@@ -64,7 +64,16 @@ fn with_cached_placeholder(rig: &Rig, slot: &ImageSlot, reg: &WakerRegistration)
 }
 
 /// The slot loads; the window runs its view in an instant commit, as the wake does.
+///
+/// The windows first run their views once more while the fetch waits at the gate. In the first
+/// frame a worker can hold the slot's lock, and a presentation that finds it locked shows nothing.
+/// An image that loads right after that has no loading state to fade from.
 fn load(rig: &Rig, slot: &ImageSlot, windows: &mut [&mut Runtime<St>]) {
+    rig.gate.wait_started(1);
+    for rt in windows.iter_mut() {
+        rt.update(|_, tx| tx.instant());
+        rt.frame(0.0);
+    }
     rig.gate.release();
     eventually("the image", || matches!(slot.state(), ImageState::Success { .. }));
     for rt in windows.iter_mut() {
@@ -307,11 +316,14 @@ fn an_account_switch_during_a_fade_draws_nothing_of_the_old_image() {
     let mut rt = window(&rig, vec![Item { request: request().use_existing_image_as_placeholder(true).partition("ann"), ..item(&slot, &reg, 0.0) }]);
     load(&rig, &slot, &mut [&mut rt]);
     run(&mut rt, 50);
-    // Bea signs in while Ann's image fades in.
+    // Bea signs in while Ann's image fades in. Bea's image waits at the gate, so any image drawn is
+    // Ann's.
+    rig.gate.state.lock().unwrap().open = false;
     rt.update(|s, tx| { tx.instant(); s.items[0].request = request().use_existing_image_as_placeholder(true).partition("bea").memory_cache_key("bea"); });
     rt.frame(0.0);
     assert_eq!(layer(&rt, 0, ".to"), None, "Ann's fade is gone");
     assert!(rt.instances.iter().all(|i| i.kind() != Some(rune::render::Kind::Image)), "nothing of Ann's image");
+    rig.gate.release();
 }
 
 /// With `use_existing_image_as_placeholder`, a new request fades from the image shown before.
