@@ -40,7 +40,7 @@ index 7bb368e1ecebd7dd84be3a0afab83a21c1499505..e7b91f7137eca5079dec8dc641adad18
  pub use crate::measure::FontsGuard;
  pub use crate::measure::MeasuredLineMetrics;
 diff --git a/crates/rune-text/src/layout/decorations.rs b/crates/rune-text/src/layout/decorations.rs
-index 02845a0db23955f1697f7bb05e4e3dcaeed31a83..cf3404c2d60228ff2a55fc8d1b6395107fd43c1d 100644
+index 058f23da9b2c582f4d4695f9149adeb246eb0699..5da2850d09463578ed3e43a5ba29c16f1df8f21c 100644
 --- a/crates/rune-text/src/layout/decorations.rs
 +++ b/crates/rune-text/src/layout/decorations.rs
 @@ -302,10 +302,10 @@ impl TextSystem {
@@ -56,7 +56,7 @@ index 02845a0db23955f1697f7bb05e4e3dcaeed31a83..cf3404c2d60228ff2a55fc8d1b639510
                          match &mut out { DecoSink::Plain(v) => v.push(deco), DecoSink::Painted(v) => v.push(PaintedDeco::new_line_on_line(deco, byte, start, end, li as u32)) }
                      }
                  };
-@@ -1013,25 +1013,26 @@ mod deco_index_tests {
+@@ -1017,25 +1017,26 @@ mod deco_index_tests {
          let c2 = Color { r: 0.2, g: 0.6, b: 0.9, a: 1.0 };
          let mut out = Vec::new();
  

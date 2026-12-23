@@ -1,8 +1,8 @@
 diff --git a/crates/rune-devtools/src/tooling/headless.rs b/crates/rune-devtools/src/tooling/headless.rs
-index ace2fcb548aa3372e880732ee6dccabafc92d229..01eeab2f980b87b0db6dc3fc40c048e7c5582e25 100644
+index cae5ecfd9e436602c4b6afb40c4e9685c0e66e25..5801493a20b044e0e51be35b115ba7e4e6a2f474 100644
 --- a/crates/rune-devtools/src/tooling/headless.rs
 +++ b/crates/rune-devtools/src/tooling/headless.rs
-@@ -620,12 +620,13 @@ pub(crate) fn virtual_popup_screen(size: (f32, f32), scale: f32, margin: f32) ->
+@@ -635,12 +635,13 @@ pub(crate) fn virtual_popup_screen(size: (f32, f32), scale: f32, margin: f32) ->
  /// transparent), next to the snap, and `<snap>.popups.json`, which lists each popup's name, its
  /// rect in window points (which may lie outside the window) and its frame's file name.
  #[cfg(not(target_arch = "wasm32"))]
@@ -132,7 +132,7 @@ index 5fa1e70f68b49999313410520cc391db383a2cdc..d2d396c5d22f9d55b6b8233a65f50b5b
      popups.submit(&gpu.queue, encoder);
      (target.read(&gpu.device), size)
 diff --git a/crates/rune-host/src/window/host/draw/frame.rs b/crates/rune-host/src/window/host/draw/frame.rs
-index 08f30a0ae78f8dcb5228e18e6d8c9eb43b90e737..ec9591a7b43ab73612c89d87c8b59007d1aa7b86 100644
+index fa66a5f76fd4b9c841700304852ba68fbea32a11..cf87aa6b6e05efc62f94c275a2eef4a3873f8378 100644
 --- a/crates/rune-host/src/window/host/draw/frame.rs
 +++ b/crates/rune-host/src/window/host/draw/frame.rs
 @@ -735,9 +735,9 @@ impl FrameHost for WindowFrame<'_> {
@@ -383,10 +383,10 @@ index 30c97c119c6bd808868f2f364e733ff1bb4ecf64..ebed808ae339fa7c803bcdd03ca4c8d9
          enc.copy_texture_to_buffer(
              rune_gpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: rune_gpu::Origin3d::ZERO, aspect: rune_gpu::TextureAspect::All },
 diff --git a/crates/rune-render-core/src/upload/images.rs b/crates/rune-render-core/src/upload/images.rs
-index fd9608d907f1f7da7cae3d223f83f9e21af0242d..a1eba090b0edbf71226ed705f3bc017b0de633d1 100644
+index dc62b57e46422c03f5d714a7555f316348706b68..77b1b124eeddb2837b06ae44148ec1931d1fb249 100644
 --- a/crates/rune-render-core/src/upload/images.rs
 +++ b/crates/rune-render-core/src/upload/images.rs
-@@ -25,6 +25,70 @@ impl Renderer {
+@@ -83,6 +83,70 @@ impl Renderer {
          self.upload_images_inner(device, queue, images, true);
      }
  
@@ -458,7 +458,7 @@ index fd9608d907f1f7da7cae3d223f83f9e21af0242d..a1eba090b0edbf71226ed705f3bc017b
      fn upload_images_inner(&mut self, device: &rune_gpu::Device, queue: &rune_gpu::Queue, images: &mut ImageAtlas, retain_cpu: bool) {
          super::hooks::upload_images_dispatch(self, device, queue, images, retain_cpu);
 diff --git a/crates/rune-runtime/src/runtime/popup_surface.rs b/crates/rune-runtime/src/runtime/popup_surface.rs
-index 583ff7a5593d8635f1f2c56d31a38044c32b1c51..4dbb6292454453c43ef3baaa1c3e884298abe9f6 100644
+index d08ff5c387dd82440adbf0915f45977d41e5ca88..0d1c2d3c52dcff17813e850ee30413d2d4b61c7b 100644
 --- a/crates/rune-runtime/src/runtime/popup_surface.rs
 +++ b/crates/rune-runtime/src/runtime/popup_surface.rs
 @@ -18,14 +18,14 @@

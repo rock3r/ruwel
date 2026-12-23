@@ -21,7 +21,7 @@ index aaf4da2b4b978aeb5d4b5cb3dc6efe07ea9c2cd1..1440be7ca5cbe70f03245c0ce1f019f2
          /// from an exit) this element, while keeping later entrances inside the subtree animated.
          ///
 diff --git a/crates/rune-el/src/el/rare/clone.rs b/crates/rune-el/src/el/rare/clone.rs
-index ac65f986493e3683287247216d18926af1edf063..51b319552b220d2a01ea4386ed711a6cf4d4e46d 100644
+index c4604e58eb13f3b5223424e0d9f4120cb54e7e92..72f124508e85ddf5e774031232ffff7daf5110fc 100644
 --- a/crates/rune-el/src/el/rare/clone.rs
 +++ b/crates/rune-el/src/el/rare/clone.rs
 @@ -54,6 +54,7 @@ impl Clone for ElRare {
@@ -33,7 +33,7 @@ index ac65f986493e3683287247216d18926af1edf063..51b319552b220d2a01ea4386ed711a6c
              modal_exempt: self.modal_exempt,
              option_as_alt: self.option_as_alt,
 diff --git a/crates/rune-el/src/el/rare/cold.rs b/crates/rune-el/src/el/rare/cold.rs
-index efcbc47e778734dc086e65ff38d27cc88b4f8ca8..c82512bfbf8ee1cfa096a5e4de0a34d92a23c5ee 100644
+index 7cf9946fe73a64a56e57d01aaf4b151ab84ac3da..ff720b5040327bef061a4d37a2832c6ff2898d39 100644
 --- a/crates/rune-el/src/el/rare/cold.rs
 +++ b/crates/rune-el/src/el/rare/cold.rs
 @@ -409,7 +409,7 @@ impl Empty for ElRare {
@@ -46,7 +46,7 @@ index efcbc47e778734dc086e65ff38d27cc88b4f8ca8..c82512bfbf8ee1cfa096a5e4de0a34d9
          transition_opacity_motion: None, enter_in_instant: false, matched: None,
          matched_motion: None, wheel_scrolls: None, stick_bottom_stop: None, scroll_snap: None,
 diff --git a/crates/rune-el/src/el/rare/mod.rs b/crates/rune-el/src/el/rare/mod.rs
-index 7567c20036c62a5bb0f878e87d553b5b68d4aa8b..c7f76d4940aa1e2b292db65a27fb75f088757ed3 100644
+index a6748f34d5517b36235d3a9986d9cba839b1c999..9dc230ca37d3e812fdaeedd0be01e9c2754d1add 100644
 --- a/crates/rune-el/src/el/rare/mod.rs
 +++ b/crates/rune-el/src/el/rare/mod.rs
 @@ -120,6 +120,8 @@ impl std::ops::DerefMut for ElCold {
@@ -59,7 +59,7 @@ index 7567c20036c62a5bb0f878e87d553b5b68d4aa8b..c7f76d4940aa1e2b292db65a27fb75f0
      #[doc(hidden)] pub mount_whole: bool,
      /// `El::modal_exempt`: keep this subtree live outside active modal isolation.
 diff --git a/crates/rune-el/src/memo/verify/diff/props.rs b/crates/rune-el/src/memo/verify/diff/props.rs
-index dc7a2845570b56b7a2c20d102f34e3d4a23bee99..53308f0214774a628fc02f1c60b3da71cf3c15f9 100644
+index 34bf05a90a0dd8a0f34ec3e1d641c60fc2324f16..4ec80b31ff948a89c654b1a633dc14a50c5669cb 100644
 --- a/crates/rune-el/src/memo/verify/diff/props.rs
 +++ b/crates/rune-el/src/memo/verify/diff/props.rs
 @@ -74,6 +74,7 @@ fn diff_el_rare_other(a: &ElRare, b: &ElRare, is_secure: bool) -> Option<String>
@@ -70,7 +70,7 @@ index dc7a2845570b56b7a2c20d102f34e3d4a23bee99..53308f0214774a628fc02f1c60b3da71
          mount_whole,
          modal_exempt,
          option_as_alt,
-@@ -155,6 +156,7 @@ fn diff_el_rare_other(a: &ElRare, b: &ElRare, is_secure: bool) -> Option<String>
+@@ -156,6 +157,7 @@ fn diff_el_rare_other(a: &ElRare, b: &ElRare, is_secure: bool) -> Option<String>
      cmp_opt_eq!(a.lang, lang, "lang", is_secure);
      cmp_eq!(a.width_leads, width_leads, "width_leads");
      cmp_eq!(a.instant_entrances, instant_entrances, "instant_entrances");
@@ -79,7 +79,7 @@ index dc7a2845570b56b7a2c20d102f34e3d4a23bee99..53308f0214774a628fc02f1c60b3da71
      cmp_eq!(a.modal_exempt, modal_exempt, "modal_exempt");
      cmp_eq!(a.option_as_alt, option_as_alt, "option_as_alt");
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/drag_preview.rs b/crates/rune-runtime-paint/src/runtime/paint/build/drag_preview.rs
-index d23a9ce826cd891597e22673c83c3d0c275c6eaf..d9f4639d28772ef90b3588bc2e9ceeda7122c545 100644
+index 958a4ccd735a6ded7026c4b48470fe75f25eaa1a..958a248fcb124946327f1073cea14b6ac7f386a6 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/drag_preview.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/drag_preview.rs
 @@ -125,7 +125,7 @@ fn clone_visual_node(
@@ -92,10 +92,10 @@ index d23a9ce826cd891597e22673c83c3d0c275c6eaf..d9f4639d28772ef90b3588bc2e9ceeda
  }
  
 diff --git a/crates/rune-runtime/src/runtime/commit/apply.rs b/crates/rune-runtime/src/runtime/commit/apply.rs
-index ef2b7c9888c5cbad747ed7b6f1414b2491fd01d9..423ce450a2d73b10ac594c6e3fa73280adf63abe 100644
+index c82fec26afa3e29bae931cd7ccf13686e4928369..2c11951d6755f7ce75cc3ea075885c05a4963403 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply.rs
-@@ -135,6 +135,9 @@ impl RuntimeCore {
+@@ -192,6 +192,9 @@ impl RuntimeCore {
          if tracing { self.commit.note_commit_kind(tx.commit.trace_name(tx.unprompted)); }
          if tx.commit.snaps() && !first { self.commit.commit_why |= crate::runtime::CommitWhy::INSTANT; }
          if self.commit.watch.cause == 0 || (tx.commit.snaps() && tx.commit != Commit::Unprompted && !first) { self.commit.note_a11y_commit_why(crate::runtime::CommitWhy::INSTANT); }
@@ -105,58 +105,57 @@ index ef2b7c9888c5cbad747ed7b6f1414b2491fd01d9..423ce450a2d73b10ac594c6e3fa73280
          // An instant change lands what it changes; motion an earlier change set going keeps on.
          let keeps_flights = tx.commit.snaps() && !tx.commit.lands() && !first && !concealing;
          self.scene.keep_flights(keeps_flights);
-@@ -381,13 +384,14 @@ impl RuntimeCore {
-                 else if live_growing { first || concealing || (tx.commit.snaps() && tx.commit != Commit::Unprompted) } else { cut };
-             let hidden_snap = nodes[i].hidden() || old.is_some_and(|o| self.tree.nodes[o].hidden());
-             let instant_child_enter = nodes[i].parent().is_some_and(|p| nodes[p].instant_changes()) && nodes[i].instant_changes();
--            let enters_at_once = cut_for_enter || hidden_snap || instant_child_enter;
-+            let keeps = keeps_motion && nodes[i].keeps_motion();
-+            let enters_at_once = (cut_for_enter && !keeps) || hidden_snap || instant_child_enter;
-             let can_reflow = !tx.commit.lands() && !first && !concealing && !hidden_snap && !self.reduced_motion && !nodes[i].instant_changes();
-             let reflow = nodes[i].vis.reflow_motion && can_reflow;
-             let turn = nodes[i].vis.reflow_turn.as_deref().filter(|axes| {
-                 reflow && old.and_then(|o| self.tree.nodes[o].vis.reflow_turn.as_deref()).is_some_and(|prev| prev != *axes)
-             }).copied();
--            let lands = instant || nodes[i].instant_changes() || hidden_snap;
-+            let lands = (instant && !keeps) || nodes[i].instant_changes() || hidden_snap;
-             let layout_instant = lands || row_like || tx.relayout || is_virtual
-                 || old.is_some_and(|o| {
-                     self.tree.nodes[o].deferred_offscreen()
-@@ -729,6 +733,7 @@ impl RuntimeCore {
-                 next_summary,
-                 first,
-                 instant,
-+                keeps_motion,
-                 tracing,
-                 prev_summary_valid,
-                 any_gone,
+@@ -449,11 +452,12 @@ impl RuntimeCore {
+                 };
+                 let hidden_snap = hidden_now || old_hidden;
+                 let instant_child_enter = parent.is_some_and(|p| self.tree.node(p).instant_changes()) && instant_changes;
+-                let enters_at_once = cut_for_enter || hidden_snap || instant_child_enter;
++                let keeps = keeps_motion && self.tree.node(i).keeps_motion();
++                let enters_at_once = (cut_for_enter && !keeps) || hidden_snap || instant_child_enter;
+                 let can_reflow = !tx.commit.lands() && !first && !concealing && !hidden_snap && !self.reduced_motion && !instant_changes;
+                 let reflow = reflow_motion && can_reflow;
+                 let turn = reflow_turn.filter(|axes| reflow && old_reflow_turn.is_some_and(|prev| prev != *axes));
+-                let lands = instant || instant_changes || hidden_snap;
++                let lands = (instant && !keeps) || instant_changes || hidden_snap;
+                 let layout_instant = lands || row_like || tx.relayout || is_virtual
+                     || old_deferred_or_first_child
+                     || (!self.tree.aspect_snap.is_empty() && self.tree.aspect_snap.contains(&id));
+@@ -918,7 +922,7 @@ impl RuntimeCore {
+             above_fit_styles, root_authored_height, carried_non_reused, retained_rebuilt,
+             retained_region_reads, eager_scroll_culls,
+             #[cfg(debug_assertions)] retained_snapshots,
+-            rebound_press, scratch, summary, first, instant, tracing, prev_summary_valid, any_gone,
++            rebound_press, scratch, summary, first, instant, keeps_motion, tracing, prev_summary_valid, any_gone,
+             drew_nothing, exit_parents, time_scaled, time_scales, landed, flying_idx,
+         })
+     }
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/exits/retire.rs b/crates/rune-runtime/src/runtime/commit/apply/exits/retire.rs
-index 402b8d954d3e3620ddf27e13b4d187b2a62756ae..6eac32ef72344d6971addc648aaeabc51740a0cc 100644
+index 79870e262f21e96959361ac39c7cffeb3122b2ca..874d5b56f29e27f6fc14205d1aded7afcdcdfd5b 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/exits/retire.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/exits/retire.rs
-@@ -313,6 +313,7 @@ fn lay_out_retiring_text_cold(text: &mut TextSystem, old: &mut Node, tables: &ty
-     present_len: usize,
+@@ -400,6 +400,7 @@ fn prepare_retiring_node(old: &mut Node, text: &mut TextSystem, old_box: rune_la
+     has_sticky: bool,
      tx: &Tx,
      instant: bool,
 +    keeps_motion: bool,
      drew_nothing: &[bool],
      exit_parents: &HashSet<NodeId>,
-     scratch: &mut apply_scratch::ApplyScratch,
-@@ -409,7 +410,7 @@ fn lay_out_retiring_text_cold(text: &mut TextSystem, old: &mut Node, tables: &ty
-             let parent_now_instant = old_parent_id.and_then(|pid| node_index.get(&pid)).is_some_and(|&p| nodes[p].instant_changes());
-             let kept_its_exit = old.animated_changes() && !old.instant_changes();
-             let instant_cut = parent_now_instant && !kept_its_exit;
--            let instant = instant || instant_cut;
-+            let instant = (instant && !(keeps_motion && old.keeps_motion())) || instant_cut;
-             let rides_parent = old_parent_id.is_some_and(|p| exit_parents.contains(&p));
-             let is_exiting = matches!(scene.phase(old.id), Some(PresencePhase::Exiting { .. }));
-             let unseen_cut = drew_nothing.get(oi).copied().unwrap_or(false);
+     park_scene_roots: &[u32],
+@@ -598,7 +599,7 @@ fn prepare_retiring_node(old: &mut Node, text: &mut TextSystem, old_box: rune_la
+                 let parent_now_instant = parent_node.is_some_and(Node::instant_changes);
+                 let kept_its_exit = old_n.animated_changes() && !old_n.instant_changes();
+                 let instant_cut = parent_now_instant && !kept_its_exit;
+-                let node_instant = instant || instant_cut;
++                let node_instant = (instant && !(keeps_motion && old_n.keeps_motion())) || instant_cut;
+                 let rides_parent = old_parent_id.is_some_and(|p| exit_parents.contains(&p));
+                 let is_exiting = !old_implicit && matches!(scene.phase(old_n.id), Some(PresencePhase::Exiting { .. }));
+                 let unseen_cut = drew_nothing.get(oi).copied().unwrap_or(false);
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/finalize.rs b/crates/rune-runtime/src/runtime/commit/apply/finalize.rs
-index 93394028af9debe6566ee169ae2ed04a5d5e375b..5526673e5a3db9f162b715032c868f1313aba04a 100644
+index c517a1f5576a3aa87f83a8fe8e8195ef21fc160a..031134f8440f279da74c8072deb614f13cc2e841 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/finalize.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/finalize.rs
-@@ -29,6 +29,8 @@ mod cold;
-     #[doc(hidden)] pub next_summary: scan::TreeScanSummary,
+@@ -31,6 +31,8 @@ mod cold;
+     #[doc(hidden)] pub summary: scan::TreeScanSummary,
      #[doc(hidden)] pub first: bool,
      #[doc(hidden)] pub instant: bool,
 +    /// `El::keeps_motion` applies in this commit (an instant commit a handler made).
@@ -164,51 +163,48 @@ index 93394028af9debe6566ee169ae2ed04a5d5e375b..5526673e5a3db9f162b715032c868f13
      #[doc(hidden)] pub tracing: bool,
      #[doc(hidden)] pub prev_summary_valid: bool,
      #[doc(hidden)] pub any_gone: bool,
-@@ -66,7 +68,7 @@ impl RuntimeCore {
-             memo_flattened, memo_reused, above_fit_styles, root_authored_height,
+@@ -54,7 +56,7 @@ impl RuntimeCore {
+             memo_flattened, reused_count, above_fit_styles, root_authored_height,
              carried_non_reused, retained_rebuilt, retained_region_reads, eager_scroll_culls,
              #[cfg(debug_assertions)] retained_snapshots,
--            rebound_press, mut scratch, mut next_summary, first, instant, tracing,
-+            rebound_press, mut scratch, mut next_summary, first, instant, keeps_motion, tracing,
+-            rebound_press, mut scratch, mut summary, first, instant, tracing,
++            rebound_press, mut scratch, mut summary, first, instant, keeps_motion, tracing,
              prev_summary_valid, any_gone, mut drew_nothing, mut exit_parents, time_scaled,
-             mut time_scales, mut skip_spans, landed, flying_idx, in_place,
+             mut time_scales, landed, flying_idx,
          } = fin;
-@@ -210,7 +212,7 @@ impl RuntimeCore {
-                     next_overrides: &next_overrides, taffy: &taffy, flying_idx: &flying_idx,
-                     scratch: &mut scratch, drew_nothing: &drew_nothing, exit_parents: &exit_parents,
-                     old_present_len, present_len, has_sticky_next: next_summary.flags.has_sticky(),
--                    instant, tracing,
-+                    instant, keeps_motion, tracing,
+@@ -173,6 +175,7 @@ impl RuntimeCore {
+                     park_scene_roots: &park_scene_roots,
+                     has_sticky_next: summary.flags.has_sticky(),
+                     instant,
++                    keeps_motion,
+                     tracing,
                  },
              );
-         }
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/finalize/cold.rs b/crates/rune-runtime/src/runtime/commit/apply/finalize/cold.rs
-index 936db4bcc50e241d68192c5b041ea37e7124532d..73dd7e43a5ee386b37e66d6d0d33388772a6db86 100644
+index 6fd0d6d72d898d1eb32ecd7bf6470e3b11225e53..3de0f6bbc247f430c6158edff174e3b8bb655555 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/finalize/cold.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/finalize/cold.rs
-@@ -25,7 +25,7 @@ pub(super) struct RetireCtx<'a> {
-     pub(super) scratch: &'a mut apply_scratch::ApplyScratch,
-     pub(super) drew_nothing: &'a [bool], pub(super) exit_parents: &'a HashSet<NodeId>,
-     pub(super) old_present_len: usize, pub(super) present_len: usize,
--    pub(super) has_sticky_next: bool, pub(super) instant: bool, pub(super) tracing: bool,
-+    pub(super) has_sticky_next: bool, pub(super) instant: bool, pub(super) keeps_motion: bool, pub(super) tracing: bool,
+@@ -30,6 +30,7 @@ pub(super) struct RetireCtx<'a> {
+     pub(super) park_scene_roots: &'a [u32],
+     pub(super) has_sticky_next: bool,
+     pub(super) instant: bool,
++    pub(super) keeps_motion: bool,
+     pub(super) tracing: bool,
  }
  
- pub(super) struct RecycleInputs<'a> {
-@@ -105,7 +105,7 @@ impl RuntimeCore {
-             ctx.next_overrides, &self.tree.hidden_boxes, &self.tree.tables,
-             &mut self.scene, ctx.taffy, &self.commit.virtuals, ctx.flying_idx, &mut self.text,
-             self.env.scale, self.reduced_motion, has_sticky, ctx.nodes, &mut ctx.old_nodes,
--            ctx.old_present_len, ctx.present_len, tx, ctx.instant, ctx.drew_nothing,
-+            ctx.old_present_len, ctx.present_len, tx, ctx.instant, ctx.keeps_motion, ctx.drew_nothing,
-             ctx.exit_parents, ctx.scratch, &mut self.motion.retreating_shadows,
-             &self.pointer.hover_within, &self.pointer.hover_delays,
-             self.pointer.link_hover.as_deref().map(|h| h.node_id),
+@@ -191,6 +192,7 @@ impl RuntimeCore {
+             has_sticky,
+             tx,
+             ctx.instant,
++            ctx.keeps_motion,
+             ctx.drew_nothing,
+             ctx.exit_parents,
+             ctx.park_scene_roots,
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch.rs
-index 98146577a722e032376045f0fdae34dbd47ac681..74a04f48bb7ecbda7991a0372960eb2855a8adf1 100644
+index c1fdd45abd79b40b6d349dc9739a378e3ae3a0e7..e8fb6d26f7ec6126fa4a6f49e067a4ed2def073e 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch.rs
-@@ -165,7 +165,7 @@ fn same_node(
+@@ -166,7 +166,7 @@ fn same_node(
          id, path: _, key,
          handlers, cold, vis,
          taffy: _, epoch: _, flags, parent_idx: _, role_tag, vis_flags,
@@ -216,20 +212,33 @@ index 98146577a722e032376045f0fdae34dbd47ac681..74a04f48bb7ecbda7991a0372960eb28
 +        hover_within_idx: _, motion_idx: _, geom_flags: _, layout_flags, lang_idx: _, keeps_motion,
      } = new;
  
-     // Moved stubs and text inputs never count as unchanged.
-@@ -179,6 +179,7 @@ fn same_node(
+     // Text inputs never count as unchanged.
+@@ -182,6 +182,7 @@ fn same_node(
+         || old.role_tag != *role_tag
          || !old.flags.same_for_epoch(*flags)
          || old.vis_flags != *vis_flags
-         || !old.layout_flags.same_for_epoch(*layout_flags)
 +        || old.keeps_motion != *keeps_motion
-         || old_geom.w(old).to_bits() != new_geom.w(new).to_bits()
-         || old_geom.h(old).to_bits() != new_geom.h(new).to_bits()
-         || !types::inset_bits_eq(old_geom.inset(old), new_geom.inset(new))
+         || !old.layout_flags.same_for_epoch(*layout_flags)
+         || old_w.to_bits() != new_w.to_bits()
+         || old_h.to_bits() != new_h.to_bits()
+diff --git a/crates/rune-runtime/src/runtime/commit/apply/scratch_rest_fast_tests.rs b/crates/rune-runtime/src/runtime/commit/apply/scratch_rest_fast_tests.rs
+index a8431e14a4d11fae919bf29ba4026fc7de3e83b0..91a53becb0d02ee66ca54f213e79c301d87dc32a 100644
+--- a/crates/rune-runtime/src/runtime/commit/apply/scratch_rest_fast_tests.rs
++++ b/crates/rune-runtime/src/runtime/commit/apply/scratch_rest_fast_tests.rs
+@@ -40,7 +40,7 @@ fn bare_node(id: u64, parent: Option<usize>) -> Node {
+         parent_idx: types::ParentIdx::from_option(parent), role_tag: crate::el::RoleTag::GROUP,
+         vis_flags: crate::el::VisualFlags::default(), hover_within_idx: types::NodeTables::NO_HOVER_WITHIN,
+         motion_idx: types::NodeTables::DEFAULT_MOTION, geom_flags: types::NodeGeomFlags::ZERO,
+-        layout_flags: types::NodeLayoutFlags::default(), lang_idx: types::NodeTables::NO_LANG,
++        layout_flags: types::NodeLayoutFlags::default(), lang_idx: types::NodeTables::NO_LANG, keeps_motion: false,
+     }
+ }
+ 
 diff --git a/crates/rune-runtime/src/runtime/commit/flatten/enter.rs b/crates/rune-runtime/src/runtime/commit/flatten/enter.rs
-index 5790e6bdffd15c88f6fd37ac8af64ec8a94f5dc7..56d02b5c0a41a8c46b70b6a39446cd7deecda868 100644
+index 1a7026829533ca4379d75e3b7f041c247f1585c6..0b571723f9b39479fbb98ce9cdb7827f1782a1d2 100644
 --- a/crates/rune-runtime/src/runtime/commit/flatten/enter.rs
 +++ b/crates/rune-runtime/src/runtime/commit/flatten/enter.rs
-@@ -33,6 +33,8 @@ pub(super) struct NodeHeader {
+@@ -34,6 +34,8 @@ pub(super) struct NodeHeader {
      pub(super) width_leads: bool,
      pub(super) instant_changes: bool,
      pub(super) instant_entrances: bool,
@@ -238,15 +247,15 @@ index 5790e6bdffd15c88f6fd37ac8af64ec8a94f5dc7..56d02b5c0a41a8c46b70b6a39446cd7d
      pub(super) flow: crate::el::Flow,
      pub(super) directed: bool,
      pub(super) hidden: bool,
-@@ -245,6 +247,7 @@ pub(super) fn enter_node_prefix(
+@@ -317,6 +319,7 @@ pub(super) fn enter_node_prefix(
      let instant_entrances = el_ref.cold.instant_entrances
          || portal_meta.is_some_and(crate::el::PortalMeta::owner_instant_entrances)
-         || parent.is_some_and(|p| t.nodes[p].instant_entrances());
-+    let keeps_motion = el_ref.cold.keeps_motion || parent.is_some_and(|p| t.nodes[p].keeps_motion());
+         || parent.is_some_and(|p| t.tree.node(p).instant_entrances());
++    let keeps_motion = el_ref.cold.keeps_motion || parent.is_some_and(|p| t.tree.node(p).keeps_motion());
      let inline_cold_bits = el_ref.cold.rare_get().map_or(0, |r| {
          let mut flags = types::NodeLayoutFlags::default();
          if let Some(tr) = r.transition.as_deref() {
-@@ -368,6 +371,7 @@ pub(super) fn enter_node_prefix(
+@@ -444,6 +447,7 @@ pub(super) fn enter_node_prefix(
              width_leads,
              instant_changes,
              instant_entrances,
@@ -254,7 +263,7 @@ index 5790e6bdffd15c88f6fd37ac8af64ec8a94f5dc7..56d02b5c0a41a8c46b70b6a39446cd7d
              flow,
              directed,
              hidden,
-@@ -448,6 +452,7 @@ pub(super) fn push_flattened_node(
+@@ -525,6 +529,7 @@ pub(super) fn push_flattened_node(
          width_leads,
          instant_changes,
          instant_entrances,
@@ -262,19 +271,19 @@ index 5790e6bdffd15c88f6fd37ac8af64ec8a94f5dc7..56d02b5c0a41a8c46b70b6a39446cd7d
          flow,
          directed,
          hidden,
-@@ -615,6 +620,7 @@ pub(super) fn push_flattened_node(
+@@ -702,6 +707,7 @@ pub(super) fn push_flattened_node(
          geom_flags: types::NodeGeomFlags::ZERO,
          layout_flags,
          lang_idx,
 +        keeps_motion,
-     });
+     };
      if let Some((live_placeholder, live_text_seen)) = frozen_live_state
          && (live_placeholder.is_some() || live_text_seen.is_some())
 diff --git a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse.rs b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse.rs
-index 89618ed6731cdea271b8a11df68fefb11b046a97..4b3cc00fd7e8e46e4493a369d101a2769814e92f 100644
+index 657be5411e7148e624a15ca76ec422438f8ed3fe..c2c0afb2ff90199875ab26af06eb1159a532c748 100644
 --- a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse.rs
 +++ b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse.rs
-@@ -238,6 +238,7 @@ pub fn is_plain_virtual_container(el: &El) -> bool {
+@@ -254,6 +254,7 @@ pub fn is_plain_virtual_container(el: &El) -> bool {
          && r.lang.is_none()
          && !r.width_leads
          && !r.instant_entrances
@@ -282,23 +291,47 @@ index 89618ed6731cdea271b8a11df68fefb11b046a97..4b3cc00fd7e8e46e4493a369d101a276
          && !r.mount_whole
          && !r.modal_exempt
          && r.option_as_alt == crate::el::OptionAsAlt::None
-diff --git a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/container.rs b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/container.rs
-index 1142eaffb9655501142cd7480f5a76a6f4aac2a4..5331a86c03899fa5b5a53771bc9a267f573f2402 100644
---- a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/container.rs
-+++ b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/container.rs
-@@ -121,6 +121,7 @@ fn begin_plain_container_body<'e>(
-         geom_flags: types::NodeGeomFlags::ZERO,
-         layout_flags: old_layout_flags,
-         lang_idx: matched.lang_idx,
-+        keeps_motion: t.nodes[matched.parent_idx].keeps_motion(),
-     });
-     t.memo_ctx.old_cursor = oi + 1;
-     let env = ChildEnv {
+@@ -541,6 +542,7 @@ fn match_plain_root_with_ctx<const IS_VIRTUAL: bool, const IN_CONTAINER: bool>(
+         }
+     };
+     let old_root = t.tree.node(slot);
++    if old_root.keeps_motion != ctx.keeps_motion { return None; }
+     let mut root_flags = ctx.base_root_flags;
+     let whole_col = el.style.whole_rows_column();
+     if whole_col {
+diff --git a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/slot.rs b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/slot.rs
+index 92c3c9f67d2ffe6de10b4abcf80c0b494e6d4b27..6b625b52143cb0e53612b5e84cf7c1947a971644 100644
+--- a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/slot.rs
++++ b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/slot.rs
+@@ -77,6 +77,7 @@ pub(super) struct PlainChildCtx {
+     pub(super) motion: Spring,
+     pub(super) hw_idx: u8,
+     pub(super) lang_idx: u8,
++    pub(super) keeps_motion: bool,
+     pub(super) scale_bits: u32,
+     pub(super) foreground: Option<Color>,
+     pub(super) parent_in_whole_rows: bool,
+@@ -121,6 +122,7 @@ impl PlainChildCtx {
+             motion,
+             hw_idx: parent_node.hover_within_idx,
+             lang_idx: parent_node.lang_idx,
++            keeps_motion: parent_node.keeps_motion,
+             scale_bits,
+             foreground,
+             parent_in_whole_rows,
+@@ -189,6 +191,7 @@ fn precheck_plain_child<'a>(
+         || tree.first_present_child(cs).is_some()
+         || old_child.parent() != Some(oi)
+         || old_child.taffy != cs_taffy
++        || old_child.keeps_motion != tree.node(oi).keeps_motion
+         || old_child.layout_flags.inline_cold_bits() != c_inline
+         || !opt_bytes_eq(old_child.key.as_deref().map(str::as_bytes), child.key.as_bytes())
+         || !taffy.can_reuse(old_child.id.0, cs_taffy)
 diff --git a/crates/rune-runtime/src/runtime/commit/memo_reuse.rs b/crates/rune-runtime/src/runtime/commit/memo_reuse.rs
-index 41eb8101c59bc23f8651f04141d4ea0424e18ae7..56c3e12f7133c7699f5289b2efb5fff9cab1d9b7 100644
+index f71001674085eae984c8473ebee8a3b722a230df..2b68168cfed59dcd8dbd4870255f5353b449870e 100644
 --- a/crates/rune-runtime/src/runtime/commit/memo_reuse.rs
 +++ b/crates/rune-runtime/src/runtime/commit/memo_reuse.rs
-@@ -65,6 +65,7 @@ impl ScrollXRootExpect {
+@@ -61,6 +61,7 @@ impl ScrollXRootExpect {
      #[doc(hidden)] pub parent_is_stack: bool,
      #[doc(hidden)] pub instant_changes: bool,
      #[doc(hidden)] pub instant_entrances: bool,
@@ -306,7 +339,7 @@ index 41eb8101c59bc23f8651f04141d4ea0424e18ae7..56c3e12f7133c7699f5289b2efb5fff9
      #[doc(hidden)] pub hidden: bool,
      #[doc(hidden)] pub inert: bool,
      /// The parent's `El::selection_enabled(false)` subtree.
-@@ -206,6 +207,7 @@ impl FlattenedMemo {
+@@ -205,6 +206,7 @@ impl FlattenedMemo {
      let parent_is_stack = parent.is_some_and(|p| nodes[p].growth.is_some());
      let instant_changes = parent.is_some_and(|p| nodes[p].instant_changes());
      let instant_entrances = parent.is_some_and(|p| nodes[p].instant_entrances());
@@ -314,7 +347,7 @@ index 41eb8101c59bc23f8651f04141d4ea0424e18ae7..56c3e12f7133c7699f5289b2efb5fff9
      let hidden = parent.is_some_and(|p| nodes[p].hidden());
      let inert = parent.is_some_and(|p| nodes[p].inert());
      let trace_namespace = parent.and_then(|p| nodes[p].trace_namespace);
-@@ -217,6 +219,7 @@ impl FlattenedMemo {
+@@ -216,6 +218,7 @@ impl FlattenedMemo {
              parent_is_stack,
              instant_changes,
              instant_entrances,
@@ -323,7 +356,7 @@ index 41eb8101c59bc23f8651f04141d4ea0424e18ae7..56c3e12f7133c7699f5289b2efb5fff9
              inert,
              selection_off: parent.is_some_and(|p| nodes[p].selection_off()),
 diff --git a/crates/rune-runtime/src/runtime/commit/memo_reuse/same.rs b/crates/rune-runtime/src/runtime/commit/memo_reuse/same.rs
-index e001fa7b0dffead8c6c89c5db99fbcf1633ab10b..ab33708c2874ec0e006cb66b1abf4a2163df41bd 100644
+index 41e638a5676b751b9e76f69db5c818d7239cd07c..cad7ebdfa6fb2a9891ab4069b70ff625445e55dd 100644
 --- a/crates/rune-runtime/src/runtime/commit/memo_reuse/same.rs
 +++ b/crates/rune-runtime/src/runtime/commit/memo_reuse/same.rs
 @@ -378,6 +378,7 @@ fn same_el_rare(a: &crate::el::ElRare, b: &crate::el::ElRare, expanded_virtual_r
@@ -334,7 +367,7 @@ index e001fa7b0dffead8c6c89c5db99fbcf1633ab10b..ab33708c2874ec0e006cb66b1abf4a21
          mount_whole,
          modal_exempt,
          option_as_alt,
-@@ -462,6 +463,7 @@ fn same_el_rare(a: &crate::el::ElRare, b: &crate::el::ElRare, expanded_virtual_r
+@@ -463,6 +464,7 @@ fn same_el_rare(a: &crate::el::ElRare, b: &crate::el::ElRare, expanded_virtual_r
          && a.lang == *lang
          && a.width_leads == *width_leads
          && a.instant_entrances == *instant_entrances
@@ -343,10 +376,10 @@ index e001fa7b0dffead8c6c89c5db99fbcf1633ab10b..ab33708c2874ec0e006cb66b1abf4a21
          && a.modal_exempt == *modal_exempt
          && a.option_as_alt == *option_as_alt
 diff --git a/crates/rune-runtime/src/runtime/commit/prune/flags.rs b/crates/rune-runtime/src/runtime/commit/prune/flags.rs
-index 6e13cb870531e62bbebfb2667cf88ea33c7e7403..ac24a1cfc75d73f8e506ec59c827b9d0734270fd 100644
+index ebfceb65b1d8bb7c0c29360e52b3d5be34ef565f..f7d6b8b5f9d3c097316f9cbf2ab4daed8cd4008b 100644
 --- a/crates/rune-runtime/src/runtime/commit/prune/flags.rs
 +++ b/crates/rune-runtime/src/runtime/commit/prune/flags.rs
-@@ -641,7 +641,7 @@ mod tests {
+@@ -749,7 +749,7 @@ mod tests {
              motion_idx: types::NodeTables::DEFAULT_MOTION,
              geom_flags: types::NodeGeomFlags::ZERO,
              layout_flags: types::NodeLayoutFlags::default(),
@@ -356,10 +389,10 @@ index 6e13cb870531e62bbebfb2667cf88ea33c7e7403..ac24a1cfc75d73f8e506ec59c827b9d0
      }
  
 diff --git a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
-index 956f9a19765800661a474c16a4c804a2f9463ffa..4b1c0bec546e8d500ae39938f1063023986d3bb3 100644
+index a12817f34501be9eb142c687f870fb511f173ea7..8cdab7802b8393f2f75c2b58e7f2e3fd7c399379 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
-@@ -483,7 +483,7 @@ mod tests {
+@@ -473,7 +473,7 @@ mod tests {
              motion_idx: types::NodeTables::DEFAULT_MOTION,
              geom_flags: types::NodeGeomFlags::ZERO,
              layout_flags: types::NodeLayoutFlags::default(),
@@ -369,10 +402,10 @@ index 956f9a19765800661a474c16a4c804a2f9463ffa..4b1c0bec546e8d500ae39938f1063023
      }
  
 diff --git a/crates/rune-runtime/src/runtime/motion/flights.rs b/crates/rune-runtime/src/runtime/motion/flights.rs
-index 0b57bb5cf8c4d00851743744776ce32ec2d877ad..04570984586427fd57bb18bbe4daa079d0cec269 100644
+index 8a9828c04ccc02ea774ab184ef75c7441da40c61..afb56b431ac1375c0ade1edb89699ea62bb0a0a5 100644
 --- a/crates/rune-runtime/src/runtime/motion/flights.rs
 +++ b/crates/rune-runtime/src/runtime/motion/flights.rs
-@@ -706,7 +706,7 @@ mod tests {
+@@ -658,7 +658,7 @@ mod tests {
              motion_idx: types::NodeTables::DEFAULT_MOTION,
              geom_flags: types::NodeGeomFlags::ZERO,
              layout_flags: types::NodeLayoutFlags::default(),
@@ -382,10 +415,10 @@ index 0b57bb5cf8c4d00851743744776ce32ec2d877ad..04570984586427fd57bb18bbe4daa079
      }
  
 diff --git a/crates/rune-runtime/src/runtime/motion/fold_hold.rs b/crates/rune-runtime/src/runtime/motion/fold_hold.rs
-index 75d54fc7261f4a61e1eead39bb8f2b99921265dd..83742201b25d8856098530e2b2298c191d522f1f 100644
+index 72faf8c17e35b588f1647b08a112ff4e01eb41be..3672bc5fd193feafab21864541c9f8ca6ac7f67f 100644
 --- a/crates/rune-runtime/src/runtime/motion/fold_hold.rs
 +++ b/crates/rune-runtime/src/runtime/motion/fold_hold.rs
-@@ -619,7 +619,7 @@ mod tests {
+@@ -559,7 +559,7 @@ mod tests {
              motion_idx: types::NodeTables::DEFAULT_MOTION,
              geom_flags: types::NodeGeomFlags::ZERO,
              layout_flags: types::NodeLayoutFlags::default(),
@@ -395,10 +428,10 @@ index 75d54fc7261f4a61e1eead39bb8f2b99921265dd..83742201b25d8856098530e2b2298c19
      }
  
 diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
-index b53276c5a9c811a0dbfb5133fd5a2ea2fa5a5f8a..66695896c7968c58aaf623415d9cced396b17210 100644
+index fe1013833076249dd9e199e92e5e702068808dac..cece46a50557df64e5b772c9de6bb6bc1f551479 100644
 --- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 +++ b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
-@@ -514,7 +514,7 @@ mod tests {
+@@ -509,7 +509,7 @@ mod tests {
              motion_idx: types::NodeTables::DEFAULT_MOTION,
              geom_flags: types::NodeGeomFlags::ZERO,
              layout_flags: types::NodeLayoutFlags::default(),
@@ -407,21 +440,21 @@ index b53276c5a9c811a0dbfb5133fd5a2ea2fa5a5f8a..66695896c7968c58aaf623415d9cced3
          };
          if looping {
              n.cold.rare.looping = Some(Box::new(rune_motion::LoopSpec::rotation(1.0)));
-diff --git a/crates/rune-runtime/src/runtime/node_index.rs b/crates/rune-runtime/src/runtime/node_index.rs
-index 0d2bdc0443324f237065f2c7a75d1c40ed59d289..a4fb465246d4564511ad7906916ab04349ee9dfa 100644
---- a/crates/rune-runtime/src/runtime/node_index.rs
-+++ b/crates/rune-runtime/src/runtime/node_index.rs
-@@ -461,7 +461,7 @@ mod tests {
-             motion_idx: types::NodeTables::DEFAULT_MOTION,
-             geom_flags: types::NodeGeomFlags::ZERO,
-             layout_flags: types::NodeLayoutFlags::default(),
--            lang_idx: types::NodeTables::NO_LANG,
-+            lang_idx: types::NodeTables::NO_LANG, keeps_motion: false,
-         }
+diff --git a/crates/rune-runtime/src/runtime/paint/state/layer_order_fast_tests.rs b/crates/rune-runtime/src/runtime/paint/state/layer_order_fast_tests.rs
+index 289f41cb3a420895e1a2f5faed6b232ec9fc4e51..19afbe6db769ad5606c05cc0935978fdade26eca 100644
+--- a/crates/rune-runtime/src/runtime/paint/state/layer_order_fast_tests.rs
++++ b/crates/rune-runtime/src/runtime/paint/state/layer_order_fast_tests.rs
+@@ -16,7 +16,7 @@ fn bare_node(id: u64, parent: Option<usize>) -> Node {
+         role_tag: RoleTag::GROUP, vis_flags: VisualFlags::default(),
+         hover_within_idx: NodeTables::NO_HOVER_WITHIN, motion_idx: NodeTables::DEFAULT_MOTION,
+         geom_flags: NodeGeomFlags::ZERO, layout_flags: NodeLayoutFlags::default(),
+-        lang_idx: NodeTables::NO_LANG,
++        lang_idx: NodeTables::NO_LANG, keeps_motion: false,
      }
+ }
  
 diff --git a/crates/rune-runtime/src/runtime/types.rs b/crates/rune-runtime/src/runtime/types.rs
-index 9c8944c3f7724225a23ac7ce675c7da529a8e842..0f54f068fb4c5825bd2394c19bf57ee9d5da0262 100644
+index af3323d38f9c11cb7cb7cbf48154a64cfbd39fb4..74016910765d9e9424a34ed6651e7491dd9c3483 100644
 --- a/crates/rune-runtime/src/runtime/types.rs
 +++ b/crates/rune-runtime/src/runtime/types.rs
 @@ -98,6 +98,9 @@ use super::*;
@@ -435,7 +468,7 @@ index 9c8944c3f7724225a23ac7ce675c7da529a8e842..0f54f068fb4c5825bd2394c19bf57ee9
  
  // Keep `Node` packed at 104 bytes on 64-bit (down from 120 B after moving root-space `target`
 diff --git a/crates/rune-runtime/src/runtime/types/accessors.rs b/crates/rune-runtime/src/runtime/types/accessors.rs
-index 94c5d479f3373de75e8b2fa33e169acbc1407d53..bdece9288d9d89ba606993224a97efdb1f36c54e 100644
+index aaa6d455782480d7c2df6d3df1dae3ec8e1ca6cb..cc3abd3d27fa778532501edcb55a27b7f37ca417 100644
 --- a/crates/rune-runtime/src/runtime/types/accessors.rs
 +++ b/crates/rune-runtime/src/runtime/types/accessors.rs
 @@ -106,6 +106,7 @@ impl Node {
@@ -446,28 +479,20 @@ index 94c5d479f3373de75e8b2fa33e169acbc1407d53..bdece9288d9d89ba606993224a97efdb
      #[inline(always)] #[doc(hidden)] pub const fn streaming(&self) -> bool { self.flags.has(NodeFlags::STREAMING) }
      #[inline(always)] #[doc(hidden)] pub const fn whole(&self) -> bool { self.flags.has(NodeFlags::WHOLE) }
      #[inline(always)] #[doc(hidden)] pub const fn directed(&self) -> bool { self.flags.has(NodeFlags::DIRECTED) }
-@@ -257,7 +258,7 @@ impl Node {
+@@ -258,7 +259,7 @@ impl Node {
              motion_idx: NodeTables::DEFAULT_MOTION,
              geom_flags: NodeGeomFlags::ZERO,
              layout_flags: NodeLayoutFlags::default(),
 -            lang_idx: NodeTables::NO_LANG,
 +            lang_idx: NodeTables::NO_LANG, keeps_motion: false,
-         }
-     }
- 
-@@ -284,6 +285,7 @@ impl Node {
-             geom_flags: old.geom_flags,
-             layout_flags: old.layout_flags.without_inline_cold(),
-             lang_idx: NodeTables::NO_LANG,
-+            keeps_motion: old.keeps_motion,
          }
      }
  
 diff --git a/crates/rune-runtime/src/runtime/types/commit_delta.rs b/crates/rune-runtime/src/runtime/types/commit_delta.rs
-index 72748b510cbeb0f996dbdb283ce65d7208b6a145..76ed6bc3ce0b06e5a3799845d3bca172ec6c2cfb 100644
+index 255aa90eb2c19f52e5ec08d155d9c99dda2bded9..7707af387ee88f7426bf3b7ed4a15f759e4a233d 100644
 --- a/crates/rune-runtime/src/runtime/types/commit_delta.rs
 +++ b/crates/rune-runtime/src/runtime/types/commit_delta.rs
-@@ -311,7 +311,7 @@ mod tests {
+@@ -419,7 +419,7 @@ mod tests {
              motion_idx: NodeTables::DEFAULT_MOTION,
              geom_flags: NodeGeomFlags::ZERO,
              layout_flags: NodeLayoutFlags::default(),
@@ -476,6 +501,19 @@ index 72748b510cbeb0f996dbdb283ce65d7208b6a145..76ed6bc3ce0b06e5a3799845d3bca172
          }
      }
  
+diff --git a/crates/rune-runtime/src/runtime/types/flags.rs b/crates/rune-runtime/src/runtime/types/flags.rs
+index d635ae2a34052d58c5ec434a28eebe35a88bd2b1..fa3c1065ff2b39386ba0c564ff2cb402cc068e18 100644
+--- a/crates/rune-runtime/src/runtime/types/flags.rs
++++ b/crates/rune-runtime/src/runtime/types/flags.rs
+@@ -434,7 +434,7 @@ mod tests {
+             motion_idx: NodeTables::DEFAULT_MOTION,
+             geom_flags: NodeGeomFlags::ZERO,
+             layout_flags: marked,
+-            lang_idx: NodeTables::NO_LANG,
++            lang_idx: NodeTables::NO_LANG, keeps_motion: false,
+         };
+         node.text_mut().unwrap().content = TextStr::from_static("line1\nline2");
+         assert!(!node.layout_flags.text_no_hard_break(), "text_mut must clear TEXT_NO_HARD_BREAK");
 diff --git a/crates/rune-runtime/src/runtime/types/node_cold.rs b/crates/rune-runtime/src/runtime/types/node_cold.rs
 index 98945408cb06e373c75c1aca46ddb5fe7e106e8c..496484b2f4bd5e9e8db972011169cf44e9209995 100644
 --- a/crates/rune-runtime/src/runtime/types/node_cold.rs
@@ -490,10 +528,10 @@ index 98945408cb06e373c75c1aca46ddb5fe7e106e8c..496484b2f4bd5e9e8db972011169cf44
          }
  
 diff --git a/crates/rune-runtime/src/runtime/types/tree_state/topo.rs b/crates/rune-runtime/src/runtime/types/tree_state/topo.rs
-index 89fcc0604a3e513b8c56833c6644ee24082cc6a2..806761f783c8367da93d20a9724ca2be144bf0f1 100644
+index dc8cc0052889bfb27bb3cb43f64dc12faf6ddfed..ecffcf4e8c46a0e67a791455eaa2dcdd00a1ace0 100644
 --- a/crates/rune-runtime/src/runtime/types/tree_state/topo.rs
 +++ b/crates/rune-runtime/src/runtime/types/tree_state/topo.rs
-@@ -645,7 +645,7 @@ mod tests {
+@@ -949,7 +949,7 @@ mod tests {
              motion_idx: NodeTables::DEFAULT_MOTION,
              geom_flags: NodeGeomFlags::ZERO,
              layout_flags: NodeLayoutFlags::default(),
@@ -503,10 +541,18 @@ index 89fcc0604a3e513b8c56833c6644ee24082cc6a2..806761f783c8367da93d20a9724ca2be
      }
  
 diff --git a/crates/rune/src/runtime/commit/memo_reuse/siblings_tests.rs b/crates/rune/src/runtime/commit/memo_reuse/siblings_tests.rs
-index c9ebab42fcdd31e46adad622d642b1455e5db472..00e1fe194abd0315350f61245232c164fcdb1a39 100644
+index 8cada83a563e1ef32b4e7de3fab1baf62fe9397d..e32b606898c12d50a44b7c15a78c4b801d7496ce 100644
 --- a/crates/rune/src/runtime/commit/memo_reuse/siblings_tests.rs
 +++ b/crates/rune/src/runtime/commit/memo_reuse/siblings_tests.rs
-@@ -159,7 +159,7 @@ fn stub_node(id: u64) -> Node {
+@@ -130,6 +130,7 @@ fn test_inherited() -> InheritedFlatten {
+         parent_is_stack: false,
+         instant_changes: false,
+         instant_entrances: false,
++        keeps_motion: false,
+         hidden: false,
+         inert: false,
+         selection_off: false,
+@@ -162,7 +163,7 @@ fn stub_node(id: u64) -> Node {
          vis_flags: crate::el::VisualFlags::default(), layout_flags: Default::default(),
          hover_within_idx: types::NodeTables::NO_HOVER_WITHIN,
          motion_idx: types::NodeTables::DEFAULT_MOTION,
@@ -516,10 +562,18 @@ index c9ebab42fcdd31e46adad622d642b1455e5db472..00e1fe194abd0315350f61245232c164
  }
  
 diff --git a/crates/rune/src/runtime/memo_reuse_scaling_tests.rs b/crates/rune/src/runtime/memo_reuse_scaling_tests.rs
-index 843a2978199501ea942da3f01c6a81ec4abf7a1c..4a384eba38e7f5ebc8325c19e8727a2cb0b5fcb6 100644
+index 403fdfb418dd82f3db15fd0c42829fcad7850f8a..54e0d8858879bc860282c1f35b41fb658efd3728 100644
 --- a/crates/rune/src/runtime/memo_reuse_scaling_tests.rs
 +++ b/crates/rune/src/runtime/memo_reuse_scaling_tests.rs
-@@ -42,7 +42,7 @@ fn stub_node(id: u64) -> Node {
+@@ -9,6 +9,7 @@ fn test_inherited() -> InheritedFlatten {
+         parent_is_stack: false,
+         instant_changes: false,
+         instant_entrances: false,
++        keeps_motion: false,
+         hidden: false,
+         inert: false,
+         selection_off: false,
+@@ -41,7 +42,7 @@ fn stub_node(id: u64) -> Node {
          vis_flags: crate::el::VisualFlags::default(), layout_flags: Default::default(),
          hover_within_idx: types::NodeTables::NO_HOVER_WITHIN,
          motion_idx: types::NodeTables::DEFAULT_MOTION,
@@ -643,18 +697,18 @@ index 68737c42ac19f677e3d3a58cc855b73d479b00fe..afbe943fb79e6dbf89b552cc2e41c0d8
  mod layout_hover;
  mod layout_reads;
 diff --git a/crates/rune/src/runtime/types/flags_tests.rs b/crates/rune/src/runtime/types/flags_tests.rs
-index 08330acb155400c50b61e635b2ed2c92634bc49a..ec022ae553fc3335e7fa66e21e253fb2a21bf690 100644
+index c546beadd7b433f42adf50b192ec29ef069ac558..a4a4007a33ea8a40405f6f29d4daf517f03a54df 100644
 --- a/crates/rune/src/runtime/types/flags_tests.rs
 +++ b/crates/rune/src/runtime/types/flags_tests.rs
-@@ -88,7 +88,7 @@ fn layout_flags_inline_transition_preserves_axis_bits_and_size_locks() {
+@@ -89,7 +89,7 @@ fn layout_flags_inline_transition_preserves_axis_bits_and_size_locks() {
                  motion_idx: super::super::NodeTables::DEFAULT_MOTION,
                  geom_flags: super::super::NodeGeomFlags::ZERO,
                  layout_flags: tagged,
 -                lang_idx: super::super::NodeTables::NO_LANG,
 +                lang_idx: super::super::NodeTables::NO_LANG, keeps_motion: false,
              };
-             let stub = super::super::Node::moved_stub(&node);
-             assert!(!stub.has_inline_transition());
+             let _ = &node;
+             let stub = super::super::Node::tombstone();
 @@ -194,7 +194,7 @@ fn layout_flags_inline_instant_motion_preserves_axis_and_transition_bits() {
                          motion_idx: super::super::NodeTables::DEFAULT_MOTION,
                          geom_flags: super::super::NodeGeomFlags::ZERO,
@@ -665,7 +719,7 @@ index 08330acb155400c50b61e635b2ed2c92634bc49a..ec022ae553fc3335e7fa66e21e253fb2
                      assert_eq!(node.frame_motion(), frame.then_some(Anim::INSTANT));
                      assert_eq!(node.opacity_motion(), opacity.then_some(Anim::INSTANT));
 diff --git a/crates/rune/src/runtime/types/topo_tests.rs b/crates/rune/src/runtime/types/topo_tests.rs
-index ce098b82f1d9cb33a92c3283d897938e436634ad..e50622df6bacc1028cffa67dcc3ce83be6420855 100644
+index 11fe8beb45a074cdba0cae82a8c30002cf8ee05b..014a9c78a91f319065f5c39b8f42c8bfa39a6c27 100644
 --- a/crates/rune/src/runtime/types/topo_tests.rs
 +++ b/crates/rune/src/runtime/types/topo_tests.rs
 @@ -24,7 +24,7 @@ fn node_with_parent(id: u64, parent: Option<usize>) -> Node {
@@ -678,10 +732,10 @@ index ce098b82f1d9cb33a92c3283d897938e436634ad..e50622df6bacc1028cffa67dcc3ce83b
  }
  
 diff --git a/crates/rune/src/runtime/types/tree_state/arena_tests.rs b/crates/rune/src/runtime/types/tree_state/arena_tests.rs
-index e57b363c13c9dc905bcf01b43a2241dba6a4d261..5c3a501962bb8782ad323a3fe143678de3033910 100644
+index 0c894bc480465293c3822120ee78056296c4f60a..822a833fb275d0c4690f930bbb683bf6647b7d20 100644
 --- a/crates/rune/src/runtime/types/tree_state/arena_tests.rs
 +++ b/crates/rune/src/runtime/types/tree_state/arena_tests.rs
-@@ -103,7 +103,7 @@ fn test_node(id: u64) -> Node {
+@@ -96,7 +96,7 @@ fn test_node(id: u64) -> Node {
          hover_within_idx: NodeTables::NO_HOVER_WITHIN,
          motion_idx: NodeTables::DEFAULT_MOTION,
          geom_flags: NodeGeomFlags::ZERO,

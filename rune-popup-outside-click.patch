@@ -74,7 +74,7 @@ index 69f2adeb8f7168646902e48725ccf0a5e2e2a3f3..6d5b41bb9e1ef63d372dcde391ddf570
                  let source = match event {
                      crate::PhysicalInput::Key { key, .. } => Some(InputSource::Key(key)),
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 801e4db4760a36b0f5a03a8f736c7b6b9773efbb..5be9d2f24b051d6446575750848795567185d88e 100644
+index 9457bf4798c8fb4764b6115dfab558b5f588f879..4d19bab2827cb35142eab360c259cbb11e6c98c3 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -427,6 +427,10 @@ runtime_core_fields! {
@@ -157,10 +157,10 @@ index 0ef3bb227dc0bcac35c67f0a1d42bcb6d2d222b3..930ee79037159bc4f0db04810d737864
      #[doc(hidden)] pub fn note_button_up(&mut self, button: PointerButton) {
          if let PointerButton::Other(id) = button {
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index 155d6d0bbf3d451403da4d3d1e3f39c4bdfe330c..508b4670c6617d3bd4d6bdb561c43d7259fb9851 100644
+index fb09dba7011cd478356bd2884b8299a92a190e8f..0ddde1a220d927009576badac2579530abceb14e 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
-@@ -776,6 +776,7 @@ impl RuntimeCore {
+@@ -782,6 +782,7 @@ impl RuntimeCore {
              return;
          }
          let (x, y) = self.locked_point(x, y);
@@ -169,7 +169,7 @@ index 155d6d0bbf3d451403da4d3d1e3f39c4bdfe330c..508b4670c6617d3bd4d6bdb561c43d72
          self.pointer.release_tint(button);
          if button == PointerButton::Middle { self.frame.queue.note_middle_button_up(x, y); }
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-index 21dab8bed47a87ea84ddd1d2e401f0b964696506..5fd31b0cd4a9946f8ea13ad023e0e1a46c6b3ca9 100644
+index 2784d79919e812157c2bcf671e843a552c96c65f..1797766e8c7df793f3f7c8d0e3cdedc3fda7fe28 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
 +++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
 @@ -421,6 +421,7 @@ impl RuntimeCore {
@@ -181,7 +181,7 @@ index 21dab8bed47a87ea84ddd1d2e401f0b964696506..5fd31b0cd4a9946f8ea13ad023e0e1a4
          if !self.pointer.is_touch_input() && self.pointer.gesture_arena.has_mouse_contact() {
              let left = self.pointer.left();
 diff --git a/crates/rune-runtime/src/runtime/input/press_observer.rs b/crates/rune-runtime/src/runtime/input/press_observer.rs
-index b28f155d5383b0b968286675cb653ab530d3e49d..8ae516d8e1c11c04edb78fa73eab66067307c49f 100644
+index 5ef2d1a8a7484d9a8ab46038ea8979c68279c20a..5f6498204444ad5947ded798438fa23ae37d90da 100644
 --- a/crates/rune-runtime/src/runtime/input/press_observer.rs
 +++ b/crates/rune-runtime/src/runtime/input/press_observer.rs
 @@ -59,6 +59,46 @@ impl RuntimeCore {
@@ -192,12 +192,12 @@ index b28f155d5383b0b968286675cb653ab530d3e49d..8ae516d8e1c11c04edb78fa73eab6606
 +    /// in the window. Call it before the pointer notes the button up.
 +    pub(in crate::runtime) fn released_press(&mut self, button: crate::PointerButton, x: f32, y: f32) {
 +        if !self.pointer.is_button_down(button) { return }
-+        if !self.tree.nodes.iter().any(|n| n.focus.get().is_some_and(|f| f.release_observer.is_some())) { return }
++        if !self.tree.iter_nodes().any(|n| n.focus.get().is_some_and(|f| f.release_observer.is_some())) { return }
 +        let seen = crate::el::PressSeen { button, at: [x, y], on_self: false, text_offset: None };
-+        let observers: Vec<(String, Option<String>)> = (0..self.tree.nodes.len()).rev()
-+            .filter(|&i| self.tree.nodes[i].focus.get().is_some_and(|f| f.release_observer.is_some())
++        let observers: Vec<(String, Option<String>)> = self.tree.walk_nodes_rev()
++            .filter(|&(i, n)| n.focus.get().is_some_and(|f| f.release_observer.is_some())
 +                && self.allowed(i) && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
-+            .map(|i| (self.tree.nodes[i].path.to_string(), self.tree.nodes[i].key.as_deref().map(str::to_owned)))
++            .map(|(_, n)| (n.path.to_string(), n.key.as_deref().map(str::to_owned)))
 +            .collect();
 +        self.observed_releases.extend(observers.into_iter().map(|(path, key)| (path, key, seen)));
 +    }
@@ -206,8 +206,8 @@ index b28f155d5383b0b968286675cb653ab530d3e49d..8ae516d8e1c11c04edb78fa73eab6606
 +    /// ancestor may have changed since; an unkeyed one at its `path`.
 +    fn release_observer_at(&self, path: &str, key: Option<&str>) -> Option<std::rc::Rc<dyn Fn(crate::states::States<'_>, crate::el::PressSeen, &mut crate::Tx)>> {
 +        let node = match key {
-+            Some(key) => self.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)),
-+            None => self.live_index(path).map(|i| &self.tree.nodes[i]),
++            Some(key) => self.tree.walk_nodes().map(|(_, n)| n).find(|n| n.key.as_deref() == Some(key)),
++            None => self.live_index(path).map(|i| self.tree.node(i)),
 +        };
 +        node.and_then(|n| n.focus.get().and_then(|f| f.release_observer.clone()))
 +    }

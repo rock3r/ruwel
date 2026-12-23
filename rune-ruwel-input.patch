@@ -254,7 +254,7 @@ index d9b5060ea926726b4b1815e8b5c5b04011f59a89..93a81be8c2b9e735b7f32331423dcae9
          && a.opt_out == *opt_out
          && a.disabled == *disabled
 diff --git a/crates/rune-el/src/runtime/cx.rs b/crates/rune-el/src/runtime/cx.rs
-index 41b865984fb2908f99a0215a167f64def18078c3..26048a226ebd87fcd5293d1a02b0621b2dbeb6af 100644
+index 0d046e879fa72d504e2dbf2d6ed097e67a802c2e..7f926134d6ca58700ce9cab281929da8678150e4 100644
 --- a/crates/rune-el/src/runtime/cx.rs
 +++ b/crates/rune-el/src/runtime/cx.rs
 @@ -57,6 +57,14 @@ pub use rune_core::Waker;
@@ -290,13 +290,13 @@ index bee502523b69f1eced1de75a52b9953ab74bda88..c613b478561910f76a76f842476fe982
      note_shader_read, safe_area_insets, with_provided,
  };
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index ea566fd6d2708d875790bccfe3583cdbcc4a21f3..df880b1c52246082cf90cc8e5cb1f30b5dcfef30 100644
+index b540a28a18492ef109a47cd07e6e30789f3ef555..7b668188e9aafd7294c11d565e155bb6f7eaca75 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -282,7 +282,7 @@ pub use web::export::{
  
  #[doc(hidden)] pub use anchor::anchor_position;
- use anchor::{anchor_ancestors, anchor_index, anchor_index_live, anchor_index_live_in, step_up};
+ use anchor::{anchor_index, anchor_index_live, anchor_index_live_in};
 -pub use cx::{Cx, Env, Waker, commit_generation};
 +pub use cx::{Cx, Env, Waker, commit_generation, window_blur_generation};
  pub use cx::display_features::{DISPLAY_FEATURES_ENV, DisplayFeature, DisplayFeatureKind, DisplayFeatureOcclusion, DisplayFeatureOrientation, DisplayFeatureState};
@@ -365,7 +365,7 @@ index e5b188fd32a13dacd9c8b2d40288e1d77b31b3be..b2b2c6a1189a6af70f5becf568f4a54a
          if !self.commit.virtuals.is_empty() {
              let _commit = stage_if(self.commit.commits != commits0, FrameStage::Commit);
 diff --git a/crates/rune-runtime/src/runtime/frame/wakes.rs b/crates/rune-runtime/src/runtime/frame/wakes.rs
-index 388957cd704bd4e3c214277c2dc31d227e0781cd..9547e89a244123c3ff52cd56d6b638ead9033939 100644
+index 38c0b855a59062c86081363f117a1e0b2a158802..3f74f80c0270956f2eec46a746c3975bd3bf047e 100644
 --- a/crates/rune-runtime/src/runtime/frame/wakes.rs
 +++ b/crates/rune-runtime/src/runtime/frame/wakes.rs
 @@ -168,6 +168,7 @@ impl RuntimeCore {
@@ -441,7 +441,7 @@ index f4c4c8fe913bbda28a5795d608642a4a515a635e..0c39b3d47343bd1fe0e9640f3446e31f
  #[doc(hidden)] pub mod press_run;
  #[cfg(any(target_os = "linux", any(test, feature = "test-helpers")))]
 diff --git a/crates/rune-runtime/src/runtime/input/focus/query.rs b/crates/rune-runtime/src/runtime/input/focus/query.rs
-index 8cb78e60acf12a3d9ff82072930492914ecd75ef..6baac68deb2a2494f1141e40320bc789d775bf5e 100644
+index 8cb78e60acf12a3d9ff82072930492914ecd75ef..92c0d576dd32c4a5b11fcdd122e1cd1dd0257b13 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/query.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/query.rs
 @@ -581,11 +581,13 @@ impl RuntimeCore {
@@ -456,15 +456,15 @@ index 8cb78e60acf12a3d9ff82072930492914ecd75ef..6baac68deb2a2494f1141e40320bc789
      #[inline]
      #[doc(hidden)] pub fn input_shows_selection(&self, i: usize) -> bool {
          self.menu_held_input() == Some(i)
-+            || self.tree.nodes[i].input.as_ref().is_some_and(|inp| inp.selection_unfocused)
++            || self.tree.node(i).input.as_ref().is_some_and(|inp| inp.selection_unfocused)
      }
  }
  
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index c4f6411ed8cc20345fad0a9eaddb7c9e2d1ef5d3..155d6d0bbf3d451403da4d3d1e3f39c4bdfe330c 100644
+index 2b4530efe1ee2d251dd4a98bac598cb763923549..fb09dba7011cd478356bd2884b8299a92a190e8f 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
-@@ -693,6 +693,9 @@ impl RuntimeCore {
+@@ -699,6 +699,9 @@ impl RuntimeCore {
          self.interrupt_scroll_coast(None);
          let starts_gesture = !self.pointer.any_button_down() && !self.pointer.captured();
          self.pointer.note_button_down(button);
@@ -475,7 +475,7 @@ index c4f6411ed8cc20345fad0a9eaddb7c9e2d1ef5d3..155d6d0bbf3d451403da4d3d1e3f39c4
          if self.pointer.autoscroll_press(button) { let _ = self.disarm_space_for_pointer(None); self.pointer.clear_press_clicks(); self.pointer.pos = Some((x, y)); return; }
          if self.pointer.press.is_held() { self.pointer.clear_press_clicks(); return; }
 diff --git a/crates/rune-runtime/src/runtime/input/hit/register.rs b/crates/rune-runtime/src/runtime/input/hit/register.rs
-index 21b699ef884289648d06dcf8c2cb9cc007e7dc47..d753a4a95920579c6315bda98f0f295162009fa9 100644
+index 401e3765b28fb01f49575b7f48494b8ed3ac140d..5e665ccc2c377f78de8eded4682d54d669825513 100644
 --- a/crates/rune-runtime/src/runtime/input/hit/register.rs
 +++ b/crates/rune-runtime/src/runtime/input/hit/register.rs
 @@ -11,6 +11,16 @@ impl RuntimeCore {
@@ -486,17 +486,17 @@ index 21b699ef884289648d06dcf8c2cb9cc007e7dc47..d753a4a95920579c6315bda98f0f2951
 +        let s = self.env.scale;
 +        // `El::on_any_press_seen` observers: their clipped rect and place in the draw order, rebuilt
 +        // with the hits, which the root starts.
-+        if self.tree.nodes[i].parent().is_none() { self.press_observer_hits.clear(); }
-+        if self.tree.nodes[i].focus.get().is_some_and(|f| f.press_observer.is_some()) && !self.subtree_exiting(i) && self.allowed(i) && visible {
-+            let c = if self.tree.nodes[i].parent().is_some() { pinh_clip } else { self.paint.inh_clip_of(&self.paint.inh_scratch[0]) };
++        if self.tree.node(i).parent().is_none() { self.press_observer_hits.clear(); }
++        if self.tree.node(i).focus.get().is_some_and(|f| f.press_observer.is_some()) && !self.subtree_exiting(i) && self.allowed(i) && visible {
++            let c = if self.tree.node(i).parent().is_some() { pinh_clip } else { self.paint.inh_clip_of(&self.paint.inh_scratch[0]) };
 +            let r = [rect_pt[0].max(c[0] / s), rect_pt[1].max(c[1] / s), rect_pt[2].min(c[2] / s), rect_pt[3].min(c[3] / s)];
-+            self.press_observer_hits.push((self.tree.nodes[i].id, r, self.hit.hits_len()));
++            self.press_observer_hits.push((self.tree.node(i).id, r, self.hit.hits_len()));
 +        }
          if !visible || effective_opacity <= 0.001 {
              return;
          }
 diff --git a/crates/rune-runtime/src/runtime/input/keys.rs b/crates/rune-runtime/src/runtime/input/keys.rs
-index 63239fcfc33b061e4e5c9712d3166eab909f2b9c..b1245a6d9d968031c9ca2016348ed39c59302af6 100644
+index 63239fcfc33b061e4e5c9712d3166eab909f2b9c..8f7352b648aa99f1893451c71967b1bf32157e29 100644
 --- a/crates/rune-runtime/src/runtime/input/keys.rs
 +++ b/crates/rune-runtime/src/runtime/input/keys.rs
 @@ -107,6 +107,17 @@ impl RuntimeCore {
@@ -506,9 +506,9 @@ index 63239fcfc33b061e4e5c9712d3166eab909f2b9c..b1245a6d9d968031c9ca2016348ed39c
 +    /// `El::on_window_key` handlers, in tree order: every element mounted and outside an inert
 +    /// subtree, behind a modal or not.
 +    fn el_window_key(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, tx: &mut Tx) -> bool {
-+        let handlers: Vec<_> = (0..self.tree.nodes.len())
-+            .filter_map(|i| Some((i, self.tree.nodes[i].focus.get()?.window.clone()?)))
-+            .filter(|&(i, _)| !self.tree.nodes[i].inert() && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
++        let handlers: Vec<_> = self.tree.walk_nodes()
++            .filter_map(|(i, n)| Some((i, n.focus.get()?.window.clone()?)))
++            .filter(|&(i, _)| !self.tree.node(i).inert() && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
 +            .map(|(_, f)| f)
 +            .collect();
 +        handlers.into_iter().any(|f| Tx::took(f(app.states(), ev, tx), tx))
@@ -528,7 +528,7 @@ index 63239fcfc33b061e4e5c9712d3166eab909f2b9c..b1245a6d9d968031c9ca2016348ed39c
          let layer_scope = active_layer.filter(|&l| self.focus_inside_layer(l));
          if let Some(layer) = active_layer && layer_scope.is_none() && self.run_key_layer(app, layer, ev, one) {
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-index f86b78a85e8fe60e9335f206c5ca0928d7a14f6f..21dab8bed47a87ea84ddd1d2e401f0b964696506 100644
+index f86b78a85e8fe60e9335f206c5ca0928d7a14f6f..2784d79919e812157c2bcf671e843a552c96c65f 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
 +++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
 @@ -125,6 +125,9 @@ impl RuntimeCore {
@@ -548,9 +548,9 @@ index f86b78a85e8fe60e9335f206c5ca0928d7a14f6f..21dab8bed47a87ea84ddd1d2e401f0b9
 +            self.input_up(&path, x, y);
 +            // `El::input_press_drags`: the field's drag hears the press it heard go down come up.
 +            if let Some(i) = self.live_index(&path)
-+                .filter(|&i| self.tree.nodes[i].input.as_ref().is_some_and(|inp| inp.press_drags) && self.tree.nodes[i].handlers.on_drag.is_some())
++                .filter(|&i| self.tree.node(i).input.as_ref().is_some_and(|inp| inp.press_drags) && self.tree.node(i).handlers.on_drag.is_some())
 +            {
-+                let node_path = self.tree.nodes[i].path.clone();
++                let node_path = self.tree.node(i).path.clone();
 +                let (dx, dy) = (x - at.0, y - at.1);
 +                self.frame.queue.push_press(
 +                    Action::Drag(
@@ -566,7 +566,7 @@ index f86b78a85e8fe60e9335f206c5ca0928d7a14f6f..21dab8bed47a87ea84ddd1d2e401f0b9
          }
 diff --git a/crates/rune-runtime/src/runtime/input/press_observer.rs b/crates/rune-runtime/src/runtime/input/press_observer.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..b28f155d5383b0b968286675cb653ab530d3e49d
+index 0000000000000000000000000000000000000000..5ef2d1a8a7484d9a8ab46038ea8979c68279c20a
 --- /dev/null
 +++ b/crates/rune-runtime/src/runtime/input/press_observer.rs
 @@ -0,0 +1,75 @@
@@ -582,17 +582,17 @@ index 0000000000000000000000000000000000000000..b28f155d5383b0b968286675cb653ab5
 +    /// press that only ends a middle-click autoscroll is noted too.
 +    pub(in crate::runtime) fn observe_press(&mut self, x: f32, y: f32, button: crate::PointerButton) {
 +        // The nodes change only with a commit; a window without an observer pays one scan.
-+        if !self.tree.nodes.iter().any(|n| n.focus.get().is_some_and(|f| f.press_observer.is_some())) { return }
++        if !self.tree.iter_nodes().any(|n| n.focus.get().is_some_and(|f| f.press_observer.is_some())) { return }
 +        // The topmost hit target under the press, and where it is in the draw order.
 +        let top = self.top_hit_index_at(x, y)
-+            .and_then(|(k, id)| Some((k, *self.tree.node_index.get(&id)?)));
++            .and_then(|(k, id)| Some((k, self.tree.index_of_id(id)?)));
 +        // Later nodes draw over earlier ones: the topmost observer first.
-+        let observers: Vec<(String, bool)> = (0..self.tree.nodes.len()).rev()
-+            .filter(|&i| self.tree.nodes[i].focus.get().is_some_and(|f| f.press_observer.is_some())
++        let observers: Vec<(String, bool)> = self.tree.walk_nodes_rev()
++            .filter(|&(i, n)| n.focus.get().is_some_and(|f| f.press_observer.is_some())
 +                && self.allowed(i) && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
-+            .map(|i| (self.tree.nodes[i].path.to_string(), self.press_lands_on(i, top, x, y)))
++            .map(|(i, n)| (n.path.to_string(), self.press_lands_on(i, top, x, y)))
 +            .collect();
-+        let top_path = top.map(|(_, t)| self.tree.nodes[t].path.to_string());
++        let top_path = top.map(|(_, t)| self.tree.node(t).path.to_string());
 +        for (path, on_self) in observers {
 +            let seen = crate::el::PressSeen { button, at: [x, y], on_self, text_offset: None };
 +            self.observed_presses.push((path, seen, top_path.clone()));
@@ -604,11 +604,11 @@ index 0000000000000000000000000000000000000000..b28f155d5383b0b968286675cb653ab5
 +    /// caret.
 +    fn press_text_offset(&self, app: &mut dyn AppDriver, top: &str, x: f32, y: f32) -> Option<usize> {
 +        let t = self.live_index(top)?;
-+        let i = std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent())
-+            .find(|&j| self.tree.nodes[j].input.as_deref().is_some_and(|input| input.access.is_some()))?;
-+        let input = self.tree.nodes[i].input.as_deref()?;
++        let i = std::iter::successors(Some(t), |&j| self.tree.node(j).parent())
++            .find(|&j| self.tree.node(j).input.as_deref().is_some_and(|input| input.access.is_some()))?;
++        let input = self.tree.node(i).input.as_deref()?;
 +        let (access, single) = (input.access.clone()?, input.single_line);
-+        let layout = self.tree.nodes[i].text_layout()?.clone();
++        let layout = self.tree.node(i).text_layout()?.clone();
 +        let [tx, ty] = self.input_text_point(i, x, y)?;
 +        let s = self.env.scale;
 +        let e = access(app.states())?;
@@ -620,13 +620,13 @@ index 0000000000000000000000000000000000000000..b28f155d5383b0b968286675cb653ab5
 +    /// target drawn over it (`top`, the topmost one there, with its place in the hits) that isn't
 +    /// inside it.
 +    fn press_lands_on(&self, i: usize, top: Option<(usize, usize)>, x: f32, y: f32) -> bool {
-+        let id = self.tree.nodes[i].id;
++        let id = self.tree.node(i).id;
 +        let Some(&(_, r, before)) = self.press_observer_hits.iter().find(|h| h.0 == id) else { return false };
 +        // The rect is in the space the observer paints in, as a hit target's is: a scroller's content
 +        // has one of its own.
 +        if !self.hit_contains(id, r, x, y) { return false }
 +        match top {
-+            Some((k, t)) if k >= before => std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent()).any(|j| j == i),
++            Some((k, t)) if k >= before => std::iter::successors(Some(t), |&j| self.tree.node(j).parent()).any(|j| j == i),
 +            _ => true,
 +        }
 +    }
@@ -635,7 +635,7 @@ index 0000000000000000000000000000000000000000..b28f155d5383b0b968286675cb653ab5
 +    pub(in crate::runtime) fn run_press_observers(&mut self, app: &mut dyn AppDriver, tx: &mut Tx) -> bool {
 +        let mut ran = false;
 +        for (path, mut seen, top) in std::mem::take(&mut self.observed_presses) {
-+            let Some(f) = self.live_index(&path).and_then(|i| self.tree.nodes[i].focus.get().and_then(|f| f.press_observer.clone())) else { continue };
++            let Some(f) = self.live_index(&path).and_then(|i| self.tree.node(i).focus.get().and_then(|f| f.press_observer.clone())) else { continue };
 +            seen.text_offset = top.and_then(|t| self.press_text_offset(app, &t, seen.at[0], seen.at[1]));
 +            let mut one = self.transaction(app);
 +            f(app.states(), seen, &mut one);
@@ -660,7 +660,7 @@ index 0520b13f18e2c2ec17d35e2cd1a595778c9ace77..d8ecdf1c3b071eceda6ef296089471fe
          self.pointer.pos = Some((x, y));
          self.queue_press_finish_ime();
 diff --git a/crates/rune-runtime/src/runtime/selection/click.rs b/crates/rune-runtime/src/runtime/selection/click.rs
-index eb76fa405257ccef818437a72b698604155674d1..d8abaa117cf8f18f09bbf9b54dac3943a35bfce8 100644
+index eb76fa405257ccef818437a72b698604155674d1..d210ff4847afcb48d9e621177384a38f96623681 100644
 --- a/crates/rune-runtime/src/runtime/selection/click.rs
 +++ b/crates/rune-runtime/src/runtime/selection/click.rs
 @@ -52,6 +52,9 @@ use super::*;
@@ -686,7 +686,7 @@ index eb76fa405257ccef818437a72b698604155674d1..d8abaa117cf8f18f09bbf9b54dac3943
          let shift = self.kbd.held_mods.shift;
          let additive = self.is_additive_multi_caret_down(ji, false);
 +        // `El::input_focus_empty_on_release`: an empty, unfocused field waits for the release.
-+        let jn = &self.tree.nodes[ji];
++        let jn = self.tree.node(ji);
 +        let path = jn.path.to_string();
 +        let defer = jn.input.as_deref().is_some_and(|i| i.empty_focus_on_release && i.edit.text.is_empty())
 +            && self.kbd.focus.path() != Some(path.as_str());
@@ -718,7 +718,7 @@ index eb76fa405257ccef818437a72b698604155674d1..d8abaa117cf8f18f09bbf9b54dac3943
  
 +    /// `El::input_press_drags`: the field's drag hears the press go down.
 +    fn queue_press_drag_down(&mut self, ji: usize, (x, y): (f32, f32), clicks: u8) {
-+        let n = &self.tree.nodes[ji];
++        let n = self.tree.node(ji);
 +        if n.input.as_deref().is_some_and(|i| i.press_drags) && n.handlers.on_drag.is_some() {
 +            let path = n.path.clone();
 +            let d = self.down_drag(ji, x, y, u32::from(clicks), false);
@@ -734,7 +734,7 @@ index eb76fa405257ccef818437a72b698604155674d1..d8abaa117cf8f18f09bbf9b54dac3943
 +        if waiting != path {
 +            return;
 +        }
-+        let Some(ji) = self.live_index(path).filter(|&i| self.tree.nodes[i].input.is_some()) else { return };
++        let Some(ji) = self.live_index(path).filter(|&i| self.tree.node(i).input.is_some()) else { return };
 +        let [lx, ly] = self.to_local(ji, x, y);
 +        let r = self.node_target(ji);
 +        if lx < 0.0 || ly < 0.0 || lx > r[2] - r[0] || ly > r[3] - r[1] {

@@ -238,7 +238,7 @@ index 014cba7778f927900d56c1aa9eebe97f0ab9d6f7..54d6c299852b843069bcf5249c1cfcb1
              w.stop_pacing();
              // The old surface goes before the device that made it and before any replacement: a
 diff --git a/crates/rune-host/src/window/host/draw/frame.rs b/crates/rune-host/src/window/host/draw/frame.rs
-index 8afeda30008bf018466a0e178ec874ad2657c270..08f30a0ae78f8dcb5228e18e6d8c9eb43b90e737 100644
+index 7af4d4fb824d73f24e1ce4ef6be5321502717114..fa66a5f76fd4b9c841700304852ba68fbea32a11 100644
 --- a/crates/rune-host/src/window/host/draw/frame.rs
 +++ b/crates/rune-host/src/window/host/draw/frame.rs
 @@ -602,6 +602,7 @@ impl FrameHost for WindowFrame<'_> {
@@ -296,10 +296,10 @@ index 8afeda30008bf018466a0e178ec874ad2657c270..08f30a0ae78f8dcb5228e18e6d8c9eb4
  
      fn present_targets(&mut self) -> (Option<&mut FrameClock>, &mut RuntimeCore) {
 diff --git a/crates/rune-host/src/window/host/draw/quiet.rs b/crates/rune-host/src/window/host/draw/quiet.rs
-index 045c61bf5333e3815d659e2290cd4896c57b48b9..95dc75d62e4741e252aacd93a284f42ea0942426 100644
+index a610319fb9d71190d871d191e40395ce7e719564..e76b06d91534bf839f37dcee3f97e8b01ea502b0 100644
 --- a/crates/rune-host/src/window/host/draw/quiet.rs
 +++ b/crates/rune-host/src/window/host/draw/quiet.rs
-@@ -158,6 +158,10 @@ impl WindowFrame<'_> {
+@@ -159,6 +159,10 @@ impl WindowFrame<'_> {
          let quiet_native_blocking = self.host.win.as_ref().is_some_and(|l| self.macos_quiet_native_blocking(l));
          #[cfg(not(target_os = "macos"))]
          let quiet_native_blocking = native_blocking;
@@ -310,7 +310,7 @@ index 045c61bf5333e3815d659e2290cd4896c57b48b9..95dc75d62e4741e252aacd93a284f42e
          // Only a timer or proven resting producer-only app invalidation woke the window, or an
          // untouched `DisplayTick` arrived with no new input/app work: step before acquiring a
          // drawable so an unchanged frame (0 px movement) never calls `nextDrawable()` or presents
-@@ -285,6 +289,25 @@ impl WindowFrame<'_> {
+@@ -286,6 +290,25 @@ impl WindowFrame<'_> {
          )
      }
  
@@ -336,7 +336,7 @@ index 045c61bf5333e3815d659e2290cd4896c57b48b9..95dc75d62e4741e252aacd93a284f42e
      #[doc(hidden)] pub fn run_step_quiet(&mut self) -> StepInfo {
          let _runtime = StageGuard::enter(FrameStage::Runtime);
          self.host.frame_reports.latch_input();
-@@ -292,6 +315,7 @@ impl WindowFrame<'_> {
+@@ -293,6 +316,7 @@ impl WindowFrame<'_> {
          self.state.now = Some(now);
          self.host.app.rt_mut().host.window_resting = !self.state.live_resize
              && !self.host.frame_move_moving() && !self.host.frame_move_pending();
@@ -345,7 +345,7 @@ index 045c61bf5333e3815d659e2290cd4896c57b48b9..95dc75d62e4741e252aacd93a284f42e
          #[cfg(target_os = "macos")]
          {
 diff --git a/crates/rune-host/src/window/host/events/window/keys.rs b/crates/rune-host/src/window/host/events/window/keys.rs
-index 7343ee4b615f03a7bbe0905b37534323c300b429..b3648bc53802e2403a55d2e1a86c46d202cfd9c1 100644
+index 62928cf28cbcde8f6b2e459733e5f30a391f4d6d..019c078ddda1b7084a762a9a42c435bf3035ebb9 100644
 --- a/crates/rune-host/src/window/host/events/window/keys.rs
 +++ b/crates/rune-host/src/window/host/events/window/keys.rs
 @@ -215,6 +215,13 @@ impl Host {
@@ -1028,7 +1028,7 @@ index b216cc01df5779f822a0cee26165adbfbfbc2509..bf1c8366a3ecf6af6d8b1f4e4d149325
              rt.set_renderer_kind(crate::RendererKind::Cpu);
              rt.reset_shader_statuses();
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 5ae0ab77369cb6074ecfc89bf4329c5ee7f2fd69..801e4db4760a36b0f5a03a8f736c7b6b9773efbb 100644
+index c35eeb237c510411b5c78a859dade739eb502574..9457bf4798c8fb4764b6115dfab558b5f588f879 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -123,6 +123,8 @@ pub use paint::{CaretKind, FrameSnapshot, PaintCluster, PaintCommand, PaintTextR
@@ -1050,10 +1050,10 @@ index 5ae0ab77369cb6074ecfc89bf4329c5ee7f2fd69..801e4db4760a36b0f5a03a8f736c7b6b
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune-runtime/src/runtime/commit.rs b/crates/rune-runtime/src/runtime/commit.rs
-index 9f2e22fc734e09ef72dffd05a6998b43b34aa4e4..5d5eeaf2f2c6ac6492d4de68b2d8fb2feb589f3e 100644
+index 1e2a1861f981d9223352f0187472316529d8cfd5..4089317017cfd92bb973cca154d3bb730310d883 100644
 --- a/crates/rune-runtime/src/runtime/commit.rs
 +++ b/crates/rune-runtime/src/runtime/commit.rs
-@@ -598,6 +598,7 @@ impl RuntimeCore {
+@@ -599,6 +599,7 @@ impl RuntimeCore {
          let budget = crate::runtime::tooling_hooks::BudgetCommit::start();
          self.apply_playground(app);
          let _history = crate::memo::snapshot::enter();
@@ -1084,10 +1084,10 @@ index 21d41e2d3aef9e7df80b438fcfc2aa8964a8d8ba..e898616ace0fa02287f738801c707480
              if snapped_scroll_tell {
                  (ctx.tx.commit, ctx.tx.preserve_scroll_slack) = saved_scroll_tell_tx;
 diff --git a/crates/rune-runtime/src/runtime/frame/motion.rs b/crates/rune-runtime/src/runtime/frame/motion.rs
-index 0e61b1be2d5abde926705ecd39cde01ea41d1802..19e31ec6979a0ff8cd2ec47563e73d2bb83d0eef 100644
+index a4fdd833bf39fb6d9cb545754805d3d08769c6e7..d74cff04abd10451da42932d13efea619902667a 100644
 --- a/crates/rune-runtime/src/runtime/frame/motion.rs
 +++ b/crates/rune-runtime/src/runtime/frame/motion.rs
-@@ -483,6 +483,8 @@ impl RuntimeCore {
+@@ -486,6 +486,8 @@ impl RuntimeCore {
          }
          self.clear_finished_shut_holds();
          self.finish_keeps();

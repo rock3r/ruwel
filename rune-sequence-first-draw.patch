@@ -103,7 +103,7 @@ index 534a5b1f07a18f8bcdd1be313af7b38ee09970e4..fcb32ac9e3a38d4018af07cfad37dc52
      /// Whether any beat moves the element (a translate or a rotate), so the runtime drives
      /// its offset and rotation from this sequence.
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs b/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
-index 58409451146f3a8b8cb993df413c2a55068c184d..f9c9352a7c04d9e7e21e8f9e4d9486a27a6c6cb5 100644
+index d34b56eb7d7c732e6bd8974b08505ab7dc2f33c8..1d409e398d6dc853938dad14b47598cc13af1274 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
 @@ -676,6 +676,9 @@ pub(super) fn eval_loop_visibility_and_wake_cold(rt: &mut RuntimeCore, a: &LoopW
@@ -117,7 +117,7 @@ index 58409451146f3a8b8cb993df413c2a55068c184d..f9c9352a7c04d9e7e21e8f9e4d9486a2
      }
      loop_vis
 diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
-index 66695896c7968c58aaf623415d9cced396b17210..9da66c91d4678dbce50a8cda81b38b4090326b1a 100644
+index cece46a50557df64e5b772c9de6bb6bc1f551479..9c47c9799241def5e4c9ae959c8c576cb1a31997 100644
 --- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 +++ b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 @@ -49,6 +49,11 @@ impl MotionState {

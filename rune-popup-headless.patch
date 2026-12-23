@@ -1,15 +1,15 @@
 diff --git a/crates/rune-devtools/src/tooling/args.rs b/crates/rune-devtools/src/tooling/args.rs
-index a6bd3017ae4e58d2eb47d8971c6cd86309665c2c..13a23546be219e936270ee74b81160ccbb7768fe 100644
+index b7f3eadce6ef890303edb30d70e9a950a8ddf70b..765bbd290a3026778716b41e8a7e9407ee5d6e58 100644
 --- a/crates/rune-devtools/src/tooling/args.rs
 +++ b/crates/rune-devtools/src/tooling/args.rs
-@@ -181,6 +181,7 @@ impl ArgsParseExt for Args {
+@@ -180,6 +180,7 @@ impl ArgsParseExt for Args {
                  Some(FlagId::HotControl) => a.hot_control = Some(val(&mut i)?.into()),
                  Some(FlagId::Snap) => a.snap = Some(val(&mut i)?.into()),
                  Some(FlagId::Plan) => a.plan = Some(val(&mut i)?.into()),
 +                Some(FlagId::PopupScreen) => a.popup_screen = Some(val(&mut i)?.parse().map_err(|_| StartError::Headless("--popup-screen needs a number of points".into()))?),
-                 Some(FlagId::Scene) => a.scene = Some(val(&mut i)?),
-                 Some(FlagId::Playground) => a.playground = Some(crate::playground::arg(&argv, &mut i)),
-                 Some(FlagId::Variant) => a.variant = Some(val(&mut i)?),
+                 Some(FlagId::Scene) => a.scene = Some(val(&mut i)?.to_owned()),
+                 Some(FlagId::Playground) => {
+                     let name = match inline {
 diff --git a/crates/rune-devtools/src/tooling/events.rs b/crates/rune-devtools/src/tooling/events.rs
 index 677308d6db8348afcb222dc6abf619538d5cb963..7e9abf43692ea21377bbdfd3eae2418797fd6071 100644
 --- a/crates/rune-devtools/src/tooling/events.rs
@@ -63,10 +63,10 @@ index 677308d6db8348afcb222dc6abf619538d5cb963..7e9abf43692ea21377bbdfd3eae24187
          Pos::Rel(dx, dy) => (last_down.0 + dx, last_down.1 + dy),
          Pos::Toward(key, f) => {
 diff --git a/crates/rune-devtools/src/tooling/headless.rs b/crates/rune-devtools/src/tooling/headless.rs
-index 85013270b06eba857d886f2f0be6384fd3e53792..ace2fcb548aa3372e880732ee6dccabafc92d229 100644
+index 472e53301251302dfb8966a28eb2395750d839e0..cae5ecfd9e436602c4b6afb40c4e9685c0e66e25 100644
 --- a/crates/rune-devtools/src/tooling/headless.rs
 +++ b/crates/rune-devtools/src/tooling/headless.rs
-@@ -607,3 +607,32 @@ fn build_hosted_windows(
+@@ -622,3 +622,32 @@ fn build_hosted_windows(
          }
      }
  }
@@ -388,7 +388,7 @@ index 216bdb8b52666e8445a80acfd725077776b1d7fc..8d7087284d8ee7cf1aa51223a87adc25
      }
  
 diff --git a/crates/rune/src/tooling/args_tests.rs b/crates/rune/src/tooling/args_tests.rs
-index b3887e5c24eee3a8028ff2bc7dd8c11e89ad10e2..ecea3ab9753b517862d5a8bb47b3c0bffc8138b1 100644
+index 7fbce677bad26348e18c0789949da6b20f979111..9d68b73e8ab3e4bc1b3122d3cdd0a394557452d9 100644
 --- a/crates/rune/src/tooling/args_tests.rs
 +++ b/crates/rune/src/tooling/args_tests.rs
 @@ -188,6 +188,7 @@ fn flags_and_parser_stay_synchronized() {
@@ -400,7 +400,7 @@ index b3887e5c24eee3a8028ff2bc7dd8c11e89ad10e2..ecea3ab9753b517862d5a8bb47b3c0bf
              "--variant" => (vec!["--playground"], Some("1")),
              "--whole-window" => (vec!["--playground", "--snap", "out.png"], None),
 diff --git a/crates/rune/src/tooling/tests.rs b/crates/rune/src/tooling/tests.rs
-index 2c141b2b9e6008d6093ba4c32d48dd749b42f0fa..bf14df1e5553cc0e89c0f9f449265d08ba3bbd48 100644
+index 93f18f5cabed173dfebc047ca79b884c02a17d13..7318f3b8666c3c05735e23486d8008f6bab411c5 100644
 --- a/crates/rune/src/tooling/tests.rs
 +++ b/crates/rune/src/tooling/tests.rs
 @@ -991,3 +991,93 @@ fn a_trace_says_how_far_scrolling_carries_an_element_when_that_changes() {

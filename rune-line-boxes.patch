@@ -66,7 +66,7 @@ index f4991ba7ee6aa427792fc5d35e057f738d899932..445deb35ac26f11073322ebd6ed60817
          let text_bytes = override_bytes.clone().unwrap_or_else(|| flow_box_text_bytes(flow, &boxes, bi, a, b));
          push_snapshot_selection_box(rec, rect, [2.0 * s * tk; 4], inv_s, clip, element_index, key, "selection", hl_color, line_idx, text_bytes);
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/helpers.rs b/crates/rune-runtime-paint/src/runtime/paint/helpers.rs
-index ebbc4fdedb250fb0cf60f040b4bf23dee4aed5db..fbfc8d590899499bba9a6e28cb6d93910092ad10 100644
+index fe8c9d0e261cc9d22cfa6f4b8f4b6010b24e22f7..f1b4cabc8c248a4172e4ba53ea306123df8d6e7d 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/helpers.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/helpers.rs
 @@ -36,7 +36,7 @@ use super::*;
@@ -126,7 +126,7 @@ index a51b1e6c0e81bd3d87b27566fde56ddaf0f6b5a0..dbcd8a425ab9235ec14094b6c810f648
          && a.no_drag_selection == *no_drag_selection
          && a.lang == *lang
 diff --git a/crates/rune-runtime/src/runtime/selection/caret/reflow.rs b/crates/rune-runtime/src/runtime/selection/caret/reflow.rs
-index 60fbaf27a942e997e4fcecf67b4dc7637c6fa494..0c5ea546d3133aeb80eaa0444b88462ca948e3ba 100644
+index 65dcb9b1dd33b343fd1e51ae6b3355f09571f2d1..7ae712ed83c3b434ca8015a80de1323fc0cfd0dc 100644
 --- a/crates/rune-runtime/src/runtime/selection/caret/reflow.rs
 +++ b/crates/rune-runtime/src/runtime/selection/caret/reflow.rs
 @@ -412,7 +412,7 @@ impl RuntimeCore {
@@ -200,7 +200,7 @@ index b6aa61ba59a37938bd4dc3edc772e708fbb42f0b..32b098cb85bab9865dd8526aeb31ca00
          if !super::super::visibility::rect_in_clip(rect, clip) { continue; }
          clamp_vertical_overlap(out, sel_rects, &mut rect, fill, clip);
 diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
-index c01beb58d3f3095beb75d8da60308ec24a0887d0..b5d1ce8a562a92fe9b9e8a6bd4474802e65685a7 100644
+index dedf4b144ba4bcb658921a42f8a8ff59226b2eae..de841a977d19acecdc8ca5295d70026c1a223ee6 100644
 --- a/crates/rune/src/runtime/line_trim_tests.rs
 +++ b/crates/rune/src/runtime/line_trim_tests.rs
 @@ -277,3 +277,65 @@ fn a_field_laid_out_by_paragraph_is_trimmed_too() {
@@ -227,9 +227,9 @@ index c01beb58d3f3095beb75d8da60308ec24a0887d0..b5d1ce8a562a92fe9b9e8a6bd4474802
 +    let mut rt = Runtime::new(Boxed { edit, boxes }, boxed_view, (400.0, 400.0), Env::new(true, SCALE));
 +    rt.frame(0.0);
 +    rt.frame(0.0);
-+    let i = rt.core().tree.nodes.iter().position(|n| n.key.as_deref() == Some("f")).unwrap();
++    let i = rt.core().tree.find_slot(|n| n.key.as_deref() == Some("f")).unwrap();
 +    let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("f")).unwrap().rect;
-+    (rt.core().caret_rect(&rt.core().tree.nodes, i).expect("a caret"), r)
++    (rt.core().caret_rect(rt.core().tree.slots_slice(), i).expect("a caret"), r)
 +}
 +
 +#[test]
@@ -263,9 +263,9 @@ index c01beb58d3f3095beb75d8da60308ec24a0887d0..b5d1ce8a562a92fe9b9e8a6bd4474802
 +    let mut rt = Runtime::new(Min { edit }, v, (400.0, 400.0), Env::new(true, SCALE));
 +    rt.frame(0.0);
 +    rt.frame(0.0);
-+    let i = rt.core().tree.nodes.iter().position(|n| n.key.as_deref() == Some("f")).unwrap();
++    let i = rt.core().tree.find_slot(|n| n.key.as_deref() == Some("f")).unwrap();
 +    let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("f")).unwrap().rect;
 +    assert_eq!(r[3], 30.0, "the field takes its minimum height");
-+    let caret = rt.core().caret_rect(&rt.core().tree.nodes, i).expect("a caret");
++    let caret = rt.core().caret_rect(rt.core().tree.slots_slice(), i).expect("a caret");
 +    assert_eq!((caret[1], caret[1] + caret[3]), (r[1] + 1.0, r[1] + 24.0), "{caret:?} in {r:?}");
 +}

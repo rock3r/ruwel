@@ -118,7 +118,7 @@ index 22a2e1bfb1e8f8216866ded61c031993cb0a860c..6c9488d3a567c7606b3f54e76d47dd2a
          if !now.is_finite() {
              return false;
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 5be9d2f24b051d6446575750848795567185d88e..b3ee7226ff6dfd2a517694f0bb4b6a445f348d7d 100644
+index 4d19bab2827cb35142eab360c259cbb11e6c98c3..c5b9901bcda40c99f96d3be4e5c350249ce45467 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -156,6 +156,7 @@ use virtual_list::items_stub as virtual_items;
@@ -204,10 +204,10 @@ index e898616ace0fa02287f738801c7074801ec613bf..3ff5808bdafbcf523cf0aeada40b1236
                      | Action::FarFromBottom(..) | Action::NearTop(..)
              ) {
 diff --git a/crates/rune-runtime/src/runtime/frame/motion.rs b/crates/rune-runtime/src/runtime/frame/motion.rs
-index 19e31ec6979a0ff8cd2ec47563e73d2bb83d0eef..65b97fe67c5ee0f50e774d0d6f323a2a049c42aa 100644
+index d74cff04abd10451da42932d13efea619902667a..a46686377fdc37932de1df2473657294fef79c84 100644
 --- a/crates/rune-runtime/src/runtime/frame/motion.rs
 +++ b/crates/rune-runtime/src/runtime/frame/motion.rs
-@@ -508,7 +508,7 @@ impl RuntimeCore {
+@@ -511,7 +511,7 @@ impl RuntimeCore {
          post_anim |= self.report_layout();
          let lock_changed = self.sync_pointer_lock();
          // A report waits for the next frame: draw one to deliver it.
@@ -217,7 +217,7 @@ index 19e31ec6979a0ff8cd2ec47563e73d2bb83d0eef..65b97fe67c5ee0f50e774d0d6f323a2a
          non_text_fill |= post_anim;
          self.end_exit_mask();
 diff --git a/crates/rune-runtime/src/runtime/input/action.rs b/crates/rune-runtime/src/runtime/input/action.rs
-index 2789fc0cabc449b25a575a55d7dd4af0431dd023..c03d416cca93b96ef81828a2f8e24d238e8a58bf 100644
+index 0c5cec822079e41c7e350e754f4ef074fc26a224..4abd4e3f97e04360632bc8f98ef0f2ce3cb2fa0a 100644
 --- a/crates/rune-runtime/src/runtime/input/action.rs
 +++ b/crates/rune-runtime/src/runtime/input/action.rs
 @@ -71,6 +71,8 @@ use queue::{handler_name_for, stall_path};
@@ -242,10 +242,10 @@ index 9b7cc0c0500080e094e2db06a542240e8c634cec..fd2f96abca39add3403b79933a48a87f
                  let Some(f) = self.node(&path).and_then(|n| {
                      n.handlers
 diff --git a/crates/rune-runtime/src/runtime/input/action/queue.rs b/crates/rune-runtime/src/runtime/input/action/queue.rs
-index a5965c3bc865229a021d0b8398051ab944c4fa86..5cd3b4db390938140d1f9748c145e48d17252dba 100644
+index ca1658b89cc55c5417392fb1a1e3d3f100aa934a..04da40add9164a9daf671cf2944d4cbf742f96bc 100644
 --- a/crates/rune-runtime/src/runtime/input/action/queue.rs
 +++ b/crates/rune-runtime/src/runtime/input/action/queue.rs
-@@ -81,6 +81,7 @@ impl RuntimeCore {
+@@ -95,6 +95,7 @@ impl RuntimeCore {
              | Action::ScreenLayout(p, _)
              | Action::DrawnLayout(p, ..)
              | Action::Visible(p, _)
@@ -253,7 +253,7 @@ index a5965c3bc865229a021d0b8398051ab944c4fa86..5cd3b4db390938140d1f9748c145e48d
              | Action::Intersection(p, _)
              | Action::Hover(p)
              | Action::HoverChange(p, _)
-@@ -180,6 +181,7 @@ impl Action {
+@@ -194,6 +195,7 @@ impl Action {
              | Action::ScreenLayout(..)
              | Action::DrawnLayout(..)
              | Action::Visible(..)
@@ -261,7 +261,7 @@ index a5965c3bc865229a021d0b8398051ab944c4fa86..5cd3b4db390938140d1f9748c145e48d
              | Action::Intersection(..)
              | Action::VisibleRows(..)
              | Action::FullyVisibleRows(..)
-@@ -518,6 +520,7 @@ impl IntoIterator for ActionQueue {
+@@ -532,6 +534,7 @@ impl IntoIterator for ActionQueue {
          Action::AnimComplete { .. } => "on_anim_complete",
          Action::DrawnLayout(..) => "on_drawn_layout_tx",
          Action::Visible(..) => "on_visible",
@@ -269,7 +269,7 @@ index a5965c3bc865229a021d0b8398051ab944c4fa86..5cd3b4db390938140d1f9748c145e48d
          Action::Intersection(..) => "on_intersection",
          Action::Layout(..) => "on_layout_tx",
          Action::ScreenLayout(..) => "on_screen_layout",
-@@ -589,6 +592,7 @@ impl IntoIterator for ActionQueue {
+@@ -603,6 +606,7 @@ impl IntoIterator for ActionQueue {
          | Action::LinkHover(path, ..)
          | Action::TextHoverOffset(path, ..)
          | Action::Visible(path, _)
@@ -277,7 +277,7 @@ index a5965c3bc865229a021d0b8398051ab944c4fa86..5cd3b4db390938140d1f9748c145e48d
          | Action::Intersection(path, _)
          | Action::PressingChange(path, ..)
          | Action::Drag(path, ..)
-@@ -675,6 +679,7 @@ impl IntoIterator for ActionQueue {
+@@ -689,6 +693,7 @@ impl IntoIterator for ActionQueue {
          Action::WindowFocus(_)
          | Action::DrawnLayout(..)
          | Action::Visible(..)
@@ -286,7 +286,7 @@ index a5965c3bc865229a021d0b8398051ab944c4fa86..5cd3b4db390938140d1f9748c145e48d
          | Action::Layout(..)
          | Action::ScreenLayout(..)
 diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
-index 9da66c91d4678dbce50a8cda81b38b4090326b1a..a159779c46725a4bee6ca3a35de18bd0eda7ae83 100644
+index 9c47c9799241def5e4c9ae959c8c576cb1a31997..11affc1eb7659eab32fa6bbf145ae553b3702dba 100644
 --- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 +++ b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 @@ -49,6 +49,11 @@ impl MotionState {
@@ -303,7 +303,7 @@ index 9da66c91d4678dbce50a8cda81b38b4090326b1a..a159779c46725a4bee6ca3a35de18bd0
          if let Some(track) = self.loops.get_mut(&id) { track.drawn(t); }
 diff --git a/crates/rune-runtime/src/runtime/sequence_end.rs b/crates/rune-runtime/src/runtime/sequence_end.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..4382952c815812619756b3823d2c32cd5a6ab907
+index 0000000000000000000000000000000000000000..e374df802bfe46cde82eb4348b025c2405a10002
 --- /dev/null
 +++ b/crates/rune-runtime/src/runtime/sequence_end.rs
 @@ -0,0 +1,21 @@
@@ -317,7 +317,7 @@ index 0000000000000000000000000000000000000000..4382952c815812619756b3823d2c32cd
 +    pub(crate) fn report_sequence_ends(&mut self) -> bool {
 +        if self.motion.loops_is_empty() { return false; }
 +        let mut queued = false;
-+        for n in &self.tree.nodes {
++        for (_, n) in self.tree.walk_nodes() {
 +            if n.handlers.get().is_none_or(|h| h.on_sequence_end.is_none()) { continue; }
 +            let now = self.scene.store().node_time(n.id);
 +            if self.motion.take_loop_end(n.id, now) {

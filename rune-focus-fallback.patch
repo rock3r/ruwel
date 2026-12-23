@@ -51,7 +51,7 @@ index 826e850165c8a58cf426b3979e4bb252f1261593..3eca7599abc952dacad8dba065b81879
          scene_setup: None,
          recover_panics: false,
 diff --git a/crates/rune-runtime/src/runtime/api/settings.rs b/crates/rune-runtime/src/runtime/api/settings.rs
-index 4fe259003fefde5ef891e1f821b9c271d698ef5e..b665ded190af87c12d95c169af7a8e6f82ad288f 100644
+index 0ec7e270d0ed02e66151e184329b1689c76682ff..36a40495296fa2f5ecfa4fee683c07afaa8b13b8 100644
 --- a/crates/rune-runtime/src/runtime/api/settings.rs
 +++ b/crates/rune-runtime/src/runtime/api/settings.rs
 @@ -563,6 +563,10 @@ impl<S: 'static> Runtime<S> {
@@ -86,7 +86,7 @@ index b5e19342ef54d58f017213b424080092e69b40ad..51c4c1ffe9e1777f092fc48830ea9a9f
              self.set_emoji_family(Some(&emoji));
          }
 diff --git a/crates/rune-runtime/src/runtime/input/focus/set.rs b/crates/rune-runtime/src/runtime/input/focus/set.rs
-index ba1acc2609f578cc7fb318c391c79e409339f1a0..e276d648a8529ce71dee7a6f7dd546f4588c2cdd 100644
+index cc8dc561fe20dd238e0a46f5c2e2f2dfd4dd51ea..aa3419bc39cd65a4adb72d7b8f779c2b55a5a7b3 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/set.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/set.rs
 @@ -5,6 +5,13 @@ use super::*;
@@ -104,12 +104,12 @@ index ba1acc2609f578cc7fb318c391c79e409339f1a0..e276d648a8529ce71dee7a6f7dd546f4
      /// a text field there.
      fn menu_item(&self, path: &str) -> bool {
 diff --git a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
-index 43b82386e18dc7ad98fd2c58fd761d433c71c122..956f9a19765800661a474c16a4c804a2f9463ffa 100644
+index e46cbe014c668526c9009e8a08b9d061fbb93cd8..a12817f34501be9eb142c687f870fb511f173ea7 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
-@@ -127,6 +127,11 @@ impl RuntimeCore {
+@@ -126,6 +126,11 @@ impl RuntimeCore {
          new_geom: types::NodeGeom<'_>,
-         old_geom: types::NodeGeom<'_>,
+         _old_geom: types::NodeGeom<'_>,
      ) -> Option<String> {
 +        // `Runtime::set_focus_fallback(false)`: nothing takes it, as Compose clears the focus of a
 +        // node that leaves its tree.

@@ -1,8 +1,8 @@
 diff --git a/crates/rune-devtools/src/tooling/headless.rs b/crates/rune-devtools/src/tooling/headless.rs
-index 01eeab2f980b87b0db6dc3fc40c048e7c5582e25..03a101655ea1e69c1eba48fd46d3caf22f404254 100644
+index 5801493a20b044e0e51be35b115ba7e4e6a2f474..ca9ea045b7a121fb371ac3db44ccb9dd2093d1a4 100644
 --- a/crates/rune-devtools/src/tooling/headless.rs
 +++ b/crates/rune-devtools/src/tooling/headless.rs
-@@ -627,7 +627,8 @@ fn write_popup_frames(gpu: &crate::render::Gpu, window: &mut crate::render::Rend
+@@ -642,7 +642,8 @@ fn write_popup_frames(gpu: &crate::render::Gpu, window: &mut crate::render::Rend
      let popups: Vec<_> = rt.popup_paints().iter().filter(|p| !p.exiting).cloned().collect();
      for p in &popups {
          let (mut px, (w, h)) = crate::popup_surface::render_offscreen(gpu, rt, window, p);
@@ -23,10 +23,23 @@ index 22dab913c4669baf0ddc748d44a1bbef34dc14ee..db6b4bbff69c725ac8de77725085dc77
 -#[doc(hidden)] pub use rune_render_core::surface_alpha::straight_alpha;
 +#[doc(hidden)] pub use rune_render_core::surface_alpha::{straight_alpha, straight_alpha_encoded};
 diff --git a/crates/rune-paint/src/subtree_capture.rs b/crates/rune-paint/src/subtree_capture.rs
-index 06149e9c16f9bc0fef0be071129cb9e1654f3b98..d3ea88efe5a4d23b1064ad9df901fbcb10dfbe0d 100644
+index da3bdb702149fe57f0861315221cb76e05986913..1ea8b4e8e5bd5f26fd9a4c1143a229e204f5e4c9 100644
 --- a/crates/rune-paint/src/subtree_capture.rs
 +++ b/crates/rune-paint/src/subtree_capture.rs
-@@ -737,6 +737,17 @@ pub fn straight_alpha(pixels: &mut [u8]) {
+@@ -19,7 +19,7 @@ mod rgba;
+ 
+ #[doc(hidden)]
+ pub use cull::SubtreeTileCuller;
+-pub use rgba::{premul_to_straight_rgba, straight_alpha};
++pub use rgba::{premul_to_straight_rgba, straight_alpha, straight_alpha_encoded};
+ 
+ /// Sentinel placed in `Instance::params[3]` on a `Kind::Layer` marker carrying a custom element
+ /// shader (distinct from `0.0` plain layers and `1.0` `El::cache` layers).
+diff --git a/crates/rune-paint/src/subtree_capture/rgba.rs b/crates/rune-paint/src/subtree_capture/rgba.rs
+index 5882346a5485a8e2cef62b698267ce55daa970bf..abd39b57c59c24c4c2acabecaa33203a328121e8 100644
+--- a/crates/rune-paint/src/subtree_capture/rgba.rs
++++ b/crates/rune-paint/src/subtree_capture/rgba.rs
+@@ -158,6 +158,17 @@ pub fn straight_alpha(pixels: &mut [u8]) {
      srgb_unpremul_in_place::<false>(pixels);
  }
  
@@ -58,7 +71,7 @@ index 25fe7ec3b46a40f8f76a0f97c6d687344077f648..12888ca87b3c164efba7720e470fad9f
  pub struct AlphaSurface {
      pub view: rune_gpu::TextureView,
 diff --git a/crates/rune/src/tooling/tests.rs b/crates/rune/src/tooling/tests.rs
-index bf14df1e5553cc0e89c0f9f449265d08ba3bbd48..d89efce020c2e7f83bf46f170e564f94904fc16f 100644
+index 7318f3b8666c3c05735e23486d8008f6bab411c5..a8ad2dbdfb007e58581af0a9af2c31dbe00768be 100644
 --- a/crates/rune/src/tooling/tests.rs
 +++ b/crates/rune/src/tooling/tests.rs
 @@ -1054,6 +1054,27 @@ fn a_pointer_move_over_a_popup_past_the_windows_edge_reaches_the_popup() {

@@ -59,7 +59,7 @@ index b55920442237736f3ad11cae6c4b65358c9dfa14..e791a44bc7f021b66bd03b6bdfd9b36e
          /// `tablist` (ARIA `aria-multiselectable`).
          ///
 diff --git a/crates/rune-runtime/src/runtime/input/focus/query.rs b/crates/rune-runtime/src/runtime/input/focus/query.rs
-index 6baac68deb2a2494f1141e40320bc789d775bf5e..8ff57c6087e02377a9c0a03a233600fd0fbce9f5 100644
+index 92c0d576dd32c4a5b11fcdd122e1cd1dd0257b13..3eb654981725623c2b480411a1dc1fd6b795e38f 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/query.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/query.rs
 @@ -351,11 +351,15 @@ impl RuntimeCore {
@@ -107,7 +107,7 @@ index 896a0b165f89b8d8f1f21bed307c83a7dfdf82f4..f61b65c3e47d7679d251dbdc5d334cd9
      /// Whether node `i` is an enabled editable text field eligible for its own field menu.
 diff --git a/crates/rune/src/runtime/tests/keeps_enabled.rs b/crates/rune/src/runtime/tests/keeps_enabled.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..c6a303cb490a9fc0eb728da14e38a81164e8976b
+index 0000000000000000000000000000000000000000..75863f29fab2824bc6f1d6ab6a3fafc9827487c0
 --- /dev/null
 +++ b/crates/rune/src/runtime/tests/keeps_enabled.rs
 @@ -0,0 +1,70 @@
@@ -133,7 +133,7 @@ index 0000000000000000000000000000000000000000..c6a303cb490a9fc0eb728da14e38a811
 +}
 +
 +fn disabled(rt: &Runtime<App>, key: &str) -> bool {
-+    let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some(key)).expect(key);
++    let i = rt.tree.find_slot(|n| n.key.as_deref() == Some(key)).expect(key);
 +    rt.core().node_disabled(i)
 +}
 +
@@ -169,7 +169,7 @@ index 0000000000000000000000000000000000000000..c6a303cb490a9fc0eb728da14e38a811
 +}
 +
 +fn press_disabled(rt: &Runtime<App>, key: &str) -> bool {
-+    let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some(key)).expect(key);
++    let i = rt.tree.find_slot(|n| n.key.as_deref() == Some(key)).expect(key);
 +    rt.core().node_press_disabled(i)
 +}
 +

@@ -96,19 +96,39 @@ index 94e11fc845ed4d2d066b0e3c15b53108070ba385..9f39c9bf98190f441c2941acfc4cea77
          self.text.font_smoothing()
      }
 diff --git a/crates/rune-text-raster/src/atlas/place.rs b/crates/rune-text-raster/src/atlas/place.rs
-index b34e8d5da06104d4d4fe314e21f7535fb756a87d..ac7224ced5613015d54da09dcc3b0e5546d97dcf 100644
+index b0dab41cadec7334a448af8acd7d464232252b92..a9eee76d727287b1457cccbe1cc4c2ffc92465bd 100644
 --- a/crates/rune-text-raster/src/atlas/place.rs
 +++ b/crates/rune-text-raster/src/atlas/place.rs
-@@ -72,7 +72,7 @@ impl crate::raster::RasterState {
-             self.apple.radius(ink, font_size) * if windfoil { outline::TEXT_WEIGHT } else { 1.0 }
-         };
-         let gamma = self.windows.bucket(ink);
--        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil);
-+        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil || self.skia_pens);
-         let key = GlyphKey::new(
-             font.data.id(),
-             font.index,
-@@ -461,6 +461,15 @@ impl crate::raster::RasterState {
+@@ -27,6 +27,7 @@ pub struct ResolvedAtlasRun {
+     bold: bool,
+     direct_write: bool,
+     windfoil: bool,
++    skia_pens: bool,
+     cached_ink: Option<u32>,
+     gamma: u8,
+     dilation: u32,
+@@ -39,9 +40,9 @@ impl ResolvedAtlasRun {
+     #[inline]
+     pub fn font_size(&self) -> f32 { self.font_size }
+ 
+-    /// Whether resting pens snap to Skia quarter pixels (`direct_write || windfoil`).
++    /// Whether resting pens snap to Skia quarter pixels (`direct_write || windfoil || skia_pens`).
+     #[inline]
+-    pub fn quarter_pens(&self) -> bool { self.direct_write || self.windfoil }
++    pub fn quarter_pens(&self) -> bool { self.direct_write || self.windfoil || self.skia_pens }
+ }
+ 
+ impl crate::raster::RasterState {
+@@ -91,7 +92,7 @@ impl crate::raster::RasterState {
+         ResolvedAtlasRun {
+             smoothing, font_id, font_index, coords_key: face.coords_key, font_size,
+             size_bits: font_size.to_bits(), key_tag, skew: face.skew, bold: face.bold,
+-            direct_write, windfoil, cached_ink: None, gamma: 0, dilation: 0, radius: 0.0, face_kind: None,
++            direct_write, windfoil, skia_pens: self.skia_pens, cached_ink: None, gamma: 0, dilation: 0, radius: 0.0, face_kind: None,
+         }
+     }
+ 
+@@ -516,6 +517,15 @@ impl crate::raster::RasterState {
      pub fn set_glide(&mut self, glide: [f32; 2]) {
          self.glide = glide;
      }
@@ -146,7 +166,7 @@ index e4e420878bd389135c3dcc4630be45cc44cec924..e208381abe6a31ecc97e6852c4adb7d3
              outline_gliding: true,
              glyph_effect: None,
 diff --git a/crates/rune-text-raster/src/raster/windfoil.rs b/crates/rune-text-raster/src/raster/windfoil.rs
-index 779b637b891e9aac854c70455ecbd1981bd74099..c87b0ec4b061b13888739ead30a1741077220cbe 100644
+index 8dbd72ab39df047cb4c99fae411b226c90ef9480..d70a7daa295e0fd34a718ea40a232df52be4f7c6 100644
 --- a/crates/rune-text-raster/src/raster/windfoil.rs
 +++ b/crates/rune-text-raster/src/raster/windfoil.rs
 @@ -90,7 +90,7 @@ impl RasterState {

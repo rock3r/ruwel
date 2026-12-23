@@ -55,7 +55,7 @@ index 0587db45ce8dd27b0c7760c528e0fc5e785767e8..659b5defe8dafb7d9849b510e3e4e555
                  if !matches!(d.kind, EntryKind::Separator) {
                      placed.push((&d.meta.id, item.clone()));
 diff --git a/crates/rune-shell/src/native_menu/mod.rs b/crates/rune-shell/src/native_menu/mod.rs
-index 6d36a39043f42fa36183581ae42f775f0e6d105c..ab68390cebfc008efdf44c31abc9a1553b62ec1b 100644
+index 9473637d1ccbf02a14f435851458571a0f77be69..861c623c08b8976492b6a8d9c4441c06edf18fb4 100644
 --- a/crates/rune-shell/src/native_menu/mod.rs
 +++ b/crates/rune-shell/src/native_menu/mod.rs
 @@ -50,6 +50,8 @@ use crate::app::Shared;

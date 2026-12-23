@@ -88,10 +88,10 @@ index 211d34155188e90877f5095d28a42f7dcc54abb9..0d6e55154a077f617e0cc96abc6a834c
  pub use el::{
      A11yActionHandler, A11yTextAction, AcceptsDragHandler, AcceptsPayloadHandler, ActionHandler, AdaptiveGlyph, Align,
 diff --git a/crates/rune-runtime/src/runtime/commit.rs b/crates/rune-runtime/src/runtime/commit.rs
-index 5d5eeaf2f2c6ac6492d4de68b2d8fb2feb589f3e..e4e95902c1d8618c61ec68cde3eba24e59945845 100644
+index 4089317017cfd92bb973cca154d3bb730310d883..95d2133ecf304d9a60261bfb86ac0e15224d7e9b 100644
 --- a/crates/rune-runtime/src/runtime/commit.rs
 +++ b/crates/rune-runtime/src/runtime/commit.rs
-@@ -171,10 +171,10 @@ macro_rules! measurement {
+@@ -172,10 +172,10 @@ macro_rules! measurement {
      #[doc(hidden)] pub layout_seen: layout_read::LayoutSeen,
      /// What the first commit's view read (`layout_seed`): the next launch's first view starts from it.
      #[doc(hidden)] pub layout_first: Option<crate::LayoutSeed>,
@@ -141,7 +141,7 @@ index a0a1afa2e15e2d87961e3a033e393ae476f44779..664bdf07ab949dd0f7f89cea30e16e32
          if screen {
              self.screen_fired.insert_in_place(id, value);
 diff --git a/crates/rune-runtime/src/runtime/input/action/dispatch.rs b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
-index fd2f96abca39add3403b79933a48a87fff351725..4b50dd92b59b07fe9d50d790d355cc3cc5ab780a 100644
+index fd2f96abca39add3403b79933a48a87fff351725..f949d5a959f580cf6b20bc950931d6ae3bdb73ab 100644
 --- a/crates/rune-runtime/src/runtime/input/action/dispatch.rs
 +++ b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
 @@ -149,7 +149,14 @@ impl RuntimeCore {
@@ -151,7 +151,7 @@ index fd2f96abca39add3403b79933a48a87fff351725..4b50dd92b59b07fe9d50d790d355cc3c
 -            Action::Layout(path, rect) => node_tx!(path, on_layout, rect),
 +            Action::Layout(path, rect) => {
 +                let Some(i) = self.node_index(&path) else { return false };
-+                let Some(f) = self.tree.nodes[i].handlers.on_layout.clone() else { return false };
++                let Some(f) = self.tree.node(i).handlers.on_layout.clone() else { return false };
 +                one.layout_bounds = self.layout_bounds(i);
 +                f(app.states(), rect, one);
 +                one.layout_bounds = Default::default();
@@ -161,7 +161,7 @@ index fd2f96abca39add3403b79933a48a87fff351725..4b50dd92b59b07fe9d50d790d355cc3c
              Action::DrawnLayout(path, rect, _) => node_tx!(path, on_drawn_layout, rect),
              Action::Visible(path, on) => node_tx!(path, on_visible, on),
 diff --git a/crates/rune-runtime/src/runtime/layout_read/reports.rs b/crates/rune-runtime/src/runtime/layout_read/reports.rs
-index 7229be2eccf3e451ce3dcbcd32775b3582a9f3ee..097ea05c794f93a6919577d94bff5bc3b8aef5f4 100644
+index 7229be2eccf3e451ce3dcbcd32775b3582a9f3ee..7f2678cc9369b12ce577f385636a9f0bc29170ca 100644
 --- a/crates/rune-runtime/src/runtime/layout_read/reports.rs
 +++ b/crates/rune-runtime/src/runtime/layout_read/reports.rs
 @@ -556,8 +556,41 @@ impl RuntimeCore {
@@ -174,7 +174,7 @@ index 7229be2eccf3e451ce3dcbcd32775b3582a9f3ee..097ea05c794f93a6919577d94bff5bc3
 +    /// bounded otherwise.
 +    pub(in crate::runtime) fn layout_bounds(&self, i: usize) -> [crate::el::LayoutBound; 2] {
 +        use crate::el::LayoutBound;
-+        let nodes = &self.tree.nodes;
++        let nodes = self.tree.slots_slice();
 +        let style = |i: usize| self.commit.layout.style(nodes[i].taffy);
 +        let length = |s: &rune_layout::LayoutStyle, x: bool| {
 +            let size = s.size();

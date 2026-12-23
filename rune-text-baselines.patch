@@ -12,7 +12,7 @@ index efeb0698854f972d73e597cbb1fc7a6f8076ccb4..1d1cb1566beb79cf5cdcf65e7594100c
  #[cfg(not(target_arch = "wasm32"))]
  #[doc(hidden)] pub use tx::PreparedRequest;
 diff --git a/crates/rune-el/src/el/isolates.rs b/crates/rune-el/src/el/isolates.rs
-index 59ca713b4db0df13775c3171ae7740011b0a8f13..b8bd33d0d1a095448b9cc4176abe5df1369391e1 100644
+index 96ccf4aa99d16ee955c317c866163881a7e11eda..96ab0972dc48c9bbbadded3c7bfd994678155905 100644
 --- a/crates/rune-el/src/el/isolates.rs
 +++ b/crates/rune-el/src/el/isolates.rs
 @@ -545,6 +545,7 @@ impl TextSpec {
@@ -64,7 +64,7 @@ index 582919a17dcc3b242dab2b4c27c521c82457b9c0..1782f986768616a92455bb1ffaa8e4c0
          /// `textCase`: `text("Text channels").text_case(TextCase::Uppercase)` draws "TEXT CHANNELS".
          /// The dev tree, tools and link labels keep the authored text, and [`Span`] and [`Link`]
 diff --git a/crates/rune-el/src/el/text_spec.rs b/crates/rune-el/src/el/text_spec.rs
-index f8fab735e438612276255f161d619afecc0d5fdb..ac7b6da7d3312c8701fec6a713ec10f17a4eb82e 100644
+index 69c218bb9cb75313ebf9b45629739753be13df4b..57c8150ea9d739d51ee7171169c31b2db25eac8a 100644
 --- a/crates/rune-el/src/el/text_spec.rs
 +++ b/crates/rune-el/src/el/text_spec.rs
 @@ -24,7 +24,7 @@ pub use flags::{TextDir, TextDirEvent, TextFlags, step_text_dir};
@@ -204,10 +204,10 @@ index 4f11d78e8a70a0e131c4f5278b151b3bc9c51a7f..d7f92c37975a356c3357557b8a4e7bf1
          || a.no_drag_selection != b.no_drag_selection
          || a.lang != b.lang
 diff --git a/crates/rune-layout/src/flex/align.rs b/crates/rune-layout/src/flex/align.rs
-index bad22d8748b11485099943d182e117bcad97a62f..9729192a6a1789ea8ea18d5a28d9433cad228fbd 100644
+index 0a3dbcf60e5535e82d6d21d705ba868411bea81b..e3d2078a3f0195f386666aed7566eaa55515ecea 100644
 --- a/crates/rune-layout/src/flex/align.rs
 +++ b/crates/rune-layout/src/flex/align.rs
-@@ -470,6 +470,7 @@ pub(super) fn step_final_layout_pass(
+@@ -460,6 +460,7 @@ pub(super) fn step_final_layout_pass(
          }
          let it = &mut solver.store.scratch.flex_items[item_idx];
          it.baseline = baseline;
@@ -216,11 +216,11 @@ index bad22d8748b11485099943d182e117bcad97a62f..9729192a6a1789ea8ea18d5a28d9433c
  
          let advance = om + margin.main_axis_sum(dir) + size.main_axis(dir);
 diff --git a/crates/rune-layout/src/flex/fast_row.rs b/crates/rune-layout/src/flex/fast_row.rs
-index d9b337b30b5240d99318c0c9af8ad12c9aabcbbf..20cc42ca4c885e17157559075f57d4f5b989530e 100644
+index 09203626ca2ab9cb55683e4b5efe6f2133adbbfc..43526969eb518063e2d3599c4cc740b528e91f32 100644
 --- a/crates/rune-layout/src/flex/fast_row.rs
 +++ b/crates/rune-layout/src/flex/fast_row.rs
-@@ -328,8 +328,8 @@ pub(crate) struct FastRowResumeState {
-     align_items: AlignItems,
+@@ -378,8 +378,8 @@ pub(crate) struct FastRowResumeState {
+     pub(super) scrollbar_gutter: Point<f32>,
      jmode: AlignContentKeyword,
      overflow_rect: Rect<f32>,
 -    child0_baseline: Option<f32>,
@@ -230,26 +230,26 @@ index d9b337b30b5240d99318c0c9af8ad12c9aabcbbf..20cc42ca4c885e17157559075f57d4f5
      oof_candidates: OofCandidates,
      pub(super) single_pass_active: u32,
      pub(super) single_pass_slot: SlotId,
-@@ -573,7 +573,7 @@ fn try_enter_fast_row_inner(
-             inner_w: bx.inner_w, main_pct: bx.main_pct, inner_h: None, free_main, grow_free: 0.0,
+@@ -602,7 +602,7 @@ fn try_enter_fast_row_inner(
+             inner_h: None, free_main, grow_free: 0.0,
              total_grow: 0.0, gap: bx.gap, cursor_x: bx.inset.left, inset: bx.inset,
-             border: bx.border, scrollbar_gutter: bx.scrollbar_gutter, align_items: bx.align_items,
+             border: bx.border, scrollbar_gutter: bx.scrollbar_gutter,
 -            jmode, overflow_rect: Rect::ZERO, child0_baseline: None, participant_baseline: None,
 +            jmode, overflow_rect: Rect::ZERO, own_baseline: None,
              oof_candidates: OofCandidates::NONE, single_pass_active, single_pass_slot,
              single_pass_waiting: false, single_pass_done: false, single_pass_size: Size::ZERO,
              single_pass_overflow: Rect::ZERO, single_pass_baseline: None,
-@@ -632,7 +632,7 @@ fn try_enter_fast_row_inner(
+@@ -667,7 +667,7 @@ fn try_enter_fast_row_inner(
          inner_h: bx.inner_h, free_main, grow_free, total_grow, gap: bx.gap,
          cursor_x: bx.inset.left, inset: bx.inset, border: bx.border,
-         scrollbar_gutter: bx.scrollbar_gutter, align_items: bx.align_items, jmode,
+         scrollbar_gutter: bx.scrollbar_gutter, jmode,
 -        overflow_rect: Rect::ZERO, child0_baseline: None, participant_baseline: None,
 +        overflow_rect: Rect::ZERO, own_baseline: None,
          oof_candidates: OofCandidates::NONE, single_pass_active: u32::MAX,
          single_pass_slot: SlotId(0), single_pass_waiting: false, single_pass_done: false,
          single_pass_size: Size::ZERO, single_pass_overflow: Rect::ZERO, single_pass_baseline: None,
-@@ -733,11 +733,10 @@ pub(crate) fn step_fast_row(
-             solver.store, cs_idx, dom_k, cx, cy, &fc, &mut lo, s.border, s.is_scroll,
+@@ -762,11 +762,10 @@ pub(crate) fn step_fast_row(
+             solver.store, cs_idx, cx, cy, &fc, &mut lo, s.border, s.is_scroll,
              &mut s.oof_candidates, &mut s.overflow_rect,
          );
 -        let raw_b = lo.baselines.first.unwrap_or(size.height);
@@ -264,7 +264,7 @@ index d9b337b30b5240d99318c0c9af8ad12c9aabcbbf..20cc42ca4c885e17157559075f57d4f5
          }
          s.cursor_x += off_m + fc.margin.horizontal_axis_sum() + size.width;
          s.dom_cursor += 1;
-@@ -752,7 +751,8 @@ pub(crate) fn step_fast_row(
+@@ -781,7 +780,8 @@ pub(crate) fn step_fast_row(
          s.border,
          s.scrollbar_gutter,
          s.overflow_rect,
@@ -274,11 +274,36 @@ index d9b337b30b5240d99318c0c9af8ad12c9aabcbbf..20cc42ca4c885e17157559075f57d4f5
          core::mem::take(&mut s.oof_candidates),
      )
  }
+diff --git a/crates/rune-layout/src/flex/item_pack_fast_tests.rs b/crates/rune-layout/src/flex/item_pack_fast_tests.rs
+index 901052fb484d6827bda3bcc109c3f42ee909c1ca..d57e75fb99ae35e7573f8c43cd258add6711c91a 100644
+--- a/crates/rune-layout/src/flex/item_pack_fast_tests.rs
++++ b/crates/rune-layout/src/flex/item_pack_fast_tests.rs
+@@ -99,6 +99,7 @@ fn dummy_item() -> FlexItem {
+         offset_main: 0.0,
+         offset_cross: 0.0,
+         oof_candidates: OofCandidates::NONE,
++        own_baseline: f32::NAN,
+     }
+ }
+ 
+@@ -195,9 +196,10 @@ fn flex_item_layout_size_bounds() {
+         "FlexItem exceeded 4 cache lines (256 B): {} B",
+         size_of::<FlexItem>(),
+     );
++    // 208 B, and `own_baseline` with its padding.
+     assert!(
+-        size_of::<FlexItem>() <= 208 + size_of::<OofCandidates>(),
+-        "non-OOF FlexItem payload exceeded 208 B: total {} B, OofCandidates {} B",
++        size_of::<FlexItem>() <= 216 + size_of::<OofCandidates>(),
++        "non-OOF FlexItem payload exceeded 216 B: total {} B, OofCandidates {} B",
+         size_of::<FlexItem>(),
+         size_of::<OofCandidates>(),
+     );
 diff --git a/crates/rune-layout/src/flex/mod.rs b/crates/rune-layout/src/flex/mod.rs
-index 6383b8c4b9064d7d3467105fe3403daab9d59355..3637f251aa40b99f8eaaf92c8bdfdf0a97c48cd4 100644
+index f1c481c6ee8a0ee6bd9aaf10ddccab912ca8e805..73f41b26ada82477c27684111ea21bdaac0862ec 100644
 --- a/crates/rune-layout/src/flex/mod.rs
 +++ b/crates/rune-layout/src/flex/mod.rs
-@@ -659,6 +659,20 @@ fn finish_flex(
+@@ -671,6 +671,20 @@ fn finish_flex(
          }
      });
  
@@ -300,10 +325,10 @@ index 6383b8c4b9064d7d3467105fe3403daab9d59355..3637f251aa40b99f8eaaf92c8bdfdf0a
      align::collect_oof_candidates(solver, s.node, c, s.item_base as usize, s.item_end as usize, &mut candidates);
  
 diff --git a/crates/rune-layout/src/flex/setup.rs b/crates/rune-layout/src/flex/setup.rs
-index 00c89736099fd489f7672076a038a8030096c563..951932af4032aed86c5600b1c23bf0b93e619eda 100644
+index e241a24800ee141e584ddcf07e2db83c51c4ebf6..f20af1047a77bc38eab37f97c61dbd99f18b6f74 100644
 --- a/crates/rune-layout/src/flex/setup.rs
 +++ b/crates/rune-layout/src/flex/setup.rs
-@@ -459,6 +459,7 @@ pub(super) fn generate_anonymous_flex_items(
+@@ -460,6 +460,7 @@ pub(super) fn generate_anonymous_flex_items(
              outer_target_size: Size::ZERO,
              content_flex_fraction: 0.0,
              baseline: 0.0,
@@ -312,10 +337,10 @@ index 00c89736099fd489f7672076a038a8030096c563..951932af4032aed86c5600b1c23bf0b9
              offset_cross: 0.0,
              oof_candidates: OofCandidates::NONE,
 diff --git a/crates/rune-layout/src/scratch/mod.rs b/crates/rune-layout/src/scratch/mod.rs
-index c7c224de5d8e0074b53d2c9636836b5e974e29a8..671360aeafa1b313128ba95c29ec80895cf02c92 100644
+index 88c3b0df23352598be8cdc1fc093371ebb4ad107..f01a30069f6e7cf72b596ad882ae85960c75cd9c 100644
 --- a/crates/rune-layout/src/scratch/mod.rs
 +++ b/crates/rune-layout/src/scratch/mod.rs
-@@ -69,6 +69,9 @@ pub(crate) struct FlexItem {
+@@ -109,6 +109,9 @@ pub(crate) struct FlexItem {
      pub(crate) target_size: Size<f32>,
      pub(crate) outer_target_size: Size<f32>,
      pub(crate) baseline: f32,
@@ -362,10 +387,10 @@ index 1d6634c25ef7d497e2b3ed8b191adc11b9b2146d..1f5c8f9ae76ec3028aa20c602abe6105
          && a.no_drag_selection == *no_drag_selection
          && a.lang == *lang
 diff --git a/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs b/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
-index 97902c3fe583853983fb83eaa291b01ccd033329..4cc81a304404a4fa2fd42c25d2b4d4c83e0a59b7 100644
+index 6b31929b3dbd098135499205d372ee48f3798fd4..e75ebd03c7dc65b773aee6586e82ae30139abffa 100644
 --- a/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
 +++ b/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
-@@ -147,6 +147,15 @@ fn propagate_spine_first_baseline(taffy: &mut LayoutEngine, nodes: &[Node], new_
+@@ -149,6 +149,15 @@ fn propagate_spine_first_baseline(taffy: &mut LayoutEngine, tree: &types::TreeSt
                  pst.flex_wrap(),
              )
          };
@@ -373,7 +398,7 @@ index 97902c3fe583853983fb83eaa291b01ccd033329..4cc81a304404a4fa2fd42c25d2b4d4c8
 +        // (`rune-layout`'s `finish_flex`), so any child can carry it, not only the first: take it
 +        // again from all of them.
 +        if !parent_suppresses && matches!(parent_dir, FlexDirection::Row | FlexDirection::RowReverse) {
-+            let baseline = row_first_baseline(taffy, nodes, parent_idx);
++            let baseline = row_first_baseline(taffy, tree, parent_idx);
 +            taffy.set_first_baseline(parent_taffy, baseline);
 +            child_idx = parent_idx;
 +            continue;
@@ -381,39 +406,36 @@ index 97902c3fe583853983fb83eaa291b01ccd033329..4cc81a304404a4fa2fd42c25d2b4d4c8
          if parent_suppresses
              || parent_wrap != FlexWrap::NoWrap
              || !matches!(
-@@ -180,6 +189,27 @@ fn propagate_spine_first_baseline(taffy: &mut LayoutEngine, nodes: &[Node], new_
+@@ -182,6 +191,24 @@ fn propagate_spine_first_baseline(taffy: &mut LayoutEngine, tree: &types::TreeSt
      }
  }
  
 +/// A flex row's first baseline as `rune-layout` reports it: the highest of its in-flow children's
 +/// that have one, from the row's top, as each child's top plus its baseline; none when no child
 +/// has one.
-+fn row_first_baseline(taffy: &LayoutEngine, nodes: &[Node], row_idx: usize) -> Option<f32> {
++fn row_first_baseline(taffy: &LayoutEngine, tree: &types::TreeState, row_idx: usize) -> Option<f32> {
 +    let mut best: Option<f32> = None;
-+    let mut c = row_idx + 1;
-+    while c < nodes.len() && nodes[c].parent().is_some_and(|p| p >= row_idx) {
-+        if nodes[c].parent() == Some(row_idx) {
-+            let st = taffy.style(nodes[c].taffy);
-+            if st.display() != Display::None && !st.position().is_out_of_flow()
-+                && let Some(b) = taffy.first_baseline(nodes[c].taffy)
-+            {
-+                let at = taffy.box_layout(nodes[c].taffy).y + b;
-+                best = Some(best.map_or(at, |o| o.min(at)));
-+            }
++    for c in tree.children(row_idx).filter(|&c| tree.is_present(c)) {
++        let slot = tree.node(c).taffy;
++        let st = taffy.style(slot);
++        if st.display() != Display::None && !st.position().is_out_of_flow()
++            && let Some(b) = taffy.first_baseline(slot)
++        {
++            let at = taffy.box_layout(slot).y + b;
++            best = Some(best.map_or(at, |o| o.min(at)));
 +        }
-+        c += 1;
 +    }
 +    best
 +}
 +
  #[inline]
- fn place_interior_node(
-     taffy: &LayoutEngine,
+ fn write_origin_if_changed(
+     origins: &mut [[f32; 2]],
 diff --git a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
-index b6864de09bf7462e9306ed9476935ba6dda47d20..b511a28a3b99c9f97c2e94151e16e20292a2fc15 100644
+index dce7e185bc6e3a73d9b967d4b5d0d97ad5dbf690..e81e6da03ae9fbda1a8f44adf9bda30f7daafaca 100644
 --- a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
 +++ b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
-@@ -344,7 +344,9 @@ fn compute_layout_inner(
+@@ -347,7 +347,9 @@ fn compute_layout_inner(
                  if let Some(w) = r.advance(*at, scale) {
                      let th = crate::text::text_height(TextFlow::Single(&r.layout), spec, scale) / scale;
                      if want_baseline
@@ -424,7 +446,7 @@ index b6864de09bf7462e9306ed9476935ba6dda47d20..b511a28a3b99c9f97c2e94151e16e202
                      {
                          leaf_baseline = Some((b, th));
                      }
-@@ -544,12 +546,20 @@ fn compute_layout_inner(
+@@ -547,12 +549,20 @@ fn compute_layout_inner(
              let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
              let text_h = text_height(spec, l, scale) / scale;
              let measured_baseline = (want_baseline || cache_min_content || can_memo_wrapped)
@@ -446,7 +468,7 @@ index b6864de09bf7462e9306ed9476935ba6dda47d20..b511a28a3b99c9f97c2e94151e16e202
              if let Some(trailing) = spec.cold.trailing_last_line
                  && matches!(l, TextFlow::Single(_) | TextFlow::Custom(_) | TextFlow::Paragraphs(_))
                  && let Some([child_w, child_h]) = inline::trailing_size(trailing_sizes, i)
-@@ -631,6 +641,29 @@ fn compute_layout_inner(
+@@ -634,6 +644,29 @@ fn compute_layout_inner(
      scratch.wrapped_size.clear();
  }
  
@@ -598,7 +620,7 @@ index 0000000000000000000000000000000000000000..2918dbc7bed6ed24cb3b0f6677c06ccb
 +    }
 +}
 diff --git a/crates/rune/tests/runtime_misc.rs b/crates/rune/tests/runtime_misc.rs
-index 87829d3879b832c2526d3b16830da55413b523ac..fe146e4c8e284cd4f6e19ed83a88d1d852deced5 100644
+index bda61ee6529c2a302ea10479990ac1eafd039218..cd7672823245b772bdda11160629d755bfec7336 100644
 --- a/crates/rune/tests/runtime_misc.rs
 +++ b/crates/rune/tests/runtime_misc.rs
 @@ -31,6 +31,7 @@ pub mod runtime {

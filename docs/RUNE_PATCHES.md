@@ -56,6 +56,10 @@ and keeps most unit tests. Since Rune e216ae82, those tests are no longer part o
 harnesses in `crates/rune/tests/*.rs` include the test files under `crates/rune/src` by path, so a
 patch that adds a test file there also names it in a harness.
 
+Since Rune 080b6271, a node's index is a slot that it keeps from one commit to the next, and slots are
+not in tree order. A patch that needs tree order walks the nodes with `TreeState::walk_nodes` (or
+`walk_nodes_rev`), and reads one node with `TreeState::node`.
+
 Which patches share files, in the order they go on:
 
 - `rune-line-trim.patch`, `rune-line-boxes.patch` and `rune-compose-caret.patch` change the same
@@ -207,18 +211,21 @@ patch lays a text out vertically from its box as Rune draws it, as Compose does:
 
 Every code path that places a node calls it, so a node lands at the same place however it was
 laid out: the full pass (`anchor/layout.rs`), the cut rows of an eager scroll
-(`runtime/commit/eager_scroll_cull/materialize.rs`), a live-size reflow
-(`commit/live_size/reflow.rs` and `reflow/pass.rs`), a remount boundary
-(`commit/remount/boundary/solve.rs`) and the retained solve (`commit/retained/solve.rs`, called from
-`retained/inplace.rs` too), all in `rune-runtime`. Two of them copy the offsets of a subtree that a commit reuses (the full pass and the
-remount boundary). They place a node again when `centring_moved` says its rounding changed, as when only
-the padding around the reused subtree did.
+(`runtime/commit/eager_scroll_cull/materialize.rs`), a live-size reflow (`commit/live_size/reflow.rs`), a
+remount boundary (`commit/remount/boundary/solve.rs`) and the retained solve
+(`commit/retained/solve.rs`), all in `rune-runtime`.
 
-Since Rune e216ae82, a node keeps no rectangle of its own: Rune reads it from the layout engine's
-boxes, and keeps a sparse map of overrides for the nodes that sit elsewhere. `set_placed_centred` in
-`anchor/layout.rs` stores the rounded offset of a centred child as such an override, and stores
-nothing when the rounding does not move the child. The engine's boxes stay unrounded, so a later
-layout rounds from the exact offset again.
+A node keeps no rectangle of its own: Rune reads it from the layout engine's boxes, and keeps a sparse
+map of overrides for the nodes that sit elsewhere. The patch stores the rounded offset of a centred child
+as such an override, and stores nothing when the rounding does not move the child. The engine's boxes
+stay unrounded, so a later layout rounds from the exact offset again.
+
+Since Rune 080b6271, a commit changes the tree in place, and the full pass and the remount boundary skip a
+node whose box and parent did not change. `centring_rounds` stops that skip for a node that the rounding
+moves, as its offset can change when only the padding around it did. The pass that places only the changed
+nodes (`anchor/layout/incremental.rs`) gives way to the full pass when a changed node, or a child of one,
+needs rounding. A flag, `NodeGeomFlags::CENTRED`, marks these overrides, because Rune ignores any other
+override on a node that has no motion of its own (`motion/scene_access.rs`).
 
 `rune-intui/src/ruwel/pixel_centring_tests.rs` checks the rounding at 1x, 1.5x, 2x and 3x, and
 that labels in a scroll viewport stay on their pixels when content above them changes height, in
@@ -1644,7 +1651,7 @@ frames of snaps, not what a window shows. The draft of the request is
 [rune-requests/POPUP_CORNERS.md](rune-requests/POPUP_CORNERS.md), not filed.
 
 It changes `crates/rune-host/src/render/surface_alpha.rs`, `crates/rune-render-core/src/surface_alpha.rs`,
-`rune-paint/src/subtree_capture.rs` and `rune-devtools/src/tooling/headless.rs`, with a test in
+`rune-paint/src/subtree_capture/rgba.rs` and `rune-devtools/src/tooling/headless.rs`, with a test in
 `crates/rune/src/tooling/tests.rs`. It changes a line next to one of `rune-popup-images.patch`, so it
 goes on after it.
 

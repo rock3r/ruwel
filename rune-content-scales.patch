@@ -110,10 +110,10 @@ index b9d77910bcd7dd2ced9c2cac5ec72dd923a4ec92..ba500835a2c7601be5c673d105156c15
              tx.send(()).ok();
          }
 diff --git a/crates/rune-image/src/mips.rs b/crates/rune-image/src/mips.rs
-index 3b6a94e7b19191bd1ae01ec7a0f93c5d6e193846..91110c63e4b7500f804c69b350a3be70f506026e 100644
+index 1caa9cf327b72099be7df5c4f5d7ba47d328acb9..c2ab98fea041ce1d58e5592ebddab57e0f77d042 100644
 --- a/crates/rune-image/src/mips.rs
 +++ b/crates/rune-image/src/mips.rs
-@@ -330,7 +330,8 @@ pub(crate) fn resized_dimensions(
+@@ -334,7 +334,8 @@ pub(crate) fn resized_dimensions(
          return (w, h);
      }
      match fit {
@@ -123,7 +123,7 @@ index 3b6a94e7b19191bd1ae01ec7a0f93c5d6e193846..91110c63e4b7500f804c69b350a3be70
              if w <= target_w && h <= target_h {
                  return (w, h);
              }
-@@ -363,6 +364,21 @@ pub(crate) fn resized_dimensions(
+@@ -367,6 +368,21 @@ pub(crate) fn resized_dimensions(
              }
          }
          crate::place::SurfaceFit::Stretch => (w.min(target_w), h.min(target_h)),
@@ -327,10 +327,10 @@ index 127738b37c0b2286cf5c722c28a14e122d8aa7b5..68e707e28c212c5146e594f935db3f7f
 +    near(at(Inside, [0.0, 0.0, 144.0, 80.0]), at(Fit, [0.0, 0.0, 144.0, 80.0]), "inside, smaller box");
 +}
 diff --git a/crates/rune-image/src/scaled.rs b/crates/rune-image/src/scaled.rs
-index 8fbab39eec5c29e6b6964fae42e14f4bc001a327..438899dceab1665e061216831020817317edea03 100644
+index 192235f802f6ea7982d7dc39ddcc07e3e390ae87..3e0c4550e3c4d754eafcbae83d44c6f5e5bf22f0 100644
 --- a/crates/rune-image/src/scaled.rs
 +++ b/crates/rune-image/src/scaled.rs
-@@ -704,9 +704,12 @@ fn svg_target_px(
+@@ -712,9 +712,12 @@ fn svg_target_px(
      let (twf, thf) = (f64::from(target.width), f64::from(target.height));
      let scale = match target.fit {
          crate::place::SurfaceFit::Fit => (twf / iwf).min(thf / ihf),

@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el/isolates.rs b/crates/rune-el/src/el/isolates.rs
-index 1634d861c44f2b6daf4e7be0903e5934965cfb13..f01fee38d86f1e4c80ad351c82fcd2f756738e97 100644
+index adbbdaaa893164a2198e3fa2bd36a336d40011f8..04ef39a7cc988f2c86ce7fc69a4ec43c6ee3f24e 100644
 --- a/crates/rune-el/src/el/isolates.rs
 +++ b/crates/rune-el/src/el/isolates.rs
 @@ -543,6 +543,7 @@ impl TextSpec {
@@ -93,10 +93,10 @@ index 0d6e4f57bc55924f90a60b72f7b74d966e05bd66..a1beb03a4ddf9ad08da2c28e9418624b
  // The CoreText comparison harness (its test, and `--example coretext_compare`) is a development
  // tool: `text-compare` builds it into an app on request, and tests always have it.
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text.rs b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text.rs
-index fd6829c6b90b92e0dc6898867b4e8a58d1f485af..f54f8f3229490f9643abe81721ce4e164f68e905 100644
+index 2befbb248788aee29c924275c54248833045baa2..22e3eca9c1feef95a3b84bf4a8d1e60dda13f221 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text.rs
-@@ -448,7 +448,7 @@ impl SnapshotLeafTextInner for RuntimeCore {
+@@ -454,7 +454,7 @@ impl SnapshotLeafTextInner for RuntimeCore {
              let (y0, y1) = (zr[1] + ins[1], zr[3] - ins[3]);
              let origin = [
                  text_x_flow(spec, x0, x1, text_width(flow.full_width() * tk), flow, tk),
@@ -236,7 +236,7 @@ index e2c68d95d05a87725107bd93473c4f235ef04c3d..7a4865bf517d09c586a906796a248084
              (ins, x0, x1, y0, y1, origin, still_origin)
          };
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/helpers.rs b/crates/rune-runtime-paint/src/runtime/paint/helpers.rs
-index 53e5ed6604206b71bdc4aef17af8920903729831..ebbc4fdedb250fb0cf60f040b4bf23dee4aed5db 100644
+index d8111942a02082401ebfa0c06e6148e6d7cf37e8..fe8c9d0e261cc9d22cfa6f4b8f4b6010b24e22f7 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/helpers.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/helpers.rs
 @@ -31,12 +31,12 @@ use super::*;
@@ -385,10 +385,10 @@ index a5ba08bd42f9427dc0c710408224d17fd8842980..a51b1e6c0e81bd3d87b27566fde56dda
          && a.no_drag_selection == *no_drag_selection
          && a.lang == *lang
 diff --git a/crates/rune-runtime/src/runtime/commit/inline.rs b/crates/rune-runtime/src/runtime/commit/inline.rs
-index 63ab0256f26b5d902349117b1be8f04105085112..67c765748b5945ada0cb157a11bf0c7f3d453b5a 100644
+index fa54948cf3ddd8b9e640eeb4d9fbb2790f3c0772..f4d87c75e8628734899ae4eb155b9701bb801e1e 100644
 --- a/crates/rune-runtime/src/runtime/commit/inline.rs
 +++ b/crates/rune-runtime/src/runtime/commit/inline.rs
-@@ -163,7 +163,7 @@ fn place_inline_children_inner(
+@@ -223,7 +223,7 @@ fn place_inline_children_inner(
      let y0 = pins[1];
      let y1 = (ph_p - pins[3]).max(y0);
      let ox = text_x_flow(spec, x0, x1, text_width(flow.full_width()) / scale, flow, 1.0 / scale);
@@ -397,7 +397,7 @@ index 63ab0256f26b5d902349117b1be8f04105085112..67c765748b5945ada0cb157a11bf0c7f
      let parent_target = origins[parent_idx];
  
      let runs: Cow<'_, [InlineBoxRun]> = if has_inline {
-@@ -332,7 +332,7 @@ fn place_line_widgets(
+@@ -399,7 +399,7 @@ fn place_line_widgets(
      let y0 = pins[1];
      let y1 = (ph_p - pins[3]).max(y0);
      let content_w = (x1 - x0).max(0.0);
@@ -407,7 +407,7 @@ index 63ab0256f26b5d902349117b1be8f04105085112..67c765748b5945ada0cb157a11bf0c7f
  
      let mut scratch = take_inline_scratch();
 diff --git a/crates/rune-runtime/src/runtime/commit/text_layout.rs b/crates/rune-runtime/src/runtime/commit/text_layout.rs
-index 297ec4cf3cbe08e3b00b23f9d110f0bd2382a5be..90663e28290d112596ee2e363bf6442da80ed39d 100644
+index c3c6b00d61528dcb6b21ef0239131a681da38b0e..79f42265982ccd174959d7ef91334f73982a1344 100644
 --- a/crates/rune-runtime/src/runtime/commit/text_layout.rs
 +++ b/crates/rune-runtime/src/runtime/commit/text_layout.rs
 @@ -125,7 +125,7 @@ impl CeilTo for f32 {
@@ -428,7 +428,7 @@ index 297ec4cf3cbe08e3b00b23f9d110f0bd2382a5be..90663e28290d112596ee2e363bf6442d
      }
  }
  
-@@ -749,9 +749,9 @@ fn measures_placeholder(inp: &crate::el::InputSpec) -> bool {
+@@ -753,9 +753,9 @@ fn measures_placeholder(inp: &crate::el::InputSpec) -> bool {
  }
  
  fn clamped_style_height(l: &BrokenParagraph, style: crate::TextStyle, spec: &TextSpec, scale: f32) -> f32 {
@@ -441,10 +441,10 @@ index 297ec4cf3cbe08e3b00b23f9d110f0bd2382a5be..90663e28290d112596ee2e363bf6442d
      }
  }
 diff --git a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
-index 73617aba0b53e28de69c87a524e61bd3596ebbf9..b6864de09bf7462e9306ed9476935ba6dda47d20 100644
+index e9e7f91e69ccc5608d72eceab3611dfa19be8a45..dce7e185bc6e3a73d9b967d4b5d0d97ad5dbf690 100644
 --- a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
 +++ b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
-@@ -342,9 +342,9 @@ fn compute_layout_inner(
+@@ -345,9 +345,9 @@ fn compute_layout_inner(
              if !is_masked_secure && let Some((run, at)) = &spec.cold.advance_in {
                  let r = text.run_layout(run, spec.style, scale);
                  if let Some(w) = r.advance(*at, scale) {
@@ -456,7 +456,7 @@ index 73617aba0b53e28de69c87a524e61bd3596ebbf9..b6864de09bf7462e9306ed9476935ba6
                      {
                          leaf_baseline = Some((b, th));
                      }
-@@ -544,7 +544,7 @@ fn compute_layout_inner(
+@@ -547,7 +547,7 @@ fn compute_layout_inner(
              let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
              let text_h = text_height(spec, l, scale) / scale;
              let measured_baseline = (want_baseline || cache_min_content || can_memo_wrapped)
@@ -466,10 +466,10 @@ index 73617aba0b53e28de69c87a524e61bd3596ebbf9..b6864de09bf7462e9306ed9476935ba6
              if want_baseline {
                  leaf_baseline = measured_baseline;
 diff --git a/crates/rune-runtime/src/runtime/elements.rs b/crates/rune-runtime/src/runtime/elements.rs
-index 3e637fb02a3a408d05062bf9f51110821554f49b..45cb7fe4368b7bf884e9f313a0e29cbd55265774 100644
+index 954c873972a20502e0a820018955b6aaa64c6a49..2873d16381da4137f1600fd00f6382f532d0f56c 100644
 --- a/crates/rune-runtime/src/runtime/elements.rs
 +++ b/crates/rune-runtime/src/runtime/elements.rs
-@@ -303,7 +303,7 @@ impl RuntimeCore {
+@@ -305,7 +305,7 @@ impl RuntimeCore {
                              if let (Some(r), Some((_, at))) = (&n.run_layout, &spec.cold.advance_in)
                                  && let Some(w) = r.advance(*at, s)
                              {
@@ -478,7 +478,7 @@ index 3e637fb02a3a408d05062bf9f51110821554f49b..45cb7fe4368b7bf884e9f313a0e29cbd
                              }
                              if let Some(glide) = self.motion.wrap_glides.get(&n.id) {
                                  return Some(glide.size());
-@@ -317,7 +317,7 @@ impl RuntimeCore {
+@@ -319,7 +319,7 @@ impl RuntimeCore {
                              } else {
                                  text_width(if spec.wrap { l.width() } else { l.full_width() }) / s
                              };
@@ -487,7 +487,7 @@ index 3e637fb02a3a408d05062bf9f51110821554f49b..45cb7fe4368b7bf884e9f313a0e29cbd
                              Some([w, h])
                          }).flatten();
                          let layout_info = if !exiting
-@@ -606,7 +606,7 @@ impl RuntimeCore {
+@@ -625,7 +625,7 @@ impl RuntimeCore {
                      let base_px = flow.first_baseline()?;
                      let th = commit::text_layout::text_height(spec, flow, s) / s;
                      let ins = self.node_inset(n);
@@ -497,7 +497,7 @@ index 3e637fb02a3a408d05062bf9f51110821554f49b..45cb7fe4368b7bf884e9f313a0e29cbd
                      b.is_finite().then_some(b)
                  })?;
 diff --git a/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs b/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs
-index 0a7eb39de966d0cc5980231e3e04a6d6ada91310..dac2058ca9da13224ad25dbe13cce4cd6c70803b 100644
+index 1b306be3cbc4967249cee62c811ae2d5a2162c0c..ca42f3594c55c9feeedb60aec100548c6bda42e5 100644
 --- a/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs
 +++ b/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs
 @@ -123,7 +123,7 @@ pub(super) fn save_live_placeholder(tn: &types::NodeText, elided_none: bool, sca
@@ -510,7 +510,7 @@ index 0a7eb39de966d0cc5980231e3e04a6d6ada91310..dac2058ca9da13224ad25dbe13cce4cd
          .flatten()
          .unwrap_or((None, None));
 diff --git a/crates/rune-runtime/src/runtime/selection/caret.rs b/crates/rune-runtime/src/runtime/selection/caret.rs
-index 3295d8f3de7abf47e1627595712e238064cbdcc5..2e68187b4d870db6ac66599ada2f1b23447dcf6f 100644
+index f812269d8080f861e0e1f96be0b00fc4e175534c..a007636a319dc811f19f074c52cc94e2c4cc0e76 100644
 --- a/crates/rune-runtime/src/runtime/selection/caret.rs
 +++ b/crates/rune-runtime/src/runtime/selection/caret.rs
 @@ -562,7 +562,7 @@ impl RuntimeCore {
@@ -523,7 +523,7 @@ index 3295d8f3de7abf47e1627595712e238064cbdcc5..2e68187b4d870db6ac66599ada2f1b23
  
      /// [`Self::caret_rect`] on the committed `TreeState`.
 diff --git a/crates/rune-runtime/src/runtime/selection/caret/reflow.rs b/crates/rune-runtime/src/runtime/selection/caret/reflow.rs
-index 5582aa361a738eb31eee45876cd22dfe4ec92547..60fbaf27a942e997e4fcecf67b4dc7637c6fa494 100644
+index 0bdd7e236d7040215f9549d0f4faccb48c6222e8..65dcb9b1dd33b343fd1e51ae6b3355f09571f2d1 100644
 --- a/crates/rune-runtime/src/runtime/selection/caret/reflow.rs
 +++ b/crates/rune-runtime/src/runtime/selection/caret/reflow.rs
 @@ -412,7 +412,7 @@ impl RuntimeCore {
@@ -834,7 +834,7 @@ index 37bdd5539d7cd4387005a585422b449230c953dc..d5725ceaa39ca72b7dc1396ce41d0f00
      pretty_wrap, set_pretty_wrap, shape_key, shape_key_certified, spec_height,
 diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..c01beb58d3f3095beb75d8da60308ec24a0887d0
+index 0000000000000000000000000000000000000000..dedf4b144ba4bcb658921a42f8a8ff59226b2eae
 --- /dev/null
 +++ b/crates/rune/src/runtime/line_trim_tests.rs
 @@ -0,0 +1,279 @@
@@ -882,7 +882,7 @@ index 0000000000000000000000000000000000000000..c01beb58d3f3095beb75d8da60308ec2
 +}
 +
 +fn node<'a>(rt: &'a Runtime<S>, key: &str) -> &'a Node {
-+    rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap()
++    rt.tree.iter_nodes().find(|n| n.key.as_deref() == Some(key)).unwrap()
 +}
 +
 +/// Where `n`'s text's lines start below its border box's top, in points: its top inset, less
@@ -958,7 +958,7 @@ index 0000000000000000000000000000000000000000..c01beb58d3f3095beb75d8da60308ec2
 +        // Paint, flights and inline boxes place the glyphs from `text_extent`'s origin.
 +        let n = node(&rt, "t");
 +        let (spec, l) = (&**n.text().unwrap(), n.text_layout().and_then(|l| l.single()).cloned().unwrap());
-+        let r = rt.node_target(rt.tree.nodes.iter().position(|m| m.id == n.id).unwrap());
++        let r = rt.node_target(rt.tree.find_slot(|m| m.id == n.id).unwrap());
 +        let (_, origin) = text_extent(inset(&rt, n), spec, crate::text::TextFlow::Single(&l), [r[0], r[1], r[2] - r[0], r[3] - r[1]], SCALE);
 +        let painted = origin[1] + l.lines().next().unwrap().metrics().baseline / SCALE;
 +        assert!((painted - (r[1] + ascent)).abs() < 1e-3, "{words}: painted baseline {painted}, top {}", r[1]);
@@ -1029,8 +1029,8 @@ index 0000000000000000000000000000000000000000..c01beb58d3f3095beb75d8da60308ec2
 +        rt.pointer_down(x, y);
 +        rt.pointer_up(x, y);
 +        rt.frame(1.0 / 60.0);
-+        let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("f")).unwrap();
-+        let caret = rt.core().caret_rect(&rt.core().tree.nodes, i).expect("a caret");
++        let i = rt.tree.find_slot(|n| n.key.as_deref() == Some("f")).unwrap();
++        let caret = rt.core().caret_rect(rt.core().tree.slots_slice(), i).expect("a caret");
 +        let top = rect(&rt, "f")[1];
 +        if trim {
 +            // On the first line: from the field's top, as tall as the font's ascent and the line's
@@ -1071,7 +1071,7 @@ index 0000000000000000000000000000000000000000..c01beb58d3f3095beb75d8da60308ec2
 +    rt.frame(0.0);
 +    rt.frame(0.0);
 +    let h = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t")).unwrap().rect[3];
-+    let l = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap().text_layout().and_then(|l| l.single()).cloned().unwrap();
++    let l = rt.tree.iter_nodes().find(|n| n.key.as_deref() == Some("t")).unwrap().text_layout().and_then(|l| l.single()).cloned().unwrap();
 +    (h * scale, l.lines().map(|line| line.text_range().end).collect())
 +}
 +
@@ -1265,7 +1265,7 @@ index 0000000000000000000000000000000000000000..bac4be1acc26120ad5f7689c345af16c
 +    }
 +}
 diff --git a/crates/rune/tests/runtime_misc.rs b/crates/rune/tests/runtime_misc.rs
-index 753c12b6c7dc4c54dadab8df600f1063dcc59ef6..87829d3879b832c2526d3b16830da55413b523ac 100644
+index 74560359ac6422757580a8a6e6771440cc89f4d4..bda61ee6529c2a302ea10479990ac1eafd039218 100644
 --- a/crates/rune/tests/runtime_misc.rs
 +++ b/crates/rune/tests/runtime_misc.rs
 @@ -29,6 +29,7 @@ pub mod runtime {
