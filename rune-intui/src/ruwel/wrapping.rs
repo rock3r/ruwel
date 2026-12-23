@@ -110,6 +110,104 @@ pub fn mixed_growth(style: &TextStyle, run: &TextStyle, scale: f32, lines: usize
     }).sum::<f32>() / scale
 }
 
+/// What a line of a text with boxes has besides them.
+#[derive(Clone, Copy, Default)]
+pub struct LineText {
+    /// Any text, a line break too.
+    pub any: bool,
+    /// Text other than a line break, a space too.
+    pub text: bool,
+    /// Text that shows.
+    pub shown: bool,
+    /// A run in the text's other font, such as inline code.
+    pub run: bool,
+}
+
+/// What a text with boxes on the bottom of its lines (`El::inline`, each with the font's descent below
+/// the baseline) needs to be laid out as Compose does with `PlaceholderVerticalAlign.Bottom`, in points:
+/// the margins above and below the text, how far each box's baseline is below its top, and how far what
+/// is in it moves down.
+pub struct BottomBoxes { top: f32, bottom: f32, pub baselines: Vec<f32>, pub shifts: Vec<f32> }
+
+/// [`BottomBoxes`] for a text with these `lines` in `style`, whose other font is `run`'s, with `boxes`,
+/// each one's line and height in points. None for text in a family whose metrics Ruwel does not know.
+///
+/// Both put the font's descent below the baseline and the rest of the box above it, and grow the
+/// line's ascent to that. Skia rounds each line's height to whole pixels. It reports the baseline the
+/// line's descent above the line's bottom, where Compose puts the boxes, and draws the text the rounded
+/// ascent below the line's top, which can be the next pixel. Rune's lines without a box are all a middle line apart, so
+/// each line with one takes the ascent that puts its text on Skia's row, or the next line's if it shows
+/// none. Rune trims the leading above the first line's content and below the last line's
+/// (`El::trim_lines`), so the text's box stays in its paragraph's.
+pub fn bottom_boxes(style: &TextStyle, run: &TextStyle, scale: f32, lines: &[LineText], boxes: &[(usize, f32)]) -> Option<BottomBoxes> {
+    let c = style.compose_lines(scale)?;
+    let (ascent, descent) = style.font_extents(scale)?;
+    let (run_ascent, run_descent) = if lines.iter().any(|l| l.run) { run.font_extents(scale)? } else { (ascent, descent) };
+    let stretch = style.compose_box_line(scale, false, false, 0.0)?.1 / ascent;
+    let run_stretch = run.line_height * scale / (run_ascent + run_descent);
+    // Without text, Skia takes the metrics of an empty line, whose font height is rounded.
+    let empty_stretch = style.line_height * scale / (ascent + descent).round();
+    let above = |h: f32| h * scale - descent;
+    let tallest = |i: usize| boxes.iter().filter(|b| b.0 == i).map(|b| above(b.1)).reduce(f32::max);
+
+    // Skia's lines: each one's baseline, as reported and as drawn, and the height of all.
+    let mut height = 0.0;
+    let (compose, drawn): (Vec<f32>, Vec<f32>) = lines.iter().enumerate().map(|(i, line)| {
+        let scaled = |v: f32, by: f32, trims: bool| if trims { v } else { v * by };
+        let (first, last) = (i == 0, i + 1 == lines.len());
+        let stretch = if line.text { stretch } else { empty_stretch };
+        let (mut over, mut under) = (scaled(ascent, stretch, first), scaled(descent, stretch, last));
+        if line.run {
+            over = over.max(scaled(run_ascent, run_stretch, first));
+            under = under.max(scaled(run_descent, run_stretch, last));
+        }
+        over = over.max(tallest(i).unwrap_or(0.0));
+        let drawn = height + over.round();
+        height += (over + under).round();
+        (height - under, drawn)
+    }).unzip();
+
+    // Rune's: where the next line starts, and each one's ascent and baseline from the text's top.
+    let rune_ascent = ascent.round() + ((c.middle - ascent.round() - descent.round()) / 2.0).floor();
+    let mut start = 0.0;
+    let mut top = 0.0;
+    let rune: Vec<(f32, f32)> = (0..lines.len()).map(|i| {
+        let over = tallest(i).map_or(rune_ascent, |box_ascent| {
+            if i == 0 { return box_ascent.round().max(rune_ascent) }
+            let next = (i + 1 < lines.len() && !lines[i].shown && tallest(i + 1).is_none()).then(|| drawn[i + 1] - c.middle);
+            (next.unwrap_or(drawn[i]) - top - start).max(rune_ascent)
+        });
+        let baseline = start + over;
+        if i == 0 { top = drawn[0] - baseline }
+        start = baseline + c.middle - rune_ascent;
+        (over, baseline)
+    }).collect();
+
+    let (baselines, shifts) = boxes.iter().map(|&(i, h)| {
+        let ((over, baseline), own) = (rune[i], above(h));
+        let is_tallest = tallest(i) == Some(own) && over > rune_ascent;
+        let at = if is_tallest { over } else { own.round().min(over) };
+        let shift = (compose[i] - own).round() - (top + baseline - at).round();
+        (at / scale, shift / scale)
+    }).unzip();
+
+    // What Rune trims: a line without text has the font's rounded height, and one with a run in the
+    // other font the taller of the two.
+    let edge = |v: f32, run: f32, line: &LineText| if !line.any { v.round() } else if line.run { v.max(run) } else { v };
+    let (first, last) = (lines.first()?, lines.last()?);
+    let over = rune[0].0;
+    let trim = over - if over > rune_ascent { over } else { tallest(0).map(f32::round).filter(|&t| t > ascent.round()).unwrap_or(edge(ascent, run_ascent, first)) };
+    let trimmed = (rune[lines.len() - 1].1 + edge(descent, run_descent, last).max(descent) - trim).round();
+    let top = top + trim;
+    Some(BottomBoxes { top: top / scale, bottom: (height - trimmed - top) / scale, baselines, shifts })
+}
+
+/// [`wrapping`] for a text with [`BottomBoxes`].
+pub fn wrapping_on_bottom(style: &TextStyle, scale: f32, el: El, boxes: &BottomBoxes) -> El {
+    let line_height = style.compose_lines(scale).map_or(style.line_height, |c| c.middle / scale);
+    el.font(rune::TextStyle { line_height, ..style.to_rune() }).rounded_lines().trim_lines().wrap().mt(boxes.top).mb(boxes.bottom)
+}
+
 /// A text with boxes in its lines as Compose lays it out, in device pixels: its middle line, what
 /// comes off above and below Rune's lines, and each line's baseline below the text's top.
 struct BoxedLines { middle: f32, top: f32, bottom: f32, baselines: Vec<f32> }

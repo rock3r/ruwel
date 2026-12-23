@@ -42,15 +42,21 @@ internal fun MarkdownDocument(tag: String, markdown: String, enabled: Boolean = 
 
 /**
  * A light pane and a dark pane side by side, each with [content] in Jewel's Markdown styling, with its
- * strikethrough extension if [strikethrough] and its autolink extension if [autolinks].
+ * strikethrough extension if [strikethrough] and its autolink extension if [autolinks]. With [imageKeys],
+ * [SizedImages] draws the images.
  */
 @OptIn(ExperimentalJewelApi::class)
 @Composable
-internal fun MarkdownPanes(strikethrough: Boolean = false, autolinks: Boolean = false, content: @Composable (prefix: String) -> Unit) {
+internal fun MarkdownPanes(strikethrough: Boolean = false, autolinks: Boolean = false, imageKeys: Map<String, String> = emptyMap(), content: @Composable (prefix: String) -> Unit) {
     Row(Modifier.fillMaxSize()) {
         for (dark in listOf(false, true)) {
             IntUiTheme(isDark = dark) {
-                val extensions = if (strikethrough) listOf(GitHubStrikethroughRendererExtension) else emptyList()
+                val extensions = remember {
+                    listOfNotNull(
+                        GitHubStrikethroughRendererExtension.takeIf { strikethrough },
+                        SizedImages(if (dark) "dark_" else "", imageKeys).takeIf { imageKeys.isNotEmpty() },
+                    )
+                }
                 val renderer = remember(extensions) { if (dark) MarkdownBlockRenderer.dark(rendererExtensions = extensions) else MarkdownBlockRenderer.light(rendererExtensions = extensions) }
                 val processor = remember { MarkdownProcessor(listOfNotNull(GitHubStrikethroughProcessorExtension().takeIf { strikethrough }, AutolinkProcessorExtension.takeIf { autolinks })) }
                 ProvideMarkdownStyling(markdownProcessor = processor, markdownBlockRenderer = renderer) {

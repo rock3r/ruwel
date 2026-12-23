@@ -1,0 +1,12 @@
+{
+  "name": "link",
+  "doc": "An image in a link: the link's text is underlined with the pointer on the image. One that is all of a link: a click on it opens the link, and Tab reaches it, where Enter opens it.",
+  "steps": [
+    {"op": "move", "key": "images_10.image_0", "snap": "text_hovered"},
+    {"op": "move", "key": "images_8.image_0", "snap": "image_hovered"},
+    {"op": "click", "key": "images_8.image_0"},
+    {"op": "click", "key": "images_0.image_0"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter", "snap": "link_focused"}
+  ]
+}

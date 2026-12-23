@@ -66,6 +66,28 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### The text of a Markdown paragraph has the source of its images
+
+- **Status:** open
+- **Found:** 2026-12-23, while working on #423 (images in Markdown paragraphs)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/rendering/DefaultInlineMarkdownRenderer.kt`: `renderImage` (line 207) gives `appendInlineContent` the image's raw Markdown as its alternate text, which stays the paragraph's text when an image is drawn there.
+- **Certainty:** measured in a headless Compose test on macOS. What a screen reader says was not checked.
+
+**What happens.** With an extension that draws images, the semantics tree has ` ![a cat](cat.png "Cat") ` in the
+paragraph's text, and next to it the drawn image's own node with its name.
+
+**What should happen.** Once the image is drawn, the text should not have its source: the image has a name
+already, and a URL in the middle of a sentence is hard to listen to.
+
+**How we found it.** The semantics tree of the oracle's `markdown_images` fixture.
+
+**Minimal repro.** `MarkdownFindingsTest.aDrawnImageLeavesItsSourceInTheText` (`./gradlew findingsTest`
+in `jewel-oracle/`), output `docs/jewel-findings/45-markdown-image-source.txt`.
+
+**Effect on Ruwel.** Ruwel does not copy it: a paragraph's name leaves out the images it draws. The
+difference is recorded in `parity/allowed/markdown_images.json`.
+
 ### A struck Markdown link loses its strike under the pointer
 
 - **Status:** open

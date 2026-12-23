@@ -4,8 +4,9 @@
 Markdown document in the theme's fonts and colours. It draws paragraphs, headings, lists, quotes, code
 blocks and rules, with emphasis, strong text, inline code, links and line breaks.
 
-It does not draw images yet ([#648](https://github.com/rock3r/ruwel/issues/648)) or highlight the syntax of
-code ([#424](https://github.com/rock3r/ruwel/issues/424)).
+It draws the images that the app gives it, and does not load any by itself yet
+([#644](https://github.com/rock3r/ruwel/issues/644)). It does not highlight the syntax of code
+([#424](https://github.com/rock3r/ruwel/issues/424)).
 
 ## Using it
 
@@ -112,9 +113,31 @@ and in the editor's font, also in a link, and an HTML block is left out.
 Jewel can also interpret a subset of HTML, with `parseEmbeddedHtml = true`. Ruwel does not have that mode
 yet ([#810](https://github.com/rock3r/ruwel/issues/810)).
 
-An image shows as its Markdown source, as in Jewel without its image extension. In a link, the source is
+With `markdown`, an image shows as its Markdown source, as in Jewel without its image extension. In a link, the source is
 the link's text. Jewel reads a size after an image, such as `{width=100}`, and does not show it. Ruwel shows
 it as text for now ([#648](https://github.com/rock3r/ruwel/issues/648)).
+
+## Markdown images in a text
+
+![Two panes, light and dark, with blue boxes as images: one between words, some scaled down to the pane's width, two in one paragraph, one smaller than its line, one in a link and one in a heading](img/markdown-images.png)
+
+`markdown_with_images` is `markdown` with one more argument, which gives each image its size and its
+content:
+
+```rust
+markdown_with_images(s, cx, t, "notes", &s.notes, 420.0, true, &bar, |s: &mut App, url| s.open(url), &|image: MarkdownImage| {
+    let logo = s.pictures.get(image.url)?; // The app's own pictures. `None` shows the image's source.
+    Some(MarkdownImageContent { size: (64.0, 40.0), content: el().pixels(&logo.pixels) })
+})
+```
+
+- An image is on the bottom of its line, and makes the line taller when it needs to.
+- An image wider than the text can be is scaled down to that width, and keeps its proportions. A smaller
+  one is never scaled up. Each image has its own scale.
+- An image in a link opens it, and the link's text is underlined with the pointer on the image. Tab
+  reaches a link that has only images, which shows the focus as an outline around the first.
+- Image `n` of a block has the key `notes_<i>.image_<n>`, from 0. Its accessible name is its title or,
+  without one, its alternative text.
 
 ## Markdown strikethrough
 
@@ -149,8 +172,9 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
 
 - **The background of inline code** is up to 3 device pixels shorter at the bottom than Jewel's at 2x. Skia
   makes it as tall as the line, and Rune as tall as the code's font.
-- **A line after a line with code** can be drawn 1 device pixel higher than Jewel's at 2x. The paragraph has
-  Jewel's height: Ruwel adds the pixel at the end, where Compose adds it in the line with the code.
+- **A line after a line with code** can be drawn up to 2 device pixels higher than Jewel's, and at 1.25x also
+  one after a line with an image. The paragraph has Jewel's height: Ruwel adds the pixels at the end, where
+  Compose adds them in the lines before. A line with an image is where Jewel's is.
 - **A focused or pressed link's background** follows the text's capital letters, as Rune draws it, and
   not the height of the line.
 - **Tab reaches a link in a heading.** Jewel's skips it, so only the pointer can open it
@@ -177,6 +201,14 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
 
     b
   ```
+- **A paragraph with images has its text as its name** in the accessibility tree. Jewel's name also has the
+  source of each image, such as `![](cat.png)`, next to the image's own name
+  ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **The focus of a link that has only images** is an outline around the first. Jewel's is a background behind them,
+  which shows only in the space next to the image.
+- **Tab goes to the links with text first** in a paragraph that also has links of only images, and then to
+  those. Jewel's goes through them in the order of the source. Rune puts the links in a text before the elements
+  inside it ([#820](https://github.com/rock3r/ruwel/issues/820)).
 - **A link has the role link and its text as its name** in the accessibility tree. In Jewel's it has
   neither.
 
@@ -192,7 +224,9 @@ The code is in `rune-intui/src/ruwel/markdown/`:
 - `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt`.
 - `mod.rs` draws each block as one text with styled spans. It lays a text out once
   to find where its lines start: Compose makes some of the lines that hold code a pixel taller
-  (`wrapping::mixed_growth`), and draws no background or strike on a space that ends a line.
+  (`wrapping::mixed_growth`), and draws no background or strike on a space that ends a line. An image is
+  an inline box in that text, in the place of its source. `wrapping::bottom_boxes` works out how far
+  Compose's lines and images are from Rune's.
 
 ### Why Ruwel has its own renderer
 
@@ -225,7 +259,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 ### Tests
 
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`,
-`markdown_html`, `markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
+`markdown_html`, `markdown_images`, `markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens,
 those in `parse.rs` check the parser, and those in `style.rs` check how items are numbered.

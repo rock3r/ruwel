@@ -1,7 +1,7 @@
 //! The showcase's Markdown page (#422): documents with text, links, every heading level, lists,
-//! quotes, code and a rule, HTML and an image, struck text, links made of addresses, and the text disabled.
-use crate::ruwel::{HasIx, HasScrolls, MarkdownDocument, MarkdownExtension, Theme, group_header, markdown};
-use rune::{Cx, El, col, text};
+//! quotes, code and a rule, HTML and the source of an image, images, struck text, links made of addresses, and the text disabled.
+use crate::ruwel::{HasIx, HasScrolls, MarkdownDocument, MarkdownExtension, MarkdownImage, MarkdownImageContent, Theme, group_header, markdown, markdown_with_images};
+use rune::{Cx, El, col, el, text};
 
 const TEXT: &str = "Markdown draws *emphasis*, **strong text** and `inline code` in a paragraph, and wraps \
     at the document's width.\n\n\
@@ -15,20 +15,23 @@ const LISTS: &str = "1. Numbers on the first level\n   1. Numerals on the second
 const QUOTES: &str = "> A quote can hold [links](https://github.com/rock3r/ruwel), lists and other quotes.\n>\n> - Like this item\n>\n> > or this quote";
 const CODE: &str = "```rust\nlet document = MarkdownDocument::parse(source);\nlet bar = theme.scrollbar.system_style(cx); // a line wider than the document scrolls sideways\n```\n\n---\n\n    Indented code looks the same";
 const HTML: &str = "Press <kbd>Enter</kbd> to go on.\n\nAn image: ![a cat](cat.png \"Cat\").";
+const IMAGES: &str = "The accent ![Accent colour](accent) and the panel ![Panel colour](panel) of this theme, and an image \
+    wider than the text:\n\n![Accent colour](wide)\n\n\
+    A click on this one opens a link: [![The project's page](accent)](https://github.com/rock3r/ruwel)";
 const STRUCK: &str = "- ~~Write the parser~~\n- ~~Draw **every** block~~\n- Rest";
 const AUTOLINKS: &str = "Read https://example.com/guide, or write to me@example.com.";
 /// The documents' width, in points.
 const WIDTH: f32 = 420.0;
 
 /// The page's documents, parsed once, and the last link that a click or Enter opened.
-pub struct MarkdownPage { text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument, struck: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String> }
+pub struct MarkdownPage { text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument, images: MarkdownDocument, struck: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String> }
 
 impl Default for MarkdownPage {
     fn default() -> Self {
-        let [text, headings, lists, quotes, code, html] = [TEXT, HEADINGS, LISTS, QUOTES, CODE, HTML].map(MarkdownDocument::parse);
+        let [text, headings, lists, quotes, code, html, images] = [TEXT, HEADINGS, LISTS, QUOTES, CODE, HTML, IMAGES].map(MarkdownDocument::parse);
         let struck = MarkdownDocument::parse_with(STRUCK, &[MarkdownExtension::Strikethrough]);
         let autolinks = MarkdownDocument::parse_with(AUTOLINKS, &[MarkdownExtension::Autolinks]);
-        MarkdownPage { text, headings, lists, quotes, code, html, struck, autolinks, opened: None }
+        MarkdownPage { text, headings, lists, quotes, code, html, images, struck, autolinks, opened: None }
     }
 }
 
@@ -53,8 +56,21 @@ pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &
         .child(markdown(s, cx, t, "md_code", &state.code, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown HTML and images", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_html", &state.html, WIDTH, true, bar, open))
+        .child(group_header(t, "Markdown images", true, None, None).w(WIDTH))
+        .child(markdown_with_images(s, cx, t, "md_images", &state.images, WIDTH, true, bar, open, &|image| swatch(t, image)))
         .child(group_header(t, "Markdown strikethrough", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_struck", &state.struck, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown autolinks", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_autolinks", &state.autolinks, WIDTH, true, bar, open))
+}
+
+/// The page's images: swatches of the theme's colours, one of them 600 points wide.
+fn swatch(t: &Theme, image: MarkdownImage) -> Option<MarkdownImageContent> {
+    let (color, size) = match image.url {
+        "accent" => (t.global_colors.outlines.focused, (32.0, 20.0)),
+        "panel" => (t.global_colors.panel_background, (32.0, 20.0)),
+        "wide" => (t.global_colors.outlines.focused, (600.0, 60.0)),
+        _ => return None,
+    };
+    Some(MarkdownImageContent { size, content: el().fill(color).radius(3.0).border(1.0, t.global_colors.borders.normal) })
 }

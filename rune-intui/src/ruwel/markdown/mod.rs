@@ -13,10 +13,11 @@ use style::{BLOCK_SPACING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, H
 
 use super::divider::{DividerLook, Orientation, divider_with};
 use super::fonts::CODE_LIGATURES;
-use super::wrapping::{mixed_growth, wrapping, wrapping_text};
+use super::wrapping::{LineText, bottom_boxes, mixed_growth, wrapping, wrapping_on_bottom, wrapping_text};
 use super::scrollable_container::{HasScrolls, ScrollKeys, horizontal_scroll_around};
 use super::theme::{ScrollbarStyle, TextStyle};
-use super::{HasIx, Theme, UiKey};
+use super::activation::on_activation_keys_tx;
+use super::{HasIx, Theme, UiKey, interactive};
 use rune::text::{Link, LinkPaint, Span};
 use rune::{Align, Color, Cx, El, col, el, row};
 
@@ -34,14 +35,32 @@ use rune::{Align, Color, Cx, El, col, el, row};
 #[allow(clippy::too_many_arguments)]
 pub fn markdown<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
                                        scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static) -> El {
+    markdown_with_images(s, cx, t, key, doc, width, enabled, scrollbar, on_url_click, &|_| None)
+}
+
+/// An image that a document asks for: its destination, its alternative text and its title.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MarkdownImage<'a> { pub url: &'a str, pub alt: &'a str, pub title: Option<&'a str> }
+
+/// What a [`MarkdownImage`] draws: its size in points and its content, which fills that room or, when
+/// the image is wider than its text can be, the smaller one that it gets.
+pub struct MarkdownImageContent { pub size: (f32, f32), pub content: El }
+
+/// [`markdown`] with the images that `images` gives a content for, each in the line it is in, as Jewel
+/// draws them with an image renderer. An image without one shows as its source. The image `n` of a block
+/// is keyed `<block>.image_<n>`.
+#[allow(clippy::too_many_arguments)]
+pub fn markdown_with_images<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
+                                                   scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static,
+                                                   images: &dyn Fn(MarkdownImage) -> Option<MarkdownImageContent>) -> El {
     let key = key.into();
     let around = Around { width, color: t.global_colors.text.normal, level: 0 };
-    let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click };
+    let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click, images };
     col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).children(page.blocks(key.as_str(), &doc.blocks, around))
 }
 
 /// What is the same for every block of a document.
-struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F }
+struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F, images: &'a dyn Fn(MarkdownImage) -> Option<MarkdownImageContent> }
 
 /// What a block takes from the blocks around it: its width, its text colour, and how many lists'
 /// items it is in.
@@ -121,13 +140,51 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         rune::text::measure(line, &[], rune::TextStyle { size: style.size * self.scale, ..style }, None).0 / self.scale
     }
 
+    /// The link keyed `key` to `url` around an image called `name`, which takes the focus that a link's
+    /// text takes otherwise, and shows it as an outline.
+    fn image_link(&self, key: String, url: &str, name: String, image: El) -> El {
+        let (on_url_click, url) = (self.on_url_click.clone(), url.to_owned());
+        let link = col().key(key.as_str()).role("link").label(if name.is_empty() { url.clone() } else { name }).focusable(true)
+            .focus_ring(self.t.global_metrics.outline_width, 0.0, self.t.global_colors.outlines.focused).child(image);
+        on_activation_keys_tx::<S>(interactive::<S>(link, key.clone(), true), key, move |s: &mut S, _: &mut rune::Tx| on_url_click(s, &url))
+    }
+
+    /// The size of an image that is `size` in a text `width` wide: scaled down when it is wider, in
+    /// whole device pixels, and never up (`scaleInlineContent`).
+    fn fit(&self, (w, h): (f32, f32), width: f32) -> (f32, f32) {
+        let (own, room) = ((w * self.scale).round(), (width * self.scale).floor());
+        if own == 0.0 || room >= own { return (w, h) }
+        (w * room / own, h * room / own)
+    }
+
     /// One block's text. A paragraph that wraps is `width` wide, and one that doesn't as wide as its
     /// longest line, as Compose sizes them.
     fn text(&self, key: String, style: &InlineStyle, inlines: &Inlines, width: f32) -> El {
+        let (drawn, images): (Vec<usize>, Vec<Image>) = inlines.images.iter().enumerate().filter_map(|(n, i)| {
+            let MarkdownImageContent { size, content } = (self.images)(MarkdownImage { url: &i.url, alt: &i.alt, title: i.title.as_deref() })?;
+            let link = inlines.links.iter().position(|l| l.range.start <= i.range.start && i.range.end <= l.range.end);
+            Some((n, Image { size: self.fit(size, width), content, name: i.title.clone().unwrap_or_else(|| i.alt.clone()), link }))
+        }).unzip();
+        let (without, at) = inlines.without_images(&drawn);
+        let inlines = if drawn.is_empty() { inlines } else { &without };
+        // Without the spaces that were around the sources of the images.
+        let name = if drawn.is_empty() { inlines.text.clone() } else { inlines.text.split_whitespace().collect::<Vec<_>>().join(" ") };
+        let boxes: Vec<(usize, f32)> = at.iter().zip(&images).map(|(&at, i)| (at, i.size.0)).collect();
         let code = style.code(self.t);
         let spans = spans(style, code.font_size, inlines, self.enabled);
-        let lines = Lines::new(&inlines.text, &spans, style.text.to_rune(), width);
-        let backgrounds = lines.code_backgrounds(inlines, style.code_bg);
+        let lines = Lines::new(&inlines.text, &spans, &boxes, style.text.to_rune(), width);
+        let mut backgrounds = lines.code_backgrounds(inlines, style.code_bg);
+        // The text of a link shows the pointer on the link's images as the pointer on itself.
+        for (image, n) in images.iter().zip(&drawn) {
+            let Some(link) = image.link.filter(|_| self.enabled) else { continue };
+            let state = self.s.ix().state(&format!("{key}.image_{n}"), true);
+            if !state.hovered && !state.pressed { continue }
+            let range = &inlines.links[link].range;
+            for span in backgrounds.iter_mut().filter(|s| range.start <= s.start as usize && s.end as usize <= range.end) {
+                span.underline = Some(style.link);
+                if state.pressed { *span = span.clone().bg(style.link_pressed_bg, 2.0) }
+            }
+        }
         let mut text = rune::rich(inlines.text.clone(), backgrounds).color(style.color).span_radius(0.0)
             .strikes(inlines.runs.iter().filter(|r| r.struck).flat_map(|r| lines.drawn(r.range.clone())).map(|r| (r.start, r.end, None)));
         for run in inlines.runs.iter().filter(|r| r.code.is_some()) { text = text.span_features(run.range.clone(), CODE_LIGATURES); }
@@ -135,7 +192,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             // Without a colour, as each run keeps its own: a tag in a link is grey also under the pointer.
             let on = LinkPaint::new().underline(style.link);
             let urls: Vec<(String, String)> = inlines.links.iter().enumerate().map(|(n, l)| (format!("{key}.link_{n}"), l.url.clone())).collect();
-            for (l, (id, _)) in inlines.links.iter().zip(&urls) {
+            for (l, (id, _)) in inlines.links.iter().zip(&urls).filter(|(l, _)| !l.range.is_empty()) {
                 text = text.link(Link::new(l.range.clone(), id.as_str()).hover(on).focused(on.bg(style.link_focused_bg)).pressed(on.bg(style.link_pressed_bg)));
             }
             let on_url_click = self.on_url_click.clone();
@@ -147,11 +204,45 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         let count = lines.count();
         // Measured once: `mixed_growth` asks about every line.
         let coded: Vec<_> = inlines.runs.iter().filter(|r| r.code.is_some()).map(|r| lines.of(r.range.clone())).collect();
-        let growth = mixed_growth(&style.text, &code, self.scale, count, |i| coded.iter().any(|on| on.contains(&i)));
-        let block = col().items_start().key(key).label(inlines.text.clone()).pb(growth).child(wrapping(&style.text, self.scale, text));
+        let has_code = |i: usize| coded.iter().any(|on| on.contains(&i));
+        let on_lines: Vec<(usize, f32)> = lines.boxes.iter().zip(&images).map(|(&line, i)| (line, i.size.1)).collect();
+        let on_line: Vec<LineText> = (0..count).map(|i| LineText { run: has_code(i), ..lines.text_on(i) }).collect();
+        let placed = bottom_boxes(&style.text, &code, self.scale, &on_line, &on_lines).filter(|_| !images.is_empty());
+        let growth = if placed.is_some() { 0.0 } else { mixed_growth(&style.text, &code, self.scale, count, has_code) };
+        let descent = style.text.font_extents(self.scale).map_or(0.0, |(_, descent)| descent / self.scale);
+        let mut linked = None;
+        for (i, (image, at)) in images.into_iter().zip(at).enumerate() {
+            let (w, h) = image.size;
+            let (baseline, shift) = placed.as_ref().map_or(((h - descent).max(0.0), 0.0), |p| (p.baselines[i], p.shifts[i]));
+            // Compose cuts the room down to whole pixels.
+            let floor = |v: f32| (v * self.scale + 0.01).floor() / self.scale;
+            let room = rune::InlineBox::new(w, baseline + descent).baseline(baseline);
+            if floor(w) <= 0.0 || floor(h) <= 0.0 {
+                text = text.inline(at, room, el());
+                continue;
+            }
+            let (image_key, image_name) = (format!("{key}.image_{}", drawn[i]), image.name);
+            let mut content = col().key(image_key.as_str()).role("image").label(image_name.clone()).size(floor(w), floor(h))
+                .child(image.content.size(floor(w), floor(h)));
+            if let Some(link) = image.link.filter(|_| self.enabled) {
+                let url = &inlines.links[link].url;
+                // The first image of a link without text is where the link takes the focus.
+                if inlines.links[link].range.is_empty() && linked != Some(link) { content = self.image_link(format!("{key}.link_{link}"), url, image_name, content).size(floor(w), floor(h)) }
+                linked = Some(link);
+                let (on_url_click, url) = (self.on_url_click.clone(), url.clone());
+                content = interactive::<S>(content, image_key, true).cursor(rune::Cursor::Pointer).preserve_focus_on_press(true).on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); on_url_click(s, &url) });
+            }
+            text = text.inline(at, room, el().child(content.mt(shift)));
+        }
+        let text = match &placed { Some(p) => wrapping_on_bottom(&style.text, self.scale, text, p), None => wrapping(&style.text, self.scale, text) };
+        let block = col().items_start().key(key).label(name).pb(growth).child(text);
         if count > inlines.text.matches('\n').count() + 1 { block.w(width) } else { block }
     }
 }
+
+/// An image as a text draws it: its size in points after [`Page::fit`], its accessible name, and the
+/// number of the link it is in.
+struct Image { size: (f32, f32), content: El, name: String, link: Option<usize> }
 
 /// The runs of `inlines` as Rune's spans.
 fn spans(style: &InlineStyle, code_size: f32, inlines: &Inlines, enabled: bool) -> Vec<Span> {
@@ -168,14 +259,72 @@ fn spans(style: &InlineStyle, code_size: f32, inlines: &Inlines, enabled: bool) 
     }).collect()
 }
 
-/// Where a text's lines start, in bytes, when it is laid out at a width.
-struct Lines<'a> { text: &'a str, spans: &'a [Span], starts: Vec<usize> }
+/// Where a text's lines start, in bytes, when it is laid out at a width, and the line of each of its boxes.
+struct Lines<'a> { text: &'a str, spans: &'a [Span], starts: Vec<usize>, boxes: Vec<usize> }
 
 impl<'a> Lines<'a> {
-    /// One layout for the whole text, as asking about each word would lay out a long one hundreds of times.
-    fn new(text: &'a str, spans: &'a [Span], style: rune::TextStyle, width: f32) -> Lines<'a> {
+    /// One layout for the whole text, or for each piece of it between two boxes, as asking about each word
+    /// would lay out a long one hundreds of times. `boxes` has each box's byte and width.
+    fn new(text: &'a str, spans: &'a [Span], boxes: &[(usize, f32)], style: rune::TextStyle, width: f32) -> Lines<'a> {
+        if !boxes.is_empty() { return Lines::with_boxes(text, spans, boxes, style, width) }
         let lines = rune::text::measure_lines_styled(text, spans, style, Some(width.max(1.0)), rune::text::RichLayoutOptions::default());
-        Lines { text, spans, starts: lines.into_iter().map(|(range, _)| range.start).collect() }
+        Lines { text, spans, starts: lines.into_iter().map(|(range, _)| range.start).collect(), boxes: Vec::new() }
+    }
+
+    /// What text a line has besides its boxes.
+    fn text_on(&self, line: usize) -> LineText {
+        let text = &self.text[self.starts[line]..self.starts.get(line + 1).copied().unwrap_or(self.text.len())];
+        LineText { any: !text.is_empty(), text: !text.trim_end_matches('\n').is_empty(), shown: !text.trim().is_empty(), run: false }
+    }
+
+    /// Rune tells where the lines of a text start, but only the size of one with boxes. So this lays out
+    /// each piece of text between two boxes, first in the room that the box before it leaves on its line.
+    fn with_boxes(text: &'a str, spans: &'a [Span], boxes: &[(usize, f32)], style: rune::TextStyle, width: f32) -> Lines<'a> {
+        let cut = |part: std::ops::Range<usize>| -> Vec<Span> {
+            spans.iter().filter(|s| (s.start as usize) < part.end && part.start < s.end as usize)
+                .map(|s| Span { start: (s.start as usize).saturating_sub(part.start) as u32, end: ((s.end as usize).min(part.end) - part.start) as u32, ..s.clone() }).collect()
+        };
+        // Where the lines of a part start, in a room of its own.
+        let starts_in = |part: std::ops::Range<usize>, room: f32| -> Vec<usize> {
+            let lines = rune::text::measure_lines_styled(&text[part.clone()], &cut(part.clone()), style, Some(room.max(1.0)), rune::text::RichLayoutOptions::default());
+            lines.into_iter().map(|(range, _)| part.start + range.start).collect()
+        };
+        // The size of a part and the boxes in it, with lines of 100 points, so that the height counts them.
+        let size = |part: std::ops::Range<usize>, boxed: &[(usize, f32)], room: Option<f32>| -> (f32, f32) {
+            let boxed: Vec<_> = boxed.iter().map(|&(at, w)| (at - part.start, rune::InlineBox::new(w, 1.0))).collect();
+            rune::text::measure_inline(&text[part.clone()], &cut(part), &boxed, rune::TextStyle { line_height: 100.0, ..style }, room)
+        };
+        let fits = |part: std::ops::Range<usize>, boxed: &[(usize, f32)]| size(part, boxed, Some(width.max(1.0))).1 < 150.0;
+        let (mut starts, mut on) = (vec![0], Vec::new());
+        // The next byte to place, and the first box of the line that is being filled.
+        let (mut at, mut first) = (0, 0);
+        for n in 0..=boxes.len() {
+            let end = boxes.get(n).map_or(text.len(), |b| b.0);
+            if at < end && first < n {
+                // After a box: what fits next to it, and the rest on lines of its own.
+                let start = starts[starts.len() - 1];
+                // Rune rounds a width up to a whole point, so the room can be a point more.
+                let room = width - size(start..at, &boxes[first..n], None).0;
+                let next = [room + 1.0, room].into_iter().map(|room| starts_in(at..end, room).get(1).copied()).find(|next| {
+                    let words = text[..next.unwrap_or(end)].trim_end_matches([' ', '\n']).len().max(at);
+                    fits(start..words, &boxes[first..n])
+                });
+                if let Some(next) = next.unwrap_or(Some(at)) {
+                    starts.push(next);
+                    (at, first) = (next, n);
+                }
+            }
+            if at < end && first == n { starts.extend(starts_in(at..end, width).into_iter().skip(1)) }
+            at = end;
+            if n == boxes.len() { break }
+            let start = starts[starts.len() - 1];
+            if (start < at || first < n) && !fits(start..at, &boxes[first..=n]) {
+                starts.push(at);
+                first = n;
+            }
+            on.push(starts.len() - 1);
+        }
+        Lines { text, spans, starts, boxes: on }
     }
 
     fn count(&self) -> usize { self.starts.len().max(1) }
@@ -259,6 +408,168 @@ mod tests {
         }
     }
 
+    /// Images and their paragraphs have the sizes and places Jewel gives them at 2x (measured with the
+    /// headless oracle, `MarkdownImagesFixture.kt`): on the bottom of the text, scaled down to the
+    /// document's width and never up, each on its own scale.
+    #[test]
+    fn images_are_placed_and_scaled_as_jewel_does() {
+        for (source, size, images) in [
+            ("Text before ![](64x40) and after.", [199.5, 40.0], &[[73.5, 0.0, 64.0, 40.0]][..]),
+            ("![](400x60)", [296.0, 44.5], &[[0.0, 0.0, 296.0, 44.0]]),
+            ("Text, then ![](400x30)", [296.0, 38.0], &[[0.0, 16.0, 296.0, 22.0]]),
+            ("![](400x30) then text.", [296.0, 39.5], &[[0.0, 0.0, 296.0, 22.0]]),
+            ("![](48x24) ![](592x40)", [296.0, 44.5], &[[0.0, 0.0, 48.0, 24.0], [0.0, 24.5, 296.0, 20.0]]),
+            ("An image ![](8x8) lower than its line.", [184.0, 15.5], &[[61.5, 7.5, 8.0, 8.0]]),
+            ("One with ![](0x0) no width.", [119.0, 15.5], &[]),
+            ("![](297x20)", [296.0, 20.0], &[[0.0, 0.0, 296.0, 19.5]]),
+            ("A link: [![](32x20)](url).", [77.0, 20.0], &[[41.0, 0.0, 32.0, 20.0]]),
+        ] {
+            let rt = show_images(source);
+            let rect = |key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{source}: no {key}")).rect;
+            let block = rect("doc_0");
+            assert_eq!([block[2], block[3]], size, "{source}");
+            for (n, image) in images.iter().enumerate() {
+                let [x, y, w, h] = rect(&format!("doc_0.image_{n}"));
+                let at = [x - block[0], y - block[1], w, h];
+                assert!(at.iter().zip(image).all(|(a, b)| (a - b).abs() < 0.25), "{source}: image {n} is at {at:?}, Jewel's at {image:?}");
+            }
+        }
+    }
+
+    /// A line of only an image is as tall as the image in whole pixels, below Compose's first line, at
+    /// the scales where Rune and Skia round differently too.
+    #[test]
+    fn a_line_of_only_an_image_is_as_tall_as_the_image() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let first = Theme::light().default_text_style.compose_lines(scale).unwrap().first;
+            for h in [17.0, 19.0, 30.0] {
+                let rt = show_images_at(&format!("Text, then ![](290x{h})"), scale);
+                let block = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0")).unwrap().rect;
+                assert_eq!(block[3] * scale, first + (h * scale).round(), "{h} points at {scale}x");
+            }
+        }
+    }
+
+    /// A paragraph's name is its text without the source of the images it draws, which have names of their
+    /// own: the title, or the alternative text. One that isn't drawn stays in the text.
+    #[test]
+    fn drawn_images_are_named_and_their_source_is_not_read() {
+        let rt = show_images("A ![one](8x8 \"Title\") b ![two](8x8) c ![three](cat.png) [![four](8x8)](url)![](0x0).");
+        let label = |key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.label.clone().unwrap_or_default());
+        assert_eq!(label("doc_0").as_deref(), Some("A b c ![three](cat.png) ."));
+        assert_eq!(["0", "1", "2", "3", "4"].map(|n| label(&format!("doc_0.image_{n}"))), [Some("Title".into()), Some("two".into()), None, Some("four".into()), None]);
+    }
+
+    /// An image in a link opens it: under a click, whether the link has other text or not, and with Tab
+    /// and Enter when the image is all of the link, which has no text to focus then.
+    #[test]
+    fn an_image_in_a_link_opens_it() {
+        let mut rt = show_images("[![](32x20)](alone) and [text ![](32x20)](both) ![](32x20)");
+        for n in 0..3 {
+            let (x, y) = rt.find(&format!("doc_0.image_{n}")).unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(0.1);
+            rt.pointer_up(x, y);
+            rt.frame(0.1);
+            assert_eq!(rt.state.ix.focused, None, "a click does not move the focus, as in Jewel");
+        }
+        assert_eq!(rt.state.opened, ["alone", "both"]);
+        // A link that is only images is an element of its own, with the size of the image.
+        let mut rt = show_images("[text ![](32x20)](both) and [![Alone](32x20)](alone)");
+        let link = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0.link_1")).map(|e| (e.role, e.label.clone(), [e.rect[2], e.rect[3]]));
+        assert_eq!(link, Some(("link", Some("Alone".into()), [32.0, 20.0])));
+        for key in [rune::Key::Tab, rune::Key::Enter, rune::Key::Tab, rune::Key::Enter] {
+            let event = || rune::KeyEvent { key: key.clone(), mods: rune::Mods::default() };
+            rt.key(event());
+            rt.key_up(event());
+            rt.frame(0.1);
+        }
+        assert_eq!(rt.state.opened, ["both", "alone"]);
+    }
+
+    /// The pointer on an image in a link does to the link's text what it does on the text: Jewel's image is
+    /// part of its link.
+    #[test]
+    fn a_link_shows_the_pointer_on_its_image() {
+        let mut rt = show_images("[text ![](32x20) more](url) and [another](other)");
+        let link = |rt: &rune::Runtime<Page>| rt.instances.iter().filter(|i| i.params[1] != rune::render::KIND_GLYPH).map(|i| (i.rect, i.fill)).collect::<Vec<_>>();
+        let rest = link(&rt);
+        let block = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0")).unwrap().rect;
+        let image = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0.image_0")).unwrap().rect;
+        let on_text = (block[0] + 5.0, image[1] + image[3] - 6.0);
+        let on_image = (image[0] + 5.0, image[1] + 5.0);
+        let mut states = |(x, y): (f32, f32)| {
+            rt.pointer_move(x, y);
+            rt.frame(0.1);
+            let hovered = link(&rt);
+            rt.pointer_down(x, y);
+            rt.frame(0.1);
+            let pressed = link(&rt);
+            rt.pointer_up(x, y);
+            rt.pointer_move(300.0, 300.0);
+            rt.frame(0.1);
+            assert_eq!(link(&rt), rest, "nothing stays when the pointer leaves");
+            (hovered, pressed)
+        };
+        let (text, image) = (states(on_text), states(on_image));
+        assert!(text.0.len() > rest.len() && text.1 != text.0, "the link's text has an underline under the pointer, and a background while pressed");
+        assert_eq!(image.0, text.0, "the pointer on the image");
+        // Rune rounds the background of a link and that of a span each its own way.
+        let near = |a: &[f32; 4], b: &[f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1.0);
+        assert!(image.1.len() == text.1.len() && image.1.iter().zip(&text.1).all(|(i, t)| i.1 == t.1 && near(&i.0, &t.0)), "a press on the image: {:?}, and on the text: {:?}", image.1, text.1);
+    }
+
+    /// The lines of a paragraph with images are on Jewel's rows: its height, its text's baselines and the
+    /// images' tops, in device pixels, measured in Jewel's.
+    #[test]
+    fn lines_with_images_are_on_jewels_rows() {
+        let code = format!("**H ![](20x40) H** H `H` ![](20x20) *H*{}", " H".repeat(24));
+        let wrapped = format!("H H ![](60x20){} ![](100x30){}", " H".repeat(34), " H".repeat(34));
+        type Case<'a> = (&'a str, f32, f32, &'a [f32], &'a [f32]);
+        let cases: [Case; 6] = [
+            ("A\\\n![](40x30)\\\nB", 2.0, 127.0, &[25.0, 121.0], &[32.0]),
+            ("H `H` ![](40x12) H", 2.0, 32.0, &[25.0], &[8.0]),
+            // Jewel draws a line with code a pixel below the baseline that Compose reports.
+            ("H `H` ![](40x30) H", 2.0, 60.0, &[54.0], &[0.0]),
+            (&code, 2.0, 115.0, &[74.0, 109.0], &[0.0, 40.0]),
+            (&wrapped, 2.0, 171.0, &[34.0, 69.0, 130.0, 165.0], &[0.0, 76.0]),
+            // Without text, the image's line has the metrics of an empty one.
+            ("![](40x17)\\\nH\\\nH", 1.25, 63.0, &[38.0, 59.0], &[0.0]),
+        ];
+        for (source, scale, height, baselines, tops) in cases {
+            let mut rt = show_images_at(source, scale);
+            // Glyphs with smoothing end on the baseline.
+            rt.text.set_font_smoothing(rune::FontSmoothing::On);
+            rt.frame(0.1);
+            let rect = |key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
+            let block = rect("doc_0");
+            let mut rows: Vec<f32> = rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).map(|i| i.rect[1] + i.rect[3] - block[1] * scale).collect();
+            rows.sort_by(f32::total_cmp);
+            rows.dedup();
+            let images: Vec<f32> = (0..tops.len()).map(|n| (rect(&format!("doc_0.image_{n}"))[1] - block[1]) * scale).collect();
+            assert_eq!((block[3] * scale, rows.as_slice(), images.as_slice()), (height, baselines, tops), "{source:?} at {scale}x");
+        }
+    }
+
+    /// `source` with its images drawn as boxes of the size in their destination, such as `64x40`.
+    fn show_images(source: &str) -> rune::Runtime<Page> { show_images_at(source, 2.0) }
+
+    fn show_images_at(source: &str, scale: f32) -> rune::Runtime<Page> {
+        let page = Page { ix: Ix::default(), scrolls: Scrolls::default(), doc: MarkdownDocument::parse(source), enabled: true, opened: Vec::new() };
+        let view = |s: &Page, cx: &mut rune::Cx<Page>| {
+            let sized = |image: MarkdownImage| {
+                let (w, h) = image.url.split_once('x')?;
+                Some(MarkdownImageContent { size: (w.parse().ok()?, h.parse().ok()?), content: el().fill(Color::BLACK) })
+            };
+            let t = Theme::light();
+            col().items_start().child(markdown_with_images(s, cx, &t, "doc", &s.doc, 296.0, s.enabled, &t.scrollbar.system_style(cx), |s: &mut Page, url: &str| s.opened.push(url.into()), &sized))
+        };
+        let mut rt = crate::ruwel::fonts::runtime(page, view, (320.0, 400.0), rune::Env::new(false, scale));
+        for _ in 0..3 { rt.frame(0.0); }
+        rt
+    }
+
     /// A strike ends with the last word of a line and not with the space after it, as in Compose.
     #[test]
     fn a_strike_ends_with_the_lines_last_word() {
@@ -317,13 +628,52 @@ mod tests {
         let [Block::Paragraph(inlines)] = document.blocks.as_slice() else { panic!("{document:?}") };
         let style = InlineStyle::paragraph(&Theme::light(), Color::BLACK);
         let spans = spans(&style, 11.0, inlines, true);
-        let fastest = (0..3).map(|_| {
-            let start = std::time::Instant::now();
-            let lines = Lines::new(&inlines.text, &spans, style.text.to_rune(), 296.0);
-            assert_eq!(lines.drawn(0..inlines.text.len()).len(), lines.count());
-            start.elapsed()
-        }).min().unwrap();
-        assert!(fastest.as_millis() < 50, "{fastest:?}");
+        // Also with an image in it.
+        for boxes in [&[][..], &[(2000, 30.0)]] {
+            let fastest = (0..3).map(|_| {
+                let start = std::time::Instant::now();
+                let lines = Lines::new(&inlines.text, &spans, boxes, style.text.to_rune(), 296.0);
+                assert_eq!(lines.drawn(0..inlines.text.len()).len(), lines.count());
+                start.elapsed()
+            }).min().unwrap();
+            assert!(fastest.as_millis() < 50, "{boxes:?}: {fastest:?}");
+        }
+    }
+
+    /// With images, each word and each image is on the line that Rune draws it on: as many lines as the
+    /// text up to there takes. The text has long words that break inside, line breaks and code.
+    #[test]
+    fn a_text_with_images_has_the_lines_that_rune_draws() {
+        let style = InlineStyle::paragraph(&Theme::light(), Color::BLACK);
+        let mut seed = 7u32;
+        let mut random = |n: usize| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345); (seed >> 16) as usize % n };
+        for _ in 0..200 {
+            let words = ["a", "word", "well-known", "`code`", "https://example.com/a/long/address/that-breaks", "end.\\\nNext"];
+            let source = (0..3 + random(12)).map(|_| words[random(words.len())]).collect::<Vec<_>>().join(" ");
+            let document = MarkdownDocument::parse(&source);
+            let [Block::Paragraph(inlines)] = document.blocks.as_slice() else { panic!("{document:?}") };
+            let text = inlines.text.as_str();
+            let mut boxes: Vec<(usize, f32)> = (0..1 + random(3)).map(|_| (random(text.len() + 1), [8.0, 60.0, 150.0, 200.0][random(4)])).collect();
+            boxes.iter_mut().for_each(|b| b.0 = text[..b.0].rfind([' ', '\n']).map_or(0, |i| i + 1));
+            boxes.sort_by_key(|b| b.0);
+            let spans = spans(&style, 11.0, inlines, true);
+            let lines = Lines::new(text, &spans, &boxes, style.text.to_rune(), 200.0);
+            // An image at the end changes no line before it, also not the ones that start inside a word.
+            let (plain, last) = (Lines::new(text, &spans, &[], style.text.to_rune(), 200.0), Lines::new(text, &spans, &[(text.len(), 8.0)], style.text.to_rune(), 200.0));
+            assert_eq!(last.starts[..plain.starts.len()], plain.starts, "{text:?}");
+            let drawn = |to: usize, boxed: usize| {
+                let spans: Vec<Span> = spans.iter().filter(|s| (s.start as usize) < to).map(|s| Span { end: s.end.min(to as u32), ..s.clone() }).collect();
+                let boxes: Vec<_> = boxes[..boxed].iter().map(|&(at, w)| (at, rune::InlineBox::new(w, 1.0))).collect();
+                (rune::text::measure_inline(&text[..to], &spans, &boxes, rune::TextStyle { line_height: 100.0, ..style.text.to_rune() }, Some(200.0)).1 / 100.0).round() as usize
+            };
+            assert_eq!(lines.count(), drawn(text.len(), boxes.len()), "{text:?} {boxes:?} {:?}", lines.starts);
+            for (n, b) in boxes.iter().enumerate() { assert_eq!(lines.boxes[n] + 1, drawn(b.0, n + 1), "box {n} of {text:?} {boxes:?} {:?}", lines.starts) }
+            for (at, word) in text.split([' ', '\n']).map(|w| (w.as_ptr() as usize - text.as_ptr() as usize, w)).filter(|(_, w)| !w.is_empty()) {
+                let end = at + word.len();
+                let boxed = boxes.partition_point(|b| b.0 <= at);
+                assert_eq!(lines.line(end - 1) + 1, drawn(end, boxed), "{word:?} at {at} of {text:?} {boxes:?} {:?}", lines.starts);
+            }
+        }
     }
 
     /// Code draws JetBrains Mono's ligatures (#789), in a paragraph and in a block: `->` is one wide

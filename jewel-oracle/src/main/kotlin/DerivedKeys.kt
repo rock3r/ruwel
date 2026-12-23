@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.isFocused
+import org.jetbrains.jewel.markdown.rendering.DOWNSCALED_INLINE_CONTENT_TAG
 
 /**
  * The key [key] for the one node under the node tagged [parent] whose role is [role] (lowercase,
@@ -130,9 +131,11 @@ fun SemanticsNodeInteractionsProvider.derivedKeyIds(keys: List<DerivedKey>, popu
 /**
  * A node's key: the derived key it was given, or its test tag. A derived key wins over a tag Jewel
  * gives to a node of every instance alike, as a split button's chevron is always tagged
- * `Jewel.SplitButton.SecondaryAction` (#114).
+ * `Jewel.SplitButton.SecondaryAction` (#114). The tag that Jewel's Markdown gives to the box around every
+ * text with images is no key: the box has nothing of its own (#423).
  */
-fun SemanticsNode.keyIn(derived: Map<Int, String>): String? = derived[id] ?: config.getOrNull(SemanticsProperties.TestTag)
+fun SemanticsNode.keyIn(derived: Map<Int, String>): String? =
+    derived[id] ?: config.getOrNull(SemanticsProperties.TestTag)?.takeIf { it != DOWNSCALED_INLINE_CONTENT_TAG }
 
 /**
  * The node keyed [key], by test tag or derived key, in any root. The key of an open popup ([popups])

@@ -32,9 +32,27 @@ pub(super) struct List { pub marker: Marker, pub tight: bool, pub items: Vec<Vec
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Marker { Bullet, Number { start: u64, delimiter: char } }
 
-/// A block's text as it is drawn, its styled runs in order, and its links.
+/// A block's text as it is drawn, its styled runs in order, its links, and its images, whose source is
+/// in the text.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Inlines { pub text: String, pub runs: Vec<Run>, pub links: Vec<LinkRun> }
+pub(super) struct Inlines { pub text: String, pub runs: Vec<Run>, pub links: Vec<LinkRun>, pub images: Vec<ImageRun> }
+
+impl Inlines {
+    /// These inlines without the sources of the images that `drawn` holds, by number, and the byte
+    /// where each of those was. A link of nothing but such images has an empty range.
+    pub fn without_images(&self, drawn: &[usize]) -> (Inlines, Vec<usize>) {
+        let cuts: Vec<&Range<usize>> = drawn.iter().map(|&n| &self.images[n].range).collect();
+        // Where the byte at `at` goes, which is not inside a cut.
+        let moved = |at: usize| at - cuts.iter().filter(|cut| cut.end <= at).map(|cut| cut.len()).sum::<usize>();
+        let range = |r: &Range<usize>| moved(r.start)..moved(r.end);
+        let mut text = self.text.clone();
+        for cut in cuts.iter().rev() { text.replace_range((*cut).clone(), "") }
+        let runs = self.runs.iter().map(|r| Run { range: range(&r.range), ..r.clone() }).filter(|r| !r.range.is_empty()).collect();
+        let links = self.links.iter().map(|l| LinkRun { range: range(&l.range), url: l.url.clone() }).collect();
+        let at = cuts.iter().map(|cut| moved(cut.start)).collect();
+        (Inlines { text, runs, links, images: Vec::new() }, at)
+    }
+}
 
 /// The styles of a range of bytes. Styles add up, as `***both***` is italic and bold.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +65,10 @@ pub(super) enum Code { Inline, Html }
 /// A link's range of bytes and its destination.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LinkRun { pub range: Range<usize>, pub url: String }
+
+/// An image: the range of bytes of its source, its destination, its alternative text and its title.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ImageRun { pub range: Range<usize>, pub url: String, pub alt: String, pub title: Option<String> }
 
 /// An addition to CommonMark that a document can have. Each is off unless the app asks for it, as in Jewel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,8 +272,11 @@ impl Builder {
             Event::End(TagEnd::Image) => match self.image.take() {
                 Some(outer) if outer.nested > 0 => self.image = Some(Image { nested: outer.nested - 1, ..outer }),
                 Some(Image { alt, url, title, .. }) => {
-                    let title = if title.trim().is_empty() { String::new() } else { format!(" \"{title}\"") };
-                    self.text(&format!(" ![{}]({url}{title}) ", alt.trim()), None);
+                    let (alt, title) = (alt.trim().to_owned(), Some(title).filter(|t| !t.trim().is_empty()));
+                    let quoted = title.as_ref().map_or(String::new(), |t| format!(" \"{t}\""));
+                    let start = self.inlines.text.len();
+                    self.text(&format!(" ![{alt}]({url}{quoted}) "), None);
+                    self.inlines.images.push(ImageRun { range: start..self.inlines.text.len(), url, alt, title });
                 }
                 None => {}
             },

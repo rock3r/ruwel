@@ -1,0 +1,10 @@
+# Finding: the accessible text of a Markdown paragraph has the source of the images drawn in it
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+A paragraph with an image that an ImageRendererExtension draws, with the name Cat.
+
+The paragraph's text in the semantics tree: Text before  ![a cat](cat.png "Cat")  and after.
+The image's own node: Cat
+
+Result: the image's Markdown source is in the text next to the drawn image. Reproduced.

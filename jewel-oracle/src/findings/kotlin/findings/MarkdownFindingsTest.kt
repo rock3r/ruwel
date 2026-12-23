@@ -1,12 +1,15 @@
 // Findings in Jewel's Markdown (jewel-markdown-core and its Int UI standalone styling): the dark
 // theme's headings and inline code take the light theme's colours, a disabled link loses its colour,
-// the keyboard cannot
-// reach a link in a heading, and a struck link loses its strike under the pointer.
+// the keyboard cannot reach a link in a heading, a struck link loses its strike under the pointer, and
+// the text of a paragraph has the source of the images drawn in it.
 @file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
 
 package findings
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -17,15 +20,23 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runSkikoComposeUiTest
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -33,7 +44,11 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.markdown.standalone.ProvideMarkdownStyling
 import org.jetbrains.jewel.intui.markdown.standalone.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
+import org.jetbrains.jewel.markdown.InlineMarkdown
 import org.jetbrains.jewel.markdown.Markdown
+import org.jetbrains.jewel.markdown.extensions.ImageRenderResult
+import org.jetbrains.jewel.markdown.extensions.ImageRendererExtension
+import org.jetbrains.jewel.markdown.extensions.MarkdownRendererExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughRendererExtension
 import org.jetbrains.jewel.markdown.extensions.markdownProcessor
@@ -178,5 +193,39 @@ class MarkdownFindingsTest {
         assertEquals(plainHovered, struckHovered, "the strike is gone under the pointer")
         line()
         line("Result: under the pointer a struck link looks like one that is not struck. Reproduced.")
+    }
+
+    @Test
+    fun aDrawnImageLeavesItsSourceInTheText() = evidence("45-markdown-image-source.txt",
+        "Finding: the accessible text of a Markdown paragraph has the source of the images drawn in it") {
+        // Every image is a box with a name of its own, as the images of Jewel's Coil extension have.
+        val images = object : MarkdownRendererExtension {
+            override val imageRendererExtension = object : ImageRendererExtension {
+                @Composable
+                override fun renderImage(image: InlineMarkdown.Image): ImageRenderResult = ImageRenderResult.Success(
+                    InlineTextContent(Placeholder(32.sp, 20.sp, PlaceholderVerticalAlign.Bottom)) {
+                        Box(Modifier.fillMaxSize().semantics { contentDescription = image.title.orEmpty() })
+                    },
+                )
+            }
+        }
+        runSkikoComposeUiTest(size = Size(400f, 100f), density = Density(1f)) {
+            setContent {
+                IntUiTheme(isDark = false) {
+                    val renderer = remember { MarkdownBlockRenderer.light(rendererExtensions = listOf(images)) }
+                    ProvideMarkdownStyling(markdownBlockRenderer = renderer) { Document("Text before ![a cat](cat.png \"Cat\") and after.") }
+                }
+            }
+            waitForIdle()
+            val text = onNode(hasText("Text before", substring = true)).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
+            onNode(hasContentDescription("Cat")).fetchSemanticsNode()
+            line("A paragraph with an image that an ImageRendererExtension draws, with the name Cat.")
+            line()
+            line("The paragraph's text in the semantics tree: $text")
+            line("The image's own node: Cat")
+            assertEquals("Text before  ![a cat](cat.png \"Cat\")  and after.", text)
+        }
+        line()
+        line("Result: the image's Markdown source is in the text next to the drawn image. Reproduced.")
     }
 }
