@@ -46,6 +46,14 @@ the current sources and builds incrementally.
 Keep logic you want to change often in free functions. Theme token methods are `impl` methods, so
 an edit to one needs a restart.
 
+## Linux
+
+On Linux, a body edit does not patch. The showcase starts and takes clicks, but when `dx` links the
+patch, the linker stops with `R_X86_64_TPOFF32 … cannot be used with -shared`: it does not accept
+thread-local variables in a patch that is a shared library. Measured on x86-64 Linux with Rune
+e216ae82. To see an edit there, stop `hot.sh` and start it again. The nightly runs the smoke test only
+on macOS.
+
 ## Measured on this Mac
 
 These numbers come from one session on an Apple-silicon Mac (arm64), with the showcase built in Rune's
