@@ -1,0 +1,12 @@
+{
+  "name": "link",
+  "doc": "An image in a link: its source is the link's text. The pointer underlines it, a click opens the link, and Tab reaches it. A tag in a link stays grey under the pointer.",
+  "steps": [
+    {"op": "move", "key": "html_2.link_0", "snap": "link_hovered"},
+    {"op": "click", "key": "html_2.link_0"},
+    {"op": "move", "key": "dark_html_2.link_0", "snap": "dark_link_hovered"},
+    {"op": "move", "key": "html_3.link_0", "snap": "tag_link_hovered"},
+    {"op": "move", "key": "dark_html_3.link_0", "snap": "dark_tag_link_hovered"},
+    {"op": "key", "name": "Tab"}
+  ]
+}

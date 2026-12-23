@@ -101,6 +101,19 @@
       },
       "reason": "The Icon keys page demonstrates a custom IconLoader with a single-resolution 16x16 PPM asset that has no @2x variant.",
       "owner": "#259"
+    },
+    {
+      "id": "markdown-html-linked-image-source",
+      "scope": "fixture",
+      "rule": "text-hygiene",
+      "target": {
+        "fixture": "markdown_html",
+        "scene": "*",
+        "key": "*html_2.link_0*"
+      },
+      "allow": {},
+      "reason": "Jewel puts a space on each side of an image's Markdown source, which is this link's whole text, so the link's text ends with a space; Ruwel's does the same.",
+      "owner": "#648"
     }
   ]
 }

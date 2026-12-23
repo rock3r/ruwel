@@ -4,9 +4,8 @@
 Markdown document in the theme's fonts and colours. It draws paragraphs, headings, lists, quotes, code
 blocks and rules, with emphasis, strong text, inline code, links and line breaks.
 
-It does not draw HTML and images yet ([#422](https://github.com/rock3r/ruwel/issues/422)). A document
-that has them shows the rest of its blocks, with nothing in their place. It does not highlight the syntax
-of code yet either ([#424](https://github.com/rock3r/ruwel/issues/424)).
+It does not draw images yet ([#648](https://github.com/rock3r/ruwel/issues/648)) or highlight the syntax of
+code ([#424](https://github.com/rock3r/ruwel/issues/424)).
 
 ## Using it
 
@@ -103,6 +102,20 @@ transparent.
 
 A rule is a grey line 2 points thick.
 
+## Markdown HTML and images
+
+![Two panes, light and dark, with HTML tags in grey in a paragraph and in a heading, an image and a linked image shown as their Markdown source, a link with a tag in grey, and a disabled document](img/markdown-html.png)
+
+HTML is never interpreted, as in Jewel by default. An HTML tag in a text shows as it is written, in grey
+and in the editor's font, also in a link, and an HTML block is left out.
+
+Jewel can also interpret a subset of HTML, with `parseEmbeddedHtml = true`. Ruwel does not have that mode
+yet ([#810](https://github.com/rock3r/ruwel/issues/810)).
+
+An image shows as its Markdown source, as in Jewel without its image extension. In a link, the source is
+the link's text. Jewel reads a size after an image, such as `{width=100}`, and does not show it. Ruwel shows
+it as text for now ([#648](https://github.com/rock3r/ruwel/issues/648)).
+
 ## Markdown strikethrough
 
 ![Two panes, light and dark, with struck words, a struck text that wraps, a struck link, a link with a struck word, a heading with a struck word, and a disabled document](img/markdown-strikethrough.png)
@@ -144,6 +157,8 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 - **A struck link keeps its line** under the pointer or with the focus, next to the underline. In Jewel's one
   line replaces the other ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **The underline of a link with an HTML tag** has the link's colour also under the tag, where Jewel's is
+  grey. Rune draws a link's underline in one colour.
 - **A strike** sits up to about 0.3 device pixels lower at 2x. It has the font's place and thickness, as in
   Jewel, but Rune's baseline is that much lower.
 - **A roman numeral** ends at 3999, and a larger number is decimal. Jewel writes an m for each thousand.
@@ -210,7 +225,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 ### Tests
 
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`,
-`markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
+`markdown_html`, `markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens,
 those in `parse.rs` check the parser, and those in `style.rs` check how items are numbered.

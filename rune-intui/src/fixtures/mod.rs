@@ -193,6 +193,7 @@ registry! {
     on_off_buttons,
     markdown_text,
     markdown_headings,
+    markdown_html,
     markdown_lists,
     markdown_quotes,
     markdown_strikethrough,

@@ -78,14 +78,15 @@ fn hex(s: &str) -> Color { rune::color::hex(s).expect("valid hex") }
 
 /// How a block draws its text: Jewel's `InlinesStyling`.
 #[derive(Clone, Debug)]
-pub struct InlineStyle { pub text: TextStyle, pub color: Color, pub code_bg: Color, pub link: Color, pub link_focused_bg: Color, pub link_pressed_bg: Color }
+pub struct InlineStyle { pub text: TextStyle, pub color: Color, pub code_bg: Color, pub html: Color, pub link: Color, pub link_focused_bg: Color, pub link_pressed_bg: Color }
 
 impl InlineStyle {
     /// `InlinesStyling.light(text)`, or `.dark(text)`. Jewel's dark inline code takes the light
     /// theme's background constant (docs/JEWEL_FINDINGS.md), so the two have the same.
     fn new(dark: bool, text: TextStyle, color: Color) -> InlineStyle {
         let (link, focused, pressed) = if dark { (palette::DARK.blue(9), "#FFFFFF16", "#FFFFFF26") } else { (palette::LIGHT.blue(2), "#00000012", "#0000001D") };
-        InlineStyle { text, color, code_bg: hex("#D4DEE73F"), link, link_focused_bg: hex(focused), link_pressed_bg: hex(pressed) }
+        let html = if dark { palette::DARK.gray(8) } else { palette::LIGHT.gray(8) };
+        InlineStyle { text, color, code_bg: hex("#D4DEE73F"), html, link, link_focused_bg: hex(focused), link_pressed_bg: hex(pressed) }
     }
 
     /// A paragraph's: the default text style in `color`, the content colour around it.

@@ -8,7 +8,7 @@ mod parse;
 mod style;
 
 pub use parse::{MarkdownDocument, MarkdownExtension};
-use parse::{Block, Inlines, List, Marker};
+use parse::{Block, Code, Inlines, List, Marker};
 use style::{BLOCK_SPACING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, bullet, code_background, item_spacing, number, quote_colors, rule_look};
 
 use super::divider::{DividerLook, Orientation, divider_with};
@@ -130,9 +130,10 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         let backgrounds = lines.code_backgrounds(inlines, style.code_bg);
         let mut text = rune::rich(inlines.text.clone(), backgrounds).color(style.color).span_radius(0.0)
             .strikes(inlines.runs.iter().filter(|r| r.struck).flat_map(|r| lines.drawn(r.range.clone())).map(|r| (r.start, r.end, None)));
-        for run in inlines.runs.iter().filter(|r| r.code) { text = text.span_features(run.range.clone(), CODE_LIGATURES); }
+        for run in inlines.runs.iter().filter(|r| r.code.is_some()) { text = text.span_features(run.range.clone(), CODE_LIGATURES); }
         if self.enabled && !inlines.links.is_empty() {
-            let on = LinkPaint::new().color(style.link).underline(style.link);
+            // Without a colour, as each run keeps its own: a tag in a link is grey also under the pointer.
+            let on = LinkPaint::new().underline(style.link);
             let urls: Vec<(String, String)> = inlines.links.iter().enumerate().map(|(n, l)| (format!("{key}.link_{n}"), l.url.clone())).collect();
             for (l, (id, _)) in inlines.links.iter().zip(&urls) {
                 text = text.link(Link::new(l.range.clone(), id.as_str()).hover(on).focused(on.bg(style.link_focused_bg)).pressed(on.bg(style.link_pressed_bg)));
@@ -145,7 +146,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         }
         let count = lines.count();
         // Measured once: `mixed_growth` asks about every line.
-        let coded: Vec<_> = inlines.runs.iter().filter(|r| r.code).map(|r| lines.of(r.range.clone())).collect();
+        let coded: Vec<_> = inlines.runs.iter().filter(|r| r.code.is_some()).map(|r| lines.of(r.range.clone())).collect();
         let growth = mixed_growth(&style.text, &code, self.scale, count, |i| coded.iter().any(|on| on.contains(&i)));
         let block = col().items_start().key(key).label(inlines.text.clone()).pb(growth).child(wrapping(&style.text, self.scale, text));
         if count > inlines.text.matches('\n').count() + 1 { block.w(width) } else { block }
@@ -159,8 +160,10 @@ fn spans(style: &InlineStyle, code_size: f32, inlines: &Inlines, enabled: bool) 
         if r.emphasis { span = span.italic() }
         // The heavier of the block's weight and bold: Markdown never makes text lighter (`smartMerge`).
         if r.strong { span = span.weight(style.text.font_weight.max(700.0)) }
-        if r.code { span = span.mono().size(code_size) }
+        if r.code.is_some() { span = span.mono().size(code_size) }
         if r.link && enabled { span = span.color(style.link) }
+        // Also in a link, as in Jewel.
+        if r.code == Some(Code::Html) && enabled { span = span.color(style.html) }
         span
     }).collect()
 }
@@ -185,7 +188,7 @@ impl<'a> Lines<'a> {
     fn code_backgrounds(&self, inlines: &Inlines, bg: rune::Color) -> Vec<Span> {
         let mut out = Vec::new();
         for (run, span) in inlines.runs.iter().zip(self.spans) {
-            if !run.code { out.push(span.clone()); continue }
+            if run.code != Some(Code::Inline) { out.push(span.clone()); continue }
             let mut from = span.start;
             for part in self.drawn(run.range.clone()) {
                 let (start, end) = (part.start as u32, part.end as u32);
@@ -287,6 +290,23 @@ mod tests {
         for _ in 0..3 { rt.frame(0.1); }
         let hovered = lines(&rt);
         assert!(hovered.len() == 2 && hovered.contains(&strike[0]), "at rest {strike:?}, under the pointer {hovered:?}");
+    }
+
+    /// An HTML tag in a link keeps its grey, also under the pointer, where inline code takes the link's
+    /// colour, as in Jewel.
+    #[test]
+    fn a_tag_in_a_link_stays_grey() {
+        let glyphs = |rt: &rune::Runtime<Page>| rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).map(|i| i.fill).collect::<Vec<_>>();
+        let (tag, link) = (*glyphs(&show("a <b>", true)).last().unwrap(), glyphs(&show("[b](url)", true))[0]);
+        assert_ne!(tag, link);
+        for (source, color) in [("[<b>](url)", tag), ("[`b`](url)", link)] {
+            let mut rt = show(source, true);
+            assert!(glyphs(&rt).iter().all(|&c| c == color), "{source} at rest: {:?}", glyphs(&rt));
+            let (x, y) = rt.find("doc_0.link_0").unwrap();
+            rt.pointer_move(x, y);
+            for _ in 0..3 { rt.frame(0.1); }
+            assert!(glyphs(&rt).iter().all(|&c| c == color), "{source} under the pointer: {:?}", glyphs(&rt));
+        }
     }
 
     /// A long struck text is laid out once, not once for each space: 800 words took 502 ms that way

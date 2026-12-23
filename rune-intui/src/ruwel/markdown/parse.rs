@@ -38,7 +38,11 @@ pub(super) struct Inlines { pub text: String, pub runs: Vec<Run>, pub links: Vec
 
 /// The styles of a range of bytes. Styles add up, as `***both***` is italic and bold.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Run { pub range: Range<usize>, pub emphasis: bool, pub strong: bool, pub code: bool, pub link: bool, pub struck: bool }
+pub(super) struct Run { pub range: Range<usize>, pub emphasis: bool, pub strong: bool, pub code: Option<Code>, pub link: bool, pub struck: bool }
+
+/// What a run in the editor's font is: inline code, or an HTML tag, which is grey and has no background.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Code { Inline, Html }
 
 /// A link's range of bytes and its destination.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,7 +64,8 @@ pub enum MarkdownExtension {
 const MAX_DEPTH: usize = 32;
 
 impl MarkdownDocument {
-    /// Parses `source` as CommonMark. It leaves out HTML and images, which are not drawn yet (#422).
+    /// Parses `source` as CommonMark. HTML blocks are left out, and an HTML tag in a text and an image
+    /// show as their source, as in Jewel without HTML parsing and without an image renderer.
     pub fn parse(source: &str) -> MarkdownDocument {
         MarkdownDocument::parse_with(source, &[])
     }
@@ -90,7 +95,7 @@ impl Reader<'_> {
     fn blocks(&mut self, depth: usize) -> (Vec<Block>, bool) {
         let (mut out, mut loose) = (Vec::new(), false);
         let mut open: Option<Builder> = None;
-        // A paragraph that held only an image, which is not drawn yet, has nothing to draw.
+        // A text without any characters has nothing to draw.
         let close = |open: &mut Option<Builder>, out: &mut Vec<Block>, block: fn(Inlines) -> Block| {
             out.extend(open.take().map(Builder::finish).filter(|i| !i.text.is_empty()).map(block));
         };
@@ -193,7 +198,10 @@ impl Reader<'_> {
 /// The inlines of the open block, the plain text read since the last other inline, and the styles open
 /// around the next text.
 #[derive(Default)]
-struct Builder { inlines: Inlines, autolinks: bool, plain: String, emphasis: usize, strong: usize, struck: usize, image: usize, link: Option<(usize, String)> }
+struct Builder { inlines: Inlines, autolinks: bool, plain: String, emphasis: usize, strong: usize, struck: usize, image: Option<Image>, link: Option<(usize, String)> }
+
+/// The image being read: the images open in it, its text so far, and its destination and title.
+struct Image { nested: usize, alt: String, url: String, title: String }
 
 impl Builder {
     fn new(autolinks: bool) -> Builder { Builder { autolinks, ..Builder::default() } }
@@ -204,18 +212,18 @@ impl Builder {
     /// two, also in the middle of an address, so it is searched only when something else follows.
     fn plain(&mut self) {
         let text = std::mem::take(&mut self.plain);
-        if !self.autolinks || self.link.is_some() || self.image > 0 { return self.text(&text, false) }
+        if !self.autolinks || self.link.is_some() || self.image.is_some() { return self.text(&text, None) }
         let mut from = 0;
         for (range, kind) in autolink::links(&text) {
-            self.text(&text[from..range.start], false);
+            self.text(&text[from..range.start], None);
             let address = &text[range.clone()];
             let url = match kind { Kind::Url => address.to_owned(), Kind::Email => format!("mailto:{address}") };
             self.link = Some((self.inlines.text.len(), url));
-            self.text(address, false);
+            self.text(address, None);
             self.end_link();
             from = range.end;
         }
-        self.text(&text[from..], false);
+        self.text(&text[from..], None);
     }
 
     fn end_link(&mut self) {
@@ -235,24 +243,36 @@ impl Builder {
             Event::End(TagEnd::Strong) => self.strong -= 1,
             Event::Start(Tag::Strikethrough) => self.struck += 1,
             Event::End(TagEnd::Strikethrough) => self.struck -= 1,
-            Event::Start(Tag::Image { .. }) => self.image += 1,
-            Event::End(TagEnd::Image) => self.image -= 1,
+            Event::Start(Tag::Image { dest_url, title, .. }) => match &mut self.image {
+                Some(outer) => outer.nested += 1,
+                None => self.image = Some(Image { nested: 0, alt: String::new(), url: dest_url.into_string(), title: title.into_string() }),
+            },
+            Event::End(TagEnd::Image) => match self.image.take() {
+                Some(outer) if outer.nested > 0 => self.image = Some(Image { nested: outer.nested - 1, ..outer }),
+                Some(Image { alt, url, title, .. }) => {
+                    let title = if title.trim().is_empty() { String::new() } else { format!(" \"{title}\"") };
+                    self.text(&format!(" ![{}]({url}{title}) ", alt.trim()), None);
+                }
+                None => {}
+            },
             Event::Start(Tag::Link { dest_url, .. }) => self.link = Some((self.inlines.text.len(), dest_url.into_string())),
             Event::End(TagEnd::Link) => self.end_link(),
-            Event::Code(t) => self.text(&t, true),
+            Event::Code(t) => self.text(&t, Some(Code::Inline)),
+            Event::InlineHtml(t) => self.text(t.trim(), Some(Code::Html)),
             // Jewel draws a soft break as a space (`renderSoftLineBreak`).
-            Event::SoftBreak => self.text(" ", false),
-            Event::HardBreak => self.text("\n", false),
+            Event::SoftBreak => self.text(" ", None),
+            Event::HardBreak => self.text("\n", None),
             _ => {}
         }
     }
 
-    fn text(&mut self, t: &str, code: bool) {
-        if self.image > 0 || t.is_empty() { return }
+    fn text(&mut self, t: &str, code: Option<Code>) {
+        if let Some(image) = &mut self.image { image.alt.push_str(t); return }
+        if t.is_empty() { return }
         let start = self.inlines.text.len();
         self.inlines.text.push_str(t);
         let run = Run { range: start..self.inlines.text.len(), emphasis: self.emphasis > 0, strong: self.strong > 0, code, link: self.link.is_some(), struck: self.struck > 0 };
-        if run.emphasis || run.strong || run.code || run.link || run.struck { self.inlines.runs.push(run) }
+        if run.emphasis || run.strong || run.code.is_some() || run.link || run.struck { self.inlines.runs.push(run) }
     }
 }
 
@@ -349,7 +369,7 @@ mod tests {
             ("www.example.com and example.com", &[]),
             ("`https://example.com`", &[]),
             ("[https://example.com/shown](https://example.com/opened)", &[("https://example.com/shown", "https://example.com/opened")]),
-            ("A cat ![https://example.com](cat.png)", &[]),
+            ("![https://example.com](cat.png)", &[]),
         ] {
             let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::Autolinks]);
             let [Block::Paragraph(i)] = document.blocks.as_slice() else { panic!("{document:?}") };
@@ -358,11 +378,19 @@ mod tests {
         assert_eq!(only("See https://example.com.").links, []);
     }
 
-    /// What is not drawn yet leaves nothing: neither its text nor an empty paragraph.
+    /// As Jewel without HTML parsing and without an image renderer: an HTML block leaves nothing, a tag
+    /// in a text and an image show their source, and an image's source has a space on each side.
     #[test]
-    fn a_skipped_block_leaves_nothing() {
-        let d = MarkdownDocument::parse("before\n\n![an image](cat.png)\n\n<div>\nhtml\n</div>\n\nafter");
-        assert_eq!(outline(&d.blocks), "p:before p:after");
+    fn html_and_images_show_their_source() {
+        for (source, blocks) in [
+            ("before\n\n<div>\nhtml\n</div>\n\nafter", "p:before p:after"),
+            ("Press <kbd>Enter</kbd>", "p:Press <kbd>Enter</kbd>"),
+            ("![a *cat*](cat.png \"Cat\")", "p: ![a cat](cat.png \"Cat\") "),
+            ("![ a cat ](cat.png)", "p: ![a cat](cat.png) "),
+            ("[![](dog.png)](url)", "p: ![](dog.png) "),
+        ] {
+            assert_eq!(outline(&MarkdownDocument::parse(source).blocks), blocks, "{source}");
+        }
     }
 
     /// A source with thousands of nested quotes parses, without the deepest ones.
