@@ -1445,7 +1445,7 @@ measures the first row; `a_first_draw_sequence_starts_when_it_is_drawn` the seco
 waiting square asks for no frames; a square partly in the window starts at once; one in a scroll
 viewport starts in the frame that scrolls it in; Reduce Motion lands it at 1. The request this
 patch prototypes is [rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md),
-withdrawn because Rune's own API covers it.
+withdrawn; it says why Rune's own API is not enough for Ruwel.
 
 The patch changes `rune-motion/src/looping.rs` and `sequence.rs`,
 `rune-runtime-paint/src/runtime/paint/build.rs`, which `rune-popup-surface.patch` changes too, and
