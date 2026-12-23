@@ -76,7 +76,11 @@ jobs:
   macos-gate:
     needs: check
     runs-on: [self-hosted, macOS, ARM64, ruwel-gui]
-    timeout-minutes: 120
+    # A full gate that recaptures every golden needs about 125 minutes, measured in runs
+    # 51278610044 and 51301195516 (2026-12-23): 15 for setup, Clippy and the tests, 80 for two
+    # captures of 80 fixtures, and 29 for the build, the unit tests and the comparison. 120 minutes
+    # cancelled the first of them during the comparison.
+    timeout-minutes: 180
     steps:
       # Homebrew's own Rust on this runner can break when Homebrew updates a library it links
       # (cargo aborted on a missing libllhttp in December 2026). Use rustup, which also follows

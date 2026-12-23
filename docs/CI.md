@@ -69,8 +69,9 @@ cargo build in `~/.cache/ruwel-gate-target` on the runner, because restoring the
 about 10 minutes.
 
 With `full=true` it runs the whole local gate from `AGENTS.md` instead, with the on-screen goldens
-and no OS focus. That takes an hour or more when the oracle changes, because every fixture is
-captured again. Use it only for a risky change that needs an on-screen answer before it merges.
+and no OS focus. That takes about two hours when the shared capture code changes, because every
+fixture is captured again, and about 45 minutes when every golden is in the cache. Its limit is
+180 minutes. Use it only for a risky change that needs an on-screen answer before it merges.
 The golden cache on the test Mac is the same one the nightly run refreshes. With `merge_main`, the
 commit is merged with the current `main` first, on the runner only.
 
