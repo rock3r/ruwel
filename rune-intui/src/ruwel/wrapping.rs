@@ -186,7 +186,7 @@ pub fn bottom_boxes(style: &TextStyle, run: &TextStyle, scale: f32, lines: &[Lin
     let (baselines, shifts) = boxes.iter().map(|&(i, h)| {
         let ((over, baseline), own) = (rune[i], above(h));
         let is_tallest = tallest(i) == Some(own) && over > rune_ascent;
-        let at = if is_tallest { over } else { own.round().min(over) };
+        let at = if is_tallest { over } else { own.round().max(0.0).min(over) }; // Rune puts a baseline above a box's top at its top.
         let shift = (compose[i] - own).round() - (top + baseline - at).round();
         (at / scale, shift / scale)
     }).unzip();

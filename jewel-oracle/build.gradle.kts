@@ -66,6 +66,7 @@ dependencies {
     implementation("org.jetbrains.jewel:jewel-markdown-int-ui-standalone-styling:$jewelVersion")
     implementation("org.jetbrains.jewel:jewel-markdown-extensions-autolink:$jewelVersion")
     implementation("org.jetbrains.jewel:jewel-markdown-extensions-gfm-strikethrough:$jewelVersion")
+    implementation("org.jetbrains.jewel:jewel-markdown-extensions-images:$jewelVersion")
     // The IntelliJ Platform icons JAR (setup.sh fetches it), for the icons fixture.
     implementation(files("../vendor/icons/icons-263.7307.200.jar"))
     @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)

@@ -38,13 +38,23 @@ pub fn markdown<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl I
     markdown_with_images(s, cx, t, key, doc, width, enabled, scrollbar, on_url_click, &|_| None)
 }
 
-/// An image that a document asks for: its destination, its alternative text and its title.
+/// An image that a document asks for: its number in the document, from 0, its destination, its
+/// alternative text, its title, and the width and the height that the text gives it, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MarkdownImage<'a> { pub url: &'a str, pub alt: &'a str, pub title: Option<&'a str> }
+pub struct MarkdownImage<'a> { pub number: usize, pub url: &'a str, pub alt: &'a str, pub title: Option<&'a str>, pub width: Option<u32>, pub height: Option<u32> }
 
 /// What a [`MarkdownImage`] draws: its size in points and its content, which fills that room or, when
 /// the image is wider than its text can be, the smaller one that it gets.
-pub struct MarkdownImageContent { pub size: (f32, f32), pub content: El }
+pub struct MarkdownImageContent {
+    pub size: (f32, f32),
+    pub content: El,
+    /// The accessible name, if it is not the image's title or alternative text.
+    pub name: Option<String>,
+}
+
+impl MarkdownImageContent {
+    pub fn new(size: (f32, f32), content: El) -> Self { MarkdownImageContent { size, content, name: None } }
+}
 
 /// [`markdown`] with the images that `images` gives a content for, each in the line it is in, as Jewel
 /// draws them with an image renderer. An image without one shows as its source. The image `n` of a block
@@ -56,7 +66,8 @@ pub fn markdown_with_images<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme,
     let key = key.into();
     let around = Around { width, color: t.global_colors.text.normal, level: 0 };
     let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click, images };
-    col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).children(page.blocks(key.as_str(), &doc.blocks, around))
+    // An image that loads takes its room at once, as in Jewel.
+    col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).instant_changes().children(page.blocks(key.as_str(), &doc.blocks, around))
 }
 
 /// What is the same for every block of a document.
@@ -161,9 +172,9 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
     /// longest line, as Compose sizes them.
     fn text(&self, key: String, style: &InlineStyle, inlines: &Inlines, width: f32) -> El {
         let (drawn, images): (Vec<usize>, Vec<Image>) = inlines.images.iter().enumerate().filter_map(|(n, i)| {
-            let MarkdownImageContent { size, content } = (self.images)(MarkdownImage { url: &i.url, alt: &i.alt, title: i.title.as_deref() })?;
+            let MarkdownImageContent { size, content, name } = (self.images)(MarkdownImage { number: i.number, url: &i.url, alt: &i.alt, title: i.title.as_deref(), width: i.width, height: i.height })?;
             let link = inlines.links.iter().position(|l| l.range.start <= i.range.start && i.range.end <= l.range.end);
-            Some((n, Image { size: self.fit(size, width), content, name: i.title.clone().unwrap_or_else(|| i.alt.clone()), link }))
+            Some((n, Image { size: self.fit(size, width), content, name: name.unwrap_or_else(|| i.title.clone().unwrap_or_else(|| i.alt.clone())), link }))
         }).unzip();
         let (without, at) = inlines.without_images(&drawn);
         let inlines = if drawn.is_empty() { inlines } else { &without };
@@ -527,7 +538,7 @@ mod tests {
         let code = format!("**H ![](20x40) H** H `H` ![](20x20) *H*{}", " H".repeat(24));
         let wrapped = format!("H H ![](60x20){} ![](100x30){}", " H".repeat(34), " H".repeat(34));
         type Case<'a> = (&'a str, f32, f32, &'a [f32], &'a [f32]);
-        let cases: [Case; 6] = [
+        let cases: [Case; 7] = [
             ("A\\\n![](40x30)\\\nB", 2.0, 127.0, &[25.0, 121.0], &[32.0]),
             ("H `H` ![](40x12) H", 2.0, 32.0, &[25.0], &[8.0]),
             // Jewel draws a line with code a pixel below the baseline that Compose reports.
@@ -536,6 +547,8 @@ mod tests {
             (&wrapped, 2.0, 171.0, &[34.0, 69.0, 130.0, 165.0], &[0.0, 76.0]),
             // Without text, the image's line has the metrics of an empty one.
             ("![](40x17)\\\nH\\\nH", 1.25, 63.0, &[38.0, 59.0], &[0.0]),
+            // An image all below the baseline, as one that loads is, next to a tall one.
+            ("H ![](1x1) ![](40x20)", 2.0, 40.0, &[34.0], &[38.0, 0.0]),
         ];
         for (source, scale, height, baselines, tops) in cases {
             let mut rt = show_images_at(source, scale);
@@ -560,7 +573,7 @@ mod tests {
         let view = |s: &Page, cx: &mut rune::Cx<Page>| {
             let sized = |image: MarkdownImage| {
                 let (w, h) = image.url.split_once('x')?;
-                Some(MarkdownImageContent { size: (w.parse().ok()?, h.parse().ok()?), content: el().fill(Color::BLACK) })
+                Some(MarkdownImageContent::new((w.parse().ok()?, h.parse().ok()?), el().fill(Color::BLACK)))
             };
             let t = Theme::light();
             col().items_start().child(markdown_with_images(s, cx, &t, "doc", &s.doc, 296.0, s.enabled, &t.scrollbar.system_style(cx), |s: &mut Page, url: &str| s.opened.push(url.into()), &sized))

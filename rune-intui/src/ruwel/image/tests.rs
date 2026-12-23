@@ -28,6 +28,8 @@ use rune::{Image, ImageCache};
 mod async_image_tests;
 #[path = "dispatch_tests.rs"]
 mod dispatch;
+#[path = "occurrences_tests.rs"]
+mod occurrences;
 #[path = "sizing_tests.rs"]
 mod sizing_tests;
 #[path = "memory_tests.rs"]

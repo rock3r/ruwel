@@ -38,7 +38,7 @@ impl HasScrolls for State { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 /// A blue box of the size that is the image's destination, such as `64x40`.
 fn sized(image: MarkdownImage) -> Option<MarkdownImageContent> {
     let (w, h) = image.url.split_once('x')?;
-    Some(MarkdownImageContent { size: (w.parse().ok()?, h.parse().ok()?), content: el().fill(Color::srgb(0x3574F0)) })
+    Some(MarkdownImageContent::new((w.parse().ok()?, h.parse().ok()?), el().fill(Color::srgb(0x3574F0))))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

@@ -1,0 +1,10 @@
+{
+  "name": "loads",
+  "doc": "Images load at once and show a loading indicator until then, in the size that the text gives or in one point. An extension can have nothing to show for an image that loads: then the image goes.",
+  "steps": [
+    {"op": "click", "key": "ml_slow"},
+    {"op": "clock", "ms": 240, "snap": "loading"},
+    {"op": "clock", "ms": 480, "snap": "loaded"},
+    {"op": "click", "key": "ml_drop"}
+  ]
+}

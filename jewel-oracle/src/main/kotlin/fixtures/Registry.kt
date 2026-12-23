@@ -84,4 +84,5 @@ val FIXTURES: List<Fixture> = listOf(
     MarkdownCodeFixture,
     MarkdownHtmlFixture,
     MarkdownImagesFixture,
+    MarkdownLoadingFixture,
 )

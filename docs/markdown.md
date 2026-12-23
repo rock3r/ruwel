@@ -4,8 +4,7 @@
 Markdown document in the theme's fonts and colours. It draws paragraphs, headings, lists, quotes, code
 blocks and rules, with emphasis, strong text, inline code, links and line breaks.
 
-It draws the images that the app gives it, and does not load any by itself yet
-([#644](https://github.com/rock3r/ruwel/issues/644)). It does not highlight the syntax of code
+It draws images that the app gives it or that [it loads](#markdown-loading-images). It does not highlight the syntax of code
 ([#424](https://github.com/rock3r/ruwel/issues/424)).
 
 ## Using it
@@ -114,8 +113,7 @@ Jewel can also interpret a subset of HTML, with `parseEmbeddedHtml = true`. Ruwe
 yet ([#810](https://github.com/rock3r/ruwel/issues/810)).
 
 With `markdown`, an image shows as its Markdown source, as in Jewel without its image extension. In a link, the source is
-the link's text. Jewel reads a size after an image, such as `{width=100}`, and does not show it. Ruwel shows
-it as text for now ([#648](https://github.com/rock3r/ruwel/issues/648)).
+the link's text. A size right after an image, such as `{width=100}`, does not show.
 
 ## Markdown images in a text
 
@@ -127,7 +125,7 @@ content:
 ```rust
 markdown_with_images(s, cx, t, "notes", &s.notes, 420.0, true, &bar, |s: &mut App, url| s.open(url), &|image: MarkdownImage| {
     let logo = s.pictures.get(image.url)?; // The app's own pictures. `None` shows the image's source.
-    Some(MarkdownImageContent { size: (64.0, 40.0), content: el().pixels(&logo.pixels) })
+    Some(MarkdownImageContent::new((64.0, 40.0), el().pixels(&logo.pixels)))
 })
 ```
 
@@ -138,6 +136,51 @@ markdown_with_images(s, cx, t, "notes", &s.notes, 420.0, true, &bar, |s: &mut Ap
   reaches a link that has only images, which shows the focus as an outline around the first.
 - Image `n` of a block has the key `notes_<i>.image_<n>`, from 0. Its accessible name is its title or,
   without one, its alternative text.
+
+## Markdown: loading images
+
+![A document while its image loads, with a loading indicator, and then with the image, a gradient. Below it is the source of an image that failed](img/markdown-loading.png)
+
+`MarkdownImages` loads a document's images, as Jewel's Coil extension does. It works on Ruwel's
+[image loader](image-loading.md). Keep it in the app's state, next to the document, and give it the
+document's sources each time the document changes:
+
+```rust
+use ruwel::image::{ComponentRegistry, DefaultImageSourceResolver, MarkdownImages, RuneDecoderFactory};
+
+// Once, with the state. An app that has a loader shares that one.
+let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(waker.clone())));
+let loader = MarkdownImages::default_loader("com.example.notes")
+    .components(ComponentRegistry::new().add_decoder_factory(decoder)).build();
+let mut images = MarkdownImages::new(&loader, DefaultImageSourceResolver::with_root(folder, true));
+images.set_waker(waker); // the one that `AppSpec::setup` gives
+
+// When the document changes:
+s.notes = MarkdownDocument::parse(&source);
+s.images.set(s.notes.image_sources());
+
+// In the view:
+let scale = cx.env().scale;
+markdown_with_images(s, cx, t, "notes", &s.notes, 420.0, true, &bar, |s: &mut App, url| s.open(url), &|image| s.images.content(image, scale))
+```
+
+An app with a poll hook also returns true there when `images.revision()` went up.
+
+- **A new image loads at once.** Until it has loaded, a grey loading indicator shows, named "Image loading
+  indicator". It is as large as the size in the text, or 1 point where the text gives none.
+- **A changed source loads after 300 ms** without another change, so a URL that is being typed loads once. The
+  old image stays until the new one has loaded, with no loading indicator.
+- **An image that fails goes**, also one that showed before, and its source shows in the text. `images.retry()`
+  loads the failed images again. They show as failed until they load.
+- **An image keeps its state when an edit moves it.** `set` finds it by its source. A source that was not in the
+  document is an edit of the image between the same neighbours, or else a new image.
+- **The size** is the loaded image's, in pixels: an image 200 pixels wide is 100 points wide at 2x. The text can
+  give another one right after the image, also in pixels: `![](cat.png){width=100 height=50}`. With only one of
+  them, the other follows the image's proportions.
+
+`MarkdownImages::default_loader` sets what Jewel's `withDefaultLoader` does: a memory cache of 20 MiB and a disk
+cache in the app's cache folder. The [resolver](image-loading.md) turns a source into something to load, such as a
+path relative to the document's folder.
 
 ## Markdown strikethrough
 
@@ -204,6 +247,13 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
 - **A paragraph with images has its text as its name** in the accessibility tree. Jewel's name also has the
   source of each image, such as `![](cat.png)`, next to the image's own name
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **An image keeps its state when an edit moves it.** Jewel's goes by its place in the document, so after an insertion
+  or a move it can show another image, or that one's failure, until its own has loaded
+  ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **The loading indicator** can be up to half a device pixel to the side of Jewel's, which is on a whole one.
+- **Images with the same source** load once when they load together. Jewel loads one for each.
+- **A failed image** shows its source for now. Jewel shows a link to it
+  ([#648](https://github.com/rock3r/ruwel/issues/648)).
 - **The focus of a link that has only images** is an outline around the first. Jewel's is a background behind them,
   which shows only in the space next to the image.
 - **Tab goes to the links with text first** in a paragraph that also has links of only images, and then to
@@ -227,6 +277,10 @@ The code is in `rune-intui/src/ruwel/markdown/`:
   (`wrapping::mixed_growth`), and draws no background or strike on a space that ends a line. An image is
   an inline box in that text, in the place of its source. `wrapping::bottom_boxes` works out how far
   Compose's lines and images are from Rune's.
+
+`image/occurrences.rs` has `MarkdownImages`, one `ImageSlot` for each image of the document. A source that
+changes waits in Rune's `Latest`, and then gets a new slot. What showed before stays next to it until that
+slot has loaded or failed.
 
 ### Why Ruwel has its own renderer
 
@@ -261,5 +315,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`,
 `markdown_html`, `markdown_images`, `markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
+The `markdown_loading` fixture loads images on the scenario's clock, through Jewel's own extension on the other
+side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens,
 those in `parse.rs` check the parser, and those in `style.rs` check how items are numbered.

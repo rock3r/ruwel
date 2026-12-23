@@ -1,0 +1,8 @@
+{
+  "name": "same",
+  "doc": "Images with one source have a size of their own, and all of them load or fail.",
+  "steps": [
+    {"op": "click", "key": "ml_same"},
+    {"op": "clock", "ms": 160}
+  ]
+}

@@ -66,6 +66,29 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A Markdown image that moves shows another image until its own has loaded
+
+- **Status:** known to Jewel, as JEWEL-1364
+- **Found:** 2026-12-23, while working on #644 (loading Markdown images). A comment in Jewel's source describes it.
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `markdown/extensions/images/src/main/kotlin/org/jetbrains/jewel/markdown/extensions/images/Coil3ImageRendererExtensionImpl.kt`: `renderImage` keeps the source, the image and the failure in `remember`, which goes by the call's place and not by the image.
+- **Certainty:** measured in a headless Compose test on macOS.
+
+**What happens.** With a blue image, one that fails and a red one, a new image inserted before them shows the blue
+one, the blue one shows as failed, and the failed one shows the red. Each loads its own after 300 ms without another
+change, also those that had loaded already, and the failed one is fetched again. The same happens when images are
+sorted. So for that time a picture stands next to another one's text.
+
+**What should happen.** An image that only moved keeps showing itself, and a new one shows a loading indicator.
+
+**How we found it.** The comment, and then the `occurrences` scenario of the oracle's `markdown_loading` fixture.
+
+**Minimal repro.** `scenarios/markdown_loading/occurrences.json`: three images load, then a fourth is inserted before
+them, and then they are sorted.
+
+**Effect on Ruwel.** Ruwel does not copy it: `MarkdownImages` finds each image by its source. The difference is
+recorded in `parity/allowed/markdown_loading.json`.
+
 ### The text of a Markdown paragraph has the source of its images
 
 - **Status:** open

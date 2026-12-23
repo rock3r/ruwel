@@ -26,6 +26,7 @@ if (jewelCommit.isNotEmpty()) {
                 "jewel-markdown-core" to ":markdown:core",
                 "jewel-markdown-extensions-autolink" to ":markdown:extensions:autolink",
                 "jewel-markdown-extensions-gfm-strikethrough" to ":markdown:extensions:gfm-strikethrough",
+                "jewel-markdown-extensions-images" to ":markdown:extensions:images",
                 "jewel-markdown-int-ui-standalone-styling" to ":markdown:int-ui-standalone-styling",
             )) substitute(module("org.jetbrains.jewel:$artifact")).using(project(path))
         }

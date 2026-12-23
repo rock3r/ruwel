@@ -31,6 +31,7 @@ mod intercept;
 mod listener;
 mod loader;
 mod memory;
+mod occurrences;
 mod request;
 mod result;
 #[cfg(target_arch = "wasm32")]
@@ -70,6 +71,7 @@ pub use memory::{
     DEFAULT_MEMORY_CACHE_BYTES, EXTRA_ANIMATED, EXTRA_DECODER, EXTRA_FETCHER, EXTRA_SIZE, MemoryCache, MemoryCacheKey, MemoryCacheStats, MemoryCacheValue, RealMemoryCache, TryGet,
     VaryHashes, is_valid, size_text, value_bytes,
 };
+pub use occurrences::{MarkdownImageState, MarkdownImages};
 pub use source::{DefaultImageSourceResolver, ImageSourceResolver, ResolveCapability};
 pub use request::{DEFAULT_CROSSFADE_MILLIS, DEFAULT_PRIVATE_HEADERS, CachePolicy, Dimension, DynValue, ExtraKey, Extras, ImageData, ImageRequest, Options, Precision, Scale, Size, SizeSpec};
 pub use result::{DataSource, ErrorResult, ImageResult, LoadError, SuccessResult};

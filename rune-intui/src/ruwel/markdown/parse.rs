@@ -8,7 +8,7 @@ use std::ops::Range;
 /// A parsed Markdown document. Parse it once, when its source changes, and keep it in the app's
 /// state: the view reads it every frame.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct MarkdownDocument { pub(super) blocks: Vec<Block> }
+pub struct MarkdownDocument { pub(super) blocks: Vec<Block>, images: Vec<String> }
 
 /// One block.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,9 +66,10 @@ pub(super) enum Code { Inline, Html }
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LinkRun { pub range: Range<usize>, pub url: String }
 
-/// An image: the range of bytes of its source, its destination, its alternative text and its title.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct ImageRun { pub range: Range<usize>, pub url: String, pub alt: String, pub title: Option<String> }
+/// An image: its number in the document, the range of bytes of its source, its destination, its
+/// alternative text, its title, and the width and the height that the text gives it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct ImageRun { pub number: usize, pub range: Range<usize>, pub url: String, pub alt: String, pub title: Option<String>, pub width: Option<u32>, pub height: Option<u32> }
 
 /// An addition to CommonMark that a document can have. Each is off unless the app asks for it, as in Jewel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,8 +105,64 @@ impl MarkdownDocument {
         }
         let autolinks = extensions.contains(&MarkdownExtension::Autolinks);
         let mut reader = Reader { source, autolinks, events: Parser::new_ext(source, options).into_offset_iter(), blanks: Blanks::new(source) };
-        MarkdownDocument { blocks: reader.blocks(0).0 }
+        let (mut blocks, mut images) = (reader.blocks(0).0, Vec::new());
+        number(&mut blocks, &mut images);
+        MarkdownDocument { blocks, images }
     }
+}
+
+impl MarkdownDocument {
+    /// The sources of the document's images, in the order of the text.
+    pub fn image_sources(&self) -> impl Iterator<Item = &str> { self.images.iter().map(String::as_str) }
+}
+
+/// Numbers the images of `blocks` after the ones in `sources`, and adds their sources to it.
+fn number(blocks: &mut [Block], sources: &mut Vec<String>) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(inlines) | Block::Heading(_, inlines) => for image in &mut inlines.images {
+                image.number = sources.len();
+                sources.push(image.url.clone());
+            },
+            Block::Quote(blocks) => number(blocks, sources),
+            Block::List(list) => for item in &mut list.items { number(item, sources) },
+            Block::Code(_) | Block::Rule => {}
+        }
+    }
+}
+
+/// The width and the height that `text` starts with, as `{width=100 height="50px"}`, and where they
+/// end. Jewel's `parseImageWithAttributes`.
+fn given_size(text: &str) -> Option<(Option<u32>, Option<u32>, usize)> {
+    let end = text.find('}')?;
+    let (mut width, mut height) = (None, None);
+    let mut rest = text[..end].strip_prefix('{')?;
+    while !rest.is_empty() {
+        rest = rest.trim_start();
+        if let Some((side, value, after)) = attribute(rest) {
+            *(if side == "width" { &mut width } else { &mut height }) = pixels(value);
+            rest = after;
+        }
+        rest = rest.find(char::is_whitespace).map_or("", |i| &rest[i..]);
+    }
+    (width.is_some() || height.is_some()).then_some((width, height, end + 1))
+}
+
+/// The attribute that `text` starts with, if it is a width or a height, its value, and the text after it.
+fn attribute(text: &str) -> Option<(&str, &str, &str)> {
+    let side = ["width", "height"].into_iter().find(|side| text.starts_with(side))?;
+    let value = text[side.len()..].trim_start().strip_prefix('=')?.trim_start();
+    let quoted = ['"', '\''].into_iter().find_map(|quote| value.strip_prefix(quote)?.split_once(quote));
+    let (value, after) = quoted.unwrap_or_else(|| value.split_at(value.find(char::is_whitespace).unwrap_or(value.len())));
+    Some((side, value, after))
+}
+
+/// A number of pixels, with or without its unit. Jewel's `parseDimensionSize`.
+fn pixels(value: &str) -> Option<u32> {
+    let value = value.trim();
+    let (number, unit) = value.split_at(value.find(|c: char| !c.is_ascii_digit()).unwrap_or(value.len()));
+    let unit = unit.trim().trim_end_matches(';');
+    (unit.is_empty() || unit.eq_ignore_ascii_case("px")).then(|| number.parse::<i32>().ok())?.map(|n| n as u32)
 }
 
 /// Reads the parser's events into blocks.
@@ -217,10 +274,10 @@ impl Reader<'_> {
     }
 }
 
-/// The inlines of the open block, the plain text read since the last other inline, and the styles open
-/// around the next text.
+/// The inlines of the open block, the plain text read since the last other inline, whether that one was
+/// an image, and the styles open around the next text.
 #[derive(Default)]
-struct Builder { inlines: Inlines, autolinks: bool, plain: String, emphasis: usize, strong: usize, struck: usize, image: Option<Image>, link: Option<(usize, String)> }
+struct Builder { inlines: Inlines, autolinks: bool, plain: String, emphasis: usize, strong: usize, struck: usize, image: Option<Image>, after_image: bool, link: Option<(usize, String)> }
 
 /// The image being read: the images open in it, its text so far, and its destination and title.
 struct Image { nested: usize, alt: String, url: String, title: String }
@@ -233,7 +290,14 @@ impl Builder {
     /// Adds the plain text read so far, with links for the addresses in it. The parser can cut a text in
     /// two, also in the middle of an address, so it is searched only when something else follows.
     fn plain(&mut self) {
-        let text = std::mem::take(&mut self.plain);
+        let mut text = std::mem::take(&mut self.plain);
+        if let (true, Some(image)) = (std::mem::take(&mut self.after_image), self.inlines.images.last_mut())
+            && let Some((width, height, end)) = given_size(&text)
+        {
+            (image.width, image.height) = (width, height);
+            text.drain(..end);
+            if text.trim().is_empty() { text.clear() }
+        }
         if !self.autolinks || self.link.is_some() || self.image.is_some() { return self.text(&text, None) }
         let mut from = 0;
         for (range, kind) in autolink::links(&text) {
@@ -276,7 +340,8 @@ impl Builder {
                     let quoted = title.as_ref().map_or(String::new(), |t| format!(" \"{t}\""));
                     let start = self.inlines.text.len();
                     self.text(&format!(" ![{alt}]({url}{quoted}) "), None);
-                    self.inlines.images.push(ImageRun { range: start..self.inlines.text.len(), url, alt, title });
+                    self.inlines.images.push(ImageRun { range: start..self.inlines.text.len(), url, alt, title, ..ImageRun::default() });
+                    self.after_image = true;
                 }
                 None => {}
             },
@@ -319,6 +384,39 @@ mod tests {
         let full = i.runs.iter().find(|r| &i.text[r.range.clone()] == "full").unwrap();
         assert!(full.strong && full.link);
         assert_eq!(i.links, [LinkRun { range: 5..18, url: "https://example.com/list".into() }]);
+    }
+
+    /// The document's images, in the order of the text, are numbered through its blocks.
+    #[test]
+    fn images_are_numbered_through_the_document() {
+        let doc = MarkdownDocument::parse("![](a) ![](b)\n\n> 1. ![](c)\n>\n>    # ![](d)\n\n[![](e)](url)");
+        assert_eq!(doc.image_sources().collect::<Vec<_>>(), ["a", "b", "c", "d", "e"]);
+        let [.., Block::Paragraph(last)] = doc.blocks.as_slice() else { panic!("{doc:?}") };
+        assert_eq!(last.images[0].number, 4);
+    }
+
+    /// A size right after an image is the image's, as in Jewel, whose `parseImageAttributes` and
+    /// `parseDimensionSize` these cases are from. Anything else there stays text.
+    #[test]
+    fn a_size_after_an_image_is_the_images() {
+        for (after, size, text) in [
+            ("{width=100 height=50}", (Some(100), Some(50)), ""),
+            ("{width=200} and", (Some(200), None), " and"),
+            ("{width=100px; he}.", (Some(100), None), "."),
+            ("{ height = '20 PX' width=\"10\" }", (Some(10), Some(20)), ""),
+            ("{width=??? height=200px}", (None, Some(200)), ""),
+            ("{width=200 height=-100}", (Some(200), None), ""),
+            ("{width=10 width=20}", (Some(20), None), ""),
+            ("{width=50%}", (None, None), "{width=50%}"),
+            ("{maxwidth=5}", (None, None), "{maxwidth=5}"),
+            ("{random}", (None, None), "{random}"),
+            (" {width=100}", (None, None), " {width=100}"),
+            ("{width=100", (None, None), "{width=100"),
+        ] {
+            let i = only(&format!("![](a){after}"));
+            assert_eq!(((i.images[0].width, i.images[0].height), &i.text[i.images[0].range.end..]), (size, text), "{after}");
+        }
+        assert_eq!(only("![](a)*b*{width=100}").images[0].width, None, "not right after it");
     }
 
     /// The blocks as a short text: `p:`, `h1:`, `c:`, `rule`, `>(…)`, `-(item|item)` or `3)(item|item)`, with a `~`

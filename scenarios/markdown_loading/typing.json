@@ -1,0 +1,12 @@
+{
+  "name": "typing",
+  "doc": "A source that changes loads after 300 ms without another change: here it changes twice, 96 ms apart. The old image stays until then, and while the new one loads.",
+  "steps": [
+    {"op": "click", "key": "ml_first"},
+    {"op": "clock", "ms": 608, "snap": "first"},
+    {"op": "click", "key": "ml_typed"},
+    {"op": "clock", "ms": 288},
+    {"op": "clock", "ms": 192, "snap": "new_one_loads"},
+    {"op": "clock", "ms": 480}
+  ]
+}

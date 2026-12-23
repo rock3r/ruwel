@@ -1,0 +1,12 @@
+{
+  "name": "occurrences",
+  "doc": "Images are inserted and moved while one of them loads. Each keeps what it shows. In Jewel, each place keeps it (JEWEL-1364).",
+  "steps": [
+    {"op": "click", "key": "ml_list"},
+    {"op": "clock", "ms": 608},
+    {"op": "click", "key": "ml_insert"},
+    {"op": "clock", "ms": 960},
+    {"op": "click", "key": "ml_sort"},
+    {"op": "clock", "ms": 640}
+  ]
+}

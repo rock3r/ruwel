@@ -1786,6 +1786,9 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     if s.section == IMAGES {
         return s.images.poll() || icons;
     }
+    if s.section == MARKDOWN {
+        return s.markdown.poll() || icons;
+    }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
             if let Some(waker) = s.waker.clone() {
@@ -1843,6 +1846,7 @@ fn showcase_spec() -> AppSpec<App> {
             // Each window registers its own waker with the image loader (#645).
             s.image_loading.register(waker.clone());
             s.images.register(waker.clone());
+            s.markdown.set_waker(waker.clone());
             #[cfg(target_arch = "wasm32")]
             apply_url_scene(s);
             if s.section == MEDIA {

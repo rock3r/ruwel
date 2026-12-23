@@ -1,7 +1,11 @@
 //! The showcase's Markdown page (#422): documents with text, links, every heading level, lists,
-//! quotes, code and a rule, HTML and the source of an image, images, struck text, links made of addresses, and the text disabled.
-use crate::ruwel::{HasIx, HasScrolls, MarkdownDocument, MarkdownExtension, MarkdownImage, MarkdownImageContent, Theme, group_header, markdown, markdown_with_images};
-use rune::{Cx, El, col, el, text};
+//! quotes, code and a rule, HTML and the source of an image, images, images that load, struck text, links made of addresses, and the text disabled.
+use super::image_loading::gradient;
+use crate::ruwel::image::{ComponentRegistry, DataSource, DefaultImageSourceResolver, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, LoadError, MarkdownImages, Options};
+use crate::ruwel::{ButtonKind, HasIx, HasScrolls, MarkdownDocument, MarkdownExtension, MarkdownImage, MarkdownImageContent, Theme, button, group_header, markdown, markdown_with_images};
+use rune::{Cx, El, ImageCache, Waker, col, el, row, text};
+use std::sync::Arc;
+use std::time::Duration;
 
 const TEXT: &str = "Markdown draws *emphasis*, **strong text** and `inline code` in a paragraph, and wraps \
     at the document's width.\n\n\
@@ -20,18 +24,84 @@ const IMAGES: &str = "The accent ![Accent colour](accent) and the panel ![Panel 
     A click on this one opens a link: [![The project's page](accent)](https://github.com/rock3r/ruwel)";
 const STRUCK: &str = "- ~~Write the parser~~\n- ~~Draw **every** block~~\n- Rest";
 const AUTOLINKS: &str = "Read https://example.com/guide, or write to me@example.com.";
+/// The document whose images load: the second one is the button's.
+const LOADING: [&str; 2] = [
+    "This image takes two seconds: ![Slow](demo://blue \"A blue gradient\"){width=128 height=128}\n\nThis one fails: ![Broken](demo://broken)",
+    "This image takes two seconds: ![Slow](demo://orange \"An orange gradient\"){width=128 height=128}\n\nThis one fails: ![Broken](demo://broken)",
+];
 /// The documents' width, in points.
 const WIDTH: f32 = 420.0;
 
-/// The page's documents, parsed once, and the last link that a click or Enter opened.
-pub struct MarkdownPage { text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument, images: MarkdownDocument, struck: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String> }
+/// Draws the images of the document that loads, after a wait, so the page needs no network.
+struct Demo(Arc<ImageCache>);
+struct DemoLoad { images: Arc<ImageCache>, name: String, options: Options }
+
+impl FetcherFactory for Demo {
+    fn create(&self, data: &ImageData, options: &Options, _: &ImageLoader) -> Option<Box<dyn Fetcher>> {
+        let ImageData::Url(url) = data else { return None };
+        Some(Box::new(DemoLoad { images: self.0.clone(), name: url.strip_prefix("demo://")?.to_owned(), options: options.clone() }))
+    }
+}
+
+impl Fetcher for DemoLoad {
+    fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
+        let broken = self.name == "broken";
+        for _ in 0..if broken { 50 } else { 200 } {
+            if self.options.cancel.is_cancelled() { return Err(LoadError::Cancelled) }
+            rune::task::sleep(Duration::from_millis(10));
+        }
+        if broken { return Err(LoadError::Fetch("the demo's failing image".into())) }
+        let colour = if self.name == "orange" { [0xE0, 0x8A, 0x3C] } else { [0x35, 0x74, 0xF0] };
+        Ok(Some(FetchResult::Image { image: self.images.rgba(128, 128, gradient(128, colour)), is_sampled: false, data_source: DataSource::Network }))
+    }
+}
+
+/// The page's documents, parsed once, the images of the one that loads, and the last link that a click or
+/// Enter opened.
+pub struct MarkdownPage {
+    text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument,
+    images: MarkdownDocument, struck: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String>,
+    loading: MarkdownDocument,
+    loads: MarkdownImages,
+    /// The document that loads, an index into [`LOADING`]. `None` until the page shows.
+    source: Option<usize>,
+    /// The images' revision at the last poll.
+    seen: u64,
+}
 
 impl Default for MarkdownPage {
     fn default() -> Self {
-        let [text, headings, lists, quotes, code, html, images] = [TEXT, HEADINGS, LISTS, QUOTES, CODE, HTML, IMAGES].map(MarkdownDocument::parse);
+        let [text, headings, lists, quotes, code, html, images, loading] = [TEXT, HEADINGS, LISTS, QUOTES, CODE, HTML, IMAGES, LOADING[0]].map(MarkdownDocument::parse);
         let struck = MarkdownDocument::parse_with(STRUCK, &[MarkdownExtension::Strikethrough]);
         let autolinks = MarkdownDocument::parse_with(AUTOLINKS, &[MarkdownExtension::Autolinks]);
-        MarkdownPage { text, headings, lists, quotes, code, html, images, struck, autolinks, opened: None }
+        // Without a memory cache, so that the buttons show the load each time.
+        let demo = Demo(Arc::new(ImageCache::new(Arc::new(|| {}))));
+        let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(demo)).no_memory_cache().build();
+        let loads = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
+        MarkdownPage { text, headings, lists, quotes, code, html, images, struck, autolinks, opened: None, loading, loads, source: None, seen: 0 }
+    }
+}
+
+impl MarkdownPage {
+    pub fn set_waker(&mut self, waker: Waker) { self.loads.set_waker(waker) }
+
+    /// The poll hook: starts the loads when the page first shows, and is true when an image changed.
+    pub fn poll(&mut self) -> bool {
+        if self.source.is_none() { self.load(0) }
+        let revision = self.loads.revision();
+        std::mem::replace(&mut self.seen, revision) != revision
+    }
+
+    fn load(&mut self, source: usize) {
+        self.source = Some(source);
+        self.loading = MarkdownDocument::parse(LOADING[source]);
+        self.loads.set(self.loading.image_sources());
+    }
+
+    /// Loads the images as if they were new.
+    fn load_again(&mut self) {
+        self.loads.set([]);
+        self.load(self.source.unwrap_or(0));
     }
 }
 
@@ -40,6 +110,8 @@ pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &
     let caption = |words: String| text(words).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info);
     let open = move |s: &mut S, url: &str| page(s).opened = Some(url.to_owned());
     let bar = &t.scrollbar.system_style(cx);
+    let scale = cx.env().scale;
+    let act = |key: &'static str, label: &'static str, act: fn(&mut MarkdownPage)| button(s, t, key, label, ButtonKind::Outlined, true, move |s: &mut S| act(page(s)));
     col().gap(12.0).items_start()
         .child(group_header(t, "Markdown text", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_text", &state.text, WIDTH, true, bar, open))
@@ -58,6 +130,12 @@ pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &
         .child(markdown(s, cx, t, "md_html", &state.html, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown images", true, None, None).w(WIDTH))
         .child(markdown_with_images(s, cx, t, "md_images", &state.images, WIDTH, true, bar, open, &|image| swatch(t, image)))
+        .child(group_header(t, "Markdown: loading images", true, None, None).w(WIDTH))
+        .child(markdown_with_images(s, cx, t, "md_loading", &state.loading, WIDTH, true, bar, open, &|image| state.loads.content(image, scale)))
+        .child(row().gap(8.0)
+            .child(act("md_load_again", "Load again", MarkdownPage::load_again))
+            .child(act("md_change_source", "Change the source", |p| p.load(1 - p.source.unwrap_or(0)))))
+        .child(caption("The old image stays until the new one has loaded".into()))
         .child(group_header(t, "Markdown strikethrough", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_struck", &state.struck, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown autolinks", true, None, None).w(WIDTH))
@@ -72,5 +150,5 @@ fn swatch(t: &Theme, image: MarkdownImage) -> Option<MarkdownImageContent> {
         "wide" => (t.global_colors.outlines.focused, (600.0, 60.0)),
         _ => return None,
     };
-    Some(MarkdownImageContent { size, content: el().fill(color).radius(3.0).border(1.0, t.global_colors.borders.normal) })
+    Some(MarkdownImageContent::new(size, el().fill(color).radius(3.0).border(1.0, t.global_colors.borders.normal)))
 }

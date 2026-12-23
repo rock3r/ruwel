@@ -1,0 +1,16 @@
+{
+  "name": "failure",
+  "doc": "A failure drops the image. It stays failed, with no loading indicator, while the same source loads again. Another source loads as the first did.",
+  "steps": [
+    {"op": "click", "key": "ml_first"},
+    {"op": "clock", "ms": 608},
+    {"op": "click", "key": "ml_broken"},
+    {"op": "clock", "ms": 608},
+    {"op": "click", "key": "ml_retry"},
+    {"op": "clock", "ms": 608},
+    {"op": "click", "key": "ml_last"},
+    {"op": "clock", "ms": 192},
+    {"op": "clock", "ms": 192},
+    {"op": "clock", "ms": 480}
+  ]
+}

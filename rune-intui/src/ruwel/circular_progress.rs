@@ -79,8 +79,8 @@ pub fn spinner_loop(style: &CircularProgressStyle) -> Option<LoopSpec> {
         .easing(Easing::Piecewise(&TURN)))
 }
 
-fn spinner(t: &Theme, size: f32) -> El {
-    let style = &t.circular_progress;
+/// A spinner in `style`, `size` points square, that turns by itself from the moment it appears.
+pub(super) fn spinner(style: &CircularProgressStyle, size: f32) -> El {
     let Some(spec) = spinner_loop(style) else { return frame_el(style, size, 0) };
     let mut strip = row().w(size * SEGMENT_OPACITIES.len() as f32).h(size).absolute(0.0, 0.0).looping(spec);
     for frame in 0..SEGMENT_OPACITIES.len() { strip = strip.child(frame_el(style, size, frame)); }
@@ -89,11 +89,11 @@ fn spinner(t: &Theme, size: f32) -> El {
 
 /// A Jewel `CircularProgressIndicator`, 16 points square, that turns by itself from the moment it
 /// appears.
-pub fn circular_progress_indicator(t: &Theme) -> El { spinner(t, 16.0) }
+pub fn circular_progress_indicator(t: &Theme) -> El { spinner(&t.circular_progress, 16.0) }
 
 /// A Jewel `CircularProgressIndicatorBig`, 32 points square, that turns by itself from the moment it
 /// appears.
-pub fn circular_progress_indicator_big(t: &Theme) -> El { spinner(t, 32.0) }
+pub fn circular_progress_indicator_big(t: &Theme) -> El { spinner(&t.circular_progress, 32.0) }
 
 /// [`circular_progress_indicator`] as it looks `elapsed_ms` after it appeared, standing still.
 pub fn circular_progress_indicator_at(t: &Theme, elapsed_ms: f64) -> El {
