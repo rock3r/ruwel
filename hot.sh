@@ -57,6 +57,11 @@ RUWEL_JEWEL_UI_SOURCES="$H/vendor/jewel/jewel-ui-sources.jar"
 RUWEL_GOT_IT_IMAGE="$H/assets/got_it_image.png"
 export RUNE_DX RUWEL_ICONS_JAR RUWEL_JEWEL_JAR RUWEL_JEWEL_UI_SOURCES RUWEL_GOT_IT_IMAGE
 
+# The copy is outside the repository, so rustup does not read rust-toolchain.toml there and would take
+# the machine's default Rust. Name the pinned one.
+RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$H/rust-toolchain.toml")}"
+export RUSTUP_TOOLCHAIN
+
 # --local compiles and runs here. rune-dev rebuilds and relaunches after an edit outside --patch;
 # tools/hot_reload.py does the same after an edit inside it that cannot patch in place.
 exec python3 "$H/tools/hot_reload.py" python3 "$H/vendor/rune/scripts/rune-dev" \

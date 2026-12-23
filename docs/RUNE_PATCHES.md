@@ -1284,6 +1284,11 @@ while the view runs (Ruwel's position providers read it, as Jewel's get the scre
 `Runtime::popup_paints()` and `Runtime::popups_hosted()`. They are in this patch, not in
 `rune-popup-api.patch`, so that the patch can come off without touching the shared popup API.
 
+The driver calls an app's popup handler with four arguments, through Rune's `app_call!`, so that hot
+reload patches it. Rune's macro behind it (`patched_or_original!` in
+`rune-runtime/src/runtime/hot/mod.rs`) takes three at most, and the patch adds the form with four.
+Without it a build with the `hot` feature does not compile (#619).
+
 ## rune-popup-outside-click.patch
 
 Jewel 0.43's native popups close after a click outside them, not on the press, and the click

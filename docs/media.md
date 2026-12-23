@@ -63,7 +63,7 @@ Use `ThumbnailPrecision::NearestKeyframe` for fast scrub previews and
 ## Linux architecture
 
 `rune-linux-video.patch` (see [RUNE_PATCHES.md](RUNE_PATCHES.md)) adds the Linux backend to
-`rune-media` without build-time headers, `pkg-config` calls or extra crates:
+`rune-media-av` without build-time headers, `pkg-config` calls or extra crates:
 
 ```mermaid
 flowchart LR
@@ -131,7 +131,7 @@ installed:
 
 ## Web architecture
 
-In the browser Ruwel uses Rune's own backend, `crates/rune-media/src/video/web.rs`, behind the
+In the browser Ruwel uses Rune's own backend, `crates/rune-media-av/src/video/web.rs`, behind the
 `web-video` feature, which is on by default. `rune-web-video-first-frame.patch`
 ([RUNE_PATCHES.md](RUNE_PATCHES.md)) makes a paused clip show its first frame there.
 

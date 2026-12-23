@@ -235,6 +235,37 @@ index 604e43a3c9a1d2091e013e5cdafbccffa629d0fa..4471f8f169766bc3df248a88efdd4c82
      #[cfg(feature = "hot")]
      fn has_hot_setup(&self) -> bool {
          #[cfg(not(target_arch = "wasm32"))]
+diff --git a/crates/rune-runtime/src/runtime/hot/mod.rs b/crates/rune-runtime/src/runtime/hot/mod.rs
+index 142633fec4ab3f59358348acc4b6c6a031bce9e5..ad8f5afa3e0eb549285142d87e0aff81b42c4e4a 100644
+--- a/crates/rune-runtime/src/runtime/hot/mod.rs
++++ b/crates/rune-runtime/src/runtime/hot/mod.rs
+@@ -131,6 +131,16 @@ impl<T: Clone> HotCloneArg for HotArg<T> {
+ ) -> (HotArg<A0>, HotArg<A1>, HotArg<A2>) {
+     (HotArg(a0), HotArg(a1), HotArg(a2))
+ }
++#[inline(always)]
++#[doc(hidden)] pub fn wrap_args_4<A0, A1, A2, A3, R>(
++    _: fn(A0, A1, A2, A3) -> R,
++    a0: A0,
++    a1: A1,
++    a2: A2,
++    a3: A3,
++) -> (HotArg<A0>, HotArg<A1>, HotArg<A2>, HotArg<A3>) {
++    (HotArg(a0), HotArg(a1), HotArg(a2), HotArg(a3))
++}
+ 
+ /// Calls `f` through the patch table; if the patched code panics, calls the startup `f` once
+ /// instead, as a panicking view renders the original. Side effects of the panicked call stay.
+@@ -150,6 +160,9 @@ macro_rules! patched_or_original {
+     ($what:literal, $f:expr, $a0:expr, $a1:expr, $a2:expr $(,)?) => {
+         $crate::runtime::hot::patched_or_original!(@invoke $what, $f, wrap_args_3, (a0, a1, a2), ($a0, $a1, $a2))
+     };
++    ($what:literal, $f:expr, $a0:expr, $a1:expr, $a2:expr, $a3:expr $(,)?) => {
++        $crate::runtime::hot::patched_or_original!(@invoke $what, $f, wrap_args_4, (a0, a1, a2, a3), ($a0, $a1, $a2, $a3))
++    };
+     (@invoke $what:literal, $f:expr, $wrap:ident, ($($id:ident),+), ($($arg:expr),+)) => {{
+         use $crate::runtime::hot::HotCloneArg as _;
+         $crate::runtime::hot::HotArg(()).attempt();
 diff --git a/crates/rune-runtime/src/runtime/popup_api.rs b/crates/rune-runtime/src/runtime/popup_api.rs
 index 216bdb8b52666e8445a80acfd725077776b1d7fc..8d7087284d8ee7cf1aa51223a87adc250cdea646 100644
 --- a/crates/rune-runtime/src/runtime/popup_api.rs
