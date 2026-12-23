@@ -64,6 +64,7 @@ dependencies {
     // Jewel's Markdown and its Int UI styling, for the markdown fixtures (#422).
     implementation("org.jetbrains.jewel:jewel-markdown-core:$jewelVersion")
     implementation("org.jetbrains.jewel:jewel-markdown-int-ui-standalone-styling:$jewelVersion")
+    implementation("org.jetbrains.jewel:jewel-markdown-extensions-autolink:$jewelVersion")
     implementation("org.jetbrains.jewel:jewel-markdown-extensions-gfm-strikethrough:$jewelVersion")
     // The IntelliJ Platform icons JAR (setup.sh fetches it), for the icons fixture.
     implementation(files("../vendor/icons/icons-263.7307.200.jar"))

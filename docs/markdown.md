@@ -116,6 +116,22 @@ MarkdownDocument::parse_with("~~Done~~", &[MarkdownExtension::Strikethrough])
 One tilde or two on each side strike a text, and the styles in it stay. Without the extension the
 tildes show.
 
+## Markdown autolinks
+
+![Two panes, light and dark, with links made of a URL in a sentence, a URL in brackets, an email address, a bold URL and a URL that wraps, a domain and a URL in code that are no links, and a disabled document](img/markdown-autolinks.png)
+
+An extension that makes links of the addresses in a text, off unless the app asks for it, as in Jewel:
+
+```rust
+MarkdownDocument::parse_with("See https://example.com.", &[MarkdownExtension::Autolinks])
+```
+
+A URL needs its scheme, so `www.example.com` stays text. An email address opens a `mailto:` URL. The
+punctuation that ends a sentence stays out of the link, and so does a closing bracket that has no
+opening one in the address. Addresses in code and in links stay as they are.
+Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library Jewel uses,
+[autolink-java](https://github.com/robinst/autolink-java).
+
 ## Differences from Jewel
 
 - **The background of inline code** is up to 3 device pixels shorter at the bottom than Jewel's at 2x. Skia
@@ -193,8 +209,8 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 
 ### Tests
 
-The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`
-and `markdown_strikethrough` fixtures compare the two panes with Jewel's, also with the pointer and the
-keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
+The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`,
+`markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
+the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens,
 those in `parse.rs` check the parser, and those in `style.rs` check how items are numbered.

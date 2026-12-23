@@ -1,5 +1,6 @@
 //! Markdown source to blocks: pulldown-cmark's CommonMark events, gathered into the blocks and the
 //! inline runs that the view draws. Jewel does the same with commonmark-java (`MarkdownProcessor`).
+use super::autolink::{self, Kind};
 use super::blanks::Blanks;
 use pulldown_cmark::{CodeBlockKind, Event, OffsetIter, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
@@ -49,6 +50,9 @@ pub(super) struct LinkRun { pub range: Range<usize>, pub url: String }
 pub enum MarkdownExtension {
     /// GitHub's `~~struck~~` text, with one tilde or two on each side.
     Strikethrough,
+    /// Links for the URLs with a scheme and the email addresses in a text, as in
+    /// `See https://example.com.` An email address opens a `mailto:` URL.
+    Autolinks,
 }
 
 /// How deep quotes and lists nest. What is deeper is left out, as a source made of thousands of `>`
@@ -65,15 +69,20 @@ impl MarkdownDocument {
     pub fn parse_with(source: &str, extensions: &[MarkdownExtension]) -> MarkdownDocument {
         let mut options = Options::empty();
         for extension in extensions {
-            options |= match extension { MarkdownExtension::Strikethrough => Options::ENABLE_STRIKETHROUGH };
+            match extension {
+                MarkdownExtension::Strikethrough => options |= Options::ENABLE_STRIKETHROUGH,
+                // The parser has no such option: `Builder::plain` finds these.
+                MarkdownExtension::Autolinks => {}
+            }
         }
-        let mut reader = Reader { source, events: Parser::new_ext(source, options).into_offset_iter(), blanks: Blanks::new(source) };
+        let autolinks = extensions.contains(&MarkdownExtension::Autolinks);
+        let mut reader = Reader { source, autolinks, events: Parser::new_ext(source, options).into_offset_iter(), blanks: Blanks::new(source) };
         MarkdownDocument { blocks: reader.blocks(0).0 }
     }
 }
 
 /// Reads the parser's events into blocks.
-struct Reader<'a> { source: &'a str, events: OffsetIter<'a>, blanks: Blanks<'a> }
+struct Reader<'a> { source: &'a str, autolinks: bool, events: OffsetIter<'a>, blanks: Blanks<'a> }
 
 impl Reader<'_> {
     /// The blocks up to the end of the container that is open, and whether a blank line between them
@@ -83,7 +92,7 @@ impl Reader<'_> {
         let mut open: Option<Builder> = None;
         // A paragraph that held only an image, which is not drawn yet, has nothing to draw.
         let close = |open: &mut Option<Builder>, out: &mut Vec<Block>, block: fn(Inlines) -> Block| {
-            out.extend(open.take().filter(|b| !b.inlines.text.is_empty()).map(|b| block(b.inlines)));
+            out.extend(open.take().map(Builder::finish).filter(|i| !i.text.is_empty()).map(block));
         };
         while let Some((event, range)) = self.events.next() {
             loose |= match &event {
@@ -94,11 +103,11 @@ impl Reader<'_> {
                 _ => open.is_none() && self.blanks.block(range.start, true),
             };
             match event {
-                Event::Start(Tag::Paragraph) => open = Some(Builder::default()),
+                Event::Start(Tag::Paragraph) => open = Some(Builder::new(self.autolinks)),
                 Event::End(TagEnd::Paragraph) => close(&mut open, &mut out, Block::Paragraph),
-                Event::Start(Tag::Heading { .. }) => { close(&mut open, &mut out, Block::Paragraph); open = Some(Builder::default()) }
+                Event::Start(Tag::Heading { .. }) => { close(&mut open, &mut out, Block::Paragraph); open = Some(Builder::new(self.autolinks)) }
                 Event::End(TagEnd::Heading(level)) => {
-                    if let Some(b) = open.take().filter(|b| !b.inlines.text.is_empty()) { out.push(Block::Heading(level as u8, b.inlines)) }
+                    if let Some(i) = open.take().map(Builder::finish).filter(|i| !i.text.is_empty()) { out.push(Block::Heading(level as u8, i)) }
                 }
                 Event::Start(Tag::BlockQuote(_)) if depth < MAX_DEPTH => {
                     close(&mut open, &mut out, Block::Paragraph);
@@ -129,7 +138,7 @@ impl Reader<'_> {
                 }
                 Event::Rule => { close(&mut open, &mut out, Block::Paragraph); out.push(Block::Rule) }
                 Event::End(TagEnd::BlockQuote(_) | TagEnd::Item) => break,
-                inline => open.get_or_insert_default().push(inline),
+                inline => open.get_or_insert_with(|| Builder::new(self.autolinks)).push(inline),
             }
         }
         close(&mut open, &mut out, Block::Paragraph);
@@ -181,12 +190,44 @@ impl Reader<'_> {
     }
 }
 
-/// The inlines of the open block, and the styles open around the next text.
+/// The inlines of the open block, the plain text read since the last other inline, and the styles open
+/// around the next text.
 #[derive(Default)]
-struct Builder { inlines: Inlines, emphasis: usize, strong: usize, struck: usize, image: usize, link: Option<(usize, String)> }
+struct Builder { inlines: Inlines, autolinks: bool, plain: String, emphasis: usize, strong: usize, struck: usize, image: usize, link: Option<(usize, String)> }
 
 impl Builder {
+    fn new(autolinks: bool) -> Builder { Builder { autolinks, ..Builder::default() } }
+
+    fn finish(mut self) -> Inlines { self.plain(); self.inlines }
+
+    /// Adds the plain text read so far, with links for the addresses in it. The parser can cut a text in
+    /// two, also in the middle of an address, so it is searched only when something else follows.
+    fn plain(&mut self) {
+        let text = std::mem::take(&mut self.plain);
+        if !self.autolinks || self.link.is_some() || self.image > 0 { return self.text(&text, false) }
+        let mut from = 0;
+        for (range, kind) in autolink::links(&text) {
+            self.text(&text[from..range.start], false);
+            let address = &text[range.clone()];
+            let url = match kind { Kind::Url => address.to_owned(), Kind::Email => format!("mailto:{address}") };
+            self.link = Some((self.inlines.text.len(), url));
+            self.text(address, false);
+            self.end_link();
+            from = range.end;
+        }
+        self.text(&text[from..], false);
+    }
+
+    fn end_link(&mut self) {
+        if let Some((start, url)) = self.link.take() {
+            let end = self.inlines.text.len();
+            if start < end { self.inlines.links.push(LinkRun { range: start..end, url }) }
+        }
+    }
+
     fn push(&mut self, event: Event) {
+        if let Event::Text(t) = event { return self.plain.push_str(&t) }
+        self.plain();
         match event {
             Event::Start(Tag::Emphasis) => self.emphasis += 1,
             Event::End(TagEnd::Emphasis) => self.emphasis -= 1,
@@ -197,11 +238,7 @@ impl Builder {
             Event::Start(Tag::Image { .. }) => self.image += 1,
             Event::End(TagEnd::Image) => self.image -= 1,
             Event::Start(Tag::Link { dest_url, .. }) => self.link = Some((self.inlines.text.len(), dest_url.into_string())),
-            Event::End(TagEnd::Link) => if let Some((start, url)) = self.link.take() {
-                let end = self.inlines.text.len();
-                if start < end { self.inlines.links.push(LinkRun { range: start..end, url }) }
-            },
-            Event::Text(t) => self.text(&t, false),
+            Event::End(TagEnd::Link) => self.end_link(),
             Event::Code(t) => self.text(&t, true),
             // Jewel draws a soft break as a space (`renderSoftLineBreak`).
             Event::SoftBreak => self.text(" ", false),
@@ -297,6 +334,28 @@ mod tests {
         let [Block::Paragraph(i)] = document.blocks.as_slice() else { panic!("{document:?}") };
         let runs: Vec<_> = i.runs.iter().map(|r| (&i.text[r.range.clone()], r.struck, r.strong)).collect();
         assert_eq!((i.text.as_str(), runs), ("a b c", vec![("a ", true, false), ("b", true, true), ("c", true, false)]));
+    }
+
+    /// With the extension, URLs with a scheme and email addresses in a text are links, as in Jewel, and
+    /// not those in code or in a link. The destinations are Jewel's.
+    #[test]
+    fn addresses_in_a_text_are_links_with_the_extension() {
+        for (source, links) in [
+            ("See https://example.com.", &[("https://example.com", "https://example.com")][..]),
+            ("(https://example.com/a_(b)), then", &[("https://example.com/a_(b)", "https://example.com/a_(b)")]),
+            ("Write to me@example.com.", &[("me@example.com", "mailto:me@example.com")]),
+            ("https://example.com/a_b_c\\_d?e&amp;f", &[("https://example.com/a_b_c_d?e&f", "https://example.com/a_b_c_d?e&f")]),
+            ("**https://example.com/b**\nhttps://example.com/c", &[("https://example.com/b", "https://example.com/b"), ("https://example.com/c", "https://example.com/c")]),
+            ("www.example.com and example.com", &[]),
+            ("`https://example.com`", &[]),
+            ("[https://example.com/shown](https://example.com/opened)", &[("https://example.com/shown", "https://example.com/opened")]),
+            ("A cat ![https://example.com](cat.png)", &[]),
+        ] {
+            let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::Autolinks]);
+            let [Block::Paragraph(i)] = document.blocks.as_slice() else { panic!("{document:?}") };
+            assert_eq!(i.links.iter().map(|l| (&i.text[l.range.clone()], l.url.as_str())).collect::<Vec<_>>(), links, "{source}");
+        }
+        assert_eq!(only("See https://example.com.").links, []);
     }
 
     /// What is not drawn yet leaves nothing: neither its text nor an empty paragraph.

@@ -2,6 +2,7 @@
 //! headings, quotes, lists, code blocks and rules, with emphasis, strong text, inline code, links and
 //! line breaks. The app parses a source into a [`MarkdownDocument`] once and draws it with
 //! [`markdown`]. See docs/markdown.md.
+mod autolink;
 mod blanks;
 mod parse;
 mod style;

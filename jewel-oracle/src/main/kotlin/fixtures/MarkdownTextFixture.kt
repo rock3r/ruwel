@@ -21,6 +21,7 @@ import org.jetbrains.jewel.intui.markdown.standalone.dark
 import org.jetbrains.jewel.intui.markdown.standalone.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.markdown.Markdown
+import org.jetbrains.jewel.markdown.extensions.autolink.AutolinkProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughRendererExtension
 import org.jetbrains.jewel.markdown.extensions.markdownProcessor
@@ -41,17 +42,17 @@ internal fun MarkdownDocument(tag: String, markdown: String, enabled: Boolean = 
 
 /**
  * A light pane and a dark pane side by side, each with [content] in Jewel's Markdown styling, with its
- * strikethrough extension if [strikethrough].
+ * strikethrough extension if [strikethrough] and its autolink extension if [autolinks].
  */
 @OptIn(ExperimentalJewelApi::class)
 @Composable
-internal fun MarkdownPanes(strikethrough: Boolean = false, content: @Composable (prefix: String) -> Unit) {
+internal fun MarkdownPanes(strikethrough: Boolean = false, autolinks: Boolean = false, content: @Composable (prefix: String) -> Unit) {
     Row(Modifier.fillMaxSize()) {
         for (dark in listOf(false, true)) {
             IntUiTheme(isDark = dark) {
                 val extensions = if (strikethrough) listOf(GitHubStrikethroughRendererExtension) else emptyList()
                 val renderer = remember(extensions) { if (dark) MarkdownBlockRenderer.dark(rendererExtensions = extensions) else MarkdownBlockRenderer.light(rendererExtensions = extensions) }
-                val processor = remember { MarkdownProcessor(if (strikethrough) listOf(GitHubStrikethroughProcessorExtension()) else emptyList()) }
+                val processor = remember { MarkdownProcessor(listOfNotNull(GitHubStrikethroughProcessorExtension().takeIf { strikethrough }, AutolinkProcessorExtension.takeIf { autolinks })) }
                 ProvideMarkdownStyling(markdownProcessor = processor, markdownBlockRenderer = renderer) {
                     Column(
                         Modifier.width(320.dp).fillMaxHeight().background(JewelTheme.globalColors.panelBackground).padding(12.dp),

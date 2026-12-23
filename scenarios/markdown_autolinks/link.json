@@ -1,0 +1,56 @@
+{
+  "name": "link",
+  "doc": "The links made of the addresses in a text: the pointer and Tab on them, and clicks, which open a mailto URL for an email address.",
+  "steps": [
+    {
+      "op": "move",
+      "key": "auto_0.link_0",
+      "snap": "url_hovered"
+    },
+    {
+      "op": "click",
+      "key": "auto_0.link_0"
+    },
+    {
+      "op": "click",
+      "key": "auto_1.link_0"
+    },
+    {
+      "op": "click",
+      "key": "dark_auto_2.link_0"
+    },
+    {
+      "op": "click",
+      "key": "auto_4.link_0"
+    },
+    {
+      "op": "click",
+      "key": "auto_5.link_0"
+    },
+    {
+      "op": "key",
+      "name": "Tab"
+    },
+    {
+      "op": "key",
+      "name": "Tab"
+    },
+    {
+      "op": "key",
+      "name": "Tab"
+    },
+    {
+      "op": "key",
+      "name": "Tab"
+    },
+    {
+      "op": "key",
+      "name": "Tab"
+    },
+    {
+      "op": "key",
+      "name": "Tab",
+      "snap": "wrapped_focused"
+    }
+  ]
+}
