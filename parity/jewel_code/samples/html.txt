@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- A page
+     with "quotes" -->
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Caf&eacute; &amp; more &#169; &#xA9;</title>
+  <style>body { color: #fff; margin: 0 1.5em } /* c */ a:hover::before { content: "x" }</style>
+  <script type="module">const a = "b"; if (a < 1 && b > 2) { run(`x ${a}`); } // c</script>
+</head>
+<body class='main dark' data-count=42 hidden onclick="alert('hi')" style="color: red">
+  <h1 id="top">Hello, <em>world</em>!</h1>
+  <img src="a.png" alt=""/><br><input disabled value = "x > y">
+  <my-element some:attr="1" @click="go" :bound="x"></my-element>
+  <svg viewBox="0 0 10 10"><path d="M0 0L10 10"/></svg>
+  <a href="https://example.com/?a=1&b=2" target=_blank>link</a> & 5 < 6
+  <![CDATA[ raw <b> ]]>
+</body>
+</html>

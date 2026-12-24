@@ -27,6 +27,7 @@ This page says where things are in the repository. The [README](../README.md) li
 | `parity/allowed_lint.json` | Intentional layout-linter findings. See [LAYOUT_LINT.md](LAYOUT_LINT.md) |
 | `parity/jewel_styling/` | A copy of Jewel's styling dump. `cargo test` compares Ruwel's theme tokens with it. See [THEME.md](THEME.md) |
 | `parity/jewel_search/` | Jewel's speed search matches, which the Ruwel matcher is tested against |
+| `parity/jewel_code/` | Code samples and the tokens that Jewel's highlighter finds in them, which the Ruwel highlighter is tested against. See [code-highlighting.md](code-highlighting.md) |
 
 ## Scripts and tools
 

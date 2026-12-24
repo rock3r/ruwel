@@ -1,0 +1,16 @@
+import { memo } from 'react';
+
+const Item = memo(function Item({ label, onPress }) {
+  const small = 1 < 2 && label.length > 0;
+  return (
+    <li className="item" data-id={42} aria-label={`Item ${label}`} onClick={() => onPress(label)}>
+      {/* a comment */}
+      <Icon.Star size={16} filled />
+      <label for="x" htmlFor='y'>caf&eacute; &#169; &#xA9; {label}</label>
+      {small ? <b>yes</b> : null}
+      <input type="checkbox" disabled checked={true}/>
+    </li>
+  );
+});
+export const List = ({ items = [] }) => <ul style={{ margin: 0 }}>{items.map(i => <Item key={i.id} {...i} />)}</ul>;
+a = b; c="d"; if (a<b && c>d) e='f';

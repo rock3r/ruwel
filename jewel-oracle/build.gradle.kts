@@ -98,6 +98,9 @@ tasks.test {
     // them alone must rerun it.
     inputs.file(rootDir.parentFile.resolve("parity/jewel_search/matches.json")).withPropertyName("speedSearchMatches").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootDir.parentFile.resolve("rune-intui/src/ruwel/search/java_chars.rs")).withPropertyName("javaChars").withPathSensitivity(PathSensitivity.RELATIVE)
+    // The same for CodeHighlightingDumpTest (#424), and the samples it reads.
+    inputs.dir(rootDir.parentFile.resolve("parity/jewel_code")).withPropertyName("codeTokens").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootDir.parentFile.resolve("rune-intui/src/ruwel/code/grammars.rs")).withPropertyName("codeGrammars").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Tasks that take the OS focus from the person using the desktop (issue #97) run only with
@@ -237,6 +240,17 @@ tasks.register<JavaExec>("dumpStyling") {
 tasks.register<JavaExec>("dumpSpeedSearch") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("search.SpeedSearchDumpKt")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    systemProperty("java.awt.headless", "true")
+    args(rootProject.file("..").path)
+}
+
+// Writes the grammars and colours of Jewel's code highlighter (rune-intui/src/ruwel/code/grammars.rs) and
+// the tokens it finds in parity/jewel_code/samples (parity/jewel_code/tokens.json), for #424.
+// Usage: ./gradlew dumpCodeHighlighting   (CodeHighlightingDumpTest checks the committed copies)
+tasks.register<JavaExec>("dumpCodeHighlighting") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("code.CodeHighlightingDumpKt")
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     systemProperty("java.awt.headless", "true")
     args(rootProject.file("..").path)

@@ -1,0 +1,20 @@
+-- Customers and their orders
+CREATE OR REPLACE TABLE IF NOT EXISTS shop.customers (
+  id BIGINT NOT NULL PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(255) DEFAULT 'O''Brien' COLLATE utf8,
+  "quoted name" numeric(10, 2) CHECK (id > 0),
+  created_at timestamp with time zone, `tick` int
+);
+/* block
+   comment */
+create unique index idx_name on customers (name);
+SELECT DISTINCT c.id, count(*) AS total, SUM(o.price * 1.5e-3) || N'x', [bracketed]
+FROM customers c LEFT OUTER JOIN orders o ON c.id = o.customer_id AND o.state <> 'void'
+WHERE c.name LIKE '%a\_%' AND o.at BETWEEN current_timestamp AND :until OR c.id IN (1, 2, -3) IS NOT NULL
+GROUP BY c.id HAVING count(*) >= 10 ORDER BY total DESC LIMIT 10 OFFSET 5;
+insert into log values (null, true, false, 0xFF, $1, @var, @@global); # mysql comment
+UPDATE customers SET name = upper(name), n = n + 1 WHERE id != 7;
+ALTER TABLE customers ADD COLUMN age smallint; DROP VIEW IF EXISTS v CASCADE;
+begin transaction; delete from t; commit; grant select on t to "bob";
+CREATE FUNCTION add(a int) RETURNS int AS $$ BEGIN RETURN a + 1; END; $$ LANGUAGE plpgsql;
+select 'unfinished

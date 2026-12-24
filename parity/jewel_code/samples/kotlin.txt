@@ -1,0 +1,28 @@
+@file:JvmName("Weather")
+package com.example.weather
+
+import kotlinx.coroutines.flow.Flow
+
+/* A forecast.
+ * Several "lines", with 'quotes' and 42. */
+sealed interface Forecast<out T : Any> {
+    data class Ready<T : Any>(val value: T, val at: Long = 1_700_000_000L) : Forecast<T>
+    object Loading : Forecast<Nothing>
+}
+
+// Celsius, not Fahrenheit
+internal const val FREEZING = -0.5e-3f
+private val mask = 0xFF_00uL or 0b1010u
+
+suspend fun <T> load(city: String, days: Int = 7, onError: (Throwable) -> Unit): List<T>? {
+    val url = "https://example.com/${city.lowercase()}?days=$days&q=\"x\"\n"
+    val raw = """
+        { "city": "$city" } // not a comment
+    """.trimIndent()
+    if (days !in 1..14 || city == "") return null
+    return try {
+        fetch(url).map { it as T }
+    } catch (e: Exception) { onError(e); emptyList() } finally { println('\'') }
+}
+
+@Composable fun Città(`odd name`: Boolean) = when { `odd name` -> true; else -> this is Any }

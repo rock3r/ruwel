@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""A module.
+
+With 'quotes' and # no comment."""
+from __future__ import annotations
+import os, re as regex
+
+@dataclass(frozen=True)
+class Point(Base, metaclass=ABCMeta):
+    '''Docs.'''
+    x: int = 0x1F
+    y: float = 1_000.5e-3
+    z: complex = 3j
+
+    async def move(self, dx: int, *args, **kwargs) -> "Point":
+        global count
+        if dx is not None and dx not in (1, 2) or not self.x:
+            raise ValueError(f"bad {dx!r:>{10}} {{x}}", rb'\d+\'', u"é")
+        return await self.__class__(self.x + dx, y=self.y ** 2 // 3)
+
+def main(argv=None):  # the entry
+    text = r"C:\path" 'and' "un\"quoted"
+    with open(os.path.join("a", text), "rb") as f, lock:
+        for i, line in enumerate(f): print(i, line.strip(), end='', sep="")
+    lam = lambda a, b=1: a @ b <= 0b11 | 0o17 ^ ~a
+    try: assert lam(1)
+    except (KeyError, OSError) as e: pass
+    finally: del text
+    match lam:
+        case [1, *_]: yield from range(10)
+    nonlocal_ = True if len(sys.argv) > 1 else False
+    print("unfinished)
+
+if __name__ == '__main__': main()

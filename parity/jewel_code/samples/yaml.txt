@@ -1,0 +1,32 @@
+%YAML 1.2
+%TAG ! tag:example.com,2026:
+---
+# A workflow
+name: Build & test
+"on": [push, pull_request]
+env: { CI: true, "quoted": 'it''s', retries: 3, ratio: -1.5e+3, hex: 0xFF, oct: 0o17 }
+defaults: &defaults
+  shell: bash # after a value
+  timeout: ~
+  nothing: null
+  huge: .inf
+  odd: .NaN
+jobs:
+  build:
+    <<: *defaults
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && foo#bar
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        run: |
+          echo "a: b" # in a block
+          make test
+      - !custom { a: 1, b: !!str 2 }
+      - ! bare
+      - !<tag:yaml.org,2002:str> "multi
+          line \" string"
+  città: Zürich
+time: 12:30:45
+url: https://example.com:80/a
+...

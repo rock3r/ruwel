@@ -1,0 +1,30 @@
+package com.example;
+
+import java.util.*;
+
+/**
+ * A stack. {@link List} "quoted"
+ */
+@SuppressWarnings({"unchecked", "x"})
+public final class Stack<T extends Comparable<T>> implements Iterable<T> {
+    private static final int MAX = 0x7fff_ffff;
+    private double load = 1.5e-3d, other = .5f;
+    private final Object[] items = new Object[16]; // 16 of them
+    protected transient volatile long size = 0L;
+
+    public Stack() throws IllegalStateException { super(); this.size = 0b11L; }
+
+    public synchronized boolean push(T item) {
+        if (item == null || size >= MAX) return false;
+        items[(int) size++] = item;
+        String text = "a \"quoted\" \\ string" + 'c' + '\n' + '\u0041';
+        for (var i = 0; i < 10; i += 2) { System.out.printf("%d%n", i); }
+        return item instanceof Comparable<?> ? true : !false;
+    }
+
+    enum Size { SMALL, LARGE }
+    record Point(int x, int y) {}
+    String block = """
+        select * from t
+        """;
+}

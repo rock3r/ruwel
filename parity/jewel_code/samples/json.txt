@@ -1,0 +1,11 @@
+{
+  "name": "ruwel",
+  "version": 1.5,
+  "nested": { "list": [1, -2, 3.25e+10, 0], "empty": {}, "null": null },
+  "flags" : [true, false],
+  "escaped \"key\"": "a \\ b \u00e9 \n",
+  "città": "caffè ☕",
+  // a comment, in JSON with comments
+  "url": "https://example.com/a?b=c#d", /* and another */
+  "unfinished": "text
+}

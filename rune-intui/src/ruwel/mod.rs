@@ -38,6 +38,7 @@ pub mod list_combo_box;
 pub use list_combo_box::{ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup};
 pub mod progress_bar;
 pub mod circular_progress;
+pub mod code;
 #[cfg(test)]
 mod progress_motion_tests;
 pub use circular_progress::{circular_progress_indicator, circular_progress_indicator_at, circular_progress_indicator_big, circular_progress_indicator_big_at};

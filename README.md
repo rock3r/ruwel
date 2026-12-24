@@ -69,6 +69,7 @@ Using the components:
 | [split-buttons.md](docs/split-buttons.md) | Split buttons |
 | [got-it-tooltip.md](docs/got-it-tooltip.md) | The Got It tooltip |
 | [markdown.md](docs/markdown.md) | Markdown text, headings, lists, quotes, code blocks, rules, HTML, strikethrough and autolinks |
+| [code-highlighting.md](docs/code-highlighting.md) | Colours for source code, and how to add a language |
 | [icons.md](docs/icons.md) | Icons |
 | [image-loading.md](docs/image-loading.md) | The image loader: requests, components, interceptors, event listeners, slots, `async_image`, the dispatcher, cancellation and window wakes, and how its pipeline follows Coil |
 | [animated-images.md](docs/animated-images.md) | Animated GIF, WebP, APNG and AVIF on desktop and web (`wasm32`) |

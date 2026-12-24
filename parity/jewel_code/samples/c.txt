@@ -1,0 +1,28 @@
+#include <stdio.h>
+#include "local.h"
+#define MAX(a, b) ((a) > (b) ? (a) : (b)) \
+    + 1
+#if defined(__APPLE__) && !DEBUG // on a Mac
+#pragma once
+#endif
+/* A list
+ * of points */
+typedef struct point { int x, y; uint32_t flags : 3; } point_t;
+static const unsigned long long BIG = 0xFFULL, OCT = 0755, BIN = 0b101u;
+extern volatile double ratio; float half = .5f, e = 1.5e-3L;
+enum color { RED = 1, GREEN };
+
+static inline int add(const point_t *restrict p, size_t n, ...) {
+    char c = '\n', *text = "a \"b\" %5.2lf %d%% \x41" "next";
+    for (size_t i = 0; i < n; ++i) { if (p[i].x != 0 && p->y <= 3) continue; else break; }
+    switch (c) { case 'a': goto done; default: return sizeof(int) << 2; }
+    do { c ^= ~c | 0x1; } while (c && NULL == text);
+done:
+    printf("%s\n", text); memcpy(&c, text, strlen(text)); self->run(1);
+    return -1;
+}
+#ifdef X
+#error "no X"
+#endif
+int main(void) { return EXIT_SUCCESS; } // end \
+still a comment

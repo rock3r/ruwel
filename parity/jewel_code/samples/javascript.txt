@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+import React, { useState } from "react";
+export default class Counter extends Base {
+  static #count = 0n;
+  constructor(props) { super(props); this.state = { value: 0xFF, ratio: 1_000.5e-3, big: 12n }; }
+  get value() { return this.state?.value ?? undefined; }
+  async *items(...rest) { yield* rest; await Promise.all(rest.map(async (r) => r)); }
+}
+// A comment with `ticks` and "quotes"
+const re = /[a-z/]+\/(\d+)$/gi, half = 10 / 2 / 1;
+let text = `Hello ${name.toUpperCase()} and \`${1 + 2}\``;
+var single = 'it\'s', $el = document.querySelector("#id");
+/* block
+   comment */
+function add(a, b = 2) {
+  if (a === null || typeof b !== "number" || a instanceof Date) throw new TypeError(`bad ${a}`);
+  for (const [k, v] of Object.entries(a)) console.log(k, v, NaN, Infinity);
+  label: while (true) { break label; }
+  return a >>> 1 | b << 2 && !a ? delete a.b : void 0;
+}
+const arrow = async x => ({ ...x, [x]: 1, "key": 2, method() {} });
+export { add as sum, arrow };
+switch (x) { case 1: default: debugger; }
