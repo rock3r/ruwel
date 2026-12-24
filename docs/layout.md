@@ -589,7 +589,8 @@ It moves with the scroll offset, and its start and length round to device pixels
 
 On macOS, an always visible track is 14 points wide with 2 points of padding. While the content
 overflows, the track takes room next to the content, so the content is laid out 14 points narrower.
-Its thumb is a translucent gray pill, which darkens while the pointer is over the track.
+Its thumb is a translucent gray pill, which darkens while the content scrolls or the pointer is over the
+track.
 
 On macOS, a track that shows when scrolling is 11 points wide and lies over the content, and its
 thumb is clear at rest. While the pointer is over the track, the track widens to 14 points and takes
@@ -601,7 +602,7 @@ scrollbar and takes the whole container.
 
 ![Scrollable containers in the showcase: an always visible scrollbar, one shown while scrolling, one that follows the system's settings, and one that scrolls sideways](img/scrolling.png)
 
-### Overlay scrollbars
+### Overlay scrollbars and the thumb's colours
 
 The thumb of a when-scrolling scrollbar shows while the user scrolls the content, with the wheel, a
 trackpad or a finger ([#825](https://github.com/rock3r/ruwel/issues/825)). It stays for the style's
@@ -609,9 +610,16 @@ linger time after the last scroll, or after the pointer leaves the track: 700 mi
 and 200 in the style of Windows and Linux. Then it fades to its resting colours. A jump that the app
 makes doesn't show the thumb. None of this builds the view again.
 
-The fade runs on a spring as long as Jewel's fade, whose colours change at a steady rate. In Jewel, an
-always visible thumb also takes its darker colours while the content scrolls, and Ruwel's only while
-the pointer is over its track.
+The thumb of an always visible scrollbar changes to its darker colours while the user scrolls the
+content or drags the thumb, and while the pointer is over the track
+([#833](https://github.com/rock3r/ruwel/issues/833)). It starts to change back 50 milliseconds after
+the last scroll, as in Jewel, or as soon as the pointer leaves. Each change takes 330 milliseconds, and
+125 in a tab strip on macOS, so one notch of a wheel darkens the thumb only a little.
+
+These changes run on a spring as long as Jewel's, whose colours change at a steady rate. Jewel changes the
+colours of one thumb. Ruwel fades between two thumbs, one over the other, so that it doesn't build the view
+again. The two are translucent, so halfway through a change the thumb is a little too faint: by at most 7 of 255
+in a colour channel, calculated from the theme's colours. Before and after the change, the colours are Jewel's.
 
 ![A container just after a scroll: its when-scrolling scrollbar shows over the content](img/overlay-scrollbars.png)
 
@@ -646,7 +654,8 @@ containers, down and back, and sideways, and compares each container's scroll of
 step: one notch scrolls 10 points on both sides. Its `wheel_when_scrolling` scenario compares the
 scrollbars of the when-scrolling containers just after a wheel scrolls them. Its `track_and_thumb`
 scenario pages the dark block's container down and back with presses on its track, jumps the light block's container to its
-end and near its start, drags its thumb 20 points, and jumps the horizontal container along. The
+end and near its start, drags its thumb 20 points, and jumps the horizontal container along. Its `drag_away`
+scenario holds that thumb while the pointer is off the track. The
 fixture's light block jumps and its dark block pages, set on both sides. Its snaps come at whole rows and columns, with
 the always visible container scrolled to its end and the horizontal one a column along.
 

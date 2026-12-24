@@ -1,0 +1,12 @@
+{
+  "name": "drag_away",
+  "doc": "The thumb of the always visible scrollbar is dragged 20 points down, which scrolls the content 40, and the pointer then leaves the track with the thumb still held. The thumb keeps its hovered colours until the release (#833). A wheel's colours aren't captured: Compose ends a scroll by the wall clock, so the oracle can't stop in one. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "move", "at": [125, 40]},
+    {"op": "down", "at": [125, 40]},
+    {"op": "move", "at": [125, 60]},
+    {"op": "move", "at": [60, 60], "snap": "held_away"},
+    {"op": "up", "at": [60, 60], "snap": "released"},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

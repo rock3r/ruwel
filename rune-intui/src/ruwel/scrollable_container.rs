@@ -10,13 +10,14 @@
 //!   fills the padded track across. Along the track the thumb is as long as the visible part of the
 //!   content, at least `min_thumb_length`, and it moves with the scroll offset. Its start and length
 //!   round to device pixels, as Jewel's `thumbPixelRange` does.
-//! - An always visible thumb takes the opaque colours, and the opaque hovered ones while the
-//!   pointer is over the padded track. A when-scrolling thumb takes its resting colours, clear on
-//!   macOS, until the user scrolls the content or the pointer comes over its padded track. Then it
-//!   takes the active ones, and keeps them for the style's `linger_duration` after (#825). While the
-//!   pointer is over the padded track, the track expands to `track_thickness_expanded` with the
-//!   expanded padding and tint. A thumb whose border colour differs from its background draws a 1 pt
-//!   border inside its edge, and its track takes `track_padding_with_border`.
+//! - An always visible thumb takes the opaque colours, and changes to the opaque hovered ones while
+//!   the user scrolls the content or the pointer is over the padded track (#833). A when-scrolling
+//!   thumb takes its resting colours, clear on macOS, until the user scrolls the content or the
+//!   pointer comes over its padded track. Then it takes the active ones, and keeps them for the
+//!   style's `linger_duration` after (#825). While the pointer is over the padded track, the track
+//!   expands to `track_thickness_expanded` with the expanded padding and tint. A thumb whose border
+//!   colour differs from its background draws a 1 pt border inside its edge, and its track takes
+//!   `track_padding_with_border`.
 //!
 //! - Dragging the thumb scrolls the content with it, and a press on the track before or after it
 //!   jumps there or pages toward it, as the style's `track_click_behavior` says (#159).
@@ -160,12 +161,13 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     let thumb_shows = first.1 < track_len(view + track_extra) - 0.25;
     let (live, follow) = (kept.offset.clone(), kept.clone());
     let linger = Duration::from_millis(style.visibility.metrics().linger_duration.max(0) as u64);
+    let (after_scroll, after_hover) = if style.visibility.is_always_visible() { (SCROLL_ENDS, Duration::ZERO) } else { (linger, linger) };
     let viewport = viewport.chain_scroll_offset(move |at| {
         follow.pos.set(Some(at));
-        // The user's own scrolls show the thumb. Jewel's doesn't show for a jump the app makes,
+        // The user's own scrolls make the thumb active. Jewel's doesn't show for a jump the app makes,
         // which is over before the scrollbar looks at it.
         if matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum | ScrollSource::EdgeReturn) {
-            follow.showing.linger(linger);
+            follow.showing.linger(after_scroll);
         }
         let start = span(at.offset[i], at.max[i], at.viewport[i], track_len(at.viewport[i] + track_extra)).0;
         live.set(match axis { Axis::Vertical => [0.0, start], Axis::Horizontal => [start, 0.0] });
@@ -225,9 +227,9 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         }
     };
     let scrollbar = keys.scrollbar.clone();
-    let showing = kept.showing.clone();
+    let (showing, at_once) = (kept.showing.clone(), bar.rise == 0.0);
     let inner = super::track_hover::<S>(inner.no_focus_ring(), scrollbar).on_drag(press)
-        .on_hover_change_any(move |inside, _| showing.hovered(inside, linger));
+        .on_hover_change_any(move |inside, _| showing.hovered(inside, at_once, after_hover));
     let mut track = match axis { Axis::Vertical => col(), Axis::Horizontal => row() }
         .pl(bar.padding[0]).pt(bar.padding[1]).pr(bar.padding[2]).pb(bar.padding[3])
         .a11y_hidden().child(inner);
@@ -325,15 +327,18 @@ impl Geometry {
     }
 }
 
-/// The thumb at `span` (start and length along the track, in points), in the colours it takes now.
-/// A when-scrolling one is two thumbs in one place, the active over the resting, and `showing`
-/// fades between them without building the view again.
+/// How long after the content last moved a scroll still counts as one in Compose, which waits so long
+/// for more of the wheel. Measured with Jewel 0.45 and Compose 1.13.0.
+const SCROLL_ENDS: Duration = Duration::from_millis(50);
+
+/// The thumb at `span` (start and length along the track, in points): two thumbs in one place, the
+/// active over the resting, and `showing` fades between them without building the view again.
 fn thumb(bar: &Bar, span: (f32, f32), axis: Axis, showing: &Showing) -> El {
     let [x, y, w, h] = rect_of(axis, span, bar.thumb_thickness);
     let at = el().absolute(x, y).w(w).h(h);
-    let Some(resting) = &bar.resting else { return at.child(thumb_box(bar, w, h, bar.colors)) };
-    let fade = |live: &Live<f32>| live.smooth(Spring::NONE).rest(Spring::new(resting.fade, 0.0));
-    at.child(thumb_box(bar, w, h, resting.colors).live_opacity(fade(&showing.resting)))
+    let over = |seconds: f32| if seconds > 0.0 { Spring::new(seconds, 0.0) } else { Spring::NONE };
+    let fade = |live: &Live<f32>| live.smooth(over(bar.rise)).rest(over(bar.fade));
+    at.child(thumb_box(bar, w, h, bar.resting).live_opacity(fade(&showing.resting)))
         .child(thumb_box(bar, w, h, bar.colors).live_opacity(fade(&showing.active)))
 }
 
@@ -381,30 +386,29 @@ struct Bar {
     thumb_thickness: f32,
     /// Start, top, end, bottom.
     padding: [f32; 4],
-    /// The thumb's background and border: a when-scrolling one's while it shows.
+    /// The thumb's background and border while it is active: its container scrolls, or the pointer is over it.
     colors: (Color, Color),
-    /// What a when-scrolling thumb goes back to, which an always visible one has none of.
-    resting: Option<Resting>,
+    /// Its background and border otherwise.
+    resting: (Color, Color),
+    /// How long the thumb takes to become active and to go back, in seconds.
+    rise: f32,
+    fade: f32,
     track_fill: Option<Color>,
     corner: super::theme::CornerSize,
     min_len: f32,
 }
 
-/// A when-scrolling thumb at rest: its background and border, and how long it takes to fade back
-/// to them, in seconds.
-#[derive(Clone, Copy, Debug)]
-struct Resting { colors: (Color, Color), fade: f32 }
-
 impl Bar {
     fn new(style: &ScrollbarStyle, hovered: bool) -> Bar {
         let c = &style.colors;
         let v = style.visibility.metrics();
-        let (colors, resting) = match &style.visibility {
-            Visibility::AlwaysVisible(_) if hovered => ((c.thumb_opaque_background_hovered, c.thumb_opaque_border_hovered), None),
-            Visibility::AlwaysVisible(_) => ((c.thumb_opaque_background, c.thumb_opaque_border), None),
-            Visibility::WhenScrolling(w) => ((c.thumb_background_active, c.thumb_border_active), Some(Resting {
-                colors: (c.thumb_background, c.thumb_border), fade: w.thumb_color_animation_duration as f32 / 1000.0,
-            })),
+        let seconds = |ms: i32| ms as f32 / 1000.0;
+        let (colors, resting, rise, fade) = match &style.visibility {
+            Visibility::AlwaysVisible(a) => {
+                let change = seconds(a.thumb_color_animation_duration);
+                ((c.thumb_opaque_background_hovered, c.thumb_opaque_border_hovered), (c.thumb_opaque_background, c.thumb_opaque_border), change, change)
+            }
+            Visibility::WhenScrolling(w) => ((c.thumb_background_active, c.thumb_border_active), (c.thumb_background, c.thumb_border), 0.0, seconds(w.thumb_color_animation_duration)),
         };
         let has_border = differ(colors.0, colors.1);
         let pad = if hovered && v.track_padding_expanded != v.track_padding { &v.track_padding_expanded } else if has_border { &v.track_padding_with_border } else { &v.track_padding };
@@ -419,6 +423,8 @@ impl Bar {
             padding: [pad.start, pad.top, pad.end, pad.bottom],
             colors,
             resting,
+            rise,
+            fade,
             track_fill,
             corner: style.metrics.thumb_corner_size,
             min_len: style.metrics.min_thumb_length,
@@ -432,19 +438,19 @@ impl Bar {
 
 /// What a container keeps between views: the last offset Rune reported, the thumb's offset from
 /// the start of the track, a thumb drag's travel past either end (Jewel's
-/// `unscrolledDragDistance`), in pixels, whether a when-scrolling thumb shows, and for a tab strip
+/// `unscrolledDragDistance`), in pixels, whether the thumb is active, and for a tab strip
 /// the tab it last scrolled into view, with where that tab was in its row.
 #[derive(Clone)]
 struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>>, showing: Rc<Showing>, revealed: Rc<RefCell<Option<Revealed>>> }
 /// A tab strip's last revealed tab: its key, and its start and width in the strip's row then.
 type Revealed = (UiKey, (f32, f32));
 
-/// Whether a when-scrolling thumb shows, Jewel's `showScrollbar`: the opacity of the active thumb
-/// and of the resting one.
+/// Whether the thumb is active: the opacity of the active thumb and of the resting one. For a when-scrolling
+/// one, it is Jewel's `showScrollbar`.
 struct Showing {
     active: Live<f32>,
     resting: Live<f32>,
-    /// The pointer is over the padded track, which holds the thumb up.
+    /// The pointer is over the padded track, which keeps the thumb active.
     hovered: Cell<bool>,
 }
 impl Default for Showing {
@@ -453,17 +459,19 @@ impl Default for Showing {
     }
 }
 impl Showing {
-    /// Shows the thumb for `linger`, unless the pointer holds it up.
+    /// Makes the thumb active for `linger`, unless the pointer keeps it so.
     fn linger(&self, linger: Duration) {
         if self.hovered.get() { return; }
         self.active.pulse(1.0, 0.0, linger);
         self.resting.pulse(0.0, 1.0, linger);
     }
-    fn hovered(&self, inside: bool, linger: Duration) {
+    /// `at_once` is for a thumb that takes no time to become active: a value that goes down takes the time of the way back.
+    fn hovered(&self, inside: bool, at_once: bool, linger: Duration) {
         self.hovered.set(inside);
         if !inside { return self.linger(linger); }
-        self.active.snap(1.0);
-        self.resting.snap(0.0);
+        let to = |live: &Live<f32>, value: f32| if at_once { live.snap(value) } else { live.set(value) };
+        to(&self.active, 1.0);
+        to(&self.resting, 0.0);
     }
 }
 
@@ -576,9 +584,9 @@ mod tests {
     }
 
     /// A 120 pt viewport over ten pages, or over none while `fits`, with the when-scrolling bar of
-    /// macOS, or of Windows and Linux while `windows`.
+    /// macOS, or of Windows and Linux while `windows`, or an always visible one while `always`.
     #[derive(Default)]
-    struct Overlay { held: Held, fits: bool, windows: bool }
+    struct Overlay { held: Held, fits: bool, windows: bool, always: bool }
     impl HasIx for Overlay {
         fn ix(&self) -> &super::super::Ix { &self.held.ix }
         fn ix_mut(&mut self) -> &mut super::super::Ix { &mut self.held.ix }
@@ -589,7 +597,7 @@ mod tests {
             use super::super::theme::{ScrollbarPlatform, VisibilityKind};
             const KEYS: ScrollKeys = ScrollKeys { container: UiKey::lit("over"), content: UiKey::lit("over_content"), scrollbar: UiKey::lit("over_bar") };
             let t = Theme::light();
-            let style = t.scrollbar.style(if s.windows { ScrollbarPlatform::WindowsAndLinux } else { ScrollbarPlatform::MacOs }, VisibilityKind::WhenScrolling, TrackClickBehavior::JumpToSpot);
+            let style = t.scrollbar.style(if s.windows { ScrollbarPlatform::WindowsAndLinux } else { ScrollbarPlatform::MacOs }, if s.always { VisibilityKind::AlwaysVisible } else { VisibilityKind::WhenScrolling }, TrackClickBehavior::JumpToSpot);
             let content = el().w(80.0).h(if s.fits { 60.0 } else { 1200.0 });
             col().child(vertically_scrollable_container(s, cx, &t, 2.0, KEYS, &style, content).w(120.0).h(120.0))
         }
@@ -678,6 +686,50 @@ mod tests {
         assert_eq!(shown(&rt), 0.0);
     }
 
+    /// An always visible thumb in the style of macOS, and how much of its plain and hovered looks show.
+    fn always() -> (rune::Runtime<Overlay>, impl Fn(&rune::Runtime<Overlay>) -> (f32, f32)) {
+        let mut rt = overlay();
+        rt.update(|s, tx| { s.always = true; tx.instant() });
+        run(&mut rt, 500);
+        let c = Theme::light().scrollbar.mac_os.colors;
+        (rt, move |rt| (drawn(rt, c.thumb_opaque_background), drawn(rt, c.thumb_opaque_background_hovered)))
+    }
+
+    /// Measured in Jewel: the colours change in 330 ms, and a scroll counts as one for 50 ms after it moves.
+    #[test]
+    fn an_always_visible_thumb_takes_its_hovered_look_while_the_content_scrolls() {
+        let (mut rt, looks) = always();
+        assert_eq!(looks(&rt), (1.0, 0.0), "at rest");
+        rt.wheel(40.0, 40.0, -10.0);
+        run(&mut rt, 60);
+        let (_, one) = looks(&rt);
+        run(&mut rt, 500);
+        assert!(0.05 < one && one < 0.4, "a notch only begins the change: {one}");
+        assert_eq!(looks(&rt), (1.0, 0.0), "after a notch");
+        for _ in 0..12 { rt.wheel(40.0, 40.0, -10.0); run(&mut rt, 30); }
+        let (plain, hovered) = looks(&rt);
+        assert!(plain < 0.05 && hovered > 0.95, "after 360 ms of scrolling: {plain}, {hovered}");
+        run(&mut rt, 150);
+        assert!(looks(&rt).1 < 0.9, "it changes back at once");
+        run(&mut rt, 400);
+        assert_eq!(looks(&rt), (1.0, 0.0), "after the scroll");
+    }
+
+    #[test]
+    fn a_dragged_always_visible_thumb_keeps_its_hovered_look_away_from_the_track() {
+        let (mut rt, looks) = always();
+        rt.pointer_move(115.0, 10.0);
+        run(&mut rt, 100);
+        assert!(0.1 < looks(&rt).1 && looks(&rt).1 < 0.9, "it changes over time under the pointer: {:?}", looks(&rt));
+        rt.pointer_down(115.0, 10.0);
+        rt.pointer_move(20.0, 40.0);
+        run(&mut rt, 2000);
+        assert_eq!(looks(&rt), (0.0, 1.0), "held still for 2 s");
+        rt.pointer_up(20.0, 40.0);
+        run(&mut rt, 800);
+        assert_eq!(looks(&rt), (1.0, 0.0));
+    }
+
     #[test]
     fn the_thumb_is_never_shorter_than_its_minimum() {
         assert_eq!(thumb_span(116.0, 120.0, 2400.0, 0.0, 2280.0, 24.0, 2.0), (0.0, 24.0));
@@ -690,7 +742,7 @@ mod tests {
         let style = t.scrollbar.style(super::super::theme::ScrollbarPlatform::MacOs, super::super::theme::VisibilityKind::WhenScrolling,
             super::super::theme::TrackClickBehavior::JumpToSpot);
         let bar = Bar::new(&style, false);
-        assert!(bar.resting.is_some_and(|r| differ(r.colors.0, r.colors.1)));
+        assert!(differ(bar.resting.0, bar.resting.1));
         assert_eq!(bar.padding, [1.0; 4]);
         assert_eq!(bar.thumb_thickness, 9.0);
     }
