@@ -271,7 +271,8 @@ from `ProvideMarkdownStyling`.
 
 ### A disabled Markdown link looks like the text around it
 
-- **Status:** open
+- **Status:** not a Jewel bug: intended
+- **Decision (2026-12-24):** Do not file. [JEWEL-772](https://youtrack.jetbrains.com/issue/JEWEL-772) asks for disabled links to be grey like the text around them, and the documentation of `smartMerge` says that it drops the colour of disabled text.
 - **Found:** 2026-12-22, while working on #422 (Markdown text and headings)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
 - **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/rendering/DefaultInlineMarkdownRenderer.kt`: a disabled link merges `linkDisabled` with `smartMerge(…, enabled = false)` (line 162), which drops the colour of every span in disabled text.
@@ -280,8 +281,8 @@ from `ProvideMarkdownStyling`.
 **What happens.** In a `Markdown(enabled = false)`, a link is drawn in the text's colour. The grey of
 `InlinesStyling.linkDisabled` never shows.
 
-**What should happen.** A disabled link should have `linkDisabled`'s colour, which has no other use. The
-fix should change only the disabled link's span: the merge rule is shared with other disabled text.
+**What should happen.** This, as the decision says. What is left is that `linkDisabled` has a colour that
+nothing uses.
 
 **How we found it.** The disabled document of the oracle's `markdown_text` fixture.
 
@@ -293,7 +294,7 @@ and the same text without one have the same pixels.
 
 ### The keyboard cannot reach a link in a Markdown heading
 
-- **Status:** open
+- **Status:** filed upstream as [JEWEL-1536](https://youtrack.jetbrains.com/issue/JEWEL-1536)
 - **Found:** 2026-12-22, while working on #422 (Markdown text and headings)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01
 - **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/rendering/DefaultMarkdownBlockRenderer.kt`: the text of a heading has `Modifier.focusProperties { canFocus = false }`.
@@ -317,11 +318,11 @@ heading's.
 
 ### A tooltip that a press hid comes back while the pointer rests
 
-- **Status:** open
+- **Status:** filed upstream as [JEWEL-1537](https://youtrack.jetbrains.com/issue/JEWEL-1537)
 - **Found:** 2026-12-22, while working on #482 (a text field's tooltip shows again after a press)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`, with Compose 1.13.0-beta01. `TooltipArea.kt` is the same on intellij-community master on 2026-12-22.
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/TooltipArea.kt`: `JewelTooltipArea` starts its wait on every `PointerEventType.Move` with no button held, and doesn't check that the position changed.
-- **Certainty:** measured in a headless Compose test on macOS. Measured too with a real mouse (`java.awt.Robot`) in a real window on Linux under X11: the tooltip came back in 5 of 5 rounds. Not measured with a real mouse on macOS.
+- **Certainty:** measured in a headless Compose test on macOS. Measured too with a real mouse (`java.awt.Robot`) in a real window on Linux under X11: the tooltip came back in 5 of 5 rounds, for a click in an empty `TextField` and for one on a `Text` when a component below it then changed its height. Not measured with a real mouse on macOS or Windows.
 
 **What happens.** A press on the content hides its tooltip. After a layout change in the window,
 Compose can send the resting pointer another Move at the position it already has. The tooltip area takes
