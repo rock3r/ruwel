@@ -601,6 +601,20 @@ scrollbar and takes the whole container.
 
 ![Scrollable containers in the showcase: an always visible scrollbar, one shown while scrolling, one that follows the system's settings, and one that scrolls sideways](img/scrolling.png)
 
+### Overlay scrollbars
+
+The thumb of a when-scrolling scrollbar shows while the user scrolls the content, with the wheel, a
+trackpad or a finger ([#825](https://github.com/rock3r/ruwel/issues/825)). It stays for the style's
+linger time after the last scroll, or after the pointer leaves the track: 700 milliseconds on macOS,
+and 200 in the style of Windows and Linux. Then it fades to its resting colours. A jump that the app
+makes doesn't show the thumb. None of this builds the view again.
+
+The fade runs on a spring as long as Jewel's fade, whose colours change at a steady rate. In Jewel, an
+always visible thumb also takes its darker colours while the content scrolls, and Ruwel's only while
+the pointer is over its track.
+
+![A container just after a scroll: its when-scrolling scrollbar shows over the content](img/overlay-scrollbars.png)
+
 ### Dragging the thumb and pressing the track
 
 Dragging the thumb scrolls the content with it, from the first pixel the pointer moves, as in
@@ -612,12 +626,7 @@ mirrors the macOS "Click in the scroll bar to" setting. With `TrackClickBehavior
 content jumps by the pointer's share of the viewport, as Jewel computes it, and keeps jumping while
 the pointer moves with the button down. With `TrackClickBehavior::NextPage`, the content moves a
 viewport toward the press. While the press is held, it moves another page after 300 milliseconds
-and then every 100 milliseconds, until the thumb reaches the pointer.
-
-### Not yet
-
-The thumb does not yet show while the content scrolls, and fade after it, because that needs
-the fixed-time animation frames of #168.
+and then every 60 milliseconds, until the thumb reaches the pointer.
 
 ### How scrollable containers are tested
 
@@ -634,11 +643,16 @@ maps the settings as Jewel does, on the machine that runs the parity check. The 
 compares the trees, the pixels and the behaviour with Jewel's. Its `hover` scenario rests the
 pointer on each vertical scrollbar in turn. Its `wheel` scenario turns the mouse wheel over the
 containers, down and back, and sideways, and compares each container's scroll offset after every
-step: one notch scrolls 10 points on both sides. Its `track_and_thumb` scenario pages the dark
-block's container down and back with presses on its track, jumps the light block's container to its
+step: one notch scrolls 10 points on both sides. Its `wheel_when_scrolling` scenario compares the
+scrollbars of the when-scrolling containers just after a wheel scrolls them. Its `track_and_thumb`
+scenario pages the dark block's container down and back with presses on its track, jumps the light block's container to its
 end and near its start, drags its thumb 20 points, and jumps the horizontal container along. The
 fixture's light block jumps and its dark block pages, set on both sides. Its snaps come at whole rows and columns, with
 the always visible container scrolled to its end and the horizontal one a column along.
+
+The `overlay_scrollbars` fixture has containers with a when-scrolling scrollbar in macOS's style and in
+the style of Windows and Linux. It runs on the scenario's clock, so its scenarios
+compare how long a scrollbar stays after the pointer leaves its container, or leaves it for the content.
 
 The tree keys every row and column, those out of view too. Both trees clip a node's bounds to the
 viewport, to an empty rect when the node is wholly out of view (#181), so the sixth column, which
@@ -647,8 +661,9 @@ the horizontal viewport cuts, and the rows below the vertical viewports are comp
 The theme comparison checks `theme.scrollbar` against Jewel's styling dump, which records each
 piece of the scrollbar style for both platforms. Unit tests in
 `rune-intui/src/ruwel/scrollable_container.rs` check the thumb's length and position, the border
-of a when-scrolling thumb in the dark theme, the thumb drag past an end, and the track press. Unit
-tests in `rune-intui/src/ruwel/theme/scrollbar.rs` check what `SystemScrollbars` gives for each
+of a when-scrolling thumb in the dark theme, how long that thumb shows after a scroll, the thumb drag
+past an end, and the track press. Unit tests in `rune-intui/src/ruwel/theme/scrollbar.rs` check
+what `SystemScrollbars` gives for each
 combination of macOS preferences and off macOS, and that a view built with `system_style` follows
 a change of the window's preferences.
 

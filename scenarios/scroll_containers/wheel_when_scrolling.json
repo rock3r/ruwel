@@ -1,0 +1,12 @@
+{
+  "name": "wheel_when_scrolling",
+  "doc": "The wheel scrolls the when-scrolling containers twelve notches down to their ends. Their scrollbars show while the content scrolls and for a while after, so each snap has one (#825). The moves in between give the first scrollbar the time to go. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "wheel", "key": "v_when", "dy": 12, "snap": "scrolled"},
+    {"op": "move", "at": [2, 2]},
+    {"op": "move", "at": [2, 4]},
+    {"op": "move", "at": [2, 2]},
+    {"op": "wheel", "key": "dark_v_when", "dy": 12, "snap": "dark_scrolled"},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

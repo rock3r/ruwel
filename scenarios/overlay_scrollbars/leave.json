@@ -1,0 +1,16 @@
+{
+  "name": "leave",
+  "doc": "The pointer rests on a scrollbar that shows when scrolling, then leaves its container (#825). The scrollbar stays for its linger time, 700 ms in macOS's style and 200 ms in the style of Windows and Linux, and then its thumb fades back to its resting colours in 125 ms and 330 ms. No snap falls in a fade.",
+  "steps": [
+    {"op": "move", "at": [126, 40]},
+    {"op": "clock", "ms": 400, "snap": "mac_hovered"},
+    {"op": "move", "at": [4, 4]},
+    {"op": "clock", "ms": 640, "snap": "mac_lingers"},
+    {"op": "clock", "ms": 240, "snap": "mac_gone"},
+    {"op": "move", "at": [259, 184]},
+    {"op": "clock", "ms": 400, "snap": "win_hovered"},
+    {"op": "move", "at": [4, 4]},
+    {"op": "clock", "ms": 128, "snap": "win_lingers"},
+    {"op": "clock", "ms": 432, "snap": "win_gone"}
+  ]
+}

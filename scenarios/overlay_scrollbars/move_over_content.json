@@ -1,0 +1,13 @@
+{
+  "name": "move_over_content",
+  "doc": "The pointer moves from the scrollbar over the content of the dark macOS container, and moves again there (#825). In Jewel a move over the container should keep the scrollbar, but it goes 700 ms after the pointer leaves it all the same (docs/JEWEL_FINDINGS.md).",
+  "steps": [
+    {"op": "move", "at": [126, 184]},
+    {"op": "clock", "ms": 400, "snap": "hovered"},
+    {"op": "move", "at": [60, 200]},
+    {"op": "clock", "ms": 304},
+    {"op": "move", "at": [64, 204]},
+    {"op": "clock", "ms": 304, "snap": "over_content"},
+    {"op": "clock", "ms": 240, "snap": "gone"}
+  ]
+}

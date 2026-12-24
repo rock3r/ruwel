@@ -138,6 +138,7 @@ registry! {
     circular_progress_indicators,
     radios,
     scroll_containers,
+    overlay_scrollbars,
     slim_buttons,
     tab_strips,
     selectable_lists,

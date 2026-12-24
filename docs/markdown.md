@@ -272,8 +272,6 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   line replaces the other ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 - **The underline of a link with an HTML tag** has the link's colour also under the tag, where Jewel's is
   grey. Rune draws a link's underline in one colour.
-- **The scrollbar of a code block**, where the system's scrollbars lie over the content, shows while the pointer
-  is over it. Jewel's also shows while the code scrolls ([#825](https://github.com/rock3r/ruwel/issues/825)).
 - **Highlighted code** can be half a point narrower than Jewel's at 2x, when its width comes to whole device
   pixels: a line of 50 characters is 390 points wide, and 390.5 in Jewel. Code that scrolls then ends one
   device pixel further to the right.

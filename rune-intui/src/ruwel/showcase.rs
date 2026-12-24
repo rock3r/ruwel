@@ -864,7 +864,7 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
                 &style(VisibilityKind::WhenScrolling), "When scrolling"))
             .child(column(ScrollKeys { container: crate::ruwel::UiKey::lit("sc_system"), content: crate::ruwel::UiKey::lit("sc_system_content"), scrollbar: crate::ruwel::UiKey::lit("sc_system_bar") },
                 &t.scrollbar.system_style(cx), "System setting")))
-        .child(caption(t, "Hover the right edge to show a scrollbar that hides at rest. The third follows your system's scroll bar settings.".into()).wrap().w(468.0))
+        .child(caption(t, "An overlay scrollbar shows while you scroll and while the pointer is over it. The third follows your system's scroll bar settings.".into()).wrap().w(468.0))
         .child(framed(horizontally_scrollable_container(s, cx, t, scale, ScrollKeys { container: crate::ruwel::UiKey::lit("sc_across"), content: crate::ruwel::UiKey::lit("sc_across_content"), scrollbar: crate::ruwel::UiKey::lit("sc_across_bar") },
             &style(VisibilityKind::AlwaysVisible), columns).w(344.0).h(64.0)))
         .child(caption(t, "A container that scrolls sideways".into()))

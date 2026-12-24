@@ -66,6 +66,29 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Moving the pointer over a scrollable container doesn't keep its overlay scrollbar
+
+- **Status:** open
+- **Found:** 2026-12-24, while working on [#825](https://github.com/rock3r/ruwel/issues/825)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Scrollbar.kt`, line 289: `isActive` is a `derivedStateOf` in a `remember` without keys, and it reads `keepVisible`, which is a plain parameter. So it reads the value the scrollbar was first composed with, which is `false`.
+- **Certainty:** measured in the `overlay_scrollbars` parity fixture; the cause is read in source
+
+**What happens.** A scrollbar in the `WhenScrolling` style goes when its linger time ends, also while the
+pointer moves over the container.
+
+**What should happen.** Each scrollable container sets `keepVisible` while the pointer moves over it, and for
+the linger time after (`Modifier.withKeepVisible` in `ScrollableContainer.kt`), so a scrollbar that shows
+should stay for that time and its own linger time after it.
+
+**How we found it.** Ruwel first did what the source means to do, and stayed longer than the oracle.
+
+**Minimal repro.** `scenarios/overlay_scrollbars/move_over_content.json`: the pointer goes from the scrollbar to
+the content and moves there again 336 ms later. The scrollbar goes 700 ms after the pointer left it, not
+1,736 ms after.
+
+**Effect on Ruwel.** Ruwel matches what Jewel does: a move over the content doesn't keep the scrollbar.
+
 ### Edited code in a Markdown document shows its old text until its new colours are there
 
 - **Status:** open
