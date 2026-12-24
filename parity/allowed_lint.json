@@ -116,21 +116,6 @@
       "owner": "#625"
     },
     {
-      "id": "markdown-failed-image-space-at-line-end",
-      "scope": "fixture",
-      "rule": "clip",
-      "target": {
-        "fixture": "markdown_failed_images",
-        "scene": "*",
-        "key": "*failing_6.image_1*"
-      },
-      "allow": {
-        "max_overflow_pt": 3.96
-      },
-      "reason": "The link in place of this failed image wraps, and the space that ends its first line is a part of it. The text is as wide as its longest line without that space, so the link's box is a space wider than the text. Nothing is drawn there.",
-      "owner": "#625"
-    },
-    {
       "id": "markdown-loading-stretches-on-purpose",
       "scope": "fixture",
       "rule": "icon-raster-mismatch",

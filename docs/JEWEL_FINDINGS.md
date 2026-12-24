@@ -66,6 +66,32 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### `parseEmbeddedHtml` loses images, items and emphasis
+
+- **Status:** open
+- **Found:** 2026-12-24, while working on [#810](https://github.com/rock3r/ruwel/issues/810)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/processing/html/HtmlElementConverter.kt`: `processToInlines` keeps only blocks that are `WithInlineMarkdown`, and an element with attributes becomes an `HtmlBlockWithAttributes`, which is neither that nor a `ListItem`
+- **Certainty:** measured with `MarkdownProcessor`; the cause is read in source
+
+**What happens.** With `parseEmbeddedHtml = true`:
+
+- `<p align="center"><img src="a.png"></p>`, which many READMEs start with, is an empty paragraph. With a text next
+  to the image, it shows.
+- `<ul><li align="center">a</li></ul>` is an empty list. Any attribute of an `li` does this.
+- A list in an item gets an empty line below it when the source has line breaks between the tags.
+- `<code>*a* b</code>` in a text shows ` b`.
+
+**What should happen.** The image, the item and the text show, and white space between two blocks adds nothing.
+
+**How we found it.** Ruwel's reader was compared with Jewel's on the same pieces of Markdown.
+
+**Minimal repro.** The sources above are in `parity/jewel_markdown_html/samples.txt`. `./gradlew dumpMarkdownHtml` in
+`jewel-oracle/` writes what Jewel makes of each to `blocks.json` in the same folder, and `MarkdownHtmlDumpTest` fails
+when that changes.
+
+**Effect on Ruwel.** Ruwel does the same with the same sources.
+
 ### Moving the pointer over a scrollable container doesn't keep its overlay scrollbar
 
 - **Status:** open

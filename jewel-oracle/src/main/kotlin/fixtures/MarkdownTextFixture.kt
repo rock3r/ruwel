@@ -42,12 +42,12 @@ internal fun MarkdownDocument(tag: String, markdown: String, enabled: Boolean = 
 
 /**
  * A light pane and a dark pane side by side, each with [content] in Jewel's Markdown styling, with its
- * strikethrough extension if [strikethrough] and its autolink extension if [autolinks]. With [imageKeys],
- * [SizedImages] draws the images.
+ * strikethrough extension if [strikethrough] and its autolink extension if [autolinks], and
+ * with the HTML in the text converted if [embeddedHtml]. With [imageKeys], [SizedImages] draws the images.
  */
 @OptIn(ExperimentalJewelApi::class)
 @Composable
-internal fun MarkdownPanes(strikethrough: Boolean = false, autolinks: Boolean = false, imageKeys: Map<String, String> = emptyMap(), content: @Composable (prefix: String) -> Unit) {
+internal fun MarkdownPanes(strikethrough: Boolean = false, autolinks: Boolean = false, embeddedHtml: Boolean = false, imageKeys: Map<String, String> = emptyMap(), content: @Composable (prefix: String) -> Unit) {
     Row(Modifier.fillMaxSize()) {
         for (dark in listOf(false, true)) {
             IntUiTheme(isDark = dark) {
@@ -58,7 +58,7 @@ internal fun MarkdownPanes(strikethrough: Boolean = false, autolinks: Boolean = 
                     )
                 }
                 val renderer = remember(extensions) { if (dark) MarkdownBlockRenderer.dark(rendererExtensions = extensions) else MarkdownBlockRenderer.light(rendererExtensions = extensions) }
-                val processor = remember { MarkdownProcessor(listOfNotNull(GitHubStrikethroughProcessorExtension().takeIf { strikethrough }, AutolinkProcessorExtension.takeIf { autolinks })) }
+                val processor = remember { MarkdownProcessor(listOfNotNull(GitHubStrikethroughProcessorExtension().takeIf { strikethrough }, AutolinkProcessorExtension.takeIf { autolinks }), parseEmbeddedHtml = embeddedHtml) }
                 ProvideMarkdownStyling(markdownProcessor = processor, markdownBlockRenderer = renderer) {
                     Column(
                         Modifier.width(320.dp).fillMaxHeight().background(JewelTheme.globalColors.panelBackground).padding(12.dp),

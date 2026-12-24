@@ -135,14 +135,39 @@ markdown_with(s, cx, t, "notes", &s.notes, 420.0, true, &bar, on_url_click, cont
 
 ![Two panes, light and dark, with HTML tags in grey in a paragraph and in a heading, an image and a linked image shown as their Markdown source, a link with a tag in grey, and a disabled document](img/markdown-html.png)
 
-HTML is never interpreted, as in Jewel by default. An HTML tag in a text shows as it is written, in grey
+HTML is not interpreted, as in Jewel by default. An HTML tag in a text shows as it is written, in grey
 and in the editor's font, also in a link, and an HTML block is left out.
 
-Jewel can also interpret a subset of HTML, with `parseEmbeddedHtml = true`. Ruwel does not have that mode
-yet ([#810](https://github.com/rock3r/ruwel/issues/810)).
+[An extension](#markdown-embedded-html) interprets a subset of it.
 
 With `markdown`, an image shows as its Markdown source, as in Jewel without its image extension. In a link, the source is
 the link's text. A size right after an image, such as `{width=100}`, does not show.
+
+## Markdown: embedded HTML
+
+![Two panes, light and dark, with centred paragraphs made of HTML, a heading with a line under it whose text stays at the start, a heading at the end of its line, a link, a list in a list and code, and an unknown tag in grey](img/markdown-embedded-html.png)
+
+An extension that reads a subset of HTML, off unless the app asks for it. It is Jewel's `parseEmbeddedHtml = true`:
+
+```rust
+MarkdownDocument::parse_with("<p align=\"center\">Some <b>HTML</b></p>", &[MarkdownExtension::Html])
+```
+
+| | Tags |
+| --- | --- |
+| Blocks | `p`, `h1` to `h6`, `ul`, `ol`, `li`, `pre`, `code`, `img` |
+| In a text | `a`, `b`, `strong`, `i`, `em`, `code`, `pre`, `br`, `img` |
+
+- **`align`** on a block puts it at the `left`, in the `center` or at the `right`, and its lines too. The text of an
+  `h1` or `h2` stays at the start, as in Jewel: the line under it makes the heading as wide as the document. No other
+  attribute does anything, except a link's `href` and an image's `src`, `alt`, `title`, `width` and `height`.
+- **An unknown tag** in a text shows as it is written, in grey. An unknown block, such as a `div` or a `table`, is
+  left out with all that is in it. After a blank line Markdown goes on, so a paragraph between two such `div` tags shows.
+- **Markdown in HTML counts**, also in a `p`: `<p>*text*</p>` is emphasised.
+- **HTML with errors is read as a browser would**: tags that aren't closed, or overlap.
+
+Ruwel reads HTML as Jewel does, with what Jewel loses: an image alone in a `p`, and an `li` that has an attribute
+([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 
 ## Markdown images in a text
 
@@ -274,7 +299,11 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   grey. Rune draws a link's underline in one colour.
 - **Highlighted code** can be half a point narrower than Jewel's at 2x, when its width comes to whole device
   pixels: a line of 50 characters is 390 points wide, and 390.5 in Jewel. Code that scrolls then ends one
-  device pixel further to the right.
+  device pixel further to the right. Code with `align="right"` is that pixel further to the left.
+- **Badly broken HTML** can be read in another way than Jewel's: `</` without a name, `<!` that isn't closed, blocks
+  directly in a `<table>`, which Jewel moves out of it, a table in a `<pre>` or a heading, and some formatting tags
+  that overlap blocks.
+- **An address in `<code>`** stays when both the HTML and the autolink extension are on. Jewel leaves it out.
 - **A strike** sits up to about 0.3 device pixels lower at 2x. It has the font's place and thickness, as in
   Jewel, but Rune's baseline is that much lower.
 - **A roman numeral** ends at 3999, and a larger number is decimal. Jewel writes an m for each thousand.
@@ -324,6 +353,8 @@ The code is in `rune-intui/src/ruwel/markdown/`:
   ranges that are emphasised, strong, code or links. It reads the events of
   [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark), a CommonMark parser. Jewel uses
   commonmark-java.
+- `html.rs` reads HTML into a tree, by the rules that [jsoup](https://jsoup.org) follows in Jewel, and `embedded.rs`
+  makes blocks and styled text of that tree.
 - `blanks.rs` tells which blank lines make a list loose, by commonmark-java's rules.
 - `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt`.
 - `mod.rs` draws each block as one text with styled spans. It lays a text out once
@@ -371,10 +402,12 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 ### Tests
 
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`, `markdown_highlighted_code`,
-`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
+`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_autolinks` and `markdown_embedded_html` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The `markdown_loading` fixture loads images on the scenario's clock, through Jewel's own extension on the other
 side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.
+The test in `embedded.rs` compares the blocks of about 1,600 pieces of Markdown with HTML with the ones Jewel makes of them,
+which `./gradlew dumpMarkdownHtml` in `jewel-oracle` writes to `parity/jewel_markdown_html/blocks.json`.
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens,
 those in `parse.rs` check the parser, and those in `style.rs` check how items are numbered.

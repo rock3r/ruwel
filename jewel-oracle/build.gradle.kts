@@ -256,6 +256,17 @@ tasks.register<JavaExec>("dumpCodeHighlighting") {
     args(rootProject.file("..").path)
 }
 
+// Writes the blocks that Jewel's MarkdownProcessor makes of Markdown with HTML
+// (parity/jewel_markdown_html/blocks.json), for #810.
+// Usage: ./gradlew dumpMarkdownHtml   (MarkdownHtmlDumpTest checks the committed copy)
+tasks.register<JavaExec>("dumpMarkdownHtml") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("markdown.MarkdownHtmlDumpKt")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    systemProperty("java.awt.headless", "true")
+    args(rootProject.file("..").path)
+}
+
 // The patched icon cells drawn as the IDE's Swing side draws them, through the IntelliJ Platform's
 // SVG loader (util-ui, which brings JSVG), for rune-intui/tests/jsvg_patched.rs (issue #56). A
 // source set of its own, so util-ui never reaches the oracle's classpath.

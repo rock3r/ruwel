@@ -2,6 +2,7 @@
 //! inline runs that the view draws. Jewel does the same with commonmark-java (`MarkdownProcessor`).
 use super::autolink::{self, Kind};
 use super::blanks::Blanks;
+use rune::Align;
 use pulldown_cmark::{CodeBlockKind, Event, OffsetIter, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 use std::sync::Arc;
@@ -29,15 +30,21 @@ pub(super) enum Block {
     Code(Arc<str>, Option<Fence>),
     /// A thematic break, `---`.
     Rule,
+    /// An HTML element with attributes, and how its `align` places it, if that is known.
+    Attributed(Option<Align>, Box<Block>),
+    /// An HTML list's item, which can also be without a list.
+    Item(Vec<Block>),
 }
 
 /// What a fence says after it, and its block's number among the document's fenced ones.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Fence { pub number: usize, pub language: Arc<str> }
 
-/// A list and its items' blocks. `tight` is CommonMark's: no blank lines between or in the items.
+/// A list and its items' blocks. `tight` is CommonMark's: no blank lines between or in the items. An `outermost`
+/// one is in no other list of its source, and has the markers of the first level: HTML in an item, and the
+/// Markdown in HTML, are sources of their own.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct List { pub marker: Marker, pub tight: bool, pub items: Vec<Vec<Block>> }
+pub(super) struct List { pub marker: Marker, pub tight: bool, pub outermost: bool, pub items: Vec<Vec<Block>> }
 
 /// What a list's items start with: a bullet, or numbers from `start` followed by `delimiter`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +56,23 @@ pub(super) enum Marker { Bullet, Number { start: u64, delimiter: char } }
 pub(super) struct Inlines { pub text: String, pub runs: Vec<Run>, pub links: Vec<LinkRun>, pub images: Vec<ImageRun> }
 
 impl Inlines {
+    /// `code` in the editor's font.
+    pub fn code(code: &str) -> Inlines {
+        let mut builder = Builder::default();
+        builder.text(code, Some(Code::Inline));
+        builder.inlines
+    }
+
+    /// Adds `other` after these.
+    pub fn append(&mut self, other: Inlines) {
+        let at = self.text.len();
+        let moved = |r: Range<usize>| at + r.start..at + r.end;
+        self.text.push_str(&other.text);
+        self.runs.extend(other.runs.into_iter().map(|r| Run { range: moved(r.range.clone()), ..r }));
+        self.links.extend(other.links.into_iter().map(|l| LinkRun { range: moved(l.range.clone()), ..l }));
+        self.images.extend(other.images.into_iter().map(|i| ImageRun { range: moved(i.range.clone()), ..i }));
+    }
+
     /// These inlines without the sources of the images that `drawn` holds, by number, and the byte
     /// where each of those was. A link of nothing but such images has an empty range.
     pub fn without_images(&self, drawn: &[usize]) -> (Inlines, Vec<usize>) {
@@ -127,11 +151,15 @@ pub enum MarkdownExtension {
     /// Links for the URLs with a scheme and the email addresses in a text, as in
     /// `See https://example.com.` An email address opens a `mailto:` URL.
     Autolinks,
+    /// The HTML that Jewel knows: the blocks `p`, `h1` to `h6`, `ul`, `ol`, `li`, `pre`, `code` and `img`, and in
+    /// a text `a`, `b`, `strong`, `i`, `em`, `code`, `pre`, `br` and `img`. Other blocks are left out, and
+    /// other tags in a text show as they are written.
+    Html,
 }
 
 /// How deep quotes and lists nest. What is deeper is left out, as a source made of thousands of `>`
 /// would overflow the stack.
-const MAX_DEPTH: usize = 32;
+pub(super) const MAX_DEPTH: usize = 32;
 
 impl MarkdownDocument {
     /// Parses `source` as CommonMark. HTML blocks are left out, and an HTML tag in a text and an image
@@ -148,11 +176,13 @@ impl MarkdownDocument {
                 MarkdownExtension::Strikethrough => options |= Options::ENABLE_STRIKETHROUGH,
                 // The parser has no such option: `Builder::plain` finds these.
                 MarkdownExtension::Autolinks => {}
+                // Nor this one: see `Reading::html`.
+                MarkdownExtension::Html => {}
             }
         }
         let autolinks = extensions.contains(&MarkdownExtension::Autolinks);
-        let mut reader = Reader { source, autolinks, events: Parser::new_ext(source, options).into_offset_iter(), blanks: Blanks::new(source) };
-        let mut document = MarkdownDocument { blocks: reader.blocks(0).0, ..MarkdownDocument::default() };
+        let reading = Reading { options, autolinks, html: extensions.contains(&MarkdownExtension::Html) };
+        let mut document = MarkdownDocument { blocks: reading.blocks(source, 0), ..MarkdownDocument::default() };
         number(&mut document.blocks, &mut document.images, &mut document.fences);
         document
     }
@@ -183,6 +213,8 @@ fn number(blocks: &mut [Block], sources: &mut Vec<String>, fences: &mut Vec<Fenc
                 fence.number = fences.len();
                 fences.push(Fenced { code: code.clone(), language: fence.language.clone() });
             }
+            Block::Attributed(_, block) => number(std::slice::from_mut(block), sources, fences),
+            Block::Item(blocks) => number(blocks, sources, fences),
             Block::Code(_, None) | Block::Rule => {}
         }
     }
@@ -220,25 +252,36 @@ fn attribute(text: &str) -> Option<(&str, &str, &str)> {
 fn is_space(c: char) -> bool { matches!(c, ' ' | '\t'..='\r') }
 
 /// A number of pixels, with or without its unit. Jewel's `parseDimensionSize`.
-fn pixels(value: &str) -> Option<u32> {
+pub(super) fn pixels(value: &str) -> Option<u32> {
     let value = value.trim();
     let (number, unit) = value.split_at(value.find(|c: char| !c.is_ascii_digit()).unwrap_or(value.len()));
     let unit = unit.trim().trim_end_matches(';');
     (unit.is_empty() || unit.eq_ignore_ascii_case("px")).then(|| number.parse::<i32>().ok())?.map(|n| n as u32)
 }
 
-/// Reads the parser's events into blocks.
-struct Reader<'a> { source: &'a str, autolinks: bool, events: OffsetIter<'a>, blanks: Blanks<'a> }
+/// How a document is read, the Markdown in its HTML too.
+#[derive(Clone, Copy)]
+pub(super) struct Reading { options: Options, autolinks: bool, html: bool }
 
-impl Reader<'_> {
+impl Reading {
+    /// The blocks of `source`, which is `depth` quotes, lists and HTML elements deep.
+    pub fn blocks(self, source: &str, depth: usize) -> Vec<Block> {
+        Reader { source, reading: self, events: Parser::new_ext(source, self.options).into_offset_iter(), blanks: Blanks::new(source), lists: 0 }.blocks(depth).0
+    }
+}
+
+/// Reads the parser's events into blocks. `lists` is how many lists are open.
+struct Reader<'a> { source: &'a str, reading: Reading, events: OffsetIter<'a>, blanks: Blanks<'a>, lists: usize }
+
+impl<'a> Reader<'a> {
     /// The blocks up to the end of the container that is open, and whether a blank line between them
     /// makes the list loose, if the container is an item.
     fn blocks(&mut self, depth: usize) -> (Vec<Block>, bool) {
         let (mut out, mut loose) = (Vec::new(), false);
-        let mut open: Option<Builder> = None;
-        // A text without any characters has nothing to draw.
-        let close = |open: &mut Option<Builder>, out: &mut Vec<Block>, block: fn(Inlines) -> Block| {
-            out.extend(open.take().map(Builder::finish).filter(|i| !i.text.is_empty()).map(block));
+        let mut open: Option<Builder<'a>> = None;
+        // Also a text without any characters, which is a line high.
+        let close = |open: &mut Option<Builder<'a>>, out: &mut Vec<Block>, block: fn(Inlines) -> Block| {
+            out.extend(open.take().map(Builder::finish).map(block));
         };
         while let Some((event, range)) = self.events.next() {
             loose |= match &event {
@@ -249,11 +292,11 @@ impl Reader<'_> {
                 _ => open.is_none() && self.blanks.block(range.start, true),
             };
             match event {
-                Event::Start(Tag::Paragraph) => open = Some(Builder::new(self.autolinks)),
+                Event::Start(Tag::Paragraph) => open = Some(Builder::new(self.reading)),
                 Event::End(TagEnd::Paragraph) => close(&mut open, &mut out, Block::Paragraph),
-                Event::Start(Tag::Heading { .. }) => { close(&mut open, &mut out, Block::Paragraph); open = Some(Builder::new(self.autolinks)) }
+                Event::Start(Tag::Heading { .. }) => { close(&mut open, &mut out, Block::Paragraph); open = Some(Builder::new(self.reading)) }
                 Event::End(TagEnd::Heading(level)) => {
-                    if let Some(i) = open.take().map(Builder::finish).filter(|i| !i.text.is_empty()) { out.push(Block::Heading(level as u8, i)) }
+                    if let Some(i) = open.take().map(Builder::finish) { out.push(Block::Heading(level as u8, i)) }
                 }
                 Event::Start(Tag::BlockQuote(_)) if depth < MAX_DEPTH => {
                     close(&mut open, &mut out, Block::Paragraph);
@@ -264,6 +307,12 @@ impl Reader<'_> {
                 Event::Start(Tag::List(start)) if depth < MAX_DEPTH => {
                     close(&mut open, &mut out, Block::Paragraph);
                     out.push(Block::List(self.list(start, depth + 1)));
+                }
+                Event::Start(Tag::HtmlBlock) if self.reading.html => {
+                    close(&mut open, &mut out, Block::Paragraph);
+                    let html = self.code();
+                    self.blanks.verbatim(range, false, false);
+                    out.extend(self.reading.html(html.strip_suffix('\n').unwrap_or(&html), depth));
                 }
                 Event::Start(tag @ (Tag::BlockQuote(_) | Tag::List(_) | Tag::HtmlBlock)) => {
                     close(&mut open, &mut out, Block::Paragraph);
@@ -283,7 +332,7 @@ impl Reader<'_> {
                 }
                 Event::Rule => { close(&mut open, &mut out, Block::Paragraph); out.push(Block::Rule) }
                 Event::End(TagEnd::BlockQuote(_) | TagEnd::Item) => break,
-                inline => open.get_or_insert_with(|| Builder::new(self.autolinks)).push(inline),
+                inline => open.get_or_insert_with(|| Builder::new(self.reading)).push(inline),
             }
         }
         close(&mut open, &mut out, Block::Paragraph);
@@ -298,7 +347,7 @@ impl Reader<'_> {
 
     /// The list that just started.
     fn list(&mut self, start: Option<u64>, depth: usize) -> List {
-        let mut list = List { marker: Marker::Bullet, tight: true, items: Vec::new() };
+        let mut list = List { marker: Marker::Bullet, tight: true, outermost: self.lists == 0, items: Vec::new() };
         while let Some((Event::Start(_), range)) = self.events.next() {
             if let (Some(start), true) = (start, list.items.is_empty()) {
                 // The parser gives the first number and not what follows it.
@@ -306,7 +355,9 @@ impl Reader<'_> {
                 list.marker = Marker::Number { start, delimiter: if after.starts_with(')') { ')' } else { '.' } };
             }
             let (after_blank, outer) = self.blanks.item(range.start, list.items.is_empty());
+            self.lists += 1;
             let (blocks, loose) = self.blocks(depth);
+            self.lists -= 1;
             self.blanks.end_item(outer);
             list.tight &= !after_blank && !loose;
             list.items.push(blocks);
@@ -314,10 +365,10 @@ impl Reader<'_> {
         list
     }
 
-    /// The text of the code block that just started.
+    /// The text of the code or HTML block that just started.
     fn code(&mut self) -> String {
         let mut code = String::new();
-        while let Some((Event::Text(text), _)) = self.events.next() { code.push_str(&text) }
+        while let Some((Event::Text(text) | Event::Html(text), _)) = self.events.next() { code.push_str(&text) }
         code
     }
 
@@ -335,22 +386,37 @@ impl Reader<'_> {
     }
 }
 
-/// The inlines of the open block, the plain text read since the last other inline, whether that one was
+/// The inlines of the open block, its events if the HTML in them counts, the plain text read since the last other inline, whether that one was
 /// an image, and the styles open around the next text.
 #[derive(Default)]
-struct Builder { inlines: Inlines, autolinks: bool, plain: String, emphasis: usize, strong: usize, struck: usize, image: Option<Image>, after_image: bool, link: Option<(usize, String)> }
+pub(super) struct Builder<'a> { inlines: Inlines, autolinks: bool, html: bool, events: Vec<Event<'a>>, plain: String, emphasis: usize, strong: usize, struck: usize, image: Option<Image>, after_image: bool, links: Vec<(usize, String)> }
 
 /// The image being read: the images open in it, its text so far, and its destination and title.
 struct Image { nested: usize, alt: String, url: String, title: String }
 
-impl Builder {
-    fn new(autolinks: bool) -> Builder { Builder { autolinks, ..Builder::default() } }
+impl<'a> Builder<'a> {
+    fn new(reading: Reading) -> Builder<'a> { Builder { autolinks: reading.autolinks, html: reading.html, ..Builder::default() } }
 
-    fn finish(mut self) -> Inlines { self.plain(); self.inlines }
+    /// The inlines of only `image`.
+    pub fn image_alone(image: ImageRun) -> Inlines {
+        let mut builder = Builder::default();
+        builder.image(image);
+        builder.inlines
+    }
+
+    fn finish(mut self) -> Inlines {
+        let events = std::mem::take(&mut self.events);
+        self.embedded(&events, 0);
+        self.plain();
+        self.inlines
+    }
+
+    /// Adds the next event of the block, or keeps it until the block ends if a later tag can change it.
+    fn push(&mut self, event: Event<'a>) { if self.html { self.events.push(event) } else { self.read(event) } }
 
     /// Adds the plain text read so far, with links for the addresses in it. The parser can cut a text in
     /// two, also in the middle of an address, so it is searched only when something else follows.
-    fn plain(&mut self) {
+    pub fn plain(&mut self) {
         let mut text = std::mem::take(&mut self.plain);
         if std::mem::take(&mut self.after_image) && let Some((width, height, end)) = given_size(&text) {
             // That of an image in another's alternative text goes: only the text of that one counts.
@@ -358,13 +424,13 @@ impl Builder {
             text.drain(..end);
             if text.trim().is_empty() { text.clear() }
         }
-        if !self.autolinks || self.link.is_some() || self.image.is_some() { return self.text(&text, None) }
+        if !self.autolinks || !self.links.is_empty() || self.image.is_some() { return self.text(&text, None) }
         let mut from = 0;
         for (range, kind) in autolink::links(&text) {
             self.text(&text[from..range.start], None);
             let address = &text[range.clone()];
             let url = match kind { Kind::Url => address.to_owned(), Kind::Email => format!("mailto:{address}") };
-            self.link = Some((self.inlines.text.len(), url));
+            self.start_link(url);
             self.text(address, None);
             self.end_link();
             from = range.end;
@@ -372,14 +438,36 @@ impl Builder {
         self.text(&text[from..], None);
     }
 
-    fn end_link(&mut self) {
-        if let Some((start, url)) = self.link.take() {
-            let end = self.inlines.text.len();
-            if start < end { self.inlines.links.push(LinkRun { range: start..end, url, image: None }) }
-        }
+    /// Starts a link. HTML can have one in another, which then goes on after it.
+    pub fn start_link(&mut self, url: String) {
+        self.plain();
+        self.link_so_far();
+        self.links.push((self.inlines.text.len(), url));
     }
 
-    fn push(&mut self, event: Event) {
+    pub fn end_link(&mut self) {
+        self.link_so_far();
+        self.links.pop();
+        if let Some(outer) = self.links.last_mut() { outer.0 = self.inlines.text.len() }
+    }
+
+    /// Adds the innermost link up to here.
+    fn link_so_far(&mut self) {
+        let end = self.inlines.text.len();
+        if let Some((start, url)) = self.links.last() && *start < end { self.inlines.links.push(LinkRun { range: *start..end, url: url.clone(), image: None }) }
+    }
+
+    /// Adds an image, whose source with a space on each side is its room in the text.
+    pub fn image(&mut self, image: ImageRun) {
+        // One in another's alternative text has no text.
+        if self.image.is_some() { return }
+        let quoted = image.title.as_ref().map_or(String::new(), |t| format!(" \"{t}\""));
+        let start = self.inlines.text.len();
+        self.text(&format!(" ![{}]({}{quoted}) ", image.alt, image.url), None);
+        self.inlines.images.push(ImageRun { range: start..self.inlines.text.len(), ..image });
+    }
+
+    pub fn read(&mut self, event: Event) {
         if let Event::Text(t) = event { return self.plain.push_str(&t) }
         self.plain();
         match event {
@@ -400,15 +488,12 @@ impl Builder {
                 }
                 Some(Image { alt, url, title, .. }) => {
                     let (alt, title) = (alt.trim().to_owned(), Some(title).filter(|t| !t.trim().is_empty()));
-                    let quoted = title.as_ref().map_or(String::new(), |t| format!(" \"{t}\""));
-                    let start = self.inlines.text.len();
-                    self.text(&format!(" ![{alt}]({url}{quoted}) "), None);
-                    self.inlines.images.push(ImageRun { range: start..self.inlines.text.len(), url, alt, title, ..ImageRun::default() });
+                    self.image(ImageRun { url, alt, title, ..ImageRun::default() });
                     self.after_image = true;
                 }
                 None => {}
             },
-            Event::Start(Tag::Link { dest_url, .. }) => self.link = Some((self.inlines.text.len(), dest_url.into_string())),
+            Event::Start(Tag::Link { dest_url, .. }) => self.start_link(dest_url.into_string()),
             Event::End(TagEnd::Link) => self.end_link(),
             Event::Code(t) => self.text(&t, Some(Code::Inline)),
             Event::InlineHtml(t) => self.text(t.trim(), Some(Code::Html)),
@@ -419,12 +504,12 @@ impl Builder {
         }
     }
 
-    fn text(&mut self, t: &str, code: Option<Code>) {
+    pub fn text(&mut self, t: &str, code: Option<Code>) {
         if let Some(image) = &mut self.image { image.alt.push_str(t); return }
         if t.is_empty() { return }
         let start = self.inlines.text.len();
         self.inlines.text.push_str(t);
-        let run = Run { range: start..self.inlines.text.len(), emphasis: self.emphasis > 0, strong: self.strong > 0, code, link: self.link.is_some(), struck: self.struck > 0 };
+        let run = Run { range: start..self.inlines.text.len(), emphasis: self.emphasis > 0, strong: self.strong > 0, code, link: !self.links.is_empty(), struck: self.struck > 0 };
         if run.emphasis || run.strong || run.code.is_some() || run.link || run.struck { self.inlines.runs.push(run) }
     }
 }
@@ -499,6 +584,7 @@ mod tests {
             }
             Block::Code(code, _) => format!("c:{code:?}"),
             Block::Rule => "rule".into(),
+            other => format!("{other:?}"),
         }).collect::<Vec<_>>().join(" ")
     }
 

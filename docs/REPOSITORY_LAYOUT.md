@@ -28,6 +28,7 @@ This page says where things are in the repository. The [README](../README.md) li
 | `parity/jewel_styling/` | A copy of Jewel's styling dump. `cargo test` compares Ruwel's theme tokens with it. See [THEME.md](THEME.md) |
 | `parity/jewel_search/` | Jewel's speed search matches, which the Ruwel matcher is tested against |
 | `parity/jewel_code/` | Code samples and the tokens that Jewel's highlighter finds in them, which the Ruwel highlighter is tested against. See [code-highlighting.md](code-highlighting.md) |
+| `parity/jewel_markdown_html/` | Markdown with HTML and the blocks that Jewel makes of it, which Ruwel's reader is tested against. See [markdown.md](markdown.md) |
 
 ## Scripts and tools
 

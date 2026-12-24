@@ -1,0 +1,11 @@
+{
+  "name": "link",
+  "doc": "A link made of an HTML tag: the pointer underlines it, a click opens it and Tab reaches it.",
+  "steps": [
+    {"op": "move", "key": "embedded_4.link_0", "snap": "link_hovered"},
+    {"op": "click", "key": "embedded_4.link_0"},
+    {"op": "move", "key": "dark_embedded_4.link_0", "snap": "dark_link_hovered"},
+    {"op": "key", "name": "Tab", "snap": "focused"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

@@ -4,7 +4,9 @@
 //! [`markdown`]. See docs/markdown.md.
 mod autolink;
 mod blanks;
+mod embedded;
 mod highlighting;
+mod html;
 mod parse;
 mod style;
 
@@ -97,7 +99,7 @@ impl Default for MarkdownContents<'_> {
 pub fn markdown_with<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
                                             scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: MarkdownContents) -> El {
     let key = key.into();
-    let around = Around { width, color: t.global_colors.text.normal, level: 0 };
+    let around = Around { width, color: t.global_colors.text.normal, level: 0, align: Align::Start };
     let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click, contents };
     // An image that loads takes its room at once, as in Jewel.
     col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).instant_changes().children(page.blocks(key.as_str(), &doc.blocks, around))
@@ -106,30 +108,39 @@ pub fn markdown_with<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: i
 /// What is the same for every block of a document.
 struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F, contents: MarkdownContents<'a> }
 
-/// What a block takes from the blocks around it: its width, its text colour, and how many lists'
-/// items it is in.
+/// What a block takes from the blocks around it: its width, its text colour, how many lists' items it
+/// is in, and where its lines start.
 #[derive(Clone, Copy)]
-struct Around { width: f32, color: Color, level: usize }
+struct Around { width: f32, color: Color, level: usize, align: Align }
 
 impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F> {
     fn blocks(&self, key: &str, blocks: &[Block], around: Around) -> Vec<El> {
-        blocks.iter().enumerate().map(|(i, block)| {
-            let key = format!("{key}_{i}");
-            match block {
-                Block::Paragraph(inlines) => self.text(key, &InlineStyle::paragraph(self.t, around.color), inlines, around.width),
-                Block::Heading(level, inlines) => self.heading(key, *level, inlines, around),
-                Block::Quote(blocks) => self.quote(&key, blocks, around),
-                Block::List(list) => self.list(&key, list, around),
-                Block::Code(code, fence) => self.code(&key, code, fence.as_ref(), around),
-                Block::Rule => divider_with(self.t, Orientation::Horizontal, rule_look(self.t)).w(around.width),
+        blocks.iter().enumerate().map(|(i, block)| self.block(format!("{key}_{i}"), block, around)).collect()
+    }
+
+    fn block(&self, key: String, block: &Block, around: Around) -> El {
+        match block {
+            Block::Paragraph(inlines) => self.text(key, &InlineStyle::paragraph(self.t, around.color), inlines, around),
+            Block::Heading(level, inlines) => self.heading(key, *level, inlines, around),
+            Block::Quote(blocks) => self.quote(&key, blocks, around),
+            Block::List(list) => self.list(&key, list, around),
+            Block::Code(code, fence) => self.code(&key, code, fence.as_ref(), around),
+            Block::Rule => divider_with(self.t, Orientation::Horizontal, rule_look(self.t)).w(around.width),
+            Block::Attributed(None, block) => self.block(key, block, around),
+            Block::Attributed(Some(align), block) => {
+                let place = col().w(around.width);
+                let place = match align { Align::Center => place.items_center(), Align::End => place.items_end(), _ => place.items_start() };
+                place.child(self.block(key, block, Around { align: *align, ..around }))
             }
-        }).collect()
+            Block::Item(blocks) => col().items_start().gap(ITEM_BLOCK_SPACING).children(self.blocks(&key, blocks, around)),
+        }
     }
 
     fn heading(&self, key: String, level: u8, inlines: &Inlines, around: Around) -> El {
         let (style, width) = (HeadingStyle::new(self.t, level, around.color), around.width);
-        let text = self.text(key, &style.inlines, inlines, width);
-        let heading = col().w(width).items_start().pt(HEADING_PADDING.0).pb(HEADING_PADDING.1).child(text);
+        let text = self.text(key, &style.inlines, inlines, around);
+        // As wide as its line, so that it can be placed, but Jewel's underline fills the width.
+        let heading = col().max_w(width).items_start().pt(HEADING_PADDING.0).pb(HEADING_PADDING.1).child(text);
         match style.underline {
             Some(u) => heading.child(el().h(u.gap))
                 .child(divider_with(self.t, Orientation::Horizontal, DividerLook { color: Some(u.color), thickness: Some(u.width), start_indent: None }).w(width)),
@@ -149,11 +160,12 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
     fn list(&self, key: &str, list: &List, around: Around) -> El {
         let mut style = self.t.default_text_style.clone();
         if list.marker == Marker::Bullet { style.font_weight = 900.0 }
+        let level = if list.outermost { 0 } else { around.level };
         let items = list.items.iter().enumerate().map(|(i, blocks)| {
             let key = format!("{key}_{i}");
             let label = match list.marker {
-                Marker::Bullet => bullet(around.level).to_owned(),
-                Marker::Number { start, delimiter } => format!("{}{delimiter}", number(around.level, start + i as u64)),
+                Marker::Bullet => bullet(level).to_owned(),
+                Marker::Number { start, delimiter } => format!("{}{delimiter}", number(level, start + i as u64)),
             };
             let marker_width = self.width(&style, &label).max(MARKER.0);
             let align = if list.marker == Marker::Bullet { Align::Center } else { Align::End };
@@ -161,7 +173,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             let marker = col().key(format!("{key}.marker")).label(label).w(marker_width).child(marker);
             let width = (around.width - LIST_INDENT - marker_width - MARKER.1).max(0.0);
             row().items_start().gap(MARKER.1).child(marker)
-                .child(col().items_start().gap(ITEM_BLOCK_SPACING).children(self.blocks(&key, blocks, Around { width, level: around.level + 1, ..around })))
+                .child(col().items_start().gap(ITEM_BLOCK_SPACING).children(self.blocks(&key, blocks, Around { width, level: level + 1, ..around })))
         });
         col().items_start().pl(LIST_INDENT).gap(item_spacing(list.tight)).children(items)
     }
@@ -176,7 +188,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             if style.italic { span = span.italic() }
             span
         }).collect();
-        let text = wrapping(&self.t.editor_text_style, self.scale, rune::rich(code, spans)).span_features(0..code.len(), CODE_LIGATURES).color(around.color);
+        let text = wrapping(&self.t.editor_text_style, self.scale, rune::rich(code, spans)).span_features(0..code.len(), CODE_LIGATURES).color(around.color).align(around.align);
         let text = col().key(key).label(code).child(text);
         let keys = ScrollKeys { container: format!("{key}.scroll").into(), content: format!("{key}.content").into(), scrollbar: format!("{key}.scrollbar").into() };
         let scroll = horizontal_scroll_around(self.s, self.cx, self.t, self.scale, keys, self.scrollbar, el().padding(CODE_PADDING).child(text));
@@ -211,7 +223,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
 
     /// One block's text. A paragraph that wraps is `width` wide, and one that doesn't as wide as its
     /// longest line, as Compose sizes them.
-    fn text(&self, key: String, style: &InlineStyle, inlines: &Inlines, width: f32) -> El {
+    fn text(&self, key: String, style: &InlineStyle, inlines: &Inlines, Around { width, align, .. }: Around) -> El {
         let contents: Vec<(usize, MarkdownImageContent)> = inlines.images.iter().enumerate().filter_map(|(n, i)| {
             Some((n, (self.contents.images)(MarkdownImage { number: i.number, url: &i.url, alt: &i.alt, title: i.title.as_deref(), width: i.width, height: i.height })?))
         }).collect();
@@ -298,9 +310,9 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             }
             text = text.inline(at, room, el().child(content.mt(shift)));
         }
-        let text = match &placed { Some(p) => wrapping_on_bottom(&style.text, self.scale, text, p), None => wrapping(&style.text, self.scale, text) };
-        let block = col().items_start().key(key).label(name).pt(above).pb(below).child(text);
-        if count > inlines.text.matches('\n').count() + 1 { block.w(width) } else { block }
+        let text = match &placed { Some(p) => wrapping_on_bottom(&style.text, self.scale, text, p), None => wrapping(&style.text, self.scale, text) }.align(align);
+        let block = col().items_start().key(key).label(name).pt(above).pb(below);
+        if count > inlines.text.matches('\n').count() + 1 { block.w(width).child(text.w(width)) } else { block.child(text) }
     }
 }
 
@@ -332,7 +344,9 @@ impl<'a> Lines<'a> {
     fn new(text: &'a str, spans: &'a [Span], boxes: &[(usize, f32)], style: rune::TextStyle, width: f32) -> Lines<'a> {
         if !boxes.is_empty() { return Lines::with_boxes(text, spans, boxes, style, width) }
         let lines = rune::text::measure_lines_styled(text, spans, style, Some(width.max(1.0)), rune::text::RichLayoutOptions::default());
-        Lines { text, spans, starts: lines.into_iter().map(|(range, _)| range.start).collect(), boxes: Vec::new() }
+        // An empty text has a line too.
+        let starts = if text.is_empty() { vec![0] } else { lines.into_iter().map(|(range, _)| range.start).collect() };
+        Lines { text, spans, starts, boxes: Vec::new() }
     }
 
     /// What text a line has besides its boxes.
@@ -673,6 +687,31 @@ mod tests {
             let (h, y) = first_letter(source);
             assert_eq!((h, y - first_letter(if source.starts_with('#') { "### A" } else { "A" }).1), (height, down), "{source}");
         }
+    }
+
+    /// A heading and a paragraph without any characters are as high as ones of a line, as in Jewel.
+    #[test]
+    fn an_empty_text_is_a_line_high() {
+        let heights = |source: &str| {
+            let rt = show(source, true);
+            let height = |key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[3];
+            (height("doc_0"), height("doc_1"))
+        };
+        assert_eq!(heights("#\n\n[](u)"), heights("# A\n\n[A](u)"));
+    }
+
+    /// The lines of a paragraph with `align` are placed in the document's width, also when it wraps.
+    #[test]
+    fn aligned_lines_are_placed_in_the_documents_width() {
+        let ends = |align: &str| {
+            let words = "Words that go on a second line, as there is no more room for them on the first one";
+            let rt = show_document(MarkdownDocument::parse_with(&format!("<p align=\"{align}\">{words}</p>"), &[MarkdownExtension::Html]), true);
+            let glyphs = || rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).map(|i| (i.rect[0] / 2.0, (i.rect[0] + i.rect[2]) / 2.0));
+            (glyphs().map(|g| g.0).fold(f32::MAX, f32::min), glyphs().map(|g| g.1).fold(0.0, f32::max))
+        };
+        let (left, right) = ends("center");
+        assert!((left - (296.0 - right)).abs() < 2.0, "{left} before the lines and {} after them", 296.0 - right);
+        assert!(ends("right").1 > 294.0, "the lines end at {}", ends("right").1);
     }
 
     /// A strike ends with the last word of a line and not with the space after it, as in Compose.

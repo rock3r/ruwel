@@ -1,5 +1,5 @@
 //! The showcase's Markdown page (#422): documents with text, links, every heading level, lists,
-//! quotes, code and a rule, code in colours, HTML and the source of an image, images, images that load, struck text, links made of addresses, and the text disabled.
+//! quotes, code and a rule, code in colours, HTML and the source of an image, HTML that is read, images, images that load, struck text, links made of addresses, and the text disabled.
 use super::image_loading::gradient;
 use crate::ruwel::image::{ComponentRegistry, DataSource, DefaultImageSourceResolver, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, LoadError, MarkdownImages, Options};
 use crate::ruwel::code::{SimpleCodeHighlighter, SyntaxHighlightColors};
@@ -21,6 +21,9 @@ const QUOTES: &str = "> A quote can hold [links](https://github.com/rock3r/ruwel
 const CODE: &str = "```rust\nlet document = MarkdownDocument::parse(source);\nlet bar = theme.scrollbar.system_style(cx); // a line wider than the document scrolls sideways\n```\n\n---\n\n    Indented code looks the same";
 const COLORED: &str = "```kotlin\n// The colours of IntelliJ's own editor\nfun greet(name: String?): Int {\n    val times = if (name != null) 2 else 0\n    println(\"Hello, $name\")\n    return times\n}\n```\n\n```json\n{ \"width\": 420.0, \"wraps\": false }\n```";
 const HTML: &str = "Press <kbd>Enter</kbd> to go on.\n\nAn image: ![a cat](cat.png \"Cat\").";
+const EMBEDDED: &str = "<h3 align=\"center\">Ruwel</h3>\n<p align=\"center\">A page of a project, with <b>HTML</b> tags and <a href=\"https://github.com/rock3r/ruwel\">a link</a></p>\n\n\
+    <ol>\n  <li>A list\n    <ul>\n      <li>and one in it</li>\n    </ul>\n  </li>\n  <li>with <code>code</code></li>\n</ol>\n\n\
+    Press <kbd>Enter</kbd>: this tag means nothing.";
 const IMAGES: &str = "The accent ![Accent colour](accent) and the panel ![Panel colour](panel) of this theme, and an image \
     wider than the text:\n\n![Accent colour](wide)\n\n\
     A click on this one opens a link: [![The project's page](accent)](https://github.com/rock3r/ruwel)";
@@ -63,7 +66,7 @@ impl Fetcher for DemoLoad {
 /// The page's documents, parsed once, the images of the one that loads, and the last link that a click or
 /// Enter opened.
 pub struct MarkdownPage {
-    text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument,
+    text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument, embedded: MarkdownDocument,
     images: MarkdownDocument, struck: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String>,
     failed: MarkdownDocument, loading: MarkdownDocument,
     loads: MarkdownImages,
@@ -80,12 +83,13 @@ impl Default for MarkdownPage {
     fn default() -> Self {
         let [text, headings, lists, quotes, code, html, images, failed, loading] = [TEXT, HEADINGS, LISTS, QUOTES, CODE, HTML, IMAGES, FAILED, LOADING[0]].map(MarkdownDocument::parse);
         let struck = MarkdownDocument::parse_with(STRUCK, &[MarkdownExtension::Strikethrough]);
+        let embedded = MarkdownDocument::parse_with(EMBEDDED, &[MarkdownExtension::Html]);
         let autolinks = MarkdownDocument::parse_with(AUTOLINKS, &[MarkdownExtension::Autolinks]);
         // Without a memory cache, so that the buttons show the load each time.
         let demo = Demo(Arc::new(ImageCache::new(Arc::new(|| {}))));
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(demo)).no_memory_cache().build();
         let loads = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
-        MarkdownPage { text, headings, lists, quotes, code, html, images, struck, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
+        MarkdownPage { text, headings, lists, quotes, code, html, embedded, images, struck, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
                        colored: MarkdownDocument::parse(COLORED), colors: MarkdownHighlighting::new(highlighter(false)), dark: None }
     }
 }
@@ -150,6 +154,8 @@ pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &
         .child(markdown_with(s, cx, t, "md_colored", &state.colored, WIDTH, true, bar, open, MarkdownContents { code: &|code| state.colors.content(code), ..Default::default() }))
         .child(group_header(t, "Markdown HTML and images", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_html", &state.html, WIDTH, true, bar, open))
+        .child(group_header(t, "Markdown: embedded HTML", true, None, None).w(WIDTH))
+        .child(markdown(s, cx, t, "md_embedded", &state.embedded, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown images", true, None, None).w(WIDTH))
         .child(markdown_with_images(s, cx, t, "md_images", &state.images, WIDTH, true, bar, open, &|image| swatch(t, image)))
         .child(group_header(t, "Markdown: loading images", true, None, None).w(WIDTH))
