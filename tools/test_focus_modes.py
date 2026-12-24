@@ -24,6 +24,7 @@ GRADLEW = """#!/bin/sh
 echo "$*" >> "$GRADLE_LOG"
 root=$(cd .. && pwd)
 case "$*" in
+  *onScreenTest*) [ -z "${FOCUS_TESTS_FAIL:-}" ] || exit 1 ;;
   *" run --args="*)
     all="$*"; o=${all#*--args=}; o=${o%% *}; mkdir -p "$o"
     h=$(python3 "$root/tools/provenance.py" hash --root "$root" | tail -1)
@@ -125,6 +126,21 @@ class FocusModesTest(unittest.TestCase):
         self.assertIn("-PoracleInterfere=", oracle[1])
         self.assertNotIn("-PoracleInterfere=true", oracle[1])
         self.assertIn("golden capture b: real OS focus", out)
+
+    def test_a_failed_focus_test_does_not_stop_the_comparison_but_fails_the_run(self):
+        # A Rune side where everything passes, so that only the focus tests can fail the run.
+        root = self.repo.root
+        executable(root / "bin/cargo", '#!/bin/sh\ncase "$*" in *parity*) echo "parity stand-in: passed" ;; esac\n')
+        executable(root / "rune-intui/target/debug/rune-intui", "#!/bin/sh\n")
+        (root / "tools/ring_ideal.py").write_text("")
+        (root / "setup.sh").write_text('PATCHES=""\n')
+        for mode, fail, want in (("--focus-tests", "", 0), ("--focus-tests", "1", 1), ("--interfere", "1", 1)):
+            code, out = self.repo.run(mode, "--yes", env={"FOCUS_TESTS_FAIL": fail})
+            self.assertIn("parity stand-in: passed", out)
+            self.assertEqual(want, code, out)
+            self.assertEqual(fail == "1", "FOCUS TESTS FAILED" in out, out)
+            # Without working focus changes, the second capture takes no focus either.
+            self.assertIn("golden capture b: no OS focus" if fail else "golden capture b: real OS focus", out)
 
     def test_the_consent_variable_is_the_same_as_yes(self):
         code, out = self.repo.run("--interfere", env={"RUWEL_FOCUS_CONSENT": "1"})

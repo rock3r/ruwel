@@ -9,7 +9,8 @@
 # (tools/front_app.py) and fails if an app of the run came to the front (issue #97).
 # --focus-tests also runs what changes the real OS focus: the on-screen focus tests
 # (WindowFocusDriverTest) and a second golden capture with real focus changes, which must give the
-# same pixels as the capture without focus. It warns first and asks for confirmation; --yes (or
+# same pixels as the capture without focus. If the focus tests fail, both captures take
+# no focus, the comparison still runs, and the run fails at the end. It warns first and asks for confirmation; --yes (or
 # RUWEL_FOCUS_CONSENT=1) skips the question, for the nightly run. Ask the person at the desktop first.
 # --interfere implies --focus-tests. During the capture with real focus it brings small intruder
 # windows of a separate app (jewel-oracle ring/Intruder.kt) to the front, at random times and around
@@ -57,6 +58,7 @@ fi
 # The focus tests check the capture itself, so they capture every fixture.
 [ $focus_tests -eq 0 ] || fresh=1
 golden_drift=0
+focus_failed=0
 [ $headless -eq 0 ] || echo "headless run, not a gate"
 if [ $focus_tests -eq 1 ]; then
   if [ $skip_jewel -eq 1 ]; then
@@ -81,6 +83,10 @@ finish() {
   wait "$front_watch" 2>/dev/null || true
   if [ $focus_tests -eq 1 ]; then
     python3 "$H/tools/front_app.py" check --log "$H/out/front_app.jsonl" --report-only || true
+    if [ $focus_failed -eq 1 ]; then
+      echo "FOCUS TESTS FAILED: the on-screen focus tests failed (Gradle's output above), so no golden was captured with real focus changes."
+      [ $s -ne 0 ] || s=1
+    fi
   elif ! python3 "$H/tools/front_app.py" check --log "$H/out/front_app.jsonl"; then
     [ $s -ne 0 ] || s=1
   fi
@@ -107,7 +113,9 @@ else
   (cd "$H/jewel-oracle" && ./gradlew -q dumpStyling -PoutDir="$H/out/jewel")
   if [ $focus_tests -eq 1 ]; then
     # On-screen tests of the oracle's window activation (WindowFocusDriverTest, issue #88).
-    (cd "$H/jewel-oracle" && ./gradlew -q onScreenTest -PfocusTests=yes)
+    # The comparison does not depend on them. If they fail, a capture with real focus changes would
+    # fail too, so both captures take no focus, and the run fails at the end.
+    (cd "$H/jewel-oracle" && ./gradlew -q onScreenTest -PfocusTests=yes) || { focus_failed=1; unset ORACLE_FOCUS_TESTS ORACLE_INTERFERE; }
   fi
   if [ $headless -eq 1 ]; then
     # No on-screen capture: the headless oracle's frames stand in for the goldens, and its

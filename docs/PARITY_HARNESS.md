@@ -35,7 +35,9 @@ does not move your mouse.
 
 `./run_parity.sh --focus-tests` also runs the checks that change the real
 OS focus; it asks before it starts (see "The OS focus" in
-[ADDING_A_COMPONENT.md](ADDING_A_COMPONENT.md)).
+[ADDING_A_COMPONENT.md](ADDING_A_COMPONENT.md)). If the focus tests fail, the run captures the goldens
+without focus changes and still compares everything. It fails at the end, with a line that starts
+`FOCUS TESTS FAILED`.
 
 The capture keeps the exact pixel values that Jewel drew, with no colour
 conversion (see [ON_SCREEN_CAPTURE.md](ON_SCREEN_CAPTURE.md)).

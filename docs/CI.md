@@ -30,7 +30,8 @@ The local gate, `./run_parity.sh` without flags, takes no OS focus, so it can ru
 uses the Mac. The checks that change the real OS focus (issue #97) run only with `--focus-tests`.
 The nightly run always passes it. Nobody uses the test Mac's desktop at night, so `--yes` skips the
 confirmation that `--focus-tests` asks for. `out/front_app.jsonl` in the artefacts records the
-frontmost app during the run. See "The OS focus" in `docs/ADDING_A_COMPONENT.md`.
+frontmost app during the run. See "The OS focus" in `docs/ADDING_A_COMPONENT.md`. A failed focus test
+does not stop the comparison with Jewel. The run fails at the end, and its log says `FOCUS TESTS FAILED`.
 
 After the harness, `tools/golden_instability.py record` appends each unstable or drifting golden
 of the run to the instability log in the golden cache (issue #369). The run summary then says which
