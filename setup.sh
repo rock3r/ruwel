@@ -35,7 +35,7 @@
 # them (rune-unicode-line-breaks.patch, #792).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
-REV=080b6271
+REV=fe9b5cfd
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
 PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-menu-foreign-tail rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners rune-layout-bounds rune-crop-origin rune-web-video-first-frame rune-unicode-line-breaks rune-strike"
 if [ ! -e "$H/vendor/rune/.git" ]; then

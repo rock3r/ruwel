@@ -528,10 +528,10 @@ index 98945408cb06e373c75c1aca46ddb5fe7e106e8c..496484b2f4bd5e9e8db972011169cf44
          }
  
 diff --git a/crates/rune-runtime/src/runtime/types/tree_state/topo.rs b/crates/rune-runtime/src/runtime/types/tree_state/topo.rs
-index dc8cc0052889bfb27bb3cb43f64dc12faf6ddfed..ecffcf4e8c46a0e67a791455eaa2dcdd00a1ace0 100644
+index 0b5ac5d5ca463a687d896a106f18ee7a5fb25e9e..709b3a4ca72ed90a5b0314b461c5e8dac3e52b8e 100644
 --- a/crates/rune-runtime/src/runtime/types/tree_state/topo.rs
 +++ b/crates/rune-runtime/src/runtime/types/tree_state/topo.rs
-@@ -949,7 +949,7 @@ mod tests {
+@@ -956,7 +956,7 @@ mod tests {
              motion_idx: NodeTables::DEFAULT_MOTION,
              geom_flags: NodeGeomFlags::ZERO,
              layout_flags: NodeLayoutFlags::default(),
