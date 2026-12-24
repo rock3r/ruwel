@@ -10,7 +10,8 @@ use serde_json::{Map, Value};
 const DOCUMENT: &str = "A paragraph wraps onto a second line when its pane is too narrow for all of its words.\n\n\
     Some *emphasis*, **strong text**, ***both*** and `inline code`.\n\n\
     Read [the guide](https://example.com/guide) or [the **full** list](https://example.com/list).\n\n\
-    A soft\nbreak is a space, and a hard  \nbreak starts a new line.";
+    A soft\nbreak is a space, and a hard  \nbreak starts a new line.\n\n\
+    Two spaces end a line  \nand then **strong text**\nends one too, as `code`\ndoes.";
 const DISABLED: &str = "Disabled, with `code` and [a link](https://example.com/off).";
 
 pub struct State { pub ix: Ix, scrolls: Scrolls, document: MarkdownDocument, disabled: MarkdownDocument, opened: Vec<String> }
@@ -46,7 +47,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 impl Spec for State {
     const NAME: &'static str = "markdown_text";
-    const SIZE: (f32, f32) = (640.0, 248.0);
+    const SIZE: (f32, f32) = (640.0, 332.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, into: &mut Map<String, Value>) { into.insert("opened".into(), self.opened.clone().into()); }

@@ -1,7 +1,8 @@
 // Findings in Jewel's Markdown (jewel-markdown-core and its Int UI standalone styling): the dark
 // theme's headings and inline code take the light theme's colours, a disabled link loses its colour,
 // the keyboard cannot reach a link in a heading, a struck link loses its strike under the pointer, and
-// the text of a paragraph has the source of the images drawn in it, and edited code shows its old text.
+// the text of a paragraph has the source of the images drawn in it, edited code shows its old text, and a
+// hard line break can make a later one hard.
 @file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
 
 package findings
@@ -57,6 +58,7 @@ import org.jetbrains.jewel.intui.markdown.standalone.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.markdown.InlineMarkdown
 import org.jetbrains.jewel.markdown.Markdown
+import org.jetbrains.jewel.markdown.MarkdownBlock
 import org.jetbrains.jewel.markdown.extensions.ImageRenderResult
 import org.jetbrains.jewel.markdown.extensions.ImageRendererExtension
 import org.jetbrains.jewel.markdown.extensions.MarkdownRendererExtension
@@ -275,5 +277,34 @@ class MarkdownFindingsTest {
         }
         line()
         line("Result: the image's Markdown source is in the text next to the drawn image. Reproduced.")
+    }
+
+    @Test
+    fun aHardBreakMakesLaterOnesHard() = evidence("47-markdown-hard-breaks.txt",
+        "Finding: after a line that ends with two spaces, a later line break of the same paragraph can be hard too") {
+        val processor = MarkdownProcessor()
+        fun text(markdown: String): String {
+            fun List<InlineMarkdown>.text(): String = joinToString("") {
+                when (it) {
+                    is InlineMarkdown.Text -> it.content
+                    is InlineMarkdown.Code -> it.content
+                    is InlineMarkdown.StrongEmphasis -> it.inlineContent.text()
+                    is InlineMarkdown.Link -> it.inlineContent.text()
+                    InlineMarkdown.HardLineBreak -> " | "
+                    InlineMarkdown.SoftLineBreak -> " "
+                    else -> error("$it")
+                }
+            }
+            return (processor.processMarkdownDocument(markdown).single() as MarkdownBlock.Paragraph).inlineContent.text()
+        }
+        line("Each paragraph has three lines, and only the first ends with two spaces. | is a hard line break.")
+        line()
+        for ((second, plain) in listOf("Second" to "Second", "**Second**" to "Second", "`code`" to "code", "See [a link](u)" to "See a link", "Tom &amp;" to "Tom &")) {
+            val text = text("First  \n$second\nthird")
+            line("Second line ${second.padEnd(16)} $text")
+            assertEquals("First | $plain${if (second == plain) " " else " | "}third", text)
+        }
+        line()
+        line("Result: after a second line that does not end with plain text, the next break is hard. Reproduced.")
     }
 }

@@ -1,0 +1,13 @@
+# Finding: after a line that ends with two spaces, a later line break of the same paragraph can be hard too
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+Each paragraph has three lines, and only the first ends with two spaces. | is a hard line break.
+
+Second line Second           First | Second third
+Second line **Second**       First | Second | third
+Second line `code`           First | code | third
+Second line See [a link](u)  First | See a link | third
+Second line Tom &amp;        First | Tom & | third
+
+Result: after a second line that does not end with plain text, the next break is hard. Reproduced.

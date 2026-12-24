@@ -73,14 +73,15 @@ internal fun MarkdownPanes(strikethrough: Boolean = false, autolinks: Boolean = 
 object MarkdownTextFixture : Fixture {
     override val name = "markdown_text"
     override val width = 640
-    override val height = 248
+    override val height = 332
 
     override val scenes = listOf(Scene("normal"))
 
     private const val DOCUMENT = "A paragraph wraps onto a second line when its pane is too narrow for all of its words.\n\n" +
         "Some *emphasis*, **strong text**, ***both*** and `inline code`.\n\n" +
         "Read [the guide](https://example.com/guide) or [the **full** list](https://example.com/list).\n\n" +
-        "A soft\nbreak is a space, and a hard  \nbreak starts a new line."
+        "A soft\nbreak is a space, and a hard  \nbreak starts a new line.\n\n" +
+        "Two spaces end a line  \nand then **strong text**\nends one too, as `code`\ndoes."
     private const val DISABLED = "Disabled, with `code` and [a link](https://example.com/off)."
 
     /** Each block's text under its document, with the keys Ruwel gives them, and the third's links, which have no name. */
@@ -90,6 +91,7 @@ object MarkdownTextFixture : Fixture {
             oracle.DerivedKey("${p}document_1", "${p}document", "", "Some emphasis, strong text, both and inline code."),
             oracle.DerivedKey("${p}document_2", "${p}document", "", "Read the guide or the full list."),
             oracle.DerivedKey("${p}document_3", "${p}document", "", "A soft break is a space, and a hard\nbreak starts a new line."),
+            oracle.DerivedKey("${p}document_4", "${p}document", "", "Two spaces end a line\nand then strong text\nends one too, as code\ndoes."),
             oracle.DerivedKey("${p}md_disabled_0", "${p}md_disabled", "", "Disabled, with code and a link."),
             oracle.DerivedKey("${p}document_2.link_0", "${p}document_2", "", "", unnamed = 0),
             oracle.DerivedKey("${p}document_2.link_1", "${p}document_2", "", "", unnamed = 1),

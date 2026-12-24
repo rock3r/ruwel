@@ -66,6 +66,26 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A hard line break in a paragraph can make a later one hard
+
+- **Status:** open
+- **Found:** 2026-12-24, while testing [#829](https://github.com/rock3r/ruwel/pull/829) ([#830](https://github.com/rock3r/ruwel/issues/830))
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with commonmark-java 0.24.0 and Compose 1.13.0
+- **Source:** commonmark-java's `InlineParserImpl`: `parseText` keeps the number of spaces at the end of a line in `trailingSpaces`, and `parseLineBreak` makes a hard break when that is two or more. Only `parseText` and the start of a new block set it, so it stays when a line ends with something else.
+- **Certainty:** measured with `MarkdownProcessor`; the cause is read in the library's bytecode
+
+**What happens.** A paragraph has a line that ends with two spaces. A later line of it ends with strong text, code, a
+link or a character reference. The break after that line is hard too, and so on until a line ends with plain text.
+
+**What should happen.** A break is hard only after two spaces or a backslash on its own line, as CommonMark says.
+
+**How we found it.** Ruwel's reader was compared with Jewel's on random pieces of Markdown.
+
+**Minimal repro.** `MarkdownFindingsTest.aHardBreakMakesLaterOnesHard` (`./gradlew findingsTest` in `jewel-oracle/`),
+output `docs/jewel-findings/47-markdown-hard-breaks.txt`.
+
+**Effect on Ruwel.** Ruwel does the same, so that a document has the same lines as in Jewel.
+
 ### `parseEmbeddedHtml` loses images, items and emphasis
 
 - **Status:** open

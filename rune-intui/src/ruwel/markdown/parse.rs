@@ -332,7 +332,7 @@ impl<'a> Reader<'a> {
                 }
                 Event::Rule => { close(&mut open, &mut out, Block::Paragraph); out.push(Block::Rule) }
                 Event::End(TagEnd::BlockQuote(_) | TagEnd::Item) => break,
-                inline => open.get_or_insert_with(|| Builder::new(self.reading)).push(inline),
+                inline => open.get_or_insert_with(|| Builder::new(self.reading)).push(inline, range, self.source),
             }
         }
         close(&mut open, &mut out, Block::Paragraph);
@@ -387,9 +387,38 @@ impl<'a> Reader<'a> {
 }
 
 /// The inlines of the open block, its events if the HTML in them counts, the plain text read since the last other inline, whether that one was
-/// an image, and the styles open around the next text.
+/// an image, the styles open around the next text, and how its lines end.
 #[derive(Default)]
-pub(super) struct Builder<'a> { inlines: Inlines, autolinks: bool, html: bool, events: Vec<Event<'a>>, plain: String, emphasis: usize, strong: usize, struck: usize, image: Option<Image>, after_image: bool, links: Vec<(usize, String)> }
+pub(super) struct Builder<'a> { inlines: Inlines, autolinks: bool, html: bool, events: Vec<Event<'a>>, plain: String, emphasis: usize, strong: usize, struck: usize, image: Option<Image>, after_image: bool, links: Vec<(usize, String)>, lines: Lines }
+
+/// How the lines of a block end: whether the last line that ended with a text had two spaces after it, and whether the
+/// inline read last is a text that ends its line.
+#[derive(Default)]
+struct Lines { hard: bool, text: bool }
+
+impl Lines {
+    /// `event`, which is at `range` in `source`, with a soft break as a hard one where Jewel's parser reads it so. That
+    /// parser keeps the number of spaces before a break until the next text that ends a line.
+    fn read<'a>(&mut self, event: Event<'a>, range: Range<usize>, source: &str) -> Event<'a> {
+        if !matches!(event, Event::SoftBreak | Event::HardBreak) {
+            self.text = matches!(&event, Event::Text(text) if ends_line(text, range, source));
+            return event;
+        }
+        let line = &source[..source[range.start..].find(['\n', '\r']).map_or(range.end, |i| range.start + i)];
+        let spaces = line.len() - line.trim_end_matches(' ').len();
+        if spaces > 0 || self.text && event == Event::SoftBreak { self.hard = spaces > 1 }
+        // A break after a backslash is hard whatever is before it.
+        let backslash = spaces == 0 && event == Event::HardBreak;
+        if self.hard || backslash { Event::HardBreak } else { Event::SoftBreak }
+    }
+}
+
+/// Whether the text at `range` in `source` is one that ends a line for Jewel's parser. A character reference, an
+/// escaped character and one that could have started or ended another inline are not.
+fn ends_line(text: &str, range: Range<usize>, source: &str) -> bool {
+    let escaped = text.chars().count() == 1 && source[..range.start].ends_with('\\');
+    source[range] == *text && !escaped && !text.ends_with(['*', '_', '`', '[', ']'])
+}
 
 /// The image being read: the images open in it, its text so far, and its destination and title.
 struct Image { nested: usize, alt: String, url: String, title: String }
@@ -412,7 +441,10 @@ impl<'a> Builder<'a> {
     }
 
     /// Adds the next event of the block, or keeps it until the block ends if a later tag can change it.
-    fn push(&mut self, event: Event<'a>) { if self.html { self.events.push(event) } else { self.read(event) } }
+    fn push(&mut self, event: Event<'a>, range: Range<usize>, source: &str) {
+        let event = self.lines.read(event, range, source);
+        if self.html { self.events.push(event) } else { self.read(event) }
+    }
 
     /// Adds the plain text read so far, with links for the addresses in it. The parser can cut a text in
     /// two, also in the middle of an address, so it is searched only when something else follows.
@@ -619,6 +651,30 @@ mod tests {
         ] {
             assert_eq!(outline(&MarkdownDocument::parse(source).blocks), blocks, "{source}");
         }
+    }
+
+    /// Jewel's parser keeps the number of spaces before a line break until the next text that ends a line, so
+    /// a break after something else, such as code, is as the one before. Measured with Jewel 0.45.
+    #[test]
+    fn a_hard_break_goes_on_until_a_text_ends_a_line() {
+        for (source, text) in [
+            ("a  \n**b**\nc", "a\nb\nc"),
+            ("a  \n`b`\nc", "a\nb\nc"),
+            ("a  \nb [c](u)\nd", "a\nb c\nd"),
+            ("a  \nb &amp;\nc", "a\nb &\nc"),
+            ("a  \nb \\*\nc", "a\nb *\nc"),
+            ("a  \n(b [c]\nd", "a\n(b [c]\nd"),
+            ("a  \n**b**\nc\nd", "a\nb\nc d"),
+            ("a  \n**b** \nc", "a\nb c"),
+            ("a  \nb\n**c**\nd", "a\nb c d"),
+            ("a\\\n**b**\nc", "a\nb c"),
+            ("a\t \nb", "a b"),
+        ] {
+            assert_eq!(only(source).text, text, "{source:?}");
+        }
+        let blocks = MarkdownDocument::parse("a  \n**b**\n\n**c**\nd").blocks;
+        let [_, Block::Paragraph(second)] = blocks.as_slice() else { panic!("{blocks:?}") };
+        assert_eq!(second.text, "c d", "each paragraph starts anew");
     }
 
     /// Struck text loses its tildes and keeps the styles in it, and only with the extension.

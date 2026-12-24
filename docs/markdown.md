@@ -37,7 +37,9 @@ paragraph of the second item is `notes_<i>_1_0`, and the item's bullet or number
 ![Two panes, light and dark, each with a paragraph that wraps, one with emphasis, strong text and inline code, one with two links, one with a line break, and a disabled paragraph](img/markdown-text.png)
 
 A paragraph uses the theme's default text style, and paragraphs are 16 points apart. A line break in
-the source is a space. Two spaces or a backslash before it start a new line.
+the source is a space. Two spaces or a backslash before it start a new line. After two spaces, the next line
+break of the paragraph starts a new line too if the text before it ends with strong text, code, a link or such, as in
+Jewel ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 
 - **Strong text** has weight 700. Markdown never makes text lighter than the block it is in.
 - **Inline code** uses the editor's font at 0.85 of the text's size, on a grey background. The font's
@@ -300,6 +302,7 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
 - **Highlighted code** can be half a point narrower than Jewel's at 2x, when its width comes to whole device
   pixels: a line of 50 characters is 390 points wide, and 390.5 in Jewel. Code that scrolls then ends one
   device pixel further to the right. Code with `align="right"` is that pixel further to the left.
+- **A tab at the end of a line** goes. Jewel keeps it before the space that the line break makes.
 - **Badly broken HTML** can be read in another way than Jewel's: `</` without a name, `<!` that isn't closed, blocks
   directly in a `<table>`, which Jewel moves out of it, a table in a `<pre>` or a heading, and some formatting tags
   that overlap blocks.
