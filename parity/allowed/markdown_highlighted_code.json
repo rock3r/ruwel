@@ -1,0 +1,9 @@
+{
+  "$comment": "Known differences from Jewel in the markdown_highlighted_code fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {"id": "markdown-highlighted-code-colored-scrolled-chrome-ratio", "check": "pixels", "target": {"component": "colored", "scene": "scrolled", "field": "chrome_ratio"}, "allow": {"max": 0.0233}, "reason": "markdown_highlighted_code (#424): Jewel shows the overlay scrollbar of a code block while it scrolls; Ruwel shows it only while the pointer is over it. Measured headless at 2x.", "owner": "#825"},
+    {"id": "markdown-highlighted-code-colored-0-normal-text-ink-delta", "check": "pixels", "target": {"component": "colored_0", "scene": "normal", "field": "text_ink_delta"}, "allow": {"max": 9.9}, "reason": "markdown_highlighted_code (#424): The block has more colours than the three that the comparison tells apart, so what it compares is a mix of several, 9 of 255 apart in blue. The colours themselves are generated from Jewel's. Measured headless at 2x.", "owner": "#13"},
+    {"id": "markdown-highlighted-code-colored-0-scrolled-text-ink-delta", "check": "pixels", "target": {"component": "colored_0", "scene": "scrolled", "field": "text_ink_delta"}, "allow": {"max": 9.9}, "reason": "markdown_highlighted_code (#424): The block has more colours than the three that the comparison tells apart, so what it compares is a mix of several, 9 of 255 apart in blue. The colours themselves are generated from Jewel's. Measured headless at 2x.", "owner": "#13"}
+  ]
+}

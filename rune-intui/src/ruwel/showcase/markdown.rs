@@ -1,8 +1,9 @@
 //! The showcase's Markdown page (#422): documents with text, links, every heading level, lists,
-//! quotes, code and a rule, HTML and the source of an image, images, images that load, struck text, links made of addresses, and the text disabled.
+//! quotes, code and a rule, code in colours, HTML and the source of an image, images, images that load, struck text, links made of addresses, and the text disabled.
 use super::image_loading::gradient;
 use crate::ruwel::image::{ComponentRegistry, DataSource, DefaultImageSourceResolver, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, LoadError, MarkdownImages, Options};
-use crate::ruwel::{ButtonKind, HasIx, HasScrolls, MarkdownDocument, MarkdownExtension, MarkdownImage, MarkdownImageContent, Theme, button, group_header, markdown, markdown_with_images};
+use crate::ruwel::code::{SimpleCodeHighlighter, SyntaxHighlightColors};
+use crate::ruwel::{ButtonKind, HasIx, HasScrolls, MarkdownContents, MarkdownDocument, MarkdownExtension, MarkdownHighlighting, MarkdownImage, MarkdownImageContent, Theme, button, group_header, markdown, markdown_with, markdown_with_images};
 use rune::{Cx, El, ImageCache, Waker, col, el, row, text};
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,6 +19,7 @@ const LISTS: &str = "1. Numbers on the first level\n   1. Numerals on the second
     * Items with a blank line between them\n\n* are further apart";
 const QUOTES: &str = "> A quote can hold [links](https://github.com/rock3r/ruwel), lists and other quotes.\n>\n> - Like this item\n>\n> > or this quote";
 const CODE: &str = "```rust\nlet document = MarkdownDocument::parse(source);\nlet bar = theme.scrollbar.system_style(cx); // a line wider than the document scrolls sideways\n```\n\n---\n\n    Indented code looks the same";
+const COLORED: &str = "```kotlin\n// The colours of IntelliJ's own editor\nfun greet(name: String?): Int {\n    val times = if (name != null) 2 else 0\n    println(\"Hello, $name\")\n    return times\n}\n```\n\n```json\n{ \"width\": 420.0, \"wraps\": false }\n```";
 const HTML: &str = "Press <kbd>Enter</kbd> to go on.\n\nAn image: ![a cat](cat.png \"Cat\").";
 const IMAGES: &str = "The accent ![Accent colour](accent) and the panel ![Panel colour](panel) of this theme, and an image \
     wider than the text:\n\n![Accent colour](wide)\n\n\
@@ -65,10 +67,13 @@ pub struct MarkdownPage {
     images: MarkdownDocument, struck: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String>,
     failed: MarkdownDocument, loading: MarkdownDocument,
     loads: MarkdownImages,
+    colored: MarkdownDocument,
+    /// Its colours, and whether they are the dark theme's. Without them until the page shows.
+    colors: MarkdownHighlighting, dark: Option<bool>,
     /// The document that loads, an index into [`LOADING`]. `None` until the page shows.
     source: Option<usize>,
-    /// The images' revision at the last poll.
-    seen: u64,
+    /// The images' and the colours' revisions at the last poll.
+    seen: (u64, u64),
 }
 
 impl Default for MarkdownPage {
@@ -80,17 +85,30 @@ impl Default for MarkdownPage {
         let demo = Demo(Arc::new(ImageCache::new(Arc::new(|| {}))));
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(demo)).no_memory_cache().build();
         let loads = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
-        MarkdownPage { text, headings, lists, quotes, code, html, images, struck, autolinks, opened: None, failed, loading, loads, source: None, seen: 0 }
+        MarkdownPage { text, headings, lists, quotes, code, html, images, struck, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
+                       colored: MarkdownDocument::parse(COLORED), colors: MarkdownHighlighting::new(highlighter(false)), dark: None }
     }
 }
 
-impl MarkdownPage {
-    pub fn set_waker(&mut self, waker: Waker) { self.loads.set_waker(waker) }
+fn highlighter(dark: bool) -> SimpleCodeHighlighter {
+    SimpleCodeHighlighter::new(if dark { SyntaxHighlightColors::dark() } else { SyntaxHighlightColors::light() })
+}
 
-    /// The poll hook: starts the loads when the page first shows, and is true when an image changed.
-    pub fn poll(&mut self) -> bool {
+impl MarkdownPage {
+    pub fn set_waker(&mut self, waker: Waker) {
+        self.colors.set_waker(waker.clone());
+        self.loads.set_waker(waker);
+    }
+
+    /// The poll hook: starts the loads when the page first shows, asks for the colours of the theme, and is
+    /// true when an image or the code changed.
+    pub fn poll(&mut self, dark: bool) -> bool {
         if self.source.is_none() { self.load(0) }
-        let revision = self.loads.revision();
+        if self.dark.replace(dark) != Some(dark) {
+            self.colors.set_highlighter(highlighter(dark));
+            self.colors.set(&self.colored);
+        }
+        let revision = (self.loads.revision(), self.colors.revision());
         std::mem::replace(&mut self.seen, revision) != revision
     }
 
@@ -128,6 +146,8 @@ pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &
         .child(markdown(s, cx, t, "md_quotes", &state.quotes, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown code", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_code", &state.code, WIDTH, true, bar, open))
+        .child(group_header(t, "Markdown: highlighted code", true, None, None).w(WIDTH))
+        .child(markdown_with(s, cx, t, "md_colored", &state.colored, WIDTH, true, bar, open, MarkdownContents { code: &|code| state.colors.content(code), ..Default::default() }))
         .child(group_header(t, "Markdown HTML and images", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_html", &state.html, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown images", true, None, None).w(WIDTH))

@@ -4,8 +4,7 @@
 Markdown document in the theme's fonts and colours. It draws paragraphs, headings, lists, quotes, code
 blocks and rules, with emphasis, strong text, inline code, links and line breaks.
 
-It draws images that the app gives it or that [it loads](#markdown-loading-images). It does not highlight the syntax of code
-([#424](https://github.com/rock3r/ruwel/issues/424)).
+It draws images that the app gives it or that [it loads](#markdown-loading-images), and code in [the colours of its language](#markdown-highlighted-code).
 
 ## Using it
 
@@ -96,11 +95,41 @@ longer than the quote at each end, as Jewel draws it with square caps.
 
 A code block has the editor's font at its own size, on a background of its own, with 16 points around the
 text. In the light theme that background is almost the panel's colour, as in Jewel. Fenced and indented code look the same, and the language after a fence is not shown. The code is
-in the colour of the text around it. Its lines do not wrap, and a block wider than the
+in the colour of the text around it, unless the app [highlights it](#markdown-highlighted-code). Its lines do not wrap, and a block wider than the
 document scrolls sideways with the wheel or its scrollbar. A disabled document's code is half
 transparent.
 
 A rule is a grey line 2 points thick.
+
+## Markdown: highlighted code
+
+![Two panes, light and dark, with Kotlin and JSON in colours, a block in an unknown language and an indented one without them, and Python in colours in a disabled document](img/markdown-highlighted-code.png)
+
+`MarkdownHighlighting` finds the colours of a document's code on a worker thread, with one of the highlighters in
+[code-highlighting.md](code-highlighting.md). Keep it next to the document:
+
+```rust
+use ruwel::code::{SimpleCodeHighlighter, SyntaxHighlightColors};
+use ruwel::{MarkdownContents, MarkdownHighlighting, markdown_with};
+
+let mut colors = MarkdownHighlighting::new(SimpleCodeHighlighter::new(SyntaxHighlightColors::light()));
+colors.set_waker(waker);       // the window's, from `AppSpec::setup`
+colors.set(&app.notes);        // each time the document changes
+
+// In the view:
+let contents = MarkdownContents { code: &|code| s.colors.content(code), ..Default::default() };
+markdown_with(s, cx, t, "notes", &s.notes, 420.0, true, &bar, on_url_click, contents)
+```
+
+`MarkdownContents` also has `images`, which is the last argument of `markdown_with_images`.
+
+- **Until the colours are there**, the code shows plain. When it changes, the part before the change keeps its
+  colours until the new ones are there. A result for older code is dropped.
+- **When the theme changes**, call `set_highlighter` with one that has the other theme's colours. The code keeps
+  the old ones until then.
+- **An app with a poll hook** compares `revision()` with the last one, to know that its view has to run.
+- **Only code between fences** with a language after the first one has colours. Indented code has none, as in Jewel.
+- **On the web** there are no threads, so the work runs between two events of the page.
 
 ## Markdown HTML and images
 
@@ -243,11 +272,16 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   line replaces the other ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 - **The underline of a link with an HTML tag** has the link's colour also under the tag, where Jewel's is
   grey. Rune draws a link's underline in one colour.
+- **The scrollbar of a code block**, where the system's scrollbars lie over the content, shows while the pointer
+  is over it. Jewel's also shows while the code scrolls ([#825](https://github.com/rock3r/ruwel/issues/825)).
+- **Highlighted code** can be half a point narrower than Jewel's at 2x, when its width comes to whole device
+  pixels: a line of 50 characters is 390 points wide, and 390.5 in Jewel. Code that scrolls then ends one
+  device pixel further to the right.
 - **A strike** sits up to about 0.3 device pixels lower at 2x. It has the font's place and thickness, as in
   Jewel, but Rune's baseline is that much lower.
 - **A roman numeral** ends at 3999, and a larger number is decimal. Jewel writes an m for each thousand.
-- **Code between fences has no syntax highlighting** when Jewel knows its language, such as Kotlin or JSON
-  ([#424](https://github.com/rock3r/ruwel/issues/424)).
+- **Code that changes shows at once**, with the colours of the part before the change. Jewel shows the old code until
+  the new colours are there ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 - **A list with a quote in an item** can be loose in one and tight in the other, when blank lines follow
   each other around the end of the quote (#422). In the example below, Jewel's list is tight and Ruwel's
   is loose. The blank line in the quote ends its paragraph, so at the next one commonmark-java finds only
@@ -300,6 +334,10 @@ The code is in `rune-intui/src/ruwel/markdown/`:
   an inline box in that text, in the place of its source. `wrapping::bottom_boxes` works out how far
   Compose's lines and images are from Rune's.
 
+`highlighting.rs` has `MarkdownHighlighting`, one `Latest` for each code block. A worker writes its result only if no
+other work has started for the block since, and wakes the window. When the document changes, `carry_over.rs` finds
+which block each one was before, for the images too.
+
 `image/occurrences.rs` has `MarkdownImages`, one `ImageSlot` for each image of the document. A source that
 changes waits in Rune's `Latest`, and then gets a new slot. What showed before stays next to it until that
 slot has loaded or failed.
@@ -334,10 +372,11 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 
 ### Tests
 
-The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`,
+The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`, `markdown_highlighted_code`,
 `markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough` and `markdown_autolinks` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The `markdown_loading` fixture loads images on the scenario's clock, through Jewel's own extension on the other
 side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.
+The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's and what a click opens,
 those in `parse.rs` check the parser, and those in `style.rs` check how items are numbered.

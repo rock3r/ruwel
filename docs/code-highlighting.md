@@ -1,7 +1,7 @@
 # Code highlighting
 
-`ruwel::code` gives source code the colours that Jewel's standalone theme gives it. The Markdown component
-does not use it yet ([#424](https://github.com/rock3r/ruwel/issues/424)).
+`ruwel::code` gives source code the colours that Jewel's standalone theme gives it. For the code in
+a Markdown document, see [Markdown: highlighted code](markdown.md#markdown-highlighted-code).
 
 ```rust
 use ruwel::code::{CodeHighlighter, SimpleCodeHighlighter, SyntaxHighlightColors};

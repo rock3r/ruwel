@@ -11,10 +11,10 @@ use super::loader::{ImageLoader, ImageLoaderBuilder};
 use super::request::{ImageData, ImageRequest, SizeSpec};
 use super::slot::{ImageSlot, ImageState};
 use super::source::ImageSourceResolver;
+use crate::ruwel::carry_over::carry_over;
 use crate::ruwel::theme::CircularProgressStyle;
 use crate::ruwel::{MarkdownImage, MarkdownImageContent, circular_progress};
 use rune::{Color, Image, Latest, SurfaceFit, Waker, el};
-use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -158,19 +158,8 @@ impl MarkdownImages {
     pub fn set<'a>(&mut self, sources: impl IntoIterator<Item = &'a str>) {
         let sources: Vec<&str> = sources.into_iter().collect();
         if sources.iter().eq(self.items.iter().map(|item| &item.source)) { return }
+        let from = carry_over(&self.items.iter().map(|item| item.source.as_str()).collect::<Vec<_>>(), &sources);
         let mut old: Vec<Option<Occurrence>> = std::mem::take(&mut self.items).into_iter().map(Some).collect();
-        let mut places: HashMap<String, VecDeque<usize>> = HashMap::new();
-        for (i, item) in old.iter().flatten().enumerate() { places.entry(item.source.clone()).or_default().push_back(i) }
-        let mut from: Vec<Option<usize>> = sources.iter().map(|&source| places.get_mut(source)?.pop_front()).collect();
-        let mut free = vec![true; old.len()];
-        for &i in from.iter().flatten() { free[i] = false }
-        for n in 0..from.len() {
-            if from[n].is_some() { continue }
-            let after = if n == 0 { Some(0) } else { from[n - 1].map(|i| i + 1) };
-            let before = if n + 1 == from.len() { old.len().checked_sub(1) } else { from[n + 1].and_then(|i| i.checked_sub(1)) };
-            from[n] = after.into_iter().chain(before).find(|&i| free.get(i) == Some(&true));
-            if let Some(i) = from[n] { free[i] = false }
-        }
         self.items = sources.iter().zip(from).map(|(&source, from)| match from.and_then(|i| old[i].take()) {
             Some(item) if item.source == source => item,
             Some(item) => self.edit(item, source),

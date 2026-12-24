@@ -66,6 +66,29 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Edited code in a Markdown document shows its old text until its new colours are there
+
+- **Status:** open
+- **Found:** 2026-12-24, while working on #424 (colours for Markdown code)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/rendering/DefaultMarkdownBlockRenderer.kt`: `RenderCodeWithLanguage` collects the highlighter's flow with `collectAsState(AnnotatedString(content))`. The initial value counts only the first time, so with a new flow the state keeps the last result of the old one.
+- **Certainty:** measured in a headless Compose test on macOS, with a highlighter that gives its results late.
+
+**What happens.** When the code between two fences changes, the block shows the code from before the change until the
+highlighter has finished the new one. With `SimpleCodeHighlighter`, which works on another thread, that takes longer
+for long code.
+
+**What should happen.** The block shows the document's code at once, plain or with the colours that still hold, and
+the new colours when they are there.
+
+**How we found it.** Reading the source for #424, and then the test below.
+
+**Minimal repro.** `MarkdownFindingsTest.editedCodeShowsTheOldCodeUntilItsColoursCome` (`./gradlew findingsTest`
+in `jewel-oracle/`), output `docs/jewel-findings/46-markdown-edited-code.txt`.
+
+**Effect on Ruwel.** Ruwel does not copy it: `MarkdownHighlighting` shows the new code at once, with the colours of the
+part before the change.
+
 ### A Markdown image that moves shows another image until its own has loaded
 
 - **Status:** known to Jewel, as JEWEL-1364

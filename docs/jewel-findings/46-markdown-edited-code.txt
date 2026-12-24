@@ -1,0 +1,11 @@
+# Finding: code in a Markdown document shows its old text after an edit, until the highlighter has the new colours
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+A document with a Kotlin block, and a highlighter that gives its results late.
+
+Before the first result: old
+The document's code is now "new", without a result: old
+With the result: new
+
+Result: the block shows code that is no longer in the document. Reproduced.

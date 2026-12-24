@@ -38,12 +38,13 @@ pub mod list_combo_box;
 pub use list_combo_box::{ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup};
 pub mod progress_bar;
 pub mod circular_progress;
+mod carry_over;
 pub mod code;
 #[cfg(test)]
 mod progress_motion_tests;
 pub use circular_progress::{circular_progress_indicator, circular_progress_indicator_at, circular_progress_indicator_big, circular_progress_indicator_big_at};
 pub mod markdown;
-pub use markdown::{MarkdownDocument, MarkdownExtension, MarkdownImage, MarkdownImageContent, markdown, markdown_with_images};
+pub use markdown::{MarkdownCode, MarkdownContents, MarkdownDocument, MarkdownExtension, MarkdownHighlighting, MarkdownImage, MarkdownImageContent, markdown, markdown_with, markdown_with_images};
 pub mod memo;
 pub mod perf_warn;
 pub mod scrollable_container;

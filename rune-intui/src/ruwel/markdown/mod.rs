@@ -4,13 +4,16 @@
 //! [`markdown`]. See docs/markdown.md.
 mod autolink;
 mod blanks;
+mod highlighting;
 mod parse;
 mod style;
 
+pub use highlighting::MarkdownHighlighting;
 pub use parse::{MarkdownDocument, MarkdownExtension};
-use parse::{BROKEN_IMAGE, Block, Code, Inlines, LinkRun, List, Marker};
+use parse::{BROKEN_IMAGE, Block, Code, Fence, Inlines, LinkRun, List, Marker};
 use style::{BLOCK_SPACING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, bullet, code_background, item_spacing, number, quote_colors, rule_look};
 
+use super::code::{CodeSpan, HighlightedCode};
 use super::divider::{DividerLook, Orientation, divider_with};
 use super::fonts::CODE_LIGATURES;
 use super::wrapping::{LineText, RunFont, bottom_boxes, mixed_growth, wrapping, wrapping_on_bottom, wrapping_text};
@@ -20,6 +23,7 @@ use super::activation::on_activation_keys_tx;
 use super::{HasIx, Theme, UiKey, interactive};
 use rune::text::{Link, LinkPaint, Span};
 use rune::{Align, Color, Cx, El, col, el, row};
+use std::sync::Arc;
 
 /// `doc` as a column `width` points wide. `width` decides where the lines break, which the height of
 /// a line with code depends on.
@@ -42,6 +46,11 @@ pub fn markdown<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl I
 /// alternative text, its title, and the width and the height that the text gives it, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MarkdownImage<'a> { pub number: usize, pub url: &'a str, pub alt: &'a str, pub title: Option<&'a str>, pub width: Option<u32>, pub height: Option<u32> }
+
+/// A document's code between fences: its number in the document, from 0, the code, and what the first
+/// fence says after it, such as `kotlin`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MarkdownCode<'a> { pub number: usize, pub code: &'a str, pub language: &'a str }
 
 /// What a [`MarkdownImage`] draws: its size in points and its content, which fills that room or, when
 /// the image is wider than its text can be, the smaller one that it gets.
@@ -67,15 +76,35 @@ impl MarkdownImageContent {
 pub fn markdown_with_images<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
                                                    scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static,
                                                    images: &dyn Fn(MarkdownImage) -> Option<MarkdownImageContent>) -> El {
+    markdown_with(s, cx, t, key, doc, width, enabled, scrollbar, on_url_click, MarkdownContents { images, ..Default::default() })
+}
+
+/// What the app gives a document's text: the content of an image, as [`markdown_with_images`] takes it, and
+/// the colours of the code between two fences, such as [`MarkdownHighlighting::content`]. Code without them
+/// is plain.
+#[derive(Clone, Copy)]
+pub struct MarkdownContents<'a> {
+    pub images: &'a dyn Fn(MarkdownImage) -> Option<MarkdownImageContent>,
+    pub code: &'a dyn Fn(MarkdownCode) -> Option<Arc<HighlightedCode>>,
+}
+
+impl Default for MarkdownContents<'_> {
+    fn default() -> Self { MarkdownContents { images: &|_| None, code: &|_| None } }
+}
+
+/// [`markdown`] with what the app gives for its images and its code.
+#[allow(clippy::too_many_arguments)]
+pub fn markdown_with<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
+                                            scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: MarkdownContents) -> El {
     let key = key.into();
     let around = Around { width, color: t.global_colors.text.normal, level: 0 };
-    let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click, images };
+    let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click, contents };
     // An image that loads takes its room at once, as in Jewel.
     col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).instant_changes().children(page.blocks(key.as_str(), &doc.blocks, around))
 }
 
 /// What is the same for every block of a document.
-struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F, images: &'a dyn Fn(MarkdownImage) -> Option<MarkdownImageContent> }
+struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F, contents: MarkdownContents<'a> }
 
 /// What a block takes from the blocks around it: its width, its text colour, and how many lists'
 /// items it is in.
@@ -91,7 +120,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
                 Block::Heading(level, inlines) => self.heading(key, *level, inlines, around),
                 Block::Quote(blocks) => self.quote(&key, blocks, around),
                 Block::List(list) => self.list(&key, list, around),
-                Block::Code(code) => self.code(&key, code, around),
+                Block::Code(code, fence) => self.code(&key, code, fence.as_ref(), around),
                 Block::Rule => divider_with(self.t, Orientation::Horizontal, rule_look(self.t)).w(around.width),
             }
         }).collect()
@@ -137,9 +166,17 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         col().items_start().pl(LIST_INDENT).gap(item_spacing(list.tight)).children(items)
     }
 
-    fn code(&self, key: &str, code: &str, around: Around) -> El {
+    fn code(&self, key: &str, code: &str, fence: Option<&Fence>, around: Around) -> El {
         let background = code_background(self.t);
-        let text = wrapping_text(&self.t.editor_text_style, self.scale, code).span_features(0..code.len(), CODE_LIGATURES).color(around.color);
+        let colors = fence.and_then(|f| (self.contents.code)(MarkdownCode { number: f.number, code, language: &f.language })).filter(|c| c.code() == code);
+        let spans = colors.iter().flat_map(|c| c.spans()).map(|CodeSpan { range, style }| {
+            let mut span = Span::new(range.start, range.end);
+            if let Some(color) = style.color { span = span.color(color) }
+            if style.bold { span = span.weight(700.0) }
+            if style.italic { span = span.italic() }
+            span
+        }).collect();
+        let text = wrapping(&self.t.editor_text_style, self.scale, rune::rich(code, spans)).span_features(0..code.len(), CODE_LIGATURES).color(around.color);
         let text = col().key(key).label(code).child(text);
         let keys = ScrollKeys { container: format!("{key}.scroll").into(), content: format!("{key}.content").into(), scrollbar: format!("{key}.scrollbar").into() };
         let scroll = horizontal_scroll_around(self.s, self.cx, self.t, self.scale, keys, self.scrollbar, el().padding(CODE_PADDING).child(text));
@@ -176,7 +213,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
     /// longest line, as Compose sizes them.
     fn text(&self, key: String, style: &InlineStyle, inlines: &Inlines, width: f32) -> El {
         let contents: Vec<(usize, MarkdownImageContent)> = inlines.images.iter().enumerate().filter_map(|(n, i)| {
-            Some((n, (self.images)(MarkdownImage { number: i.number, url: &i.url, alt: &i.alt, title: i.title.as_deref(), width: i.width, height: i.height })?))
+            Some((n, (self.contents.images)(MarkdownImage { number: i.number, url: &i.url, alt: &i.alt, title: i.title.as_deref(), width: i.width, height: i.height })?))
         }).collect();
         let (failed, contents): (Vec<_>, Vec<_>) = contents.into_iter().partition(|(_, c)| c.failed);
         let with_failed = (!failed.is_empty()).then(|| inlines.with_failed(&failed.iter().map(|f| f.0).collect::<Vec<_>>()));

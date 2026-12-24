@@ -1,0 +1,8 @@
+{
+  "name": "wheel",
+  "doc": "The wheel scrolls the JSON block, which is wider than its pane, to its end and back, 10 pt a notch, and the colours move with the text.",
+  "steps": [
+    {"op": "wheel", "key": "colored_1", "dx": 30, "snap": "scrolled"},
+    {"op": "wheel", "key": "colored_1", "dx": -30}
+  ]
+}

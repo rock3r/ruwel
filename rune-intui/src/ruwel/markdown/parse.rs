@@ -4,11 +4,17 @@ use super::autolink::{self, Kind};
 use super::blanks::Blanks;
 use pulldown_cmark::{CodeBlockKind, Event, OffsetIter, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
+use std::sync::Arc;
+use super::MarkdownCode;
 
 /// A parsed Markdown document. Parse it once, when its source changes, and keep it in the app's
 /// state: the view reads it every frame.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct MarkdownDocument { pub(super) blocks: Vec<Block>, images: Vec<String> }
+pub struct MarkdownDocument { pub(super) blocks: Vec<Block>, images: Vec<String>, fences: Vec<Fenced> }
+
+/// The code between two fences, and what the first one says after it.
+#[derive(Clone, Debug, PartialEq)]
+struct Fenced { code: Arc<str>, language: Arc<str> }
 
 /// One block.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,11 +24,16 @@ pub(super) enum Block {
     Heading(u8, Inlines),
     Quote(Vec<Block>),
     List(List),
-    /// Code between fences or indented, without the line break that ends it.
-    Code(String),
+    /// Code between fences or indented, without the line break that ends it, and what it says after
+    /// the first fence. Indented code has none.
+    Code(Arc<str>, Option<Fence>),
     /// A thematic break, `---`.
     Rule,
 }
+
+/// What a fence says after it, and its block's number among the document's fenced ones.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Fence { pub number: usize, pub language: Arc<str> }
 
 /// A list and its items' blocks. `tight` is CommonMark's: no blank lines between or in the items.
 #[derive(Clone, Debug, PartialEq)]
@@ -141,28 +152,38 @@ impl MarkdownDocument {
         }
         let autolinks = extensions.contains(&MarkdownExtension::Autolinks);
         let mut reader = Reader { source, autolinks, events: Parser::new_ext(source, options).into_offset_iter(), blanks: Blanks::new(source) };
-        let (mut blocks, mut images) = (reader.blocks(0).0, Vec::new());
-        number(&mut blocks, &mut images);
-        MarkdownDocument { blocks, images }
+        let mut document = MarkdownDocument { blocks: reader.blocks(0).0, ..MarkdownDocument::default() };
+        number(&mut document.blocks, &mut document.images, &mut document.fences);
+        document
     }
 }
 
 impl MarkdownDocument {
     /// The sources of the document's images, in the order of the text.
     pub fn image_sources(&self) -> impl Iterator<Item = &str> { self.images.iter().map(String::as_str) }
+
+    /// The document's code blocks between fences, in the order of the text.
+    pub fn code_blocks(&self) -> impl Iterator<Item = MarkdownCode<'_>> {
+        self.fences.iter().enumerate().map(|(number, f)| MarkdownCode { number, code: &f.code, language: &f.language })
+    }
 }
 
-/// Numbers the images of `blocks` after the ones in `sources`, and adds their sources to it.
-fn number(blocks: &mut [Block], sources: &mut Vec<String>) {
+/// Numbers the images of `blocks` after the ones in `sources` and their code after the one in `fences`,
+/// and adds them there.
+fn number(blocks: &mut [Block], sources: &mut Vec<String>, fences: &mut Vec<Fenced>) {
     for block in blocks {
         match block {
             Block::Paragraph(inlines) | Block::Heading(_, inlines) => for image in &mut inlines.images {
                 image.number = sources.len();
                 sources.push(image.url.clone());
             },
-            Block::Quote(blocks) => number(blocks, sources),
-            Block::List(list) => for item in &mut list.items { number(item, sources) },
-            Block::Code(_) | Block::Rule => {}
+            Block::Quote(blocks) => number(blocks, sources, fences),
+            Block::List(list) => for item in &mut list.items { number(item, sources, fences) },
+            Block::Code(code, Some(fence)) => {
+                fence.number = fences.len();
+                fences.push(Fenced { code: code.clone(), language: fence.language.clone() });
+            }
+            Block::Code(_, None) | Block::Rule => {}
         }
     }
 }
@@ -255,11 +276,10 @@ impl Reader<'_> {
                     let closed = matches!(kind, CodeBlockKind::Fenced(_)) && self.is_closed(range.clone());
                     self.blanks.verbatim(range, closed, !closed);
                     // As Jewel: blank lines at the end stay between fences, and go when indented.
-                    let code = match kind {
-                        CodeBlockKind::Fenced(_) => code.strip_suffix('\n').unwrap_or(&code),
-                        CodeBlockKind::Indented => code.trim_end_matches('\n'),
-                    };
-                    out.push(Block::Code(code.to_owned()));
+                    out.push(match kind {
+                        CodeBlockKind::Fenced(info) => Block::Code(code.strip_suffix('\n').unwrap_or(&code).into(), Some(Fence { number: 0, language: (*info).into() })),
+                        CodeBlockKind::Indented => Block::Code(code.trim_end_matches('\n').into(), None),
+                    });
                 }
                 Event::Rule => { close(&mut open, &mut out, Block::Paragraph); out.push(Block::Rule) }
                 Event::End(TagEnd::BlockQuote(_) | TagEnd::Item) => break,
@@ -477,7 +497,7 @@ mod tests {
                 let marker = match l.marker { Marker::Bullet => "-".into(), Marker::Number { start, delimiter } => format!("{start}{delimiter}") };
                 format!("{marker}{}({})", if l.tight { "" } else { "~" }, l.items.iter().map(|i| outline(i)).collect::<Vec<_>>().join("|"))
             }
-            Block::Code(code) => format!("c:{code:?}"),
+            Block::Code(code, _) => format!("c:{code:?}"),
             Block::Rule => "rule".into(),
         }).collect::<Vec<_>>().join(" ")
     }

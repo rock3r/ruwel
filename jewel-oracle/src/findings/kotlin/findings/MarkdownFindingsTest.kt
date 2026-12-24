@@ -1,7 +1,7 @@
 // Findings in Jewel's Markdown (jewel-markdown-core and its Int UI standalone styling): the dark
 // theme's headings and inline code take the light theme's colours, a disabled link loses its colour,
 // the keyboard cannot reach a link in a heading, a struck link loses its strike under the pointer, and
-// the text of a paragraph has the source of the images drawn in it.
+// the text of a paragraph has the source of the images drawn in it, and edited code shows its old text.
 @file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
 
 package findings
@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -33,6 +37,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runSkikoComposeUiTest
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.unit.Density
@@ -40,6 +45,12 @@ import androidx.compose.ui.unit.sp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import org.jetbrains.jewel.foundation.code.MimeType
+import org.jetbrains.jewel.foundation.code.highlighting.CodeHighlighter
+import org.jetbrains.jewel.foundation.code.highlighting.LocalCodeHighlighter
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.markdown.standalone.ProvideMarkdownStyling
 import org.jetbrains.jewel.intui.markdown.standalone.light
@@ -193,6 +204,43 @@ class MarkdownFindingsTest {
         assertEquals(plainHovered, struckHovered, "the strike is gone under the pointer")
         line()
         line("Result: under the pointer a struck link looks like one that is not struck. Reproduced.")
+    }
+
+    @Test
+    fun editedCodeShowsTheOldCodeUntilItsColoursCome() = evidence("46-markdown-edited-code.txt",
+        "Finding: code in a Markdown document shows its old text after an edit, until the highlighter has the new colours") {
+        // A highlighter whose results the test lets out one by one.
+        val open = mapOf("old" to CompletableDeferred<Unit>(), "new" to CompletableDeferred())
+        val highlighter = object : CodeHighlighter {
+            @Deprecated("Jewel's old way in")
+            override fun highlight(code: String, mimeType: MimeType?) = flowOf(AnnotatedString(code))
+            override fun highlight(code: String, language: String) = flow { open.getValue(code).await(); emit(AnnotatedString(code)) }
+        }
+        runSkikoComposeUiTest(size = Size(200f, 100f)) {
+            var code by mutableStateOf("old")
+            setContent {
+                IntUiTheme { ProvideMarkdownStyling { CompositionLocalProvider(LocalCodeHighlighter provides highlighter) { Document("```kotlin\n$code\n```") } } }
+            }
+            fun shown(): String {
+                waitForIdle()
+                return listOf("old", "new").filter { onAllNodes(hasText(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.joinToString()
+            }
+            line("A document with a Kotlin block, and a highlighter that gives its results late.")
+            line()
+            line("Before the first result: ${shown()}")
+            assertEquals("old", shown(), "a new block shows its code before the colours")
+            open.getValue("old").complete(Unit)
+            shown()
+            code = "new"
+            val waiting = shown()
+            line("The document's code is now \"new\", without a result: $waiting")
+            assertEquals("old", waiting)
+            open.getValue("new").complete(Unit)
+            line("With the result: ${shown()}")
+            assertEquals("new", shown())
+        }
+        line()
+        line("Result: the block shows code that is no longer in the document. Reproduced.")
     }
 
     @Test

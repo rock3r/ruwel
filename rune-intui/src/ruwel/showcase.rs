@@ -1787,7 +1787,7 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
         return s.images.poll() || icons;
     }
     if s.section == MARKDOWN {
-        return s.markdown.poll() || icons;
+        return s.markdown.poll(s.mode == Mode::Dark) || icons;
     }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
