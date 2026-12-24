@@ -504,7 +504,9 @@ class RealCaptureInputsTest(unittest.TestCase):
             self.assertNotIn(f"{o}/{rel}", ci["sources"])
         self.assertEqual(["ring.OnScreenOracleKt"], ci["entries"])
         self.assertIn("--enable-native-access=ALL-UNNAMED", ci["task"]["jvmArgs"])
-        self.assertTrue(any(c.startswith("org.jetbrains.jewel:jewel-int-ui-standalone:") for c in ci["classpath"]))
+        # A Maven coordinate when Jewel comes from Maven, a jar's name and hash when it is built from source.
+        jewel = ("org.jetbrains.jewel:jewel-int-ui-standalone:", "file int-ui-standalone-0")
+        self.assertTrue(any(c.startswith(jewel) for c in ci["classpath"]), ci["classpath"])
 
 
 class RunTest(unittest.TestCase):
