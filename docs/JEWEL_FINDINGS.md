@@ -66,6 +66,49 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Copying a part of a Markdown paragraph with a drawn image gives the wrong text
+
+- **Status:** open
+- **Found:** 2026-12-24, while working on [#425](https://github.com/rock3r/ruwel/issues/425)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Certainty:** measured with a headless Compose test on macOS. The cause is likely, not confirmed: a drawn image is one character in the text that is laid out, and its whole Markdown source in the text that is copied, so the ends of the selection fall in the wrong place.
+
+**What happens.** In a `Markdown` with `selectable = true` and an `ImageRendererExtension`, a selection that ends in a
+paragraph with a drawn image copies too little of it. All of `a ![cat](u) b` copies as `a  ![`. When the selection
+goes on into the next paragraph, the text is right.
+
+**What should happen.** The paragraph copies whole: `a  ![cat](u)  b`.
+
+**How we found it.** Ruwel's copied text was compared with Jewel's.
+
+**Minimal repro.** `MarkdownFindingsTest.copyingNextToADrawnImageIsCutShort` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/49-markdown-copied-images.txt`.
+
+**Effect on Ruwel.** Ruwel copies the image's source, and doesn't cut the text.
+
+### The keyboard doesn't change a selection of Markdown text, and a drag from a link selects nothing
+
+- **Status:** open
+- **Found:** 2026-12-24, while working on [#425](https://github.com/rock3r/ruwel/issues/425)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Certainty:** measured with a headless Compose test on macOS; the cause was not looked for
+
+**What happens.** In a `Markdown` with `selectable = true`:
+
+- After a drag selects a word, Cmd+A, Shift+Right and Shift+Down leave the selection as it is. After a click in the
+  text, Cmd+A selects nothing. Cmd+C does copy the selection.
+- A drag that starts on a link selects nothing. The same drag from the text next to the link selects.
+
+**What should happen.** Cmd+A selects the document and Shift with an arrow key moves the selection's end, as in other
+read-only text on macOS, so that people who don't use a pointer can copy too. A drag selects wherever it starts.
+
+**How we found it.** Ruwel's selection was compared with Jewel's.
+
+**Minimal repro.** `MarkdownFindingsTest.onlyAPointerSelectsAndNotFromALink` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/48-markdown-selection.txt`.
+
+**Effect on Ruwel.** Ruwel differs in both, on purpose ([markdown.md](markdown.md)).
+
 ### A hard line break in a paragraph can make a later one hard
 
 - **Status:** open

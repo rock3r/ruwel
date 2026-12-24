@@ -1,9 +1,10 @@
 // Findings in Jewel's Markdown (jewel-markdown-core and its Int UI standalone styling): the dark
 // theme's headings and inline code take the light theme's colours, a disabled link loses its colour,
 // the keyboard cannot reach a link in a heading, a struck link loses its strike under the pointer, and
-// the text of a paragraph has the source of the images drawn in it, edited code shows its old text, and a
-// hard line break can make a later one hard.
-@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
+// the text of a paragraph has the source of the images drawn in it, edited code shows its old text, a
+// hard line break can make a later one hard, the keyboard doesn't change a
+// selection, and copying next to a drawn image cuts the text short.
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.test.ExperimentalTestApi::class, org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
 
 package findings
 
@@ -24,25 +25,33 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runSkikoComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -245,20 +254,21 @@ class MarkdownFindingsTest {
         line("Result: the block shows code that is no longer in the document. Reproduced.")
     }
 
+    // Every image is a box with a name of its own, as the images of Jewel's Coil extension have.
+    private val images = object : MarkdownRendererExtension {
+        override val imageRendererExtension = object : ImageRendererExtension {
+            @Composable
+            override fun renderImage(image: InlineMarkdown.Image): ImageRenderResult = ImageRenderResult.Success(
+                InlineTextContent(Placeholder(32.sp, 20.sp, PlaceholderVerticalAlign.Bottom)) {
+                    Box(Modifier.fillMaxSize().semantics { contentDescription = image.title.orEmpty() })
+                },
+            )
+        }
+    }
+
     @Test
     fun aDrawnImageLeavesItsSourceInTheText() = evidence("45-markdown-image-source.txt",
         "Finding: the accessible text of a Markdown paragraph has the source of the images drawn in it") {
-        // Every image is a box with a name of its own, as the images of Jewel's Coil extension have.
-        val images = object : MarkdownRendererExtension {
-            override val imageRendererExtension = object : ImageRendererExtension {
-                @Composable
-                override fun renderImage(image: InlineMarkdown.Image): ImageRenderResult = ImageRenderResult.Success(
-                    InlineTextContent(Placeholder(32.sp, 20.sp, PlaceholderVerticalAlign.Bottom)) {
-                        Box(Modifier.fillMaxSize().semantics { contentDescription = image.title.orEmpty() })
-                    },
-                )
-            }
-        }
         runSkikoComposeUiTest(size = Size(400f, 100f), density = Density(1f)) {
             setContent {
                 IntUiTheme(isDark = false) {
@@ -306,5 +316,91 @@ class MarkdownFindingsTest {
         }
         line()
         line("Result: after a second line that does not end with plain text, the next break is hard. Reproduced.")
+    }
+
+    /** A clipboard in memory, in place of the system's. */
+    private class MemoryClipboard : Clipboard {
+        var entry: ClipEntry? = null
+        override suspend fun getClipEntry(): ClipEntry? = entry
+        override suspend fun setClipEntry(clipEntry: ClipEntry?) { entry = clipEntry }
+        @Deprecated("Use platform-specific extension to get platform reference")
+        override val nativeClipboard: Any = java.awt.datatransfer.Clipboard("markdown_selection")
+    }
+
+    /** What Cmd+C copies after [act] on a selectable document tagged `document`, whose images are drawn. */
+    private fun copied(markdown: String, act: SkikoComposeUiTest.() -> Unit): String? {
+        var copied: String? = null
+        runSkikoComposeUiTest(size = Size(300f, 100f), density = Density(1f)) {
+            val clipboard = MemoryClipboard()
+            setContent {
+                IntUiTheme(isDark = false) {
+                    val renderer = remember { MarkdownBlockRenderer.light(rendererExtensions = listOf(images)) }
+                    ProvideMarkdownStyling(markdownBlockRenderer = renderer) {
+                        CompositionLocalProvider(LocalClipboard provides clipboard) {
+                            val processor = JewelTheme.markdownProcessor
+                            Markdown(remember { processor.processMarkdownDocument(markdown) }, markdown, Modifier.testTag("document"), selectable = true)
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            act()
+            waitForIdle()
+            onAllNodes(isRoot())[0].performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.C) } }
+            waitForIdle()
+            copied = (clipboard.entry?.nativeClipEntry as? Transferable)?.getTransferData(DataFlavor.stringFlavor) as String?
+        }
+        return copied
+    }
+
+    private fun SkikoComposeUiTest.drag(from: Offset, to: Offset) {
+        onNodeWithTag("document").performMouseInput { moveTo(from); press(); moveTo((from + to) / 2f); moveTo(to); release() }
+        waitForIdle()
+    }
+
+    @Test
+    fun onlyAPointerSelectsAndNotFromALink() = evidence("48-markdown-selection.txt",
+        "Finding: in selectable Markdown the keyboard does not change the selection, and a drag from a link selects nothing") {
+        val document = "One two three\n\n[A link](u) and text"
+        val first = Offset(1f, 8f)
+        fun SkikoComposeUiTest.dragOne() = drag(first, Offset(24f, 8f))
+        fun SkikoComposeUiTest.press(key: Key, with: Key? = null) {
+            onRoot().performKeyInput { if (with == null) pressKey(key) else withKeyDown(with) { pressKey(key) } }
+            waitForIdle()
+        }
+        line("Two paragraphs, \"One two three\" and \"A link and text\". What Cmd+C copies after:")
+        line()
+        fun measure(what: String, act: SkikoComposeUiTest.() -> Unit) = copied(document, act).also { line("${what.padEnd(30)} ${it?.replace("\n", " / ")}") }
+        assertEquals("One", measure("a drag over One") { dragOne() })
+        val keys = listOf(
+            measure("the drag, then Cmd+A") { dragOne(); press(Key.A, Key.MetaLeft) },
+            measure("the drag, then Shift+Right") { dragOne(); press(Key.DirectionRight, Key.ShiftLeft) },
+            measure("the drag, then Shift+Down") { dragOne(); press(Key.DirectionDown, Key.ShiftLeft) },
+        )
+        val clicked = measure("a click in One, then Cmd+A") { onNodeWithTag("document").performMouseInput { click(Offset(8f, 8f)) }; waitForIdle(); press(Key.A, Key.MetaLeft) }
+        val fromText = measure("a drag from and text to One") { drag(Offset(70f, 40f), first) }
+        val fromLink = measure("a drag from the link to One") { drag(Offset(15f, 40f), first) }
+        assertEquals(List(3) { "One" }, keys)
+        assertEquals(null, clicked)
+        assertEquals("One two three\nA link and t", fromText)
+        assertEquals(null, fromLink)
+        line()
+        line("Result: none of these keys changes the selection, and the drag from the link selects nothing. Reproduced.")
+    }
+
+    @Test
+    fun copyingNextToADrawnImageIsCutShort() = evidence("49-markdown-copied-images.txt",
+        "Finding: a selection that starts or ends in a paragraph with a drawn image copies the wrong part of it") {
+        val (start, end) = Offset(1f, 8f) to Offset(299f, 12f)
+        val alone = copied("a ![cat](u) b") { drag(start, end) }
+        val between = copied("One\n\na ![cat](u) b\n\nTwo") { drag(start, Offset(299f, 70f)) }
+        line("What Cmd+C copies after a drag over the whole document, with an image that an ImageRendererExtension draws:")
+        line()
+        line("One paragraph, a ![cat](u) b                 $alone")
+        line("The same paragraph between One and Two       ${between?.replace("\n", " / ")}")
+        assertEquals("a  ![", alone)
+        assertEquals("One\na  ![cat](u)  b\nTwo", between)
+        line()
+        line("Result: the paragraph is cut short when the selection ends in it. Reproduced.")
     }
 }

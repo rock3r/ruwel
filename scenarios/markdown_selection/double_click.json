@@ -1,0 +1,7 @@
+{
+  "name": "double_click",
+  "doc": "A double-click selects a word.",
+  "steps": [
+    {"op": "double_click", "key": "selection_0", "snap": "word"}
+  ]
+}

@@ -38,6 +38,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-web-video-first-frame.patch` | A paused clip in the browser shows its first frame, where it stopped the app in Chromium (#781) |
 | `rune-unicode-line-breaks.patch` | `rune::text::set_unicode_line_breaks`: lines break by Unicode's rules alone, as in Compose, without Chromium's table for ASCII (#792) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
+| `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1800,3 +1801,20 @@ What is left is at most 0.3 of a pixel, and comes from the baseline, which Rune'
 at different fractions of a pixel (see `rune-underline.patch`).
 
 `a_strike_takes_its_place_and_thickness_from_the_font` in `rune-intui/src/tests.rs` fails without the patch.
+
+## rune-selection-radius.patch
+
+Compose draws the highlight of selected text with square corners. Rune rounds them by 2 points, in a text
+field and in a text that is only read, and the number was fixed in the code. The patch adds
+`SelectionStyle::radius(points)`. Without it, Rune draws as before.
+
+`SelectionStyle::radius_of` gives the radius to every place that paints a selection: `push_selection` and
+`push_field_selection` (`rune-runtime/src/runtime/selection/selectable/runs.rs`), positioned text
+(`rune-runtime/src/runtime/selection/positioned.rs`) and the snapshots
+(`rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs`).
+
+Ruwel sets 0 for the text of a Markdown document. Ruwel's text fields don't set it yet.
+
+In Rune, `a_selection_style_sets_how_round_the_highlight_is_in_text_and_in_a_field`
+(`crates/rune/src/runtime/selection/overlap_tests.rs`) fails without the patch. The draft of the request is
+in [rune-requests/SELECTION_RADIUS.md](rune-requests/SELECTION_RADIUS.md), not filed.

@@ -1,0 +1,302 @@
+diff --git a/crates/rune-el/src/el/selection_style.rs b/crates/rune-el/src/el/selection_style.rs
+index d7ac61f94f69239b775e211059f4d69bbd446cad..0c75832ff36460e4c34dcb8a4a47f51b1bb13ba5 100644
+--- a/crates/rune-el/src/el/selection_style.rs
++++ b/crates/rune-el/src/el/selection_style.rs
+@@ -1,7 +1,7 @@
+ //! How a text field or selectable text paints its selection
+ //! ([`El::selection_style`](crate::El::selection_style)): the highlight under the selected text
+ //! and the ink the selected glyphs take, while the window is active and while it isn't, as a
+-//! browser paints `::selection`.
++//! browser paints `::selection`, and how round the highlight's corners are.
+ 
+ use crate::color::Color;
+ 
+@@ -13,21 +13,25 @@ pub struct SelectionStyle {
+     active_ink: Option<Color>,
+     inactive: Color,
+     inactive_ink: Option<Color>,
++    radius: f32,
+ }
+ 
+ impl SelectionStyle {
++    /// The highlight's corner radius in points where no style sets one.
++    const RADIUS: f32 = 2.0;
++
+     /// Chromium's default selection on Windows and Linux in either color scheme: its
+     /// `kDefaultActiveSelectionBgColor` (#1967D2) and `kDefaultInactiveSelectionBgColor`
+     /// (#C8C8C8) made see-through by `Color::BlendWithWhite` (alpha 0.8, so they look the same
+     /// over white), with white text, and #323232 text while the window is inactive.
+     pub fn chromium() -> Self {
+         let c = |h: &str| crate::color::hex(h).unwrap_or(Color::TRANSPARENT);
+-        SelectionStyle { active: c("#0041c6cc"), active_ink: Some(Color::WHITE), inactive: c("#bababacc"), inactive_ink: Some(c("#323232")) }
++        SelectionStyle { active: c("#0041c6cc"), active_ink: Some(Color::WHITE), inactive: c("#bababacc"), inactive_ink: Some(c("#323232")), radius: Self::RADIUS }
+     }
+ 
+     /// `highlight` under the selected text, active or not, the text keeping its colours.
+     pub const fn new(highlight: Color) -> Self {
+-        SelectionStyle { active: highlight, active_ink: None, inactive: highlight, inactive_ink: None }
++        SelectionStyle { active: highlight, active_ink: None, inactive: highlight, inactive_ink: None, radius: Self::RADIUS }
+     }
+ 
+     /// The selected glyphs take `ink` while the window is active.
+@@ -43,6 +47,15 @@ impl SelectionStyle {
+         self
+     }
+ 
++    /// The highlight's corners are `radius` points round, 2 unless set. 0 makes them square.
++    pub const fn radius(mut self, radius: f32) -> Self {
++        self.radius = radius;
++        self
++    }
++
++    /// The corner radius of the highlight that `style` draws, in points.
++    #[doc(hidden)] pub fn radius_of(style: Option<Self>) -> f32 { style.map_or(Self::RADIUS, |st| st.radius.max(0.0)) }
++
+     /// The highlight and ink for a window that is `active`.
+     #[doc(hidden)] pub fn pick(&self, active: bool) -> (Color, Option<Color>) {
+         if active { (self.active, self.active_ink) } else { (self.inactive, self.inactive_ink) }
+diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
+index 445deb35ac26f11073322ebd6ed608175edf8366..0c8117f3ad2b5bb0b99468db47e57a4a4b4b075a 100644
+--- a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
++++ b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
+@@ -210,7 +210,7 @@ fn push_snapshot_selection_box(
+ #[allow(clippy::too_many_arguments)]
+ fn emit_snapshot_selection_boxes(
+     rec: &mut SnapshotRecorder, flow: crate::text::TextFlow<'_>, spec: &crate::el::TextSpec, a: usize, b: usize,
+-    origin: [f32; 2], tk: f32, s: f32, inv_s: f32, clip: [f32; 4],
++    origin: [f32; 2], tk: f32, s: f32, inv_s: f32, radius: f32, clip: [f32; 4],
+     element_index: Option<usize>, key: &Option<Arc<str>>, hl_color: Color,
+     override_bytes: Option<std::ops::Range<usize>>,
+ ) {
+@@ -219,7 +219,7 @@ fn emit_snapshot_selection_boxes(
+         let bb = crate::text::trim_box(flow, spec, bb, s);
+         let rect = selection::text_marks::pixel_rect(origin, bb, tk);
+         let text_bytes = override_bytes.clone().unwrap_or_else(|| flow_box_text_bytes(flow, &boxes, bi, a, b));
+-        push_snapshot_selection_box(rec, rect, [2.0 * s * tk; 4], inv_s, clip, element_index, key, "selection", hl_color, line_idx, text_bytes);
++        push_snapshot_selection_box(rec, rect, [radius * s * tk; 4], inv_s, clip, element_index, key, "selection", hl_color, line_idx, text_bytes);
+     }
+ }
+ 
+@@ -458,6 +458,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
+         let n = self.tree.node(i);
+         let (Some(spec), Some(laid), Some(inp)) = (&n.text(), &n.text_layout(), &n.input) else { return };
+         let e = &inp.edit;
++        let radius = crate::SelectionStyle::radius_of(inp.selection_style);
+ 
+         // Unmasked secure fields (revealed secure inputs or inputs inside `.secure()` subtrees)
+         // must compute selection & caret geometry strictly on the constant-length masked bullet
+@@ -475,7 +476,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
+                 if a != b && e.preedit().is_none() {
+                     let (da, db) = super::redacted::masked_selection_range(a, b, mask_len);
+                     if da < db && hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
+-                        emit_snapshot_selection_boxes(rec, flow, spec, da, db, origin, tk, s, inv_s, clip, Some(i), key, hl_color, Some(da..db));
++                        emit_snapshot_selection_boxes(rec, flow, spec, da, db, origin, tk, s, inv_s, radius, clip, Some(i), key, hl_color, Some(da..db));
+                     }
+                 }
+                 let masked_caret = || SnapshotCaret {
+@@ -494,7 +495,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
+                         if sa != sf {
+                             let (da, db) = super::redacted::masked_selection_range(sa, sf, mask_len);
+                             if da < db && hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
+-                                emit_snapshot_selection_boxes(rec, flow, spec, da, db, origin, tk, s, inv_s, clip, Some(i), key, hl_color, Some(da..db));
++                                emit_snapshot_selection_boxes(rec, flow, spec, da, db, origin, tk, s, inv_s, radius, clip, Some(i), key, hl_color, Some(da..db));
+                             }
+                         } else if e.focused && input_caret.is_some() {
+                             carets.secondary.push(masked_caret());
+@@ -524,7 +525,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
+                 if let Some((shown_a, shown_b)) = shown_bytes {
+                     let (sa, sb) = (da.max(shown_a), db.min(shown_b));
+                     if sa < sb && hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
+-                        emit_snapshot_selection_boxes(rec, flow, spec, sa, sb, origin, tk, s, inv_s, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
++                        emit_snapshot_selection_boxes(rec, flow, spec, sa, sb, origin, tk, s, inv_s, radius, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
+                     }
+                 }
+                 if let Some(c) = ink {
+@@ -548,7 +549,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
+                             let (da, db) = e.display_selection_range(sa.min(sf), sa.max(sf));
+                             let (ca, cb) = (da.max(shown_a), db.min(shown_b));
+                             if ca < cb && hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
+-                                emit_snapshot_selection_boxes(rec, flow, spec, ca, cb, origin, tk, s, inv_s, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
++                                emit_snapshot_selection_boxes(rec, flow, spec, ca, cb, origin, tk, s, inv_s, radius, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
+                             }
+                         }
+                         if selected_ink.is_none() && let Some(c) = ink {
+@@ -738,7 +739,7 @@ impl SnapshotSelectableTextInner for RuntimeCore {
+                 .map_or((spec.cold.selection, None), |st| st.pick(window_focused));
+             let hl_color = scale_color_alpha(highlight, o);
+             if hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
+-                emit_snapshot_selection_boxes(rec, flow, spec, a, b, base_origin, tk, s, inv_s, clip, Some(i), key, hl_color, None);
++                emit_snapshot_selection_boxes(rec, flow, spec, a, b, base_origin, tk, s, inv_s, crate::SelectionStyle::radius_of(spec.cold.selection_style), clip, Some(i), key, hl_color, None);
+             }
+             if let Some(c) = ink {
+                 *selected_ink = Some((a, b, c));
+diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
+index 9eadfd275014df0170943948fcbc0b113e1b1c2c..9ab73772fd631704839b834306593e7269c55048 100644
+--- a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
++++ b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
+@@ -396,7 +396,8 @@ impl PaintContentTextFieldCoreExt for RuntimeCore {
+                 &mut leaf.caret, extra_carets,
+                 |flow, highlight, sa, sb| {
+                     selectable::push_field_selection(
+-                        instances, sel_rects, flow, spec, sa, sb, origin, tk, premul(highlight, o, srgb), s, clip, fade,
++                        instances, sel_rects, flow, spec, sa, sb, origin, tk, premul(highlight, o, srgb), s,
++                        crate::SelectionStyle::radius_of(inp.selection_style), clip, fade,
+                     );
+                 },
+             ) {
+@@ -750,6 +751,7 @@ impl PaintSelectableTextInner for RuntimeCore {
+                 tk,
+                 premul(highlight, o, srgb),
+                 s,
++                crate::SelectionStyle::radius_of(spec.cold.selection_style),
+                 clip,
+                 fade,
+                 if text_fades { text_start } else { 0 },
+diff --git a/crates/rune-runtime/src/runtime/selection/positioned.rs b/crates/rune-runtime/src/runtime/selection/positioned.rs
+index e167c83e3165b33f29e785e95ac1c759c8aee0c4..4848cf54bbf737f2ea872d257548c5d7f0295c0b 100644
+--- a/crates/rune-runtime/src/runtime/selection/positioned.rs
++++ b/crates/rune-runtime/src/runtime/selection/positioned.rs
+@@ -249,7 +249,7 @@ impl RuntimeCore {
+         if let Some((a, end)) = range_in(sel_ranges, i) {
+             let (highlight, _) = spec.cold.selection_style.map_or((spec.cold.selection, None), |st| st.pick(focused));
+             let fill = premul(highlight, b.o, srgb);
+-            let radius = 2.0 * s * tk;
++            let radius = crate::SelectionStyle::radius_of(spec.cold.selection_style) * s * tk;
+             let (instances, sel_rects) = (&mut self.instances, &mut self.paint.selection_rect_indices);
+             pt.for_each_range_box(a, end, |r| {
+                 let mut pr = tf.pixel_rect(r);
+diff --git a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
+index 32b098cb85bab9865dd8526aeb31ca000ad663a3..ef8797bf0e5088b74c8450a469e373cce8b0db6f 100644
+--- a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
++++ b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
+@@ -63,7 +63,7 @@ fn clamp_vertical_overlap_excluding(
+ 
+ /// Pushes the selection boxes of bytes `a..b` of `layout`, whose top-left draws at `origin`
+ /// (device px) `k` times its size. Text fields and selectable text both draw through here, so
+-/// their highlights match.
++/// their highlights match. `radius` is the corners', in points.
+ #[allow(clippy::too_many_arguments)]
+ #[doc(hidden)] pub fn push_selection(
+     out: &mut Vec<Instance>,
+@@ -76,13 +76,14 @@ fn clamp_vertical_overlap_excluding(
+     k: f32,
+     fill: [f32; 4],
+     s: f32,
++    radius: f32,
+     clip: [f32; 4],
+     fade: [f32; 4],
+     join_from: usize,
+ ) {
+     if flow.is_multi_column() {
+         // Multi-column line boxes share y bands across gutters; never bridge them with `extend_run`.
+-        push_field_selection(out, sel_rects, flow, spec, a, b, origin, k, fill, s, clip, fade);
++        push_field_selection(out, sel_rects, flow, spec, a, b, origin, k, fill, s, radius, clip, fade);
+         return;
+     }
+     for (bb, _) in flow.range_boxes(a, b, true) {
+@@ -91,8 +92,7 @@ fn clamp_vertical_overlap_excluding(
+         if !super::super::visibility::rect_in_clip(rect, clip) { continue; }
+         clamp_vertical_overlap(out, sel_rects, &mut rect, fill, clip);
+         if rect[3] <= 0.0 { continue; }
+-        let radius = 2.0 * s * k;
+-        extend_run(out, sel_rects, rect, fill, radius, clip, fade, 40.0 * s * k, join_from);
++        extend_run(out, sel_rects, rect, fill, radius * s * k, clip, fade, 40.0 * s * k, join_from);
+     }
+ }
+ 
+@@ -110,6 +110,7 @@ fn clamp_vertical_overlap_excluding(
+     k: f32,
+     fill: [f32; 4],
+     s: f32,
++    radius: f32,
+     clip: [f32; 4],
+     fade: [f32; 4],
+ ) {
+@@ -120,7 +121,7 @@ fn clamp_vertical_overlap_excluding(
+         clamp_vertical_overlap(out, sel_rects, &mut rect, fill, clip);
+         if rect[3] <= 0.0 { continue; }
+         let idx = out.len();
+-        out.push(rect_inst(rect, fill, 2.0 * s * k, clip, fade));
++        out.push(rect_inst(rect, fill, radius * s * k, clip, fade));
+         sel_rects.push(idx);
+     }
+ }
+diff --git a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
+index ecc43c0307ec82b2816a3fc3a4e9098bd000fbed..2cd6992e93415a7e771b05d1d31b9177664faf1f 100644
+--- a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
++++ b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
+@@ -733,7 +733,7 @@ impl RuntimeCore {
+         #[inline] #[doc(hidden)] pub fn range_in(self, i: usize) -> Option<(usize, usize)> { range_in_sorted(self.0, i) }
+     }
+     stub_voids! {
+-        #[doc(hidden)] pub fn push_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _f: TextFlow<'_>, _sp: &crate::el::TextSpec, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _c: [f32; 4], _fa: [f32; 4], _j: usize);
+-        #[doc(hidden)] pub fn push_field_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _l: TextFlow<'_>, _sp: &crate::el::TextSpec, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _c: [f32; 4], _fa: [f32; 4]);
++        #[doc(hidden)] pub fn push_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _f: TextFlow<'_>, _sp: &crate::el::TextSpec, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _r: f32, _c: [f32; 4], _fa: [f32; 4], _j: usize);
++        #[doc(hidden)] pub fn push_field_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _l: TextFlow<'_>, _sp: &crate::el::TextSpec, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _r: f32, _c: [f32; 4], _fa: [f32; 4]);
+     }
+ }
+diff --git a/crates/rune/src/runtime/selection/overlap_tests.rs b/crates/rune/src/runtime/selection/overlap_tests.rs
+index d105c18ac5885f7b86061b4d293d917f4977448d..cdf906d82f64043b1f44dc77b29c0000ad07ac4b 100644
+--- a/crates/rune/src/runtime/selection/overlap_tests.rs
++++ b/crates/rune/src/runtime/selection/overlap_tests.rs
+@@ -7,7 +7,7 @@ use bytemuck::Zeroable;
+ use crate::render::cpu_boot::{CpuPainter, Scene, Target};
+ use crate::render::{Instance, KIND_GLYPH, KIND_RECT, NO_CLIP};
+ use crate::{
+-    Color, Cx, El, Env, PaintCommand, Runtime, TextEdit, TextMark, TextStyle, col, text, text_input,
++    Color, Cx, El, Env, PaintCommand, Runtime, SelectionStyle, TextEdit, TextMark, TextStyle, col, text, text_input,
+ };
+ 
+ const SEL_BLUE: Color = Color { r: 0.0, g: 0.45, b: 1.0, a: 0.35 };
+@@ -540,3 +540,51 @@ fn shift_selection_rect_indices_tracks_insertions_splices_and_layer_folds() {
+     paint.shift_selection_rect_indices_signed(6, 3);
+     assert_eq!(paint.selection_rect_indices, vec![4, 9, 12, 15]);
+ }
++
++#[test]
++fn a_selection_style_sets_how_round_the_highlight_is_in_text_and_in_a_field() {
++    struct State {
++        edit: TextEdit,
++        radius: Option<f32>,
++    }
++    fn view(s: &State, _: &mut Cx<State>) -> El {
++        let font = TextStyle::new(14.5, 400.0);
++        let highlight = |el: El| match s.radius {
++            Some(radius) => el.selection_style(SelectionStyle::new(SEL_BLUE).radius(radius)),
++            None => el.selection_color(SEL_BLUE),
++        };
++        let field = text_input(&s.edit, font).key("editor").w(200.0).on_edit(|s: &mut State| &mut s.edit);
++        col().size(320.0, 320.0).fill(Color::BLACK).children([
++            highlight(text("Selected").key("prose").font(font).selectable(true)),
++            highlight(field),
++        ])
++    }
++    // What the live renderer draws, in device pixels at 2x, and what a snapshot says, in points.
++    let corners = |field: bool, radius: Option<f32>| {
++        let mut edit = TextEdit::new("Selected");
++        edit.focused = field;
++        edit.set_selection(0, if field { 8 } else { 0 });
++        let mut rt = Runtime::new(State { edit, radius }, view, (320.0, 320.0), Env::new(true, 2.0));
++        rt.frame(0.0);
++        if !field {
++            rt.update(|_, tx| tx.select_all_text("prose"));
++            rt.frame(0.0);
++        }
++        let drawn: Vec<_> = selection_instances(&rt.core().instances).into_iter().map(|i| i.radii).collect();
++        let snapshot = rt.frame_snapshot(0.0).snapshot;
++        let said: Vec<_> = snapshot
++            .commands
++            .iter()
++            .filter_map(|c| match c {
++                PaintCommand::Fill { role: "selection", shape, .. } => Some(shape.radii),
++                _ => None,
++            })
++            .collect();
++        (drawn, said)
++    };
++    for field in [false, true] {
++        for (set, points) in [(None, 2.0), (Some(0.0), 0.0), (Some(5.0), 5.0)] {
++            assert_eq!(corners(field, set), (vec![[points * 2.0; 4]], vec![[points; 4]]), "field {field}, radius {set:?}");
++        }
++    }
++}

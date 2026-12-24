@@ -1,0 +1,7 @@
+{
+  "name": "link",
+  "doc": "A click on a link in text that can be selected opens it and selects nothing.",
+  "steps": [
+    {"op": "click", "key": "selection_1.link_0", "snap": "link_opened"}
+  ]
+}

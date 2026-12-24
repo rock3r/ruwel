@@ -34,10 +34,10 @@ import org.jetbrains.jewel.markdown.rendering.MarkdownBlockRenderer
  */
 @OptIn(ExperimentalJewelApi::class)
 @Composable
-internal fun MarkdownDocument(tag: String, markdown: String, enabled: Boolean = true, onUrlClick: (String) -> Unit = {}) {
+internal fun MarkdownDocument(tag: String, markdown: String, enabled: Boolean = true, selectable: Boolean = false, onUrlClick: (String) -> Unit = {}) {
     val processor = JewelTheme.markdownProcessor
     val blocks = remember(processor, markdown) { processor.processMarkdownDocument(markdown) }
-    Markdown(blocks, markdown, Modifier.testTag(tag).fillMaxWidth(), enabled = enabled, onUrlClick = onUrlClick)
+    Markdown(blocks, markdown, Modifier.testTag(tag).fillMaxWidth(), enabled = enabled, selectable = selectable, onUrlClick = onUrlClick)
 }
 
 /**

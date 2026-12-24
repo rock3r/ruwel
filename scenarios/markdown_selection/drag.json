@@ -1,0 +1,16 @@
+{
+  "name": "drag",
+  "doc": "A drag from the heading to the last paragraph selects the text of all the blocks between, with the numbers of the list; a click beside a text of the document clears it. The same in the dark pane.",
+  "steps": [
+    {"op": "move", "key": "selection_0"},
+    {"op": "down", "key": "selection_0"},
+    {"op": "move", "key": "selection_1", "snap": "in_paragraph"},
+    {"op": "move", "key": "selection_5", "snap": "across_blocks"},
+    {"op": "up", "key": "selection_5"},
+    {"op": "click", "at": [250, 214], "snap": "cleared"},
+    {"op": "move", "key": "dark_selection_0"},
+    {"op": "down", "key": "dark_selection_0"},
+    {"op": "move", "key": "dark_selection_5"},
+    {"op": "up", "key": "dark_selection_5", "snap": "dark"}
+  ]
+}

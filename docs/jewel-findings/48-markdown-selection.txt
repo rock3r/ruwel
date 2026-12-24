@@ -1,0 +1,15 @@
+# Finding: in selectable Markdown the keyboard does not change the selection, and a drag from a link selects nothing
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+Two paragraphs, "One two three" and "A link and text". What Cmd+C copies after:
+
+a drag over One                One
+the drag, then Cmd+A           One
+the drag, then Shift+Right     One
+the drag, then Shift+Down      One
+a click in One, then Cmd+A     null
+a drag from and text to One    One two three / A link and t
+a drag from the link to One    null
+
+Result: none of these keys changes the selection, and the drag from the link selects nothing. Reproduced.

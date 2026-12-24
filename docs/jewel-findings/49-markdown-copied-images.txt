@@ -1,0 +1,10 @@
+# Finding: a selection that starts or ends in a paragraph with a drawn image copies the wrong part of it
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+What Cmd+C copies after a drag over the whole document, with an image that an ImageRendererExtension draws:
+
+One paragraph, a ![cat](u) b                 a  ![
+The same paragraph between One and Two       One / a  ![cat](u)  b / Two
+
+Result: the paragraph is cut short when the selection ends in it. Reproduced.

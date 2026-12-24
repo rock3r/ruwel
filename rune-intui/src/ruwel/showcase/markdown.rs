@@ -24,6 +24,8 @@ const HTML: &str = "Press <kbd>Enter</kbd> to go on.\n\nAn image: ![a cat](cat.p
 const EMBEDDED: &str = "<h3 align=\"center\">Ruwel</h3>\n<p align=\"center\">A page of a project, with <b>HTML</b> tags and <a href=\"https://github.com/rock3r/ruwel\">a link</a></p>\n\n\
     <ol>\n  <li>A list\n    <ul>\n      <li>and one in it</li>\n    </ul>\n  </li>\n  <li>with <code>code</code></li>\n</ol>\n\n\
     Press <kbd>Enter</kbd>: this tag means nothing.";
+const SELECTABLE: &str = "### Before the release\n\nDrag across these blocks and **copy** them: the text goes to the clipboard *without its styles*.\n\n\
+    1. Run `./gradlew test`\n2. Read [the checklist](https://github.com/rock3r/ruwel)\n\n> A click on a link still opens it.";
 const IMAGES: &str = "The accent ![Accent colour](accent) and the panel ![Panel colour](panel) of this theme, and an image \
     wider than the text:\n\n![Accent colour](wide)\n\n\
     A click on this one opens a link: [![The project's page](accent)](https://github.com/rock3r/ruwel)";
@@ -66,7 +68,7 @@ impl Fetcher for DemoLoad {
 /// The page's documents, parsed once, the images of the one that loads, and the last link that a click or
 /// Enter opened.
 pub struct MarkdownPage {
-    text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument, embedded: MarkdownDocument,
+    text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument, embedded: MarkdownDocument, selectable: MarkdownDocument,
     images: MarkdownDocument, struck: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String>,
     failed: MarkdownDocument, loading: MarkdownDocument,
     loads: MarkdownImages,
@@ -89,7 +91,7 @@ impl Default for MarkdownPage {
         let demo = Demo(Arc::new(ImageCache::new(Arc::new(|| {}))));
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(demo)).no_memory_cache().build();
         let loads = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
-        MarkdownPage { text, headings, lists, quotes, code, html, embedded, images, struck, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
+        MarkdownPage { text, headings, lists, quotes, code, html, embedded, selectable: MarkdownDocument::parse(SELECTABLE), images, struck, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
                        colored: MarkdownDocument::parse(COLORED), colors: MarkdownHighlighting::new(highlighter(false)), dark: None }
     }
 }
@@ -152,6 +154,8 @@ pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &
         .child(markdown(s, cx, t, "md_code", &state.code, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown: highlighted code", true, None, None).w(WIDTH))
         .child(markdown_with(s, cx, t, "md_colored", &state.colored, WIDTH, true, bar, open, MarkdownContents { code: &|code| state.colors.content(code), ..Default::default() }))
+        .child(group_header(t, "Markdown selection", true, None, None).w(WIDTH))
+        .child(markdown_with(s, cx, t, "md_selectable", &state.selectable, WIDTH, true, bar, open, MarkdownContents { selectable: true, ..Default::default() }))
         .child(group_header(t, "Markdown HTML and images", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_html", &state.html, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown: embedded HTML", true, None, None).w(WIDTH))
