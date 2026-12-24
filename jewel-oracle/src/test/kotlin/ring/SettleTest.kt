@@ -105,4 +105,33 @@ class SettleTest {
         assertTrue(settled)
         assertSame(window.stale, img)
     }
+
+    /** Whether a snap [wait] ms after a scroll shows the scrollbar, when a capture takes [cost] ms and the scrollbar goes after 700 ms. */
+    private fun showsTheScrollbar(wait: Long, cost: Long): Boolean {
+        val (bar, gone) = fade(0xC2, 0xFF)
+        val clock = Clock().apply { ms = wait }
+        return runBlocking {
+            settle({ (if (clock.ms < 700) bar else gone).also { clock.ms += cost } }, interval = 100, timeout = 3000,
+                wait = { clock.ms += it }, now = { clock.ms })
+        }.first === bar
+    }
+
+    @Test
+    fun aWheelStepIsCapturedWhileTheScrollbarShows() {
+        // The time a capture takes changes from run to run.
+        for (cost in listOf(0L, 50, 100, 150)) assertTrue(showsTheScrollbar(waitAfter("wheel", snap = true), cost), "$cost ms a capture")
+    }
+
+    @Test
+    fun theWaitOfOtherStepsIsTooLongForTheScrollbar() {
+        // What happened before a wheel step had its own wait: the golden depended on the capture's time.
+        assertTrue(showsTheScrollbar(waitAfter("click", snap = true), 0))
+        assertFalse(showsTheScrollbar(waitAfter("click", snap = true), 150))
+    }
+
+    @Test
+    fun aScrollbarIsGoneInTheSnapOfTheNextStep() {
+        // Two wheel steps, and only the second has a snap: the scrollbar of the first is no longer there.
+        assertFalse(showsTheScrollbar(waitAfter("wheel", snap = false) + waitAfter("wheel", snap = true), 0))
+    }
 }

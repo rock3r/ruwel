@@ -513,6 +513,15 @@ private const val SETTLE_INTERVAL_MS = 100L
 private const val SETTLE_TIMEOUT_MS = 3000L
 
 /**
+ * How long a step of kind [op] waits before its checks and its capture. An overlay scrollbar shows
+ * while the content scrolls and stays for 700 ms after, then it fades out. After 500 ms the two
+ * equal captures of [captureSettled] came before the fade in one run and after it in another. A wheel
+ * step with a [snap] waits less, so both come while the scrollbar still shows, as in the headless
+ * run's frame. Without a snap it waits as long as the others, so its scrollbar is gone in the next one.
+ */
+internal fun waitAfter(op: String, snap: Boolean): Long = if (op == "wheel" && snap) 200 else 500
+
+/**
  * Captures the window once it has stopped changing: two captures [SETTLE_INTERVAL_MS] apart must
  * match pixel for pixel. Jewel animates some changes after the step's fixed wait, for example the
  * tab strip's scrollbar, which fades out 700 ms after a scroll. A golden taken during such an
@@ -943,7 +952,7 @@ fun main(args: Array<String>) {
                                 }
                             }
                         }
-                        delay(500)
+                        delay(waitAfter(step["op"]!!.jsonPrimitive.content, "snap" in step))
                         // Each new native popup: it must take no OS focus either (FocusMode.NONE), and it
                         // shows its pixels without colour conversion, as the window does.
                         if (clocked == null) for (d in popupWindows(window).filter { taggedPopups.add(it) }) {
