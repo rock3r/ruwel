@@ -24,6 +24,8 @@ class ApplyRunePatches(unittest.TestCase):
         git(self.rune, "init", "-q")
         git(self.rune, "config", "user.email", "test@example.com")
         git(self.rune, "config", "user.name", "Test")
+        # Signing can wait for a person to approve it.
+        git(self.rune, "config", "commit.gpgsign", "false")
         self.write("a.txt", "one\n")
         self.write("b.txt", "two\n")
         git(self.rune, "add", ".")
