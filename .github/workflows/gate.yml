@@ -207,3 +207,4 @@ jobs:
             out/front_app.jsonl
             out/golden_instability.jsonl
             out/diff_*.png
+            out/unstable/

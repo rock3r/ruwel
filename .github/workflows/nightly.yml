@@ -210,6 +210,7 @@ jobs:
             out/front_app.jsonl
             out/golden_instability.jsonl
             out/diff_*.png
+            out/unstable/
             out/**/*.tree.json
             out/jewel/
             out/jewel_screen/

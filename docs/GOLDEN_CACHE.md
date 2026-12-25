@@ -65,7 +65,9 @@ other fixtures of the same capture are stable, so the run still stores them. The
 captures only the unstable fixture again, instead of every fixture. If the cache already had an
 entry for an unstable fixture under the same key (a `--fresh` run), the run removes it, so that the
 next run captures the fixture again instead of restoring it. `capture_goldens.sh` names the
-unstable fixtures in `out/jewel_screen/unstable.json` and exits with status 4.
+unstable fixtures in `out/jewel_screen/unstable.json` and exits with status 4. It keeps both
+captures of each frame that differs, as `out/unstable/<fixture>/<scene>-a.png` and `-b.png`, until
+the next capture. Compare the two to see what changed.
 
 The capture logs each fixture's start time, number of snaps and duration, as
 `fixture <name>: start <time>` and `fixture <name>: <N> snaps in <S> s` in `out/capture_a.log`

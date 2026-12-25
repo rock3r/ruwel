@@ -776,7 +776,7 @@ class ShellTest(unittest.TestCase):
             shutil.copy(REPO / "capture_goldens.sh", root)
             test_focus_modes.executable(root / "jewel-oracle/gradlew", """#!/bin/sh
 for a in "$@"; do case "$a" in -PoracleArgs=*) o=${a#-PoracleArgs=}; o=${o%% *}
-  for fx in buttons icons; do mkdir -p "$o/$fx"; echo png > "$o/$fx/ok.png"; echo png > "$o/$fx/hover.png"; done
+  for fx in buttons icons; do mkdir -p "$o/$fx"; echo png > "$o/$fx/ok.png"; echo "$o" > "$o/$fx/hover.png"; done
   echo '{"fixtures": ["buttons", "icons"]}' > "$o/provenance.json" ;; esac; done
 """)
             test_focus_modes.executable(root / "bin/magick", """#!/bin/sh
@@ -791,6 +791,16 @@ case "$4" in */icons/hover.png) echo 7 >&2 ;; *) echo 0 >&2 ;; esac
             self.assertTrue((screen / "buttons/ok.png").is_file())
             self.assertFalse((screen / "icons").exists())
             self.assertTrue((screen / "provenance.json").is_file())
+            # Both captures of the frame that differs stay, and nothing else.
+            kept = root / "out/unstable"
+            self.assertEqual(["icons/hover-a.png", "icons/hover-b.png"], sorted(str(f.relative_to(kept)) for f in kept.rglob("*.png")))
+            for run in "ab":
+                self.assertTrue((kept / f"icons/hover-{run}.png").read_text().endswith(f"jewel_screen_{run}\n"))
+            # The next capture starts without them.
+            test_focus_modes.executable(root / "bin/magick", "#!/bin/sh\necho 0 >&2\n")
+            r = subprocess.run(["sh", str(root / "capture_goldens.sh")], capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+            self.assertFalse(kept.exists())
             self.assertFalse((root / "out/jewel_screen_a").exists() or (root / "out/jewel_screen_b").exists())
         finally:
             shutil.rmtree(root, ignore_errors=True)
@@ -815,6 +825,7 @@ for a in "$@"; do case "$a" in -PoracleArgs=*) o=${a#-PoracleArgs=}; o=${o%% *}
             self.assertIn("UNSTABLE icons/extra.png (only in run b px differ)", r.stdout)
             self.assertEqual(["icons"], json.loads((root / "out/jewel_screen/unstable.json").read_text()))
             self.assertTrue((root / "out/jewel_screen/buttons/ok.png").is_file())
+            self.assertEqual(["extra-b.png"], [f.name for f in (root / "out/unstable").rglob("*.png")])
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
