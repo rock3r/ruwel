@@ -266,6 +266,8 @@ fn a_size_that_is_gone_is_cancelled() {
     let reg = waker(&rig.loader);
     let presentation = slot.presentation(&reg);
     presentation.0.show(&rig.loader, &fixed(1));
+    // Until its fetch starts, a worker can hold the target's slot, and the cancel would come when it lets go.
+    rig.gate.wait_started(1);
     let first = slot.request_handle().unwrap();
     for side in 2..=3 {
         presentation.0.show(&rig.loader, &fixed(side));
@@ -289,6 +291,8 @@ fn a_window_that_closes_lets_its_sizes_go() {
     shown[0].0.show(&rig.loader, &fixed(1));
     let first = slot.request_handle().unwrap();
     shown[1].0.show(&rig.loader, &fixed(2));
+    // Until its fetch starts, a worker can hold the target's slot, and the cancel would come when it lets go.
+    rig.gate.wait_started(2);
     let [closing, _open] = reg;
     drop(closing);
     assert!(first.is_cancelled());
@@ -347,6 +351,8 @@ fn a_window_that_closes_lets_the_spares_of_dropped_presentations_go() {
     let reg = waker(&rig.loader);
     let presentation = slot.presentation(&reg);
     presentation.0.show(&rig.loader, &fixed(1));
+    // Until its fetch starts, a worker can hold the target's slot, and the cancel would come when it lets go.
+    rig.gate.wait_started(1);
     let spare = slot.request_handle().unwrap();
     drop(presentation);
     assert!(slot.state_for(Size::new(1, 1)).is_some(), "a spare");
