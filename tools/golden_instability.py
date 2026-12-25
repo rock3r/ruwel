@@ -20,7 +20,7 @@ The parity log has two kinds of line that this tool reads:
   * `GOLDEN DRIFT <fixture>/<scene>.png: <N> pixels differ from the cached golden` (or another
     reason), from tools/golden_cache.py with --fresh: a capture differs from the cache entry with
     the same key.
-It also reads `goldens: <H> of <T> fixtures from the cache; capturing on screen: a, b, ...`, also
+It also reads `goldens: group <N> of <M>; capturing on screen: a, b, ...`, also
 from tools/golden_cache.py, to know which fixtures the run captured on screen. Only a captured
 fixture can be unstable, so only those runs count for its rate.
 
@@ -55,7 +55,7 @@ KEEP_DAYS = 365
 UNSTABLE_RE = re.compile(r"^UNSTABLE (?P<fixture>[^/\s]+)/(?P<scene>\S+)\.png \((?P<size>.*) px differ\)\s*$")
 DRIFT_RE = re.compile(r"^GOLDEN DRIFT (?P<fixture>[^/\s]+)/(?P<scene>\S+)\.png: (?P<detail>.*?)\s*$")
 DRIFT_PIXELS_RE = re.compile(r"^(\d+) pixels differ")
-CAPTURING_RE = re.compile(r"^goldens: \d+ of \d+ fixtures from the cache; capturing on screen: (?P<list>.*?)\s*$")
+CAPTURING_RE = re.compile(r"^goldens: group \d+ of \d+; capturing on screen: (?P<list>.*?)\s*$")
 # golden_cache.py prints "capturing on screen" before the capture runs. These lines say that the
 # capture then failed, for all of those fixtures or for the named ones.
 CAPTURE_FAILED = "goldens: the on-screen capture failed"

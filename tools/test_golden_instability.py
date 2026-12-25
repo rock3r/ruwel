@@ -18,7 +18,7 @@ NOW = datetime.datetime(2026, 11, 19, 2, 0, tzinfo=datetime.timezone.utc)
 
 # Lines as capture_goldens.sh and tools/golden_cache.py print them, with harness noise around them.
 PARITY_LOG = """\
-goldens: 0 of 3 fixtures from the cache; capturing on screen: buttons, checkboxes, links
+goldens: group 1 of 1; capturing on screen: buttons, checkboxes, links
 golden capture a: no OS focus
 golden capture b: real OS focus
 UNSTABLE buttons/real_ok_down.png (412 px differ)
@@ -62,7 +62,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(gi.parse_parity_log("goldens: all 12 fixtures from the cache; no window opens\n"), ([], []))
 
     def test_a_failed_capture_does_not_count_as_a_stable_run(self):
-        log = ("goldens: 0 of 3 fixtures from the cache; capturing on screen: buttons, links, tabs\n"
+        log = ("goldens: group 1 of 1; capturing on screen: buttons, links, tabs\n"
                "UNSTABLE links/hover.png (12 px differ)\n"
                "goldens: the on-screen capture failed\n")
         captured, events = gi.parse_parity_log(log)
@@ -70,7 +70,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual([e["fixture"] for e in events], ["links"])
 
     def test_fixtures_the_capture_did_not_write_do_not_count(self):
-        log = ("goldens: 1 of 4 fixtures from the cache; capturing on screen: buttons, links, tabs\n"
+        log = ("goldens: group 1 of 1; capturing on screen: buttons, links, tabs\n"
                "goldens: the capture did not write links, tabs\n")
         self.assertEqual(gi.parse_parity_log(log), (["buttons"], []))
 
@@ -81,7 +81,7 @@ class ParseTest(unittest.TestCase):
         cache = (ROOT / "tools/golden_cache.py").read_text()
         self.assertIn('log(f"GOLDEN DRIFT {i}")', cache)
         self.assertIn('f"{fx}/{n}: {d} pixels differ from the cached golden"', cache)
-        self.assertIn('fixtures from the cache; capturing on screen: {\', \'.join(misses)}', cache)
+        self.assertIn('capturing on screen: {\', \'.join(group)}', cache)
         self.assertIn(f'log("{gi.CAPTURE_FAILED}")', cache)
         self.assertIn('log(f"goldens: the capture did not write {\', \'.join(missing)}")', cache)
 

@@ -69,6 +69,8 @@ FORMAT = 2
 DRIFT = 3
 # capture_goldens.sh: both runs finished, but some fixtures differ between them (unstable.json).
 UNSTABLE = 4
+# How many fixtures one on-screen capture takes.
+GROUP = 12
 
 
 def default_cache():
@@ -404,6 +406,43 @@ def compare_frames(fx, cached_dir, fresh_dir):
     return issues
 
 
+def capture_group(out, capture, group, every, log):
+    """Captures the fixtures of `group` into OUT/jewel_screen. `every` says that these are all there are. Returns the
+    capture's record and the unstable fixtures, or None when it failed."""
+    screen = out / "jewel_screen"
+    env = dict(os.environ)
+    env.pop("ORACLE_ONLY", None)
+    if not every:
+        env["ORACLE_ONLY"] = ",".join(group)
+    code = subprocess.run([str(capture)], env=env).returncode
+    unstable = set()
+    if code == UNSTABLE:
+        try:
+            unstable = set(json.loads((screen / "unstable.json").read_text()))
+        except (OSError, ValueError):
+            pass
+        if not unstable or not unstable <= set(group):
+            log("goldens: the on-screen capture reported unstable fixtures, but not which ones it captured")
+            return None
+    elif code != 0:
+        return None
+    record = json.loads((screen / "provenance.json").read_text())
+    missing = [fx for fx in group if fx not in unstable and (fx not in (record.get("fixtures") or []) or not (screen / fx).is_dir())]
+    if missing:
+        log(f"goldens: the capture did not write {', '.join(missing)}")
+        return None
+    return record, unstable
+
+
+def keep_logs(out, done):
+    """Adds the logs of a group's capture, which the next one replaces, to those of the groups before it."""
+    done.mkdir(parents=True, exist_ok=True)
+    for f in out.glob("capture_[ab].log"):
+        with (done / f.name).open("a") as kept:
+            kept.write(f.read_text(errors="replace"))
+        f.unlink()
+
+
 def run(root, out, machine, capture, cache, fresh=False, log=print):
     """Fills OUT/jewel_screen. Returns the exit status: 0; 1 when the capture failed, so the goldens
     are not complete; or DRIFT when every golden is there but a fresh capture differs from the cache."""
@@ -417,70 +456,81 @@ def run(root, out, machine, capture, cache, fresh=False, log=print):
     hits = {} if fresh else {fx: e for fx in fixtures if (e := cache.lookup(fx, keys[fx], machine))}
     misses = [fx for fx in fixtures if fx not in hits]
     screen = out / "jewel_screen"
+    # Each group's goldens wait here, since a capture replaces all of out/jewel_screen. So do its logs.
+    done = out / "captured"
+    shutil.rmtree(done, ignore_errors=True)
     record = None
     unstable = set()
-    if misses:
-        env = dict(os.environ)
-        env.pop("ORACLE_ONLY", None)
-        if len(misses) < len(fixtures):
-            env["ORACLE_ONLY"] = ",".join(misses)
-        log(f"goldens: {len(hits)} of {len(fixtures)} fixtures from the cache; capturing on screen: {', '.join(misses)}")
-        code = subprocess.run([str(capture)], env=env).returncode
-        if code == UNSTABLE:
-            try:
-                unstable = set(json.loads((screen / "unstable.json").read_text()))
-            except (OSError, ValueError):
-                unstable = set()
-            if not unstable or not unstable <= set(misses):
-                log("goldens: the on-screen capture reported unstable fixtures, but not which ones it captured")
-                return 1
-        elif code != 0:
-            log("goldens: the on-screen capture failed")
-            return 1
-        record = json.loads((screen / "provenance.json").read_text())
-        missing = [fx for fx in misses if fx not in unstable and (fx not in (record.get("fixtures") or []) or not (screen / fx).is_dir())]
-        if missing:
-            log(f"goldens: the capture did not write {', '.join(missing)}")
-            return 1
-    else:
-        log(f"goldens: all {len(fixtures)} fixtures from the cache; no window opens")
-        shutil.rmtree(screen, ignore_errors=True)
-        screen.mkdir(parents=True)
     status, sources = 0, {}
     if misses:
-        same_machine = machine_facts(record) == machine_facts(machine)
-        if not same_machine:
-            log("goldens: NOT STORED. The capture's record shows other machine facts than the probe:"
-                f" capture {json.dumps(machine_facts(record), sort_keys=True)}, probe {json.dumps(machine_facts(machine), sort_keys=True)}")
-        for fx in sorted(unstable):
-            # Never stored: the next run captures it again.
-            shutil.rmtree(screen / fx, ignore_errors=True)
-            sources[fx] = {"source": "capture", "key": keys[fx], "stored": False, "unstable": True}
-            log(f"goldens {fx}: UNSTABLE, not stored, key {keys[fx][:16]}")
-            # A fresh run captures fixtures the cache has. An entry it finds unstable must go, or the
-            # next ordinary run restores it and passes without capturing the fixture again.
-            if cache.drop(fx, keys[fx]):
-                log(f"goldens {fx}: UNSTABLE, dropped the cached entry at key {keys[fx][:16]}")
-        for fx in misses:
-            if fx in unstable:
-                continue
-            entry = cache.lookup(fx, keys[fx], machine)
-            src = {"source": "capture", "key": keys[fx], "stored": False}
-            if fresh and entry:
-                issues = compare_frames(fx, entry / "files", screen / fx)
-                src["cache_check"] = "differs" if issues else "same"
-                for i in issues:
-                    log(f"GOLDEN DRIFT {i}")
-                if issues:
-                    status = DRIFT
-            elif fresh:
-                src["cache_check"] = "no entry"
-            if same_machine:
-                cache.store(fx, keys[fx], material[fx], screen / fx, record)
-                src["stored"] = True
-            sources[fx] = src
-            log(f"goldens {fx}: fresh capture, key {keys[fx][:16]}"
-                + (f", {src['cache_check']} as the cache" if fresh else "") + (", stored" if src["stored"] else ""))
+        log(f"goldens: {len(hits)} of {len(fixtures)} fixtures from the cache")
+    else:
+        log(f"goldens: all {len(fixtures)} fixtures from the cache; no window opens")
+    # In groups, so that a capture that fails, for example at a click in its window, loses one group and not every
+    # fixture. With real focus the capture asks for consent, so that is one group.
+    size = len(misses) if os.environ.get("ORACLE_FOCUS_TESTS") == "1" else GROUP
+    groups = [misses[n:n + size] for n in range(0, len(misses), size)] if misses else []
+    try:
+        for n, group in enumerate(groups):
+            # tools/golden_instability.py reads this line, and the one below for a capture that failed.
+            log(f"goldens: group {n + 1} of {len(groups)}; capturing on screen: {', '.join(group)}")
+            captured = capture_group(out, capture, group, len(group) == len(fixtures), log)
+            keep_logs(out, done)
+            if captured is None:
+                left = sum(len(g) for g in groups[n:])
+                log("goldens: the on-screen capture failed")
+                log(f"goldens: {left} of {len(misses)} captures are left")
+                return 1
+            record, bad = captured
+            unstable |= bad
+            same_machine = machine_facts(record) == machine_facts(machine)
+            if not same_machine:
+                log("goldens: NOT STORED. The capture's record shows other machine facts than the probe:"
+                    f" capture {json.dumps(machine_facts(record), sort_keys=True)}, probe {json.dumps(machine_facts(machine), sort_keys=True)}")
+            for fx in sorted(bad):
+                # Never stored: the next run captures it again.
+                sources[fx] = {"source": "capture", "key": keys[fx], "stored": False, "unstable": True}
+                log(f"goldens {fx}: UNSTABLE, not stored, key {keys[fx][:16]}")
+                # A fresh run captures fixtures the cache has. An entry it finds unstable must go, or the
+                # next ordinary run restores it and passes without capturing the fixture again.
+                if cache.drop(fx, keys[fx]):
+                    log(f"goldens {fx}: UNSTABLE, dropped the cached entry at key {keys[fx][:16]}")
+                if (out / "unstable" / fx).is_dir():
+                    shutil.copytree(out / "unstable" / fx, done / "unstable" / fx)
+            for fx in group:
+                if fx in bad:
+                    continue
+                entry = cache.lookup(fx, keys[fx], machine)
+                src = {"source": "capture", "key": keys[fx], "stored": False}
+                if fresh and entry:
+                    issues = compare_frames(fx, entry / "files", screen / fx)
+                    src["cache_check"] = "differs" if issues else "same"
+                    for i in issues:
+                        log(f"GOLDEN DRIFT {i}")
+                    if issues:
+                        status = DRIFT
+                elif fresh:
+                    src["cache_check"] = "no entry"
+                if same_machine:
+                    cache.store(fx, keys[fx], material[fx], screen / fx, record)
+                    src["stored"] = True
+                (done / "goldens").mkdir(parents=True, exist_ok=True)
+                shutil.move(screen / fx, done / "goldens" / fx)
+                sources[fx] = src
+                log(f"goldens {fx}: fresh capture, key {keys[fx][:16]}"
+                    + (f", {src['cache_check']} as the cache" if fresh else "") + (", stored" if src["stored"] else ""))
+        shutil.rmtree(screen, ignore_errors=True)
+        screen.mkdir(parents=True)
+        for d in sorted((done / "goldens").glob("*")):
+            shutil.move(d, screen / d.name)
+    finally:
+        # Also when a later group fails: both captures of a frame that differs show what changed.
+        if (done / "unstable").is_dir():
+            shutil.rmtree(out / "unstable", ignore_errors=True)
+            shutil.move(done / "unstable", out / "unstable")
+        for f in done.glob("capture_*.log"):
+            shutil.move(f, out / f.name)
+        shutil.rmtree(done, ignore_errors=True)
     for fx, e in hits.items():
         shutil.rmtree(screen / fx, ignore_errors=True)
         shutil.copytree(e / "files", screen / fx)

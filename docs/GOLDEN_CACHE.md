@@ -59,6 +59,10 @@ For each fixture, the run looks up the key:
 - **Miss:** the fixture goes through the on-screen capture, twice as before, with the check that
   both captures agree. Then the run stores its goldens under the key.
 
+The run captures the missing fixtures in groups of 12 and stores each group before the next one starts.
+So a capture that fails, for example because someone clicks in its window, loses one group. The next run
+goes on from there. A capture with `--focus-tests` is one group.
+
 The check is per fixture (issue #690). A fixture with a frame that differs between the two
 captures is unstable: the run never stores it, leaves it out of `out/jewel_screen`, and fails. The
 other fixtures of the same capture are stable, so the run still stores them. The next run then

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -52,7 +53,8 @@ all_fx = json.loads((out / "jewel/provenance.json").read_text())["fixtures"]
 only = [f for f in os.environ.get("ORACLE_ONLY", "").split(",") if f] or all_fx
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(",".join(only) + "\n")
-if os.environ.get("FAKE_FAIL"):
+(out / "capture_a.log").write_text(f"log of {','.join(only)}\n")
+if os.environ.get("FAKE_FAIL") in ("1", *only):
     sys.exit(1)
 screen = out / "jewel_screen"
 shutil.rmtree(screen, ignore_errors=True)
@@ -70,7 +72,11 @@ rec = {"side": "jewel", "kind": "on_screen", "time": "2026-11-11T01:00:00Z", "fi
        "inputs_sha256": "old", "inputs": {}, "consumed": {}}
 (screen / "provenance.json").write_text(json.dumps(rec))
 unstable = os.environ.get("FAKE_UNSTABLE")
+# A name in `only:` is unstable in the group that it is in, and not in the others.
+if unstable and unstable.startswith("only:"):
+    unstable = unstable[5:] if unstable[5:] in only else None
 if unstable:
+    (out / "unstable" / only[0]).mkdir(parents=True, exist_ok=True)
     if unstable != "-":
         (screen / "unstable.json").write_text(json.dumps(unstable.split(",")))
     sys.exit(4)
@@ -171,7 +177,7 @@ class Repo:
         if colour:
             env["FAKE_COLOUR"] = colour
         if fail:
-            env["FAKE_FAIL"] = "1"
+            env["FAKE_FAIL"] = "1" if fail is True else fail
         if unstable:
             env["FAKE_UNSTABLE"] = unstable
         old = {k: os.environ.get(k) for k in [*env, "FAKE_COLOUR", "FAKE_FAIL", "FAKE_UNSTABLE"]}
@@ -666,6 +672,29 @@ class RunTest(unittest.TestCase):
         status, _, _ = self.repo.run(fail=True)
         self.assertEqual(1, status)
         self.assertFalse((self.repo.root / "cache").exists())
+
+    def test_a_failed_capture_loses_only_its_group(self):
+        with unittest.mock.patch.object(golden_cache, "GROUP", 1):
+            status, captures, lines = self.repo.run(fail="icons")
+            self.assertEqual((1, ["buttons", "icons"]), (status, captures))
+            self.assertIn("goldens: 2 of 3 captures are left", lines)
+            self.assertEqual("log of buttons\nlog of icons\n", (self.repo.root / "out/capture_a.log").read_text())
+            status, captures, _ = self.repo.run()
+        self.assertEqual((0, ["icons", "links"]), (status, captures))
+        self.assertEqual({"buttons": "cache", "icons": "capture", "links": "capture"}, self.sources())
+        self.assertEqual(["buttons", "icons", "links"], sorted(d.name for d in (self.repo.root / "out/jewel_screen").iterdir() if d.is_dir()))
+
+    def test_an_unstable_fixture_does_not_stop_the_groups_after_it(self):
+        with unittest.mock.patch.object(golden_cache, "GROUP", 1):
+            status, captures, _ = self.repo.run(unstable="only:buttons")
+            self.assertEqual((1, ["buttons", "icons", "links"]), (status, captures))
+            self.assertTrue((self.repo.root / "out/unstable/buttons").is_dir())
+            shutil.rmtree(self.repo.root / "cache")
+            shutil.rmtree(self.repo.root / "out/unstable")
+            self.assertEqual(1, self.repo.run(unstable="only:buttons", fail="icons")[0])
+            self.assertTrue((self.repo.root / "out/unstable/buttons").is_dir(), "also when a later group fails")
+            status, captures, _ = self.repo.run()
+        self.assertEqual((0, ["buttons", "icons", "links"]), (status, captures))
 
     def test_an_unstable_fixture_fails_the_run_and_is_never_stored(self):
         # #690: the stable fixtures of the same capture are stored, so the next run captures only
