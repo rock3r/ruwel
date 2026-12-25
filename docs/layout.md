@@ -644,6 +644,37 @@ the pointer, and takes no press or drag. The wheel still scrolls the content.
 In a right-to-left layout (`El::dir`), a horizontal scrollbar starts at the right, and a vertical one is at the left of
 its container.
 
+### Two-way scrolling
+
+`two_way_scrollable_container` scrolls its content along both axes, such as a wide table or a diagram. It is
+Jewel's `Scrollable2DContainer`:
+
+```rust
+let keys = TwoWayScrollKeys { container: "map".into(), content: "map_content".into(), vertical_scrollbar: "map_down".into(), horizontal_scrollbar: "map_across".into() };
+two_way_scrollable_container(s, cx, scale, keys, &style, map).w(320.0).h(200.0)
+```
+
+![The showcase's two-way scrolling container, with a scrollbar along its end and one along its bottom](img/two-way-scrolling.png)
+
+The caller sizes the container along both axes, and the content takes its own size. `Scrolls::offsets` reads how far
+the content is scrolled, across and down. The scrollbars look and work as described above, with these additions:
+
+- A scrollbar shows only on an axis that needs it. On macOS, an always visible scrollbar takes room from the other
+  axis, so content that is only too tall can become too wide next to the vertical scrollbar. Then both show.
+- The corner between two scrollbars stays empty.
+- A scroll along either axis changes the colours of both thumbs. Dragging a thumb, or pressing a track, changes only
+  its own.
+
+These parts of Jewel's component are not in Ruwel:
+
+| In Jewel | Why it is left out |
+| --- | --- |
+| The overload with two scroll states, for content that scrolls itself | Rune scrolls the content in its own viewport, so there is no other scroll to report. |
+| `userScrollEnabled` and `scrollbarEnabled` | Ruwel's other scrollable containers don't have them either. |
+
+A row of a virtual list can't read sizes while it is built, so a two-way container there shows no scrollbars. The wheel
+still scrolls it.
+
 ### How scrollable containers are tested
 
 The `scroll_containers` parity fixture has, in a light block and a dark block, a vertical container
@@ -672,6 +703,13 @@ The `overlay_scrollbars` fixture has containers with a when-scrolling scrollbar 
 the style of Windows and Linux. It runs on the scenario's clock, so its scenarios
 compare how long a scrollbar stays after the pointer leaves its container, or leaves it for the content.
 
+The `two_way_scrolling` fixture has, in a light half and a dark half, a container with always visible scrollbars, one
+whose scrollbars show while it scrolls, one in the style of Windows and Linux, one that needs only a vertical
+scrollbar, one that needs a horizontal one only because of the vertical one, and one in a right-to-left layout. Its
+`wheel` scenario scrolls them along both axes, and compares the thumbs just after a scroll. Its `tracks` scenario rests
+the pointer on each scrollbar and on the corner, presses the tracks and drags the thumbs. A unit test checks in which
+cases each scrollbar takes room.
+
 The tree keys every row and column, those out of view too. Both trees clip a node's bounds to the
 viewport, to an empty rect when the node is wholly out of view (#181), so the sixth column, which
 the horizontal viewport cuts, and the rows below the vertical viewports are compared as well.
@@ -686,7 +724,7 @@ combination of macOS preferences and off macOS, and that a view built with `syst
 a change of the window's preferences.
 
 The showcase's Scrolling page has a container always visible, one shown when scrolling, one with
-the system style, and one that scrolls sideways. Its tab strips use the system's tab strip style.
+the system style, one that scrolls sideways and one that scrolls both ways. Its tab strips use the system's tab strip style.
 
 ## Tab strips
 

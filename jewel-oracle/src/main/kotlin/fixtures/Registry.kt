@@ -23,6 +23,7 @@ val FIXTURES: List<Fixture> = listOf(
     RadiosFixture,
     ScrollContainersFixture,
     OverlayScrollbarsFixture,
+    TwoWayScrollingFixture,
     SlimButtonsFixture,
     SelectableListsFixture,
     TreesFixture,

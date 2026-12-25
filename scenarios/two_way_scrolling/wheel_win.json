@@ -1,0 +1,8 @@
+{
+  "name": "wheel_win",
+  "doc": "The wheel scrolls the dark container in the style of Windows and Linux, and both its scrollbars change. It has a scenario of its own, as the scrollbars of a container scrolled before it would still be fading.",
+  "steps": [
+    {"op": "wheel", "key": "dark_xy_win", "dy": 12, "snap": "both_show_win"},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

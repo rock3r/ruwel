@@ -1,0 +1,23 @@
+{
+  "name": "tracks",
+  "doc": "The pointer rests on each scrollbar, and on the corner between them, which stays empty. In the light half a press on a track jumps to the spot, on one axis only, and the vertical thumb is dragged. In the dark half a press pages. Last, the vertical thumb of a dark container whose scrollbars show while it scrolls is dragged, and the horizontal one stays as it is. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "move", "at": [139, 60], "snap": "down_hovered"},
+    {"op": "move", "at": [60, 115], "snap": "across_hovered"},
+    {"op": "move", "at": [139, 115], "snap": "corner_hovered"},
+    {"op": "click", "at": [139, 104]},
+    {"op": "click", "at": [128, 115]},
+    {"op": "move", "at": [2, 2], "snap": "jumped"},
+    {"op": "click", "at": [139, 350]},
+    {"op": "click", "at": [128, 371]},
+    {"op": "move", "at": [2, 2], "snap": "paged"},
+    {"op": "down", "at": [139, 90]},
+    {"op": "move", "at": [139, 67], "snap": "dragged"},
+    {"op": "up", "at": [139, 67]},
+    {"op": "move", "at": [273, 290]},
+    {"op": "down", "at": [273, 290]},
+    {"op": "move", "at": [273, 315], "snap": "one_shows"},
+    {"op": "up", "at": [273, 315]},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

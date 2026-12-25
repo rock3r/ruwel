@@ -1,0 +1,12 @@
+{
+  "name": "wheel",
+  "doc": "The wheel scrolls the always visible container twelve notches to the right, to its end, and down, then the right-to-left one along, and the dark container whose scrollbars show while it scrolls. Each notch scrolls 10 pt. Both scrollbars of a container change with a scroll along either axis. The snaps come at whole cells. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "wheel", "key": "xy_always", "dx": 12, "snap": "across"},
+    {"op": "wheel", "key": "xy_always", "dy": 12, "snap": "to_the_corner"},
+    {"op": "wheel", "key": "xy_rtl", "dx": -6},
+    {"op": "wheel", "key": "xy_rtl", "dy": 12, "snap": "from_the_right_corner"},
+    {"op": "wheel", "key": "dark_xy_when", "dx": 6, "snap": "both_show"},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

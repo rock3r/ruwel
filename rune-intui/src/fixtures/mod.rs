@@ -139,6 +139,7 @@ registry! {
     radios,
     scroll_containers,
     overlay_scrollbars,
+    two_way_scrolling,
     slim_buttons,
     tab_strips,
     selectable_lists,

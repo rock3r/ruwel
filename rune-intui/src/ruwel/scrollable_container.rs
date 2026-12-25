@@ -44,6 +44,15 @@ pub struct ScrollKeys {
     pub scrollbar: UiKey,
 }
 
+/// The keys of a [`two_way_scrollable_container`]'s parts, as in [`ScrollKeys`], with one padded track for each axis.
+#[derive(Clone, Debug)]
+pub struct TwoWayScrollKeys {
+    pub container: UiKey,
+    pub content: UiKey,
+    pub vertical_scrollbar: UiKey,
+    pub horizontal_scrollbar: UiKey,
+}
+
 /// Which way a container scrolls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Axis { Vertical, Horizontal }
@@ -167,23 +176,17 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     let first = (0.0, span(offset, max, view, track_len(view + track_extra)).1);
     // A thumb that fills its track can't move, so Jewel draws neither, and they take no press.
     let thumb_shows = can_scroll && first.1 < track_len(view + track_extra) - 0.25;
+    let geometry = Geometry { axis, scale, min_len, pad, track_extra };
     let (live, follow) = (kept.offset.clone(), kept.clone());
-    let linger = Duration::from_millis(style.visibility.metrics().linger_duration.max(0) as u64);
-    let (after_scroll, after_hover) = if style.visibility.is_always_visible() { (SCROLL_ENDS, Duration::ZERO) } else { (linger, linger) };
+    let (after_scroll, _) = lingers(style);
     let viewport = viewport.chain_scroll_offset(move |at| {
         follow.pos.set(Some(at));
         // The user's own scrolls make the thumb active. Jewel's doesn't show for a jump the app makes,
         // which is over before the scrollbar looks at it.
-        if matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum | ScrollSource::EdgeReturn) {
+        if by_user(at.source) {
             follow.showing.linger(after_scroll);
         }
-        let (offset, max, viewport, track) = (at.offset[i], at.max[i], at.viewport[i], track_len(at.viewport[i] + track_extra));
-        live.set(match axis {
-            Axis::Vertical => [0.0, span(offset, max, viewport, track).0],
-            // Rune lays the thumb out at the right end then, and a live offset is never mirrored.
-            Axis::Horizontal if at.direction == rune::Direction::Rtl => [-thumb_start_from_right(track, viewport, viewport + max, offset, max, min_len, scale), 0.0],
-            Axis::Horizontal => [span(offset, max, viewport, track).0, 0.0],
-        });
+        live.set(geometry.thumb_offset(at));
     });
 
     // Nor does Rune build the view again when it knows them.
@@ -191,6 +194,43 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         viewport.on_scroll_offset_state(move |_: &mut S, at, tx| if reported == Some((at.viewport, at.max)) { tx.live_only() })
     } else { viewport };
 
+    let track = scrollbar::<S>(style, &bar, geometry, thumb_shows.then_some(first), &kept,
+                               ScrollKeys { container: keys.container, content: keys.content, scrollbar: keys.scrollbar });
+    // `edges` pad the viewport in from the container's edges; the scrollbar keeps `inset` from them.
+    let viewport = if edges == [0.0; 4] { viewport } else {
+        let wrap = match axis { Axis::Vertical => col().h_full(), Axis::Horizontal => row().w_full() };
+        wrap.grow(1.0).min_w(0.0).min_h(0.0).pl(edges[0]).pt(edges[1]).pr(edges[2]).pb(edges[3]).child(viewport)
+    };
+    if !can_scroll { return outer.child(viewport); }
+    // A scrollbar kept `inset` from the edges takes that much more room next to the content, as
+    // Compose measures a padded scrollbar, or lies that far inside the container over it.
+    if reserves {
+        let track = match axis { Axis::Vertical => track.h_full(), Axis::Horizontal => track.w_full() };
+        let track = if inset > 0.0 { col().padding(inset).child(track) } else { track };
+        outer.child(viewport).child(track)
+    } else {
+        let i = Some(inset);
+        let track = match (axis, bar_at_start) {
+            (Axis::Vertical, false) => track.pin(None, i, i, i),
+            (Axis::Horizontal, false) => track.pin(i, None, i, i),
+            (Axis::Vertical, true) => track.pin(i, i, None, i),
+            (Axis::Horizontal, true) => track.pin(i, i, i, None),
+        };
+        outer.child(viewport).child(track)
+    }
+}
+
+/// How long a thumb of `style` stays active after a scroll, and after the pointer leaves its track.
+fn lingers(style: &ScrollbarStyle) -> (Duration, Duration) {
+    let linger = Duration::from_millis(style.visibility.metrics().linger_duration.max(0) as u64);
+    if style.visibility.is_always_visible() { (SCROLL_ENDS, Duration::ZERO) } else { (linger, linger) }
+}
+
+/// One scrollbar: its padded track, with the thumb at `first` (start and length along it) unless the thumb fills it.
+/// `kept` is what [`Scrolls`] keeps under `keys.container`.
+fn scrollbar<S: HasIx + HasScrolls>(style: &ScrollbarStyle, bar: &Bar, geometry: Geometry, first: Option<(f32, f32)>, kept: &Kept, keys: ScrollKeys) -> El {
+    let Geometry { axis, scale, .. } = geometry;
+    let i = axis.i();
     let mut inner = el().key(keys.scrollbar.as_str()).grow(1.0);
     inner = match axis { Axis::Vertical => inner.w(bar.thumb_thickness).h_full(), Axis::Horizontal => inner.h(bar.thumb_thickness).w_full() };
     // Where the pointer is along the axis and how far it went, in an element's own points from where the content
@@ -200,8 +240,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         Axis::Horizontal if pos.direction == rune::Direction::Rtl => (d.w - d.x, -d.dx),
         Axis::Horizontal => (d.x, d.dx),
     };
-    let geometry = Geometry { axis, scale, min_len, pad, track_extra };
-    if thumb_shows {
+    if let Some(first) = first {
         // Jewel's `ScrollbarDragNode` and `SliderAdapter.onDragDelta`: the thumb follows the
         // pointer from the press, without slop, and the travel past either end waits until the
         // pointer comes back. `data` holds the travel already applied.
@@ -228,7 +267,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
             pos.offset[i] = (offset / scale as f64) as f32;
             kept.pos.set(Some(pos));
         };
-        inner = inner.child(thumb(&bar, first, axis, &kept.showing).live_offset(&kept.offset).on_drag(drag));
+        inner = inner.child(thumb(bar, first, axis, &kept.showing).live_offset(&kept.offset).on_drag(drag));
     }
     // Jewel's `TrackPressScroller`: a press on the track before or after the thumb jumps there, or
     // pages toward it, again after 300 ms and then every 60 ms while it is held.
@@ -259,37 +298,90 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         }
     };
     let scrollbar = keys.scrollbar.clone();
-    let (showing, at_once) = (kept.showing.clone(), bar.rise == 0.0);
+    let (showing, at_once, (_, after_hover)) = (kept.showing.clone(), bar.rise == 0.0, lingers(style));
     let inner = super::track_hover::<S>(inner.no_focus_ring(), scrollbar)
         .on_hover_change_any(move |inside, _| showing.hovered(inside, at_once, after_hover));
-    let inner = if thumb_shows { inner.on_drag(press) } else { inner };
+    let inner = if first.is_some() { inner.on_drag(press) } else { inner };
     let mut track = match axis { Axis::Vertical => col(), Axis::Horizontal => row() }
         .pl(bar.padding[0]).pt(bar.padding[1]).pr(bar.padding[2]).pb(bar.padding[3])
         .a11y_hidden().child(inner);
-    if let Some(fill) = bar.track_fill.filter(|_| thumb_shows) { track = track.fill(fill); }
-    track = match axis { Axis::Vertical => track.w(bar.thickness), Axis::Horizontal => track.h(bar.thickness) };
-    // `edges` pad the viewport in from the container's edges; the scrollbar keeps `inset` from them.
-    let viewport = if edges == [0.0; 4] { viewport } else {
-        let wrap = match axis { Axis::Vertical => col().h_full(), Axis::Horizontal => row().w_full() };
-        wrap.grow(1.0).min_w(0.0).min_h(0.0).pl(edges[0]).pt(edges[1]).pr(edges[2]).pb(edges[3]).child(viewport)
-    };
-    if !can_scroll { return outer.child(viewport); }
-    // A scrollbar kept `inset` from the edges takes that much more room next to the content, as
-    // Compose measures a padded scrollbar, or lies that far inside the container over it.
-    if reserves {
-        let track = match axis { Axis::Vertical => track.h_full(), Axis::Horizontal => track.w_full() };
-        let track = if inset > 0.0 { col().padding(inset).child(track) } else { track };
-        outer.child(viewport).child(track)
-    } else {
-        let i = Some(inset);
-        let track = match (axis, bar_at_start) {
-            (Axis::Vertical, false) => track.pin(None, i, i, i),
-            (Axis::Horizontal, false) => track.pin(i, None, i, i),
-            (Axis::Vertical, true) => track.pin(i, i, None, i),
-            (Axis::Horizontal, true) => track.pin(i, i, i, None),
-        };
-        outer.child(viewport).child(track)
+    if let Some(fill) = bar.track_fill.filter(|_| first.is_some()) { track = track.fill(fill); }
+    match axis { Axis::Vertical => track.w(bar.thickness), Axis::Horizontal => track.h(bar.thickness) }
+}
+
+/// Jewel's `Scrollable2DContainer` with a `Scroll2DState`: `content` scrolls along both axes in a container keyed
+/// `keys.container`, with a scrollbar along its end and one along its bottom. Size the returned element with a bounded
+/// width and height, as Jewel requires; the content takes its own size, however large. The corner between two
+/// scrollbars stays empty. A scroll along either axis makes both thumbs active, as in Jewel, where the axes share one
+/// scroll. [`Scrolls::offsets`] reads where the content is.
+///
+/// A row of a virtual list has no sizes for the container to read while it is built, so it shows no scrollbars there.
+#[track_caller]
+pub fn two_way_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, scale: f32, keys: TwoWayScrollKeys,
+                                              style: &ScrollbarStyle, content: El) -> El {
+    let metrics = style.visibility.metrics();
+    let size = cx.layout_size(&keys.container).unwrap_or([0.0; 2]);
+    let full = cx.layout_size(&keys.content).unwrap_or([0.0; 2]);
+    let lane = if style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible() { metrics.track_thickness_expanded } else { 0.0 };
+    let shows = scrollbars_needed(size, full, lane);
+    // What the scrollbar across each axis takes from the viewport, and how much shorter than the container both are to
+    // leave the corner between them empty.
+    let taken = [if shows[1] { lane } else { 0.0 }, if shows[0] { lane } else { 0.0 }];
+    let corner = if shows == [true; 2] { metrics.track_thickness_expanded } else { 0.0 };
+
+    let mut follow = Vec::new();
+    let mut tracks = Vec::new();
+    for (axis, bar_key) in [(Axis::Vertical, &keys.vertical_scrollbar), (Axis::Horizontal, &keys.horizontal_scrollbar)] {
+        let i = axis.i();
+        // Each scrollbar keeps its own thumb and drag. The vertical one's are under the container's key, where
+        // `Scrolls::offsets` reads the position.
+        let kept_key = match axis { Axis::Vertical => &keys.container, Axis::Horizontal => bar_key };
+        let kept = s.scrolls().kept(kept_key);
+        let bar = Bar::new(style, s.ix().state(bar_key, true).hovered);
+        let geometry = Geometry { axis, scale, min_len: bar.min_len, pad: bar.pad_along(axis), track_extra: taken[i] - corner };
+        let view = size[i] - taken[i];
+        let (offset, max) = kept.pos.get().map_or((0.0, (full[i] - view).max(0.0)), |at| (at.offset[i], at.max[i]));
+        let track = (view + geometry.track_extra - geometry.pad).max(0.0);
+        let length = thumb_span(track, view, view + max, offset, max, bar.min_len, scale).1;
+        if shows[i] {
+            let first = (length < track - 0.25).then_some((0.0, length));
+            let keys = ScrollKeys { container: kept_key.clone(), content: keys.content.clone(), scrollbar: bar_key.clone() };
+            let track = scrollbar::<S>(style, &bar, geometry, first, &kept, keys);
+            tracks.push(match axis {
+                Axis::Vertical => track.pin(None, Some(0.0), Some(0.0), Some(corner)),
+                Axis::Horizontal => track.pin(Some(0.0), None, Some(corner), Some(0.0)),
+            });
+        }
+        follow.push((kept, geometry));
     }
+
+    let (after_scroll, _) = lingers(style);
+    // The keyed element is as large as the content, never stretched to the viewport: the lanes depend on its size.
+    let viewport = col().grow(1.0).min_w(0.0).min_h(0.0).w_full().scroll_xy()
+        .child(row().items_start().child(col().key(keys.content.as_str()).role("presentation").child(content)))
+        .chain_scroll_offset(move |at| {
+            for (kept, geometry) in &follow {
+                kept.pos.set(Some(at));
+                if by_user(at.source) { kept.showing.linger(after_scroll); }
+                kept.offset.set(geometry.thumb_offset(at));
+            }
+        });
+    col().key(keys.container.as_str()).min_w(0.0).min_h(0.0)
+        .child(col().w_full().grow(1.0).min_w(0.0).min_h(0.0).pr(taken[0]).pb(taken[1]).child(viewport))
+        .children(tracks)
+}
+
+/// Whether the user's own scroll moved the content.
+fn by_user(source: ScrollSource) -> bool { matches!(source, ScrollSource::Direct | ScrollSource::Momentum | ScrollSource::EdgeReturn) }
+
+/// Jewel's `chooseLanes`: whether content `full` in size needs a horizontal and a vertical scrollbar in a container of
+/// `size`, where each scrollbar takes `lane` from the other axis (none when it lies over the content).
+fn scrollbars_needed(size: [f32; 2], full: [f32; 2], lane: f32) -> [bool; 2] {
+    let over = |i: usize, taken: f32| full[i] - (size[i] - taken) > 0.25;
+    let mut down = over(1, 0.0);
+    let across = over(0, if down { lane } else { 0.0 });
+    if across && !down { down = over(1, lane); }
+    [across, down]
 }
 
 /// A scrollbar's geometry in device pixels, as Jewel's `SliderAdapter` measures it, for the thumb
@@ -306,6 +398,18 @@ impl Geometry {
     fn at(&self, pos: ScrollPos) -> At {
         let i = self.axis.i();
         At { viewport: pos.viewport[i], max: pos.max[i], offset: pos.offset[i] }
+    }
+    /// How far the thumb is from where the view lays it out: at the start of its track.
+    fn thumb_offset(&self, pos: ScrollPos) -> [f32; 2] {
+        let At { viewport, max, offset } = self.at(pos);
+        let track = (viewport + self.track_extra - self.pad).max(0.0);
+        let start = || thumb_span(track, viewport, viewport + max, offset, max, self.min_len, self.scale).0;
+        match self.axis {
+            Axis::Vertical => [0.0, start()],
+            // Rune lays the thumb out at the right end then, and a live offset is never mirrored.
+            Axis::Horizontal if pos.direction == rune::Direction::Rtl => [-thumb_start_from_right(track, viewport, viewport + max, offset, max, self.min_len, self.scale), 0.0],
+            Axis::Horizontal => [start(), 0.0],
+        }
     }
     /// (track, viewport, max offset, offset) of a viewport at `at`, in pixels.
     fn px(&self, at: At) -> (f64, f64, f64, f64) {
@@ -533,6 +637,11 @@ impl Scrolls {
     /// last reported it: 0 before it scrolls.
     pub fn offset(&self, container: impl Into<UiKey>) -> f32 {
         self.kept(&container.into()).pos.get().map(|at| at.offset[0].max(at.offset[1])).unwrap_or(0.0)
+    }
+    /// The scroll offset in points of the [`two_way_scrollable_container`] keyed `container`, across and down, as Rune
+    /// last reported it: 0 before it scrolls.
+    pub fn offsets(&self, container: impl Into<UiKey>) -> [f32; 2] {
+        self.kept(&container.into()).pos.get().map_or([0.0; 2], |at| at.offset)
     }
     /// The tab the tab strip scrolling in `container` last scrolled into view, by key, with its
     /// start and width in the strip's row then.
@@ -848,6 +957,35 @@ mod tests {
         rt.pointer_up(20.0, 40.0);
         run(&mut rt, 800);
         assert_eq!(looks(&rt), (1.0, 0.0));
+    }
+
+    /// Jewel's `chooseLanes`, in a 114 pt container whose scrollbars take 14 pt each: how much the viewport keeps.
+    #[test]
+    fn two_scrollbars_take_room_only_where_the_content_needs_them() {
+        #[derive(Default)]
+        struct Sized { held: Held, content: (f32, f32) }
+        impl HasIx for Sized {
+            fn ix(&self) -> &super::super::Ix { &self.held.ix }
+            fn ix_mut(&mut self) -> &mut super::super::Ix { &mut self.held.ix }
+        }
+        impl HasScrolls for Sized { fn scrolls(&self) -> &Scrolls { &self.held.scrolls } }
+        fn view(s: &Sized, cx: &mut Cx<Sized>) -> El {
+            use super::super::theme::{ScrollbarPlatform, VisibilityKind};
+            const KEYS: TwoWayScrollKeys = TwoWayScrollKeys { container: UiKey::lit("two"), content: UiKey::lit("two_content"), vertical_scrollbar: UiKey::lit("two_down"), horizontal_scrollbar: UiKey::lit("two_across") };
+            let style = Theme::light().scrollbar.style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+            col().child(two_way_scrollable_container(s, cx, 2.0, KEYS, &style, el().w(s.content.0).h(s.content.1)).w(114.0).h(114.0))
+        }
+        let bars = |content| {
+            let mut rt = super::super::fonts::runtime(Sized { content, ..Default::default() }, view, (200.0, 160.0), rune::Env::new(false, 2.0));
+            for _ in 0..10 { rt.frame(0.01); }
+            // Each track's length, without its 2 pt of padding at both ends.
+            ["two_across", "two_down"].map(|key| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect[2].max(e.rect[3])))
+        };
+        assert_eq!(bars((114.0, 114.0)), [None, None], "the content fits");
+        assert_eq!(bars((100.0, 300.0)), [None, Some(110.0)], "and fits next to a vertical scrollbar");
+        assert_eq!(bars((300.0, 100.0)), [Some(110.0), None], "and above a horizontal one");
+        assert_eq!(bars((101.0, 300.0)), [Some(96.0); 2], "the vertical scrollbar leaves too little width");
+        assert_eq!(bars((300.0, 101.0)), [Some(96.0); 2], "the horizontal one leaves too little height");
     }
 
     #[test]

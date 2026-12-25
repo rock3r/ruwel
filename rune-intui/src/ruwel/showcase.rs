@@ -841,7 +841,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// Scrollable containers with the host's scrollbars: one always visible, one shown while scrolling,
-/// one as the system's preferences ask, and one that scrolls sideways.
+/// one as the system's preferences ask, one that scrolls sideways and one that scrolls both ways.
 fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El {
     use super::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
     let style = |v| t.scrollbar.style(ScrollbarPlatform::host(), v, TrackClickBehavior::JumpToSpot);
@@ -852,6 +852,10 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
     };
     let mut columns = row().h_full();
     for n in 1..=12 { columns = columns.child(text(format!("Column {n}")).font(t.body()).rounded_lines().trim_lines().color(t.content_color).w(96.0).h_full().pl(8.0).pt(8.0)); }
+    let mut cells = col();
+    for r in 1..=20 {
+        cells = cells.child(row().children((1..=8).map(|c| text(format!("{r}, {c}")).font(t.body()).rounded_lines().trim_lines().color(t.content_color).w(72.0).h(24.0).pl(8.0))));
+    }
     let framed = |e: El| frame(t, e);
     let column = |keys: ScrollKeys, style: &super::theme::ScrollbarStyle, label: &str| col().gap(8.0).items_start()
         .child(framed(vertically_scrollable_container(s, cx, t, scale, keys, style, rows()).w(140.0).h(160.0)))
@@ -868,6 +872,11 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
         .child(framed(horizontally_scrollable_container(s, cx, t, scale, ScrollKeys { container: crate::ruwel::UiKey::lit("sc_across"), content: crate::ruwel::UiKey::lit("sc_across_content"), scrollbar: crate::ruwel::UiKey::lit("sc_across_bar") },
             &style(VisibilityKind::AlwaysVisible), columns).w(344.0).h(64.0)))
         .child(caption(t, "A container that scrolls sideways".into()))
+        .child(framed(super::two_way_scrollable_container(s, cx, scale, super::TwoWayScrollKeys {
+            container: crate::ruwel::UiKey::lit("sc_both"), content: crate::ruwel::UiKey::lit("sc_both_content"),
+            vertical_scrollbar: crate::ruwel::UiKey::lit("sc_both_down"), horizontal_scrollbar: crate::ruwel::UiKey::lit("sc_both_across"),
+        }, &style(VisibilityKind::AlwaysVisible), cells).w(344.0).h(136.0)))
+        .child(caption(t, "Two-way scrolling, across and down".into()))
         .child(tab_strips(s, cx, t, scale))
 }
 
