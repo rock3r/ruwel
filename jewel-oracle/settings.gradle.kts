@@ -25,6 +25,7 @@ if (jewelCommit.isNotEmpty()) {
                 "jewel-int-ui-decorated-window" to ":int-ui:int-ui-decorated-window",
                 "jewel-markdown-core" to ":markdown:core",
                 "jewel-markdown-extensions-autolink" to ":markdown:extensions:autolink",
+                "jewel-markdown-extensions-gfm-alerts" to ":markdown:extensions:gfm-alerts",
                 "jewel-markdown-extensions-gfm-strikethrough" to ":markdown:extensions:gfm-strikethrough",
                 "jewel-markdown-extensions-images" to ":markdown:extensions:images",
                 "jewel-markdown-int-ui-standalone-styling" to ":markdown:int-ui-standalone-styling",

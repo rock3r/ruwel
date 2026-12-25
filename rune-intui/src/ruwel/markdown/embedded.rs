@@ -252,6 +252,7 @@ mod tests {
                 format!("@{align}({})", outline(std::slice::from_ref(b), level))
             }
             Block::Item(b) => format!("item({})", outline(b, level)),
+            Block::Alert(alert, b) => format!("{}({})", alert.title(), outline(b, level)),
         }).collect::<Vec<_>>().join(" ")
     }
 

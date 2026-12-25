@@ -1,7 +1,7 @@
 //! A Markdown document that draws only the blocks in view, for long ones: Jewel's `LazyMarkdown`.
 use super::selection::{self, LazyTexts, ROW, Source};
 use super::parse::Block;
-use super::style::{BLOCK_SPACING, CODE_PADDING, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, LIST_INDENT, MARKER, QUOTE_PADDING, item_spacing, rule_look};
+use super::style::{BLOCK_SPACING, CODE_PADDING, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, LIST_INDENT, MARKER, QUOTE_PADDING, alert_title, item_spacing, rule_look};
 use super::{Align, Around, HighlightedCode, MarkdownCode, MarkdownContents, MarkdownDocument, MarkdownImage, MarkdownImageContent, Page};
 use crate::ruwel::text_context_menu::HasTextMenu;
 use crate::ruwel::theme::{ScrollbarStyle, TextStyle};
@@ -24,6 +24,7 @@ fn estimated_height(t: &Theme, block: &Block, width: f32) -> f32 {
             let style = HeadingStyle::new(t, *level, t.global_colors.text.normal);
             HEADING_PADDING.0 + text(&inlines.text, &style.inlines.text) + HEADING_PADDING.1 + style.underline.map_or(0.0, |u| u.gap + u.width)
         }
+        Block::Alert(_, blocks) => alert_title(t).line_height + BLOCK_SPACING + column(blocks, width - 2.0 * QUOTE_PADDING.0, BLOCK_SPACING) + 2.0 * QUOTE_PADDING.1,
         Block::Quote(blocks) => column(blocks, width - 2.0 * QUOTE_PADDING.0, BLOCK_SPACING) + 2.0 * QUOTE_PADDING.1,
         Block::List(list) => {
             let (width, gap) = (width - LIST_INDENT - MARKER.0 - MARKER.1, item_spacing(list.tight));
@@ -133,7 +134,7 @@ mod tests {
             let none = Icons::with_sources(Arc::new(|| {}), vec![]);
             el().w_full().h_full().child(col().key("viewport").w_full().h_full().items_start().scroll(ScrollSpec { stick_bottom: false }).child(doc)).children(text_context_menu(cx, s, &t, &none))
         };
-        let mut rt = crate::ruwel::fonts::runtime(Pane { doc: MarkdownDocument::parse(source), whole, width, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(Pane { doc: MarkdownDocument::parse_with(source, &[crate::ruwel::MarkdownExtension::Alerts]), whole, width, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
         for _ in 0..3 { rt.frame(0.1); }
         let clipboard = rune::clipboard::memory();
         rt.use_clipboard(&clipboard);
@@ -141,7 +142,7 @@ mod tests {
     }
 
     fn long(parts: usize) -> String {
-        (0..parts).map(|n| format!("## Part {n}\n\nA paragraph with *emphasis*, `code` and [a link](u) that wraps onto a second line.\n\n1. One\n   - Nested {n}\n2. Two\n\n> Quoted\n\n```\nlet a = {n};\n```\n\n---\n\n")).collect()
+        (0..parts).map(|n| format!("## Part {n}\n\nA paragraph with *emphasis*, `code` and [a link](u) that wraps onto a second line.\n\n1. One\n   - Nested {n}\n2. Two\n\n> Quoted\n\n```\nlet a = {n};\n```\n\n---\n\n> [!TIP]\n> Noted\n\n")).collect()
     }
 
     fn command(rt: &mut Runtime<Pane>, key: &str) {
@@ -175,7 +176,7 @@ mod tests {
     fn blocks_are_where_the_whole_document_has_them() {
         let (whole, _) = show(&long(2), true);
         let (lazy, _) = show(&long(2), false);
-        for key in ["docs/doc_0", "docs/doc_1", "docs/doc_2_0_0", "docs/doc_2_0_1_0_0", "docs/doc_3_0", "docs/doc_4", "docs/doc_6"] {
+        for key in ["docs/doc_0", "docs/doc_1", "docs/doc_2_0_0", "docs/doc_2_0_1_0_0", "docs/doc_3_0", "docs/doc_4", "docs/doc_6.title", "docs/doc_6_0", "docs/doc_7"] {
             assert!(whole.find(key).is_some(), "{key}");
             assert_eq!(lazy.find(key), whole.find(key), "{key}");
         }
@@ -193,7 +194,7 @@ mod tests {
             clipboard.text().map(|text| text.to_string())
         };
         let lazy = copied(false);
-        assert!(lazy.as_deref().is_some_and(|text| text.starts_with("Short.\n") && text.ends_with("let a = 19;")), "{:?}", lazy.map(|t| t.len()));
+        assert!(lazy.as_deref().is_some_and(|text| text.starts_with("Short.\n") && text.ends_with("Tip\nNoted")), "{:?}", lazy.map(|t| t.len()));
         assert_eq!(lazy, copied(true));
     }
 
@@ -205,11 +206,11 @@ mod tests {
         command(&mut rt, "c");
         let copied = clipboard.text().map(|text| text.to_string()).unwrap();
         // A right press in the selection keeps it, with an end out of view and then with both.
-        for scroll in [-1.0, 5000.0] {
+        for scroll in [150.0, 5000.0] {
             rt.wheel_xy(100.0, 100.0, 0.0, scroll);
             for _ in 0..3 { rt.frame(0.1); }
             // The first line of a paragraph in view.
-            let y = (0..300).filter_map(|n| rt.find(&format!("docs/doc_{}", n * 6 + 1))).map(|at| at.1 - 9.0).find(|y| (20.0..180.0).contains(y)).unwrap();
+            let y = (0..300).filter_map(|n| rt.find(&format!("docs/doc_{}", n * 7 + 1))).map(|at| at.1 - 9.0).find(|y| (20.0..180.0).contains(y)).unwrap();
             press(&mut rt, (62.0, y), PointerButton::Secondary);
             let copy = rt.find("docs/doc.copy_as_markdown").unwrap();
             press(&mut rt, copy, PointerButton::Primary);
@@ -292,7 +293,8 @@ mod tests {
             let (mut rt, _) = show_at(first, &long(300), false);
             rt.update(|s, _| s.width = 296.0);
             for _ in 0..3 { rt.frame(0.1); }
-            rt.elements().iter().find(|e| e.key.as_deref() == Some("docs/doc")).unwrap().target[3]
+            // Not the document's own box, from which Rune leaves out what is far below the view.
+            rt.scroll_max_f64("viewport").unwrap().1
         };
         let right = height(296.0);
         for first in [0.0, 1.0, 50.0] {

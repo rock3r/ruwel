@@ -1,0 +1,10 @@
+{
+  "name": "link",
+  "doc": "A link in an alert: the pointer underlines it, a click opens it, and Tab reaches it.",
+  "steps": [
+    {"op": "move", "key": "alerts_0_0.link_0", "snap": "link_hovered"},
+    {"op": "click", "key": "alerts_0_0.link_0"},
+    {"op": "move", "key": "dark_alerts_0_0.link_0", "snap": "dark_link_hovered"},
+    {"op": "key", "name": "Tab"}
+  ]
+}

@@ -1,0 +1,8 @@
+# Finding: an alert directly in an alert ends the outer one, and its content is a quote
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+A quote in an alert:  Note(a Quote(b) c)
+An alert in an alert: Note(a) Tip(Quote(b) c)
+
+Result: the inner alert is after the outer one, and has a quote and the rest of the outer one. Reproduced.

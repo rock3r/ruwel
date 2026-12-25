@@ -17,12 +17,13 @@ pub use lazy::{LazyMarkdownContents, lazy_markdown, lazy_markdown_with_menu};
 
 pub use highlighting::MarkdownHighlighting;
 pub use parse::{MarkdownDocument, MarkdownExtension};
-use parse::{BROKEN_IMAGE, Block, Code, Fence, Inlines, LinkRun, List, Marker};
-use style::{BLOCK_SPACING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, bullet, code_background, item_spacing, number, quote_colors, rule_look};
+use parse::{Alert, BROKEN_IMAGE, Block, Code, Fence, Inlines, LinkRun, List, Marker};
+use style::{ALERT_ICON, ALERT_LINE, BLOCK_SPACING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, alert_color, alert_icon, alert_title, bullet, code_background, item_spacing, number, quote_colors, rule_look};
 
 use super::code::{CodeSpan, HighlightedCode};
 use super::divider::{DividerLook, Orientation, divider_with};
 use super::fonts::CODE_LIGATURES;
+use super::icons::fixed_icon;
 use super::wrapping::{LineText, RunFont, bottom_boxes, mixed_growth, wrapping, wrapping_on_bottom, wrapping_text};
 use super::scrollable_container::{HasScrolls, ScrollKeys, horizontal_scroll_around};
 use super::theme::{ScrollbarStyle, TextStyle};
@@ -179,6 +180,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             Block::Paragraph(inlines) => self.text(key, &InlineStyle::paragraph(self.t, around.color), inlines, around),
             Block::Heading(level, inlines) => self.heading(key, *level, inlines, around),
             Block::Quote(blocks) => self.quote(&key, blocks, around),
+            Block::Alert(alert, blocks) => self.alert(&key, *alert, blocks, around),
             Block::List(list) => self.list(&key, list, around),
             Block::Code(code, fence) => self.code(&key, code, fence.as_ref(), around),
             Block::Rule => divider_with(self.t, Orientation::Horizontal, rule_look(self.t)).w(around.width),
@@ -205,12 +207,25 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
     }
 
     fn quote(&self, key: &str, blocks: &[Block], around: Around) -> El {
-        let (x, y) = QUOTE_PADDING;
         let (color, line) = quote_colors(self.t);
-        let caps = QUOTE_LINE / 2.0;
-        col().items_start().px(x).py(y).gap(BLOCK_SPACING)
-            .child(el().pin(Some(0.0), Some(-caps), None, Some(-caps)).w(QUOTE_LINE).fill(line))
-            .children(self.blocks(key, blocks, Around { width: (around.width - 2.0 * x).max(0.0), color, ..around }))
+        self.beside_line(QUOTE_LINE, line).children(self.blocks(key, blocks, Around { width: (around.width - 2.0 * QUOTE_PADDING.0).max(0.0), color, ..around }))
+    }
+
+    /// An alert, whose title is a text of its own, as in Jewel.
+    fn alert(&self, key: &str, alert: Alert, blocks: &[Block], around: Around) -> El {
+        let (color, title, title_key) = (alert_color(self.t, alert), alert.title(), format!("{key}.title"));
+        let style = alert_title(self.t);
+        let text = self.selectable(wrapping_text(&style, self.scale, title).color(color), || plain(&title_key, title));
+        self.beside_line(ALERT_LINE, color)
+            .child(row().h(style.line_height).items_center().gap(ALERT_ICON.1).child(fixed_icon(alert_icon(alert), ALERT_ICON.0, self.scale, color)).child(col().key(title_key).label(title).child(text)))
+            .children(self.blocks(key, blocks, Around { width: (around.width - 2.0 * QUOTE_PADDING.0).max(0.0), ..around }))
+    }
+
+    /// Room for blocks with a line at their left, whose square caps go past them.
+    fn beside_line(&self, width: f32, color: Color) -> El {
+        let caps = width / 2.0;
+        col().items_start().px(QUOTE_PADDING.0).py(QUOTE_PADDING.1).gap(BLOCK_SPACING)
+            .child(el().pin(Some(0.0), Some(-caps), None, Some(-caps)).w(width).fill(color))
     }
 
     fn list(&self, key: &str, list: &List, around: Around) -> El {
@@ -544,6 +559,16 @@ mod tests {
             let [x0, y0, x1, y1] = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0")).unwrap().rect;
             assert_eq!([x1 - x0, y1 - y0], size, "{source}");
         }
+    }
+
+    /// The title is in another font than Jewel's (docs/JEWEL_FINDINGS.md), but what is under it is on Jewel's rows, from
+    /// the headless oracle at 2x.
+    #[test]
+    fn the_blocks_of_alerts_are_where_jewel_has_them() {
+        let source = "> [!NOTE]\n> A note with `code` and [a link](https://example.com/note) that wraps onto a second line.\n\n> [!TIP]\n> 1. One\n> 2. Two\n\n> [!IMPORTANT]\n> ### Heading\n> Text";
+        let rt = show_document(MarkdownDocument::parse_with(source, &[MarkdownExtension::Alerts]), true);
+        let top = |key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[1];
+        assert_eq!(["doc_0_0", "doc_1_0_0_0", "doc_2_0", "doc_2_1"].map(top), [40.5, 138.5, 262.0, 313.5]);
     }
 
     /// A document whose text can be selected, with a path as its key: `docs/doc`.

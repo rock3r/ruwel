@@ -335,6 +335,23 @@ MarkdownDocument::parse_with("~~Done~~", &[MarkdownExtension::Strikethrough])
 One tilde or two on each side strike a text, and the styles in it stay. Without the extension the
 tildes show.
 
+## Markdown alerts
+
+![Two panes, light and dark, with an alert of each kind: a note with code and a link, a tip with a list, an important one with a heading, a warning with a quote and a caution with code, then a quote that is no alert, and a disabled document](img/markdown-alerts.png)
+
+GitHub's alerts are an extension, off unless the app asks for it, as in Jewel:
+
+```rust
+MarkdownDocument::parse_with("> [!NOTE]\n> Good to know.", &[MarkdownExtension::Alerts])
+```
+
+An alert is a quote whose first line has only its kind: `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or
+`[!CAUTION]`, in capitals or not. It can hold any other block. As in Jewel, there must be a space after the first `>`,
+and an alert with nothing in it isn't drawn. Without the extension it is a quote with the kind in its text.
+
+The title is a text like the others: people can select it, and a copy has it on a line of its own. Copy as Markdown
+gives the alert back with its kind.
+
 ## Markdown autolinks
 
 ![Two panes, light and dark, with links made of a URL in a sentence, a URL in brackets, an email address, a bold URL and a URL that wraps, a domain and a URL in code that are no links, and a disabled document](img/markdown-autolinks.png)
@@ -362,6 +379,13 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   not the height of the line.
 - **Tab reaches a link in a heading.** Jewel's skips it, so only the pointer can open it
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **The title of an alert** is in the theme's font. Jewel's is in the system's, San Francisco on macOS, and is up to
+  1.5 points wider ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry). Its size and the place of what is under it are
+  Jewel's.
+- **An alert directly in an alert** is drawn in it. Jewel ends the outer one there
+  ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **A line that starts with a tab and a `>`** goes on with the quote or alert before it. For Jewel it is indented too far
+  for that, so it is code or text.
 - **A struck link keeps its line** under the pointer or with the focus, next to the underline. In Jewel's one
   line replaces the other ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 - **The underline of a link with an HTML tag** has the link's colour also under the tag, where Jewel's is
@@ -456,7 +480,11 @@ The code is in `rune-intui/src/ruwel/markdown/`:
 - `html.rs` reads HTML into a tree, by the rules that [jsoup](https://jsoup.org) follows in Jewel, and `embedded.rs`
   makes blocks and styled text of that tree.
 - `blanks.rs` tells which blank lines make a list loose, by commonmark-java's rules.
-- `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt`.
+- `parse.rs` finds alerts by itself too. The parser's own option takes some that Jewel doesn't, such as `>[!NOTE]`, and
+  reads the line after the kind as more of the same text. So `Reading::alerts` looks at the first line of each quote,
+  puts spaces in place of the kind, and the source is parsed again.
+- `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt` and `IntUiGitHubAlertStyling.kt`. The icons of alerts
+  are in `alerts/`, as `markdown` takes no `Icons` from the app.
 - `mod.rs` draws each block as one text with styled spans. It lays a text out once
   to find where its lines start: Compose makes some of the lines that hold code, or the picture of a failed image, taller
   (`wrapping::mixed_growth`), and draws no background or strike on a space that ends a line. An image is
@@ -519,7 +547,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 ### Tests
 
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`, `markdown_highlighted_code`,
-`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_autolinks`, `markdown_embedded_html`, `markdown_selection` and `markdown_lazy` fixtures compare the two panes with Jewel's, also with
+`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_alerts`, `markdown_autolinks`, `markdown_embedded_html`, `markdown_selection` and `markdown_lazy` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The `markdown_loading` fixture loads images on the scenario's clock, through Jewel's own extension on the other
 side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.

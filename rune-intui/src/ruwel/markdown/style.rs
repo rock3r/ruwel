@@ -1,4 +1,5 @@
 //! The Int UI styles of Markdown blocks and inlines, as Jewel's `IntUiMarkdownStyling.kt` sets them.
+use super::parse::Alert;
 use crate::ruwel::Theme;
 use crate::ruwel::divider::DividerLook;
 use crate::ruwel::theme::{TextStyle, palette};
@@ -26,6 +27,38 @@ pub fn item_spacing(tight: bool) -> f32 { if tight { 4.0 } else { 16.0 } }
 
 /// A quote's text and line colours.
 pub fn quote_colors(t: &Theme) -> (Color, Color) { if t.is_dark { (hex("#848D97"), hex("#444444")) } else { (hex("#656D76"), hex("#D0D7DE")) } }
+
+/// The line at an alert's left (`lineWidth`). An alert has a quote's padding.
+pub const ALERT_LINE: f32 = 3.0;
+/// The side of an alert's icon, and what is between it and the title.
+pub const ALERT_ICON: (f32, f32) = (16.0, 8.0);
+
+/// The colour of an alert's line, icon and title (`IntUiGitHubAlertStyling.kt`).
+pub fn alert_color(t: &Theme, alert: Alert) -> Color {
+    let (light, dark) = match alert {
+        Alert::Note => ("#0969DA", "#1F6EEB"),
+        Alert::Tip => ("#1F883D", "#238636"),
+        Alert::Important => ("#8250DF", "#8957E5"),
+        Alert::Warning => ("#9A6601", "#9E6A02"),
+        Alert::Caution => ("#CF222E", "#DA3633"),
+    };
+    hex(if t.is_dark { dark } else { light })
+}
+
+/// An alert's icon, from Jewel's alerts extension (`GitHubAlertIcons.kt`).
+pub fn alert_icon(alert: Alert) -> &'static [u8] {
+    match alert {
+        Alert::Note => include_bytes!("alerts/note.svg"),
+        Alert::Tip => include_bytes!("alerts/tip.svg"),
+        Alert::Important => include_bytes!("alerts/important.svg"),
+        Alert::Warning => include_bytes!("alerts/warning.svg"),
+        Alert::Caution => include_bytes!("alerts/caution.svg"),
+    }
+}
+
+/// The text of an alert's title: as large and as high as Jewel's, but in the theme's font. Jewel's is in the system's
+/// (docs/JEWEL_FINDINGS.md).
+pub fn alert_title(t: &Theme) -> TextStyle { TextStyle { font_size: 14.0, line_height: 16.5, font_weight: 500.0, ..t.default_text_style.clone() } }
 
 /// The bullet of a list inside `level` other lists' items (`BulletCharStyles`).
 pub fn bullet(level: usize) -> &'static str { ["•", "◦", "▪"][level.min(2)] }

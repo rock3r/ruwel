@@ -37,8 +37,10 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -48,6 +50,8 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import java.awt.datatransfer.DataFlavor
@@ -64,6 +68,8 @@ import org.jetbrains.jewel.foundation.code.highlighting.LocalCodeHighlighter
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.markdown.standalone.ProvideMarkdownStyling
 import org.jetbrains.jewel.intui.markdown.standalone.light
+import org.jetbrains.jewel.intui.markdown.standalone.styling.extensions.github.alerts.light
+import org.jetbrains.jewel.intui.markdown.standalone.styling.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.markdown.InlineMarkdown
 import org.jetbrains.jewel.markdown.Markdown
@@ -71,6 +77,10 @@ import org.jetbrains.jewel.markdown.MarkdownBlock
 import org.jetbrains.jewel.markdown.extensions.ImageRenderResult
 import org.jetbrains.jewel.markdown.extensions.ImageRendererExtension
 import org.jetbrains.jewel.markdown.extensions.MarkdownRendererExtension
+import org.jetbrains.jewel.markdown.extensions.github.alerts.AlertStyling
+import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlert
+import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlertProcessorExtension
+import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlertRendererExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughRendererExtension
 import org.jetbrains.jewel.markdown.extensions.markdownProcessor
@@ -316,6 +326,57 @@ class MarkdownFindingsTest {
         }
         line()
         line("Result: after a second line that does not end with plain text, the next break is hard. Reproduced.")
+    }
+
+    @Test
+    fun anAlertsTitleIsNotInTheThemesFont() = evidence("50-markdown-alert-title.txt",
+        "Finding: the title of a GitHub alert is in the system's font, not in the theme's") {
+        fun style(text: String): TextStyle {
+            val results = mutableListOf<TextLayoutResult>()
+            runSkikoComposeUiTest(size = Size(300f, 100f), density = Density(1f)) {
+                setContent {
+                    IntUiTheme(isDark = false) {
+                        val processor = remember { MarkdownProcessor(listOf(GitHubAlertProcessorExtension)) }
+                        val renderer = remember { MarkdownBlockRenderer.light(rendererExtensions = listOf(GitHubAlertRendererExtension(AlertStyling.light(), MarkdownStyling.light()))) }
+                        ProvideMarkdownStyling(markdownProcessor = processor, markdownBlockRenderer = renderer) { Document("> [!NOTE]\n> Text") }
+                    }
+                }
+                onNodeWithText(text).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(results)
+            }
+            return results.single().layoutInput.style
+        }
+        val (title, content) = style("Note") to style("Text")
+        line("The styles that the two texts of an alert are laid out with, in IntUiTheme(isDark = false).")
+        line()
+        line("Text:  ${content.fontSize}, a font family of its own: ${content.fontFamily != null}")
+        line("Title: ${title.fontSize}, a font family of its own: ${title.fontFamily != null}")
+        assertNotEquals(null, content.fontFamily)
+        assertEquals(null, title.fontFamily)
+        line()
+        line("Result: the title has no font family, so Compose takes the system's default font. Reproduced.")
+    }
+
+    @Test
+    fun anAlertInAnAlertIsPutAfterIt() = evidence("51-markdown-nested-alert.txt",
+        "Finding: an alert directly in an alert ends the outer one, and its content is a quote") {
+        val processor = MarkdownProcessor(listOf(GitHubAlertProcessorExtension))
+        fun List<MarkdownBlock>.outline(): String = joinToString(" ") {
+            when (it) {
+                is GitHubAlert -> "${it::class.simpleName}(${it.content.outline()})"
+                is MarkdownBlock.BlockQuote -> "Quote(${it.children.outline()})"
+                is MarkdownBlock.Paragraph -> it.inlineContent.joinToString("") { i -> (i as InlineMarkdown.Text).content }
+                else -> error("$it")
+            }
+        }
+        fun outline(markdown: String) = processor.processMarkdownDocument(markdown).outline()
+        val quote = outline("> [!NOTE]\n> a\n>\n> > b\n>\n> c")
+        val alert = outline("> [!NOTE]\n> a\n>\n> > [!TIP]\n> > b\n>\n> c")
+        line("A quote in an alert:  $quote")
+        line("An alert in an alert: $alert")
+        assertEquals("Note(a Quote(b) c)", quote)
+        assertEquals("Note(a) Tip(Quote(b) c)", alert)
+        line()
+        line("Result: the inner alert is after the outer one, and has a quote and the rest of the outer one. Reproduced.")
     }
 
     /** A clipboard in memory, in place of the system's. */

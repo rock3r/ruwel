@@ -6,7 +6,7 @@ use std::cmp::Reverse;
 use std::ops::Range;
 
 /// The Markdown of the texts `first..=last` of `blocks`, counted as the view draws them: a text for each paragraph,
-/// heading and code block, and one for each item's marker, before the item's. `from` is where the first one starts,
+/// heading, code block and alert's title, and one for each item's marker, before the item's. `from` is where the first one starts,
 /// and `to` where the last one ends, in bytes. In one text it's the text without its block's marker.
 pub(super) fn markdown(blocks: &[Block], (first, from): (usize, usize), (last, to): (usize, usize)) -> String {
     let mut writer = Writer { first, from, last, to, next: 0 };
@@ -61,6 +61,16 @@ impl Writer {
                 let marks = mark.to_string().repeat(longest(code, mark).max(2) + 1);
                 written(if one { code.to_owned() } else { format!("{marks}{space}{language}\n{code}\n{marks}") })
             }),
+            Block::Alert(alert, blocks) => {
+                let title = self.range(alert.title().len());
+                let source = self.blocks(blocks).into_iter().map(|b| b.source).collect::<Vec<_>>().join("\n\n");
+                if one {
+                    Some(written(title.map_or(source, |range| alert.title()[range].to_owned())))
+                } else {
+                    let tag = format!("[!{}]", alert.title().to_uppercase());
+                    (title.is_some() || !source.is_empty()).then(|| written(indented(format!("{tag}\n{source}").trim_end(), "> ", ">")))
+                }
+            }
             Block::Quote(blocks) => {
                 let source = self.blocks(blocks).into_iter().map(|b| b.source).collect::<Vec<_>>().join("\n\n");
                 (!source.is_empty()).then(|| written(if one { source } else { indented(&source, "> ", ">") }))
@@ -287,7 +297,7 @@ mod tests {
 
     /// All of `source` as it is written back.
     fn written(source: &str) -> String {
-        let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::Strikethrough, MarkdownExtension::Autolinks, MarkdownExtension::Html]);
+        let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::Strikethrough, MarkdownExtension::Autolinks, MarkdownExtension::Alerts, MarkdownExtension::Html]);
         markdown(&document.blocks, (0, 0), ALL)
     }
 
@@ -302,6 +312,7 @@ mod tests {
             "# \\#\n\n# a #\\#",
             "```a\\\\b\\&amp;\nc\n```\n\nd",
             "> a\n>\n> - b\n>   > c\n\nd",
+            "> [!NOTE]\n> a\n>\n> - b\n>   > [!TIP]\n>   > c\n\n> \\[!NOTE\\]\n\nd",
             "a\n\n___\n\nb",
             "````rust\nlet a = 1;\n\n```\n````",
             "- a\n  ```\n  b\n\n    c\n  ```",
@@ -340,6 +351,15 @@ mod tests {
             inlines.text = shown.into();
             assert_eq!(markdown(&document.blocks, (0, 0), ALL), source);
             assert_eq!(MarkdownDocument::parse(source), document, "{source} reads as {shown}");
+        }
+    }
+
+    /// The texts of an alert are its title and then those in it.
+    #[test]
+    fn a_part_of_an_alert_keeps_its_kind() {
+        let document = MarkdownDocument::parse_with("a\n\n> [!TIP]\n> b\n>\n> c", &[MarkdownExtension::Alerts]);
+        for (from, to, source) in [((0, 0), (1, 2), "a\n\n> [!TIP]"), ((1, 1), (2, 1), "> [!TIP]\n> b"), ((2, 0), (3, 1), "> [!TIP]\n> b\n>\n> c"), ((1, 0), (1, 2), "Ti"), ((3, 0), (3, 1), "c"), ((0, 0), (0, 1), "a")] {
+            assert_eq!(markdown(&document.blocks, from, to), source);
         }
     }
 

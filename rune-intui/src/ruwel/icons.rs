@@ -161,6 +161,26 @@ pub fn svg_size(bytes: &[u8]) -> Option<(f32, f32)> {
     Some((attr("width")?, attr("height")?))
 }
 
+/// An icon of [`fixed_icon`]: the SVG's address, the size in device pixels and the colour.
+type FixedKey = (usize, u32, [u8; 4]);
+
+thread_local! {
+    static FIXED: RefCell<HashMap<FixedKey, Option<rune::Pixels>>> = RefCell::default();
+}
+
+/// An SVG of Ruwel's own, `size` points square with every pixel in `tint`, for a component that has no [`Icons`]. It is
+/// drawn at once, and kept for the next time.
+pub(super) fn fixed_icon(svg: &'static [u8], size: f32, scale: f32, tint: rune::Color) -> El {
+    let (px, tint) = ((size * scale).ceil().clamp(1.0, 1024.0) as u32, Tint::color(tint, BlendMode::SrcIn));
+    let pixels = FIXED.with_borrow_mut(|icons| icons.entry((svg.as_ptr() as usize, px, tint.color)).or_insert_with(|| {
+        let (w, h, mut rgba) = analytic::svg_rgba(svg, px).or_else(|| svg_rgba(svg, px))?;
+        paint::paint(&mut rgba, Some(tint), 1.0);
+        Some(rune::Pixels::from_rgba(w, h, rgba))
+    }).clone());
+    let icon = el().size(size, size);
+    match pixels { Some(pixels) => icon.role("icon").pixels(&pixels), None => icon }
+}
+
 /// An SVG scaled to fit `px` square, as straight-alpha sRGB RGBA8: the same rasterization as Rune's
 /// `ImageCache::svg`.
 fn svg_rgba(bytes: &[u8], px: u32) -> Option<(u32, u32, Vec<u8>)> {

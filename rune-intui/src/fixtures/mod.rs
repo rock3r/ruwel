@@ -203,6 +203,7 @@ registry! {
     markdown_lists,
     markdown_quotes,
     markdown_strikethrough,
+    markdown_alerts,
     markdown_autolinks,
     markdown_code,
     markdown_selection,

@@ -1,0 +1,10 @@
+# Finding: the title of a GitHub alert is in the system's font, not in the theme's
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+The styles that the two texts of an alert are laid out with, in IntUiTheme(isDark = false).
+
+Text:  13.0.sp, a font family of its own: true
+Title: Unspecified, a font family of its own: false
+
+Result: the title has no font family, so Compose takes the system's default font. Reproduced.

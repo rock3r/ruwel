@@ -4,6 +4,8 @@ use super::autolink::{self, Kind};
 use super::blanks::Blanks;
 use rune::Align;
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use super::MarkdownCode;
@@ -24,6 +26,8 @@ pub(super) enum Block {
     /// A heading of level 1 to 6.
     Heading(u8, Inlines),
     Quote(Vec<Block>),
+    /// A quote that starts with `[!NOTE]` or such, and what is after that. It is never empty.
+    Alert(Alert, Vec<Block>),
     List(List),
     /// Code between fences or indented, without the line break that ends it, and what it says after
     /// the first fence. Indented code has none.
@@ -34,6 +38,31 @@ pub(super) enum Block {
     Attributed(Option<Align>, Box<Block>),
     /// An HTML list's item, which can also be without a list.
     Item(Vec<Block>),
+}
+
+/// The kinds of GitHub's alerts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Alert { Note, Tip, Important, Warning, Caution }
+
+impl Alert {
+    const ALL: [Alert; 5] = [Alert::Note, Alert::Tip, Alert::Important, Alert::Warning, Alert::Caution];
+
+    /// What it is called above its text.
+    pub fn title(self) -> &'static str {
+        match self { Alert::Note => "Note", Alert::Tip => "Tip", Alert::Important => "Important", Alert::Warning => "Warning", Alert::Caution => "Caution" }
+    }
+
+    /// The kind that the quote at the start of `source` has on its first line, and where. Jewel's `AlertStartRegex`.
+    fn starting(source: &str) -> Option<(Alert, Range<usize>)> {
+        let line = &source[..source.find(['\n', '\r']).unwrap_or(source.len())];
+        let after = line.trim_start_matches(' ').strip_prefix('>')?;
+        let tag = after.trim_start_matches(is_space);
+        if tag.len() == after.len() { return None }
+        let start = line.len() - tag.len();
+        let tag = tag.trim_end_matches(is_space);
+        let kind = tag.strip_prefix("[!")?.strip_suffix(']')?;
+        Some((Alert::ALL.into_iter().find(|alert| alert.title().eq_ignore_ascii_case(kind))?, start..start + tag.len()))
+    }
 }
 
 /// What a fence says after it, and its block's number among the document's fenced ones.
@@ -151,6 +180,9 @@ pub enum MarkdownExtension {
     /// Links for the URLs with a scheme and the email addresses in a text, as in
     /// `See https://example.com.` An email address opens a `mailto:` URL.
     Autolinks,
+    /// GitHub's alerts: a quote whose first line is only `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or
+    /// `[!CAUTION]`, in capitals or not. There is a space after its `>`.
+    Alerts,
     /// The HTML that Jewel knows: the blocks `p`, `h1` to `h6`, `ul`, `ol`, `li`, `pre`, `code` and `img`, and in
     /// a text `a`, `b`, `strong`, `i`, `em`, `code`, `pre`, `br` and `img`. Other blocks are left out, and
     /// other tags in a text show as they are written.
@@ -176,12 +208,14 @@ impl MarkdownDocument {
                 MarkdownExtension::Strikethrough => options |= Options::ENABLE_STRIKETHROUGH,
                 // The parser has no such option: `Builder::plain` finds these.
                 MarkdownExtension::Autolinks => {}
+                // The parser's own (`Options::ENABLE_GFM`) finds others than Jewel does: see `Reading::blocks`.
+                MarkdownExtension::Alerts => {}
                 // Nor this one: see `Reading::html`.
                 MarkdownExtension::Html => {}
             }
         }
         let autolinks = extensions.contains(&MarkdownExtension::Autolinks);
-        let reading = Reading { options, autolinks, html: extensions.contains(&MarkdownExtension::Html) };
+        let reading = Reading { options, autolinks, alerts: extensions.contains(&MarkdownExtension::Alerts), html: extensions.contains(&MarkdownExtension::Html) };
         let (mut blocks, mut images, mut fences) = (reading.blocks(source, 0), Vec::new(), Vec::new());
         number(&mut blocks, &mut images, &mut fences);
         MarkdownDocument { blocks: blocks.into(), images, fences }
@@ -207,7 +241,7 @@ fn number(blocks: &mut [Block], sources: &mut Vec<String>, fences: &mut Vec<Fenc
                 image.number = sources.len();
                 sources.push(image.url.clone());
             },
-            Block::Quote(blocks) => number(blocks, sources, fences),
+            Block::Quote(blocks) | Block::Alert(_, blocks) => number(blocks, sources, fences),
             Block::List(list) => for item in &mut list.items { number(item, sources, fences) },
             Block::Code(code, Some(fence)) => {
                 fence.number = fences.len();
@@ -261,21 +295,42 @@ pub(super) fn pixels(value: &str) -> Option<u32> {
 
 /// How a document is read, the Markdown in its HTML too.
 #[derive(Clone, Copy)]
-pub(super) struct Reading { options: Options, autolinks: bool, html: bool }
+pub(super) struct Reading { options: Options, autolinks: bool, alerts: bool, html: bool }
 
 impl Reading {
     /// The blocks of `source`, which is `depth` quotes, lists and HTML elements deep.
     pub fn blocks(self, source: &str, depth: usize) -> Vec<Block> {
-        let events = Parser::new_ext(source, self.options).into_offset_iter();
+        let (source, alerts) = if self.alerts { self.alerts(source) } else { (source.into(), HashMap::new()) };
+        let events = Parser::new_ext(&source, self.options).into_offset_iter();
         let mut definitions: Vec<usize> = events.reference_definitions().iter().map(|(_, d)| d.span.start).collect();
         definitions.sort_unstable_by(|a, b| b.cmp(a));
-        Reader { source, reading: self, events, blanks: Blanks::new(source), definitions, lists: 0 }.blocks(depth).0
+        Reader { source: &source, reading: self, events, blanks: Blanks::new(&source), definitions, alerts, lists: 0 }.blocks(depth).0
+    }
+
+    /// `source` with spaces in place of the `[!NOTE]` of each alert, and the kinds of the quotes that start there. So
+    /// what is after it is read as after a blank line of the quote, as in Jewel.
+    fn alerts(self, source: &str) -> (Cow<'_, str>, HashMap<usize, Alert>) {
+        let (mut source, mut alerts) = (Cow::Borrowed(source), HashMap::new());
+        // Without that text, a quote after it can start that did not before. Each time around finds the next ones, and
+        // a source made to have many of them doesn't take forever.
+        for _ in 0..4 {
+            if !source.contains("[!") { break }
+            let found: Vec<(usize, Alert, Range<usize>)> = Parser::new_ext(&source, self.options).into_offset_iter()
+                .filter(|(event, _)| matches!(event, Event::Start(Tag::BlockQuote(_))))
+                .filter_map(|(_, range)| Alert::starting(&source[range.start..]).map(|(alert, tag)| (range.start, alert, range.start + tag.start..range.start + tag.end))).collect();
+            if found.is_empty() { break }
+            for (at, alert, tag) in found {
+                source.to_mut().replace_range(tag.clone(), &" ".repeat(tag.len()));
+                alerts.insert(at, alert);
+            }
+        }
+        (source, alerts)
     }
 }
 
 /// Reads the parser's events into blocks. `definitions` is where the link definitions that are still to come start,
-/// the last one first, and `lists` how many lists are open.
-struct Reader<'a> { source: &'a str, reading: Reading, events: OffsetIter<'a>, blanks: Blanks<'a>, definitions: Vec<usize>, lists: usize }
+/// the last one first, `alerts` the quotes that are alerts, by where they start, and `lists` how many lists are open.
+struct Reader<'a> { source: &'a str, reading: Reading, events: OffsetIter<'a>, blanks: Blanks<'a>, definitions: Vec<usize>, alerts: HashMap<usize, Alert>, lists: usize }
 
 impl<'a> Reader<'a> {
     /// The blocks up to the end of the container that is open, and whether a blank line between them
@@ -308,7 +363,11 @@ impl<'a> Reader<'a> {
                 Event::Start(Tag::BlockQuote(_)) if depth < MAX_DEPTH => {
                     close(&mut open, &mut out, Block::Paragraph);
                     let outer = self.blanks.quote(range.start);
-                    out.push(Block::Quote(self.blocks(depth + 1).0));
+                    let blocks = self.blocks(depth + 1).0;
+                    match self.alerts.get(&range.start) {
+                        Some(alert) => if !blocks.is_empty() { out.push(Block::Alert(*alert, blocks)) },
+                        None => out.push(Block::Quote(blocks)),
+                    }
                     self.blanks.end_quote(outer);
                 }
                 Event::Start(Tag::List(start)) if depth < MAX_DEPTH => {
@@ -618,6 +677,7 @@ mod tests {
             Block::Paragraph(i) => format!("p:{}", i.text),
             Block::Heading(level, i) => format!("h{level}:{}", i.text),
             Block::Quote(b) => format!(">({})", outline(b)),
+            Block::Alert(alert, b) => format!("{}({})", alert.title(), outline(b)),
             Block::List(l) => {
                 let marker = match l.marker { Marker::Bullet => "-".into(), Marker::Number { start, delimiter } => format!("{start}{delimiter}") };
                 format!("{marker}{}({})", if l.tight { "" } else { "~" }, l.items.iter().map(|i| outline(i)).collect::<Vec<_>>().join("|"))
@@ -626,6 +686,27 @@ mod tests {
             Block::Rule => "rule".into(),
             other => format!("{other:?}"),
         }).collect::<Vec<_>>().join(" ")
+    }
+
+    /// As Jewel's `GitHubAlertProcessorExtension` reads them.
+    #[test]
+    fn a_quote_that_starts_with_a_kind_is_an_alert() {
+        for (source, blocks) in [
+            ("> [!NOTE]\n> a\n> b\n\nc", "Note(p:a b) p:c"),
+            (">\t \u{b}[!tIp] \t\n>\n> # a\n> - b\n\n   > [!IMPORTANT]\r\n> a\n\n> [!WARNING]\r> a\n\n> [!CAUTION]\n> a", "Tip(h1:a -(p:b)) Important(p:a) Warning(p:a) Caution(p:a)"),
+            // Only what is a whole line after a `>` and a space.
+            (">[!NOTE]\n> a\n\n> [!NOTE] b\n\n> a\n> [!NOTE]\n\n> [!NOPE]\n\n> \\[!NOTE]", ">(p:[!NOTE] a) >(p:[!NOTE] b) >(p:a [!NOTE]) >(p:[!NOPE]) >(p:[!NOTE])"),
+            ("[!NOTE]\n\n    > [!NOTE]\n\n```\n> [!NOTE]\n```", "p:[!NOTE] c:\"> [!NOTE]\" c:\"> [!NOTE]\""),
+            // One without blocks isn't there, and its line is no text that the next one goes on with.
+            ("> [!NOTE]\n\na\n\n> [!NOTE]\nb", "p:a p:b"),
+            ("> [!NOTE]\n>     a\n\n> [!NOTE]\n> 2. b\n\n> [!NOTE]\n> ===", "Note(c:\"a\") Note(2.(p:b)) Note(p:===)"),
+            // It interrupts a paragraph, and is in lists and quotes.
+            ("a\n> [!NOTE]\n> b\nc", "p:a Note(p:b c)"),
+            ("- > [!NOTE]\n  > a\n- b\n\n> > [!TIP]\n> > a\n> b\n>\n> c", "-(Note(p:a)|p:b) >(Tip(p:a b) p:c)"),
+        ] {
+            assert_eq!(outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Alerts]).blocks), blocks, "{source}");
+        }
+        assert_eq!(outline(&MarkdownDocument::parse("> [!NOTE]\n> a").blocks), ">(p:[!NOTE] a)");
     }
 
     /// Quotes and lists keep their blocks, and a tight item's text is a paragraph as in a loose one.

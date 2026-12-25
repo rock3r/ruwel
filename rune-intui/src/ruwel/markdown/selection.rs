@@ -169,6 +169,10 @@ fn block_texts(key: String, block: &Block, level: usize, out: &mut Vec<Text>) {
     match block {
         Block::Paragraph(i) | Block::Heading(_, i) => out.push(super::plain(&key, &i.text)),
         Block::Code(code, _) => out.push(super::plain(&key, code)),
+        Block::Alert(alert, blocks) => {
+            out.push(super::plain(&format!("{key}.title"), alert.title()));
+            nested(blocks, &key, level, out);
+        }
         Block::Quote(blocks) | Block::Item(blocks) => nested(blocks, &key, level, out),
         Block::Attributed(_, block) => block_texts(key, block, level, out),
         Block::List(list) => {

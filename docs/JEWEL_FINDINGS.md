@@ -66,6 +66,49 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### The title of a GitHub alert is not in the theme's font
+
+- **Status:** open
+- **Found:** 2026-12-25, while working on [#423](https://github.com/rock3r/ruwel/issues/423)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `markdown/extensions/gfm-alerts/src/main/kotlin/org/jetbrains/jewel/markdown/extensions/github/alerts/GitHubAlertBlockRenderer.kt`, `Alert`
+- **Certainty:** measured with a headless Compose test on macOS
+
+
+**What happens.** The title ("Note", "Tip" and so on) is laid out with no font family and no size, so Compose takes its
+defaults: the system's font, San Francisco on macOS, at 14 sp. The text under it is in Inter at 13 sp. The title's style
+has only a weight and a colour, and `Text` gets it in place of the theme's.
+
+**What should happen.** The title is in the theme's font, like the rest of the document. The style that an app gives
+should be merged with the theme's (`JewelTheme.defaultTextStyle`).
+
+**How we found it.** The titles were wider than Ruwel's, by San Francisco's widths.
+
+**Minimal repro.** `MarkdownFindingsTest.anAlertsTitleIsNotInTheThemesFont` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/50-markdown-alert-title.txt`.
+
+**Effect on Ruwel.** Ruwel's title is in the theme's font, with the size and the row height that Jewel's has.
+
+### An alert directly in an alert ends the outer one
+
+- **Status:** open
+- **Found:** 2026-12-25, while working on [#423](https://github.com/rock3r/ruwel/issues/423)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Certainty:** measured with a headless test of `MarkdownProcessor`
+
+
+**What happens.** In `> [!NOTE]`, `> a`, `>`, `> > [!TIP]`, `> > b`, `>`, `> c`, the note has only `a`. The tip is after it, with
+`b` in a quote and then `c`, which is the note's.
+
+**What should happen.** The note has `a`, the tip and `c`, as it has with a quote in place of the tip.
+
+**How we found it.** Read in the source of `GitHubAlertProcessorExtension`, and then tested.
+
+**Minimal repro.** `MarkdownFindingsTest.anAlertInAnAlertIsPutAfterIt` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/51-markdown-nested-alert.txt`.
+
+**Effect on Ruwel.** Ruwel keeps the inner alert in the outer one.
+
 ### Copying a part of a Markdown paragraph with a drawn image gives the wrong text
 
 - **Status:** open
