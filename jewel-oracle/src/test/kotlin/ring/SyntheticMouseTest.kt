@@ -1,5 +1,6 @@
 package ring
 
+import java.awt.event.InputEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JPanel
@@ -37,6 +38,32 @@ class SyntheticMouseTest {
     @Test
     fun aPressThatMovesDrags() {
         assertEquals(listOf("moved 10,10", "pressed", "dragged 20,10", "released"), events { down(10, 10); up(20, 10) })
+    }
+
+    /**
+     * A wheel while a button is held says that it is, as AWT's does on macOS. Compose reads the
+     * buttons from each event, so without it the wheel would end the drag.
+     */
+    @Test
+    fun aWheelDuringADragKeepsTheButtonDown() {
+        val panel = JPanel().apply { setSize(100, 100) }
+        val seen = mutableListOf<Int>()
+        panel.addMouseWheelListener { seen += it.modifiersEx }
+        runBlocking {
+            Synthetic(panel).run {
+                val down = oracle.WheelNotches(dx = 0, dy = 1)
+                wheel(10, 10, down)
+                for (button in listOf(oracle.ClickButton.Primary, oracle.ClickButton.Secondary)) {
+                    buttonDown(10, 10, button)
+                    wheel(20, 10, down)
+                    wheel(20, 10, oracle.WheelNotches(dx = 1, dy = 0))
+                    buttonUp(20, 10, button)
+                }
+                wheel(20, 10, down)
+            }
+        }
+        val (primary, secondary, shift) = Triple(InputEvent.BUTTON1_DOWN_MASK, InputEvent.BUTTON3_DOWN_MASK, InputEvent.SHIFT_DOWN_MASK)
+        assertEquals(listOf(0, primary, primary or shift, secondary, secondary or shift, 0), seen)
     }
 
     /**

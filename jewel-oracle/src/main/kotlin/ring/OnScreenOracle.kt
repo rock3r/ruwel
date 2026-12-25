@@ -216,7 +216,9 @@ internal class Synthetic(private val root: java.awt.Container, private val popup
      * A wheel of [n] notches at (px, py): an AWT mouse wheel event of line units, as a notched
      * mouse sends, dispatched to the component under the pointer like the other synthetic events,
      * so it never reaches another app. Compose reads a wheel event with Shift as horizontal; here
-     * Shift is only the event's modifier flag, and no key goes anywhere.
+     * Shift is only the event's modifier flag, and no key goes anywhere. A wheel while a button is
+     * held says so, as AWT's does on macOS: Compose reads the buttons from each event, so without it
+     * the wheel would release the button and end a drag.
      */
     private fun wheelNow(px: Int, py: Int, n: oracle.WheelNotches) {
         moveNow(px, py)
@@ -224,7 +226,8 @@ internal class Synthetic(private val root: java.awt.Container, private val popup
         val c = h.c
         val p = SwingUtilities.convertPoint(h.base, px - h.dx, py - h.dy, c)
         val (mods, notches) = if (n.dy != 0) 0 to n.dy else InputEvent.SHIFT_DOWN_MASK to n.dx
-        c.dispatchEvent(java.awt.event.MouseWheelEvent(c, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), mods, p.x, p.y,
+        val held = if (grab != null) buttonMask else 0
+        c.dispatchEvent(java.awt.event.MouseWheelEvent(c, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), mods or held, p.x, p.y,
             px, py, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, notches, notches.toDouble()))
     }
 
