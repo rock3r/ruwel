@@ -69,6 +69,14 @@ class CheckCompleteTest(unittest.TestCase):
         (self.root / "scenarios/chips").mkdir(parents=True)
         self.assertEqual(len(self.run_check()), 1)
 
+    def test_a_point_between_two_whole_numbers_fails(self):
+        layout(self.root)
+        write(self.root, "scenarios/chips/a.json", '{"steps": [{"op": "move", "at": [2, 2]}, {"op": "up", "at": [273, 309.5]}]}')
+        out = self.run_check()
+        self.assertEqual(len(out), 1)
+        self.assertIn("scenarios/chips/a.json: step 2", out[0])
+        self.assertIn("[273, 309.5]", out[0])
+
     def test_missing_showcase_fails(self):
         layout(self.root, showcase="button(t)")
         out = self.run_check()

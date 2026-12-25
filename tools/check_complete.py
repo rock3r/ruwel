@@ -5,7 +5,8 @@ For each fixture in the oracle's registry or Rune's registry, this checks that:
 
   1. the fixture is in both registries (jewel-oracle/.../fixtures/Registry.kt and
      rune-intui/src/fixtures/mod.rs);
-  2. scenarios/<fixture>/ has at least one .json file;
+  2. scenarios/<fixture>/ has at least one .json file, and every "at" in it is two whole numbers
+     (the on-screen oracle reads nothing else);
   3. the showcase (rune-intui/src/ruwel/showcase.rs and showcase/) names the component;
   4. a docs section names the component in its heading, and that section has an image that exists.
      Pages about the harness, Jewel bugs and Rune patches (NOT_COMPONENT_DOCS) do not count.
@@ -168,6 +169,17 @@ def missing_parts(root, name, oracle, rune, showcase, sections, aliases):
     return miss
 
 
+def fractional_points(root):
+    """One problem for each scenario step whose "at" is not two whole numbers."""
+    problems = []
+    for path in sorted((root / "scenarios").glob("*/*.json")):
+        for i, step in enumerate(json.loads(path.read_text(encoding="utf-8")).get("steps", []), 1):
+            at = step.get("at")
+            if at is not None and not (len(at) == 2 and all(type(v) is int for v in at)):
+                problems.append(f"{path.relative_to(root)}: step {i}: \"at\" is {at}; the on-screen oracle takes two whole numbers")
+    return problems
+
+
 def check(root, allowed, is_open=None):
     """The failure lines for the layout under `root`. `is_open(issue)` says whether a gap's issue
     is open; None skips that check."""
@@ -178,7 +190,7 @@ def check(root, allowed, is_open=None):
     harness = allowed.get("harness_only", {})
     aliases = allowed.get("aliases", {})
     gaps = {}
-    problems = []
+    problems = fractional_points(root)
     for g in allowed.get("gaps", []):
         if g.get("part") not in PARTS:
             problems.append(f"{ALLOWED}: gap {g.get('fixture')}/{g.get('part')}: part must be one of {', '.join(PARTS)}")
