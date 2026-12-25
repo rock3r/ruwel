@@ -273,6 +273,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // trims, and 2 px wide at 2x, centred on a pixel (#479).
     let mut input = input
         .color(content).caret(caret, t.extras.text_selection_background)
+        .selection_style(rune::SelectionStyle::new(t.extras.text_selection_background).radius(0.0))
         .compose_caret(t.default_text_style.line_height)
         .disabled(!enabled).w_full()
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from
@@ -543,6 +544,19 @@ mod tests {
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().padding(8.0).child(text_field(&Theme::light(), "tf", &s.edit, "Name", true, |s: &mut S| &mut s.edit).w(160.0))
+    }
+
+    #[test]
+    fn a_selection_has_square_corners() {
+        let mut state = S { edit: TextEdit::new("Ruwel"), ..Default::default() };
+        state.edit.set_selection(0, 5);
+        let mut rt = rune::Runtime::new(state, view, (200.0, 60.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let corners: Vec<_> = rt.frame_snapshot(0.0).snapshot.commands.iter().filter_map(|c| match c {
+            rune::PaintCommand::Fill { role: "selection", shape, .. } => Some(shape.radii),
+            _ => None,
+        }).collect();
+        assert_eq!(corners, [[0.0; 4]]);
     }
 
     #[derive(Default)]

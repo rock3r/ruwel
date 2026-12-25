@@ -1813,7 +1813,7 @@ field and in a text that is only read, and the number was fixed in the code. The
 (`rune-runtime/src/runtime/selection/positioned.rs`) and the snapshots
 (`rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs`).
 
-Ruwel sets 0 for the text of a Markdown document. Ruwel's text fields don't set it yet.
+Ruwel sets 0 for its text fields (#831) and for the text of a Markdown document.
 
 In Rune, `a_selection_style_sets_how_round_the_highlight_is_in_text_and_in_a_field`
 (`crates/rune/src/runtime/selection/overlap_tests.rs`) fails without the patch. The draft of the request is
