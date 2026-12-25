@@ -5,6 +5,8 @@ use crate::ruwel::{UiKey, popup};
 use rune::{El, PointerButton, TextHit, TextSelection, Tx};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
+use super::{parse::Block, write};
 
 /// A text that a document draws.
 pub(super) struct Text {
@@ -15,6 +17,24 @@ pub(super) struct Text {
     pub links: Vec<(String, Range<usize>)>,
     /// The source of each image drawn in it, with the byte of `content` where the image is.
     pub images: Vec<(usize, String)>,
+    /// The bytes of the parsed text that each image drawn or failed takes, and how many `content` has for it.
+    pub replaced: Vec<(Range<usize>, usize)>,
+}
+
+impl Text {
+    /// The bytes of the parsed text for the bytes `range` of `content`, with the whole of each image in it.
+    fn parsed(&self, range: Range<usize>) -> Range<usize> {
+        let (mut start, mut end) = (range.start, range.end);
+        // Where the last image ends in `content` and in the parsed text. Either can be the longer one.
+        let (mut shown, mut parsed) = (0, 0);
+        for (image, len) in &self.replaced {
+            let at = shown + image.start - parsed;
+            (shown, parsed) = (at + len, image.end);
+            if range.start >= shown && range.start > 0 { start = parsed + range.start - shown } else if range.start > at { start = image.start }
+            if range.end > at || range.end == self.content.len() { end = if range.end < shown { image.end } else { parsed + range.end - shown } }
+        }
+        start..end
+    }
 }
 
 /// A document's texts, from the first to the last.
@@ -42,10 +62,18 @@ fn pressed_word(text: &str, at: usize, links: &[(String, Range<usize>)]) -> Rang
 }
 
 /// What copying `selection` gives.
-pub(super) fn copied(selection: &TextSelection, texts: &[Text]) -> String {
-    let parts: Vec<Part> = selection.texts().iter().filter(|text| !text.range().is_empty())
-        .filter_map(|text| Some(Part { n: at_path(texts, text.path())?.0, range: text.range() })).collect();
-    copied_parts(&parts, texts)
+pub(super) fn copied(selection: &TextSelection, texts: &[Text]) -> String { copied_parts(&selected_parts(selection, texts), texts) }
+
+/// The parts of `texts` in `selection`.
+fn selected_parts(selection: &TextSelection, texts: &[Text]) -> Vec<Part> {
+    selection.texts().iter().filter(|text| !text.range().is_empty()).filter_map(|text| Some(Part { n: at_path(texts, text.path())?.0, range: text.range() })).collect()
+}
+
+/// What copying `parts` of `texts`, the ones of `blocks`, gives as Markdown.
+fn copied_markdown(parts: &[Part], texts: &[Text], blocks: &[Block]) -> String {
+    let (Some(first), Some(last)) = (parts.first(), parts.last()) else { return String::new() };
+    let (from, to) = (texts[first.n].parsed(first.range.clone()).start, texts[last.n].parsed(last.range.clone()).end);
+    write::markdown(blocks, (first.n, from), (last.n, to))
 }
 
 /// The bytes `range` of the text `n`.
@@ -72,8 +100,8 @@ fn copied_parts(parts: &[Part], texts: &[Text]) -> String {
 
 /// `body`, the document keyed `key` with `texts`, with the text menu of a right press, as Jewel's: Copy, at the
 /// press. A press in the selection keeps it, and one on another word selects the word. One on a link or beside the
-/// texts leaves nothing selected.
-pub(super) fn menu_area<S: HasTextMenu>(s: &S, body: El, key: &UiKey, texts: Texts) -> El {
+/// texts leaves nothing selected. With `blocks`, the document's, the menu also has Copy as Markdown.
+pub(super) fn menu_area<S: HasTextMenu>(s: &S, body: El, key: &UiKey, texts: Texts, blocks: Option<Arc<Vec<Block>>>) -> El {
     let popup_open = s.ix().popup.is_some();
     let keys = TextMenuKeys::derived(key.clone());
     body.on_any_press_seen(move |_: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
@@ -82,13 +110,13 @@ pub(super) fn menu_area<S: HasTextMenu>(s: &S, body: El, key: &UiKey, texts: Tex
         // Rune asks the boxes of the link. The caret position is also a link's end for a press beside the link.
         let on_link = texts.iter().flat_map(|text| &text.links).any(|(key, _)| tx.is_hovered(key));
         let selection = tx.text_selection().cloned();
-        let (keys, texts, at) = (keys.clone(), texts.clone(), (seen.at[0], seen.at[1]));
+        let (keys, texts, blocks, at) = (keys.clone(), texts.clone(), blocks.clone(), (seen.at[0], seen.at[1]));
         tx.text_at_in(keys.field.as_str().to_owned(), at.0, at.1, false, move |s: &mut S, hit, tx| {
             let selected = |hit: &TextHit| selection.iter().flat_map(TextSelection::texts).any(|t| t.path() == hit.path() && t.range().start <= hit.offset() && hit.offset() <= t.range().end);
             // A link takes the press as nothing to select, even one in the selection.
             let hit = hit.filter(|_| !on_link);
-            let copy = if let Some(selection) = &selection && hit.as_ref().is_some_and(selected) {
-                copied(selection, &texts)
+            let parts = if let Some(selection) = &selection && hit.as_ref().is_some_and(selected) {
+                selected_parts(selection, &texts)
             } else {
                 let word = hit.and_then(|hit| {
                     let (n, text) = at_path(&texts, hit.path())?;
@@ -97,15 +125,16 @@ pub(super) fn menu_area<S: HasTextMenu>(s: &S, body: El, key: &UiKey, texts: Tex
                 });
                 match word {
                     Some((path, part)) => {
-                        let copy = copied_parts(std::slice::from_ref(&part), &texts);
-                        tx.select_text(path, part.range);
-                        copy
+                        tx.select_text(path, part.range.clone());
+                        vec![part]
                     }
-                    None => { tx.clear_text_selection(); String::new() }
+                    None => { tx.clear_text_selection(); Vec::new() }
                 }
             };
+            let text = copied_parts(&parts, &texts);
+            let markdown = blocks.map(|blocks| copied_markdown(&parts, &texts, &blocks));
             popup::opened(s, keys.menu.clone());
-            *s.text_menu_mut() = TextMenuState { open: Some(OpenTextMenu { keys, at, selected: !copy.is_empty(), target: TextMenuTarget::Selection(copy) }), ..Default::default() };
+            *s.text_menu_mut() = TextMenuState { open: Some(OpenTextMenu { keys, at, selected: !text.is_empty(), target: TextMenuTarget::Selection { text, markdown } }), ..Default::default() };
         });
     })
 }
@@ -119,7 +148,7 @@ mod tests {
     use rune::{Runtime, col, el};
 
     #[derive(Default)]
-    struct Page { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Page>, opened: usize }
+    struct Page { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Page>, opened: usize, as_markdown: bool }
     impl HasIx for Page {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -134,8 +163,8 @@ mod tests {
     fn show(source: &str) -> (Runtime<Page>, rune::clipboard::MemoryClipboard) {
         let view = |s: &Page, cx: &mut rune::Cx<Page>| {
             let t = Theme::light();
-            let image = |_: MarkdownImage| Some(MarkdownImageContent::new((8.0, 8.0), el()));
-            let contents = MarkdownContents { selectable: true, images: &image, ..Default::default() };
+            let image = |i: MarkdownImage| Some(if i.url == "gone.png" { MarkdownImageContent::failed() } else { MarkdownImageContent::new((8.0, 8.0), el()) });
+            let contents = MarkdownContents { selectable: true, copy_as_markdown: s.as_markdown, images: &image, ..Default::default() };
             let doc = markdown_with_menu(s, cx, &t, "docs/doc", &s.doc, 296.0, true, &t.scrollbar.system_style(cx), |s: &mut Page, _: &str| s.opened += 1, contents);
             let none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]);
             col().w_full().h_full().items_start().child(doc).children(text_context_menu(cx, s, &t, &none))
@@ -216,6 +245,67 @@ mod tests {
                 rt.frame(0.1);
                 assert_eq!(menu(&rt), None);
             }
+        }
+    }
+
+    #[test]
+    fn copy_as_markdown_is_in_the_menu_when_the_app_asks_for_it() {
+        let (mut rt, _) = show("One");
+        let at = left(&rt, "0");
+        press(&mut rt, (at.0 + 5.0, at.1), PointerButton::Secondary);
+        assert!(rt.find("docs/doc.copy").is_some() && rt.find("docs/doc.copy_as_markdown").is_none());
+
+        let (mut rt, clipboard) = show("# One **two**\n\n![a](a.png) three ![b](gone.png) ![c](c.png)\n\n- [four](u) five");
+        rt.state.as_markdown = true;
+        rt.update(|_, _| {});
+        rt.frame(0.1);
+        let ((x, y), to) = (left(&rt, "0"), left(&rt, "2_0_0"));
+        drag(&mut rt, (x + 0.5, y), (to.0 + 23.0, to.1));
+        assert_eq!(rt.selected_text().as_deref().and_then(|t| t.rsplit('\n').next().map(str::to_owned)).as_deref(), Some("•\tfour"));
+        press(&mut rt, (x + 5.0, y), PointerButton::Secondary);
+        let copy = rt.find("docs/doc.copy_as_markdown").unwrap();
+        press(&mut rt, copy, PointerButton::Primary);
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("# One **two**\n\n![a](a.png) three ![b](gone.png) ![c](c.png)\n\n- [four](u)"));
+
+        // The word is after an image, which has no bytes in the text shown.
+        let (x, y) = left(&rt, "1");
+        press(&mut rt, (x + 25.0, y), PointerButton::Primary);
+        press(&mut rt, (x + 25.0, y), PointerButton::Secondary);
+        assert_eq!(rt.selected_text().as_deref(), Some("three"));
+        let copy = rt.find("docs/doc.copy_as_markdown").unwrap();
+        press(&mut rt, copy, PointerButton::Primary);
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("three"));
+
+        // A failed image shows the address of its link, which is longer than its source.
+        let (mut rt, clipboard) = show("[![](gone.png)](https://example.com/a/long/address)\\\nthree");
+        rt.state.as_markdown = true;
+        rt.update(|_, _| {});
+        rt.frame(0.1);
+        let (x, y) = left(&rt, "0");
+        press(&mut rt, (x + 5.0, y + 9.0), PointerButton::Secondary);
+        assert_eq!(rt.selected_text().as_deref(), Some("three"));
+        let copy = rt.find("docs/doc.copy_as_markdown").unwrap();
+        press(&mut rt, copy, PointerButton::Primary);
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("three"));
+    }
+
+    /// An image that a selection ends beside isn't in it, and one that it ends in is.
+    #[test]
+    fn a_part_of_what_is_shown_is_a_part_of_the_parsed_text() {
+        // Parsed "ab III cd FFFFF ef III", with the first and the last image drawn and the other one failed.
+        let text = Text { key: String::new(), content: "ab cd FF ef ".into(), links: Vec::new(), images: Vec::new(), replaced: vec![(3..7, 0), (10..15, 2), (19..22, 0)] };
+        for (shown, parsed) in [(0..2, 0..2), (0..3, 0..3), (3..5, 7..9), (2..4, 2..8), (4..6, 8..10), (4..7, 8..15), (7..9, 10..16), (8..9, 15..16), (0..12, 0..22), (8..11, 15..18)] {
+            assert_eq!(text.parsed(shown.clone()), parsed, "{shown:?}");
+        }
+        // Parsed "ab III cd II ef", with a longer text for the first image, which failed, and the last one drawn.
+        let text = Text { key: String::new(), content: "ab FFFFFFFF cd  ef".into(), links: Vec::new(), images: Vec::new(), replaced: vec![(3..6, 8), (10..12, 0)] };
+        for (shown, parsed) in [(0..2, 0..2), (0..3, 0..3), (0..5, 0..6), (5..9, 3..6), (3..11, 3..6), (5..13, 3..8), (11..14, 6..9), (12..18, 7..15), (16..18, 13..15)] {
+            assert_eq!(text.parsed(shown.clone()), parsed, "{shown:?}");
+        }
+        // Parsed "alt after", with a mark before the first image, which failed.
+        let text = Text { key: String::new(), content: "[mark]alt after".into(), links: Vec::new(), images: Vec::new(), replaced: vec![(0..3, 9)] };
+        for (shown, parsed) in [(0..15, 0..9), (6..9, 0..3), (6..15, 0..9), (9..15, 3..9), (10..15, 4..9)] {
+            assert_eq!(text.parsed(shown.clone()), parsed, "{shown:?}");
         }
     }
 

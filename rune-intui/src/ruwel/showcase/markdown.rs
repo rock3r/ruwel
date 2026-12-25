@@ -156,7 +156,7 @@ pub fn page<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage
         .child(group_header(t, "Markdown: highlighted code", true, None, None).w(WIDTH))
         .child(markdown_with(s, cx, t, "md_colored", &state.colored, WIDTH, true, bar, open, MarkdownContents { code: &|code| state.colors.content(code), ..Default::default() }))
         .child(group_header(t, "Markdown selection", true, None, None).w(WIDTH))
-        .child(markdown_with_menu(s, cx, t, "md_selectable", &state.selectable, WIDTH, true, bar, open, MarkdownContents { selectable: true, ..Default::default() }))
+        .child(markdown_with_menu(s, cx, t, "md_selectable", &state.selectable, WIDTH, true, bar, open, MarkdownContents { selectable: true, copy_as_markdown: true, ..Default::default() }))
         .child(group_header(t, "Markdown HTML and images", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_html", &state.html, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown: embedded HTML", true, None, None).w(WIDTH))

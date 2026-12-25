@@ -67,14 +67,14 @@ pub type EditAccess<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
 pub enum TextMenuTarget<S> {
     /// A text field: how to reach its text, and whether it had the focus as the menu opened.
     Field { edit: EditAccess<S>, focused: bool },
-    /// Text that people can select and not edit: what Copy, the menu's only item, copies.
-    Selection(String),
+    /// Text that people can select and not edit: what Copy copies, and what Copy as Markdown does if the menu has it.
+    Selection { text: String, markdown: Option<String> },
 }
 impl<S> Clone for TextMenuTarget<S> {
     fn clone(&self) -> Self {
         match self {
             TextMenuTarget::Field { edit, focused } => TextMenuTarget::Field { edit: edit.clone(), focused: *focused },
-            TextMenuTarget::Selection(copy) => TextMenuTarget::Selection(copy.clone()),
+            TextMenuTarget::Selection { text, markdown } => TextMenuTarget::Selection { text: text.clone(), markdown: markdown.clone() },
         }
     }
 }
@@ -164,11 +164,15 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
     let (selected, k) = (open.selected, open.keys.clone());
     let edit = match open.target {
         TextMenuTarget::Field { edit, .. } => edit,
-        TextMenuTarget::Selection(copy) => {
-            let copy = MenuItem::with_tx(k.copy, "Copy", move |_: &mut S, tx: &mut Tx| tx.copy(copy.clone()));
+        TextMenuTarget::Selection { text, markdown } => {
+            let copy = MenuItem::with_tx(k.copy, "Copy", move |_: &mut S, tx: &mut Tx| tx.copy(text.clone()));
             let copy = copy.icon(AllIconsKeys::Actions::Copy).keybinding(KEYS[1]).enabled(selected);
+            let mut entries = vec![MenuEntry::Item(copy)];
+            if let Some(markdown) = markdown {
+                entries.push(MenuEntry::Item(MenuItem::with_tx(format!("{}.copy_as_markdown", k.field), "Copy as Markdown", move |_: &mut S, tx: &mut Tx| tx.copy(markdown.clone())).enabled(selected)));
+            }
             // The text stays selected after a press on the menu, as in Jewel.
-            return Some(context_menu(cx, s, t, icons, props, open.at, vec![MenuEntry::Item(copy)]).keeps_text_selection());
+            return Some(context_menu(cx, s, t, icons, props, open.at, entries).keeps_text_selection());
         }
     };
     let (cut, copy, paste, all) = (edit.clone(), edit.clone(), edit.clone(), edit);

@@ -10,6 +10,7 @@ mod html;
 mod parse;
 mod selection;
 mod style;
+mod write;
 
 pub use highlighting::MarkdownHighlighting;
 pub use parse::{MarkdownDocument, MarkdownExtension};
@@ -28,6 +29,7 @@ use super::{HasIx, Theme, UiKey, interactive};
 use rune::text::{Link, LinkPaint, Span};
 use rune::{Align, Color, Cx, El, col, el, row};
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -95,10 +97,12 @@ pub struct MarkdownContents<'a> {
     /// Whether people can select the document's text, across its blocks too, and copy it. Off by default, as in
     /// Jewel. [`markdown_with_menu`] gives it Jewel's menu too.
     pub selectable: bool,
+    /// Whether the menu of [`markdown_with_menu`] also has Copy as Markdown. Off by default: Jewel has no such copy.
+    pub copy_as_markdown: bool,
 }
 
 impl Default for MarkdownContents<'_> {
-    fn default() -> Self { MarkdownContents { images: &|_| None, code: &|_| None, selectable: false } }
+    fn default() -> Self { MarkdownContents { images: &|_| None, code: &|_| None, selectable: false, copy_as_markdown: false } }
 }
 
 /// [`markdown`] with what the app gives for its images and its code.
@@ -116,7 +120,7 @@ pub fn markdown_with_menu<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, t: &Th
                                                        scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: MarkdownContents) -> El {
     let key = key.into();
     let (body, texts) = document(s, cx, t, key.clone(), doc, width, enabled, scrollbar, on_url_click, contents, true);
-    match texts { Some(texts) => selection::menu_area(s, body, &key, texts), None => body }
+    match texts { Some(texts) => selection::menu_area(s, body, &key, texts, contents.copy_as_markdown.then(|| doc.blocks.clone())), None => body }
 }
 
 /// The document, and its texts if people can select them. With `menu`, the document around them opens the menu of a
@@ -135,7 +139,7 @@ fn document<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: UiKey, doc
 }
 
 /// A text without links and images.
-fn plain(key: &str, content: &str) -> selection::Text { selection::Text { key: key.into(), content: content.into(), links: Vec::new(), images: Vec::new() } }
+fn plain(key: &str, content: &str) -> selection::Text { selection::Text { key: key.into(), content: content.into(), links: Vec::new(), images: Vec::new(), replaced: Vec::new() } }
 
 /// What is the same for every block of a document.
 struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F, contents: MarkdownContents<'a>, menu: bool, texts: RefCell<Vec<selection::Text>> }
@@ -271,7 +275,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         }).collect();
         let (failed, contents): (Vec<_>, Vec<_>) = contents.into_iter().partition(|(_, c)| c.failed);
         let with_failed = (!failed.is_empty()).then(|| inlines.with_failed(&failed.iter().map(|f| f.0).collect::<Vec<_>>()));
-        let inlines = with_failed.as_ref().unwrap_or(inlines);
+        let (parsed, inlines) = (inlines, with_failed.as_ref().unwrap_or(inlines));
         let (drawn, images): (Vec<usize>, Vec<Image>) = contents.into_iter().map(|(n, MarkdownImageContent { size, content, name, .. })| {
             let i = &inlines.images[n];
             let link = inlines.links.iter().position(|l| l.range.start <= i.range.start && i.range.end <= l.range.end);
@@ -279,6 +283,9 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         }).unzip();
         let (without, at) = inlines.without_images(&drawn);
         let sources: Vec<(usize, String)> = at.iter().copied().zip(drawn.iter().map(|&n| inlines.text[inlines.images[n].range.clone()].to_owned())).collect();
+        let mut replaced: Vec<(Range<usize>, usize)> = drawn.iter().map(|&n| (n, 0)).chain(failed.iter().map(|f| (f.0, inlines.images[f.0].range.len())))
+            .map(|(n, len)| (parsed.images[n].range.clone(), len)).collect();
+        replaced.sort_unstable_by_key(|(range, _)| range.start);
         let inlines = if drawn.is_empty() { inlines } else { &without };
         // Without the spaces that were around the sources of the images.
         let name = if drawn.is_empty() { inlines.text.clone() } else { inlines.text.split([' ', '\n']).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ") };
@@ -355,7 +362,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         }
         let text = match &placed { Some(p) => wrapping_on_bottom(&style.text, self.scale, text, p), None => wrapping(&style.text, self.scale, text) }.align(align);
         let links = || if self.enabled { inlines.links.iter().enumerate().filter(|(_, l)| !l.range.is_empty()).map(|(n, l)| (link_key(n, l), l.range.clone())).collect() } else { Vec::new() };
-        let text = self.selectable(text, || selection::Text { key: key.clone(), content: inlines.text.clone(), links: links(), images: sources });
+        let text = self.selectable(text, || selection::Text { key: key.clone(), content: inlines.text.clone(), links: links(), images: sources, replaced });
         let block = col().items_start().key(key).label(name).pt(above).pb(below);
         if count > inlines.text.matches('\n').count() + 1 { block.w(width).child(text.w(width)) } else { block.child(text) }
     }

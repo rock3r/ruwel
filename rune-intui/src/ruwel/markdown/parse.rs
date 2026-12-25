@@ -3,7 +3,7 @@
 use super::autolink::{self, Kind};
 use super::blanks::Blanks;
 use rune::Align;
-use pulldown_cmark::{CodeBlockKind, Event, OffsetIter, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 use std::sync::Arc;
 use super::MarkdownCode;
@@ -11,7 +11,7 @@ use super::MarkdownCode;
 /// A parsed Markdown document. Parse it once, when its source changes, and keep it in the app's
 /// state: the view reads it every frame.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct MarkdownDocument { pub(super) blocks: Vec<Block>, images: Vec<String>, fences: Vec<Fenced> }
+pub struct MarkdownDocument { pub(super) blocks: Arc<Vec<Block>>, images: Vec<String>, fences: Vec<Fenced> }
 
 /// The code between two fences, and what the first one says after it.
 #[derive(Clone, Debug, PartialEq)]
@@ -182,9 +182,9 @@ impl MarkdownDocument {
         }
         let autolinks = extensions.contains(&MarkdownExtension::Autolinks);
         let reading = Reading { options, autolinks, html: extensions.contains(&MarkdownExtension::Html) };
-        let mut document = MarkdownDocument { blocks: reading.blocks(source, 0), ..MarkdownDocument::default() };
-        number(&mut document.blocks, &mut document.images, &mut document.fences);
-        document
+        let (mut blocks, mut images, mut fences) = (reading.blocks(source, 0), Vec::new(), Vec::new());
+        number(&mut blocks, &mut images, &mut fences);
+        MarkdownDocument { blocks: blocks.into(), images, fences }
     }
 }
 
@@ -525,6 +525,7 @@ impl<'a> Builder<'a> {
                 }
                 None => {}
             },
+            Event::Start(Tag::Link { link_type: LinkType::Email, dest_url, .. }) => self.start_link(format!("mailto:{dest_url}")),
             Event::Start(Tag::Link { dest_url, .. }) => self.start_link(dest_url.into_string()),
             Event::End(TagEnd::Link) => self.end_link(),
             Event::Code(t) => self.text(&t, Some(Code::Inline)),
@@ -708,6 +709,9 @@ mod tests {
             assert_eq!(i.links.iter().map(|l| (&i.text[l.range.clone()], l.url.as_str())).collect::<Vec<_>>(), links, "{source}");
         }
         assert_eq!(only("See https://example.com.").links, []);
+        // Between `<` and `>` they are links without it.
+        let urls: Vec<String> = only("<me@example.com> <https://example.com>").links.into_iter().map(|l| l.url).collect();
+        assert_eq!(urls, ["mailto:me@example.com", "https://example.com"]);
     }
 
     /// As Jewel without HTML parsing and without an image renderer: an HTML block leaves nothing, a tag

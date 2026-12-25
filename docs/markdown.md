@@ -158,6 +158,24 @@ word first. One on a link or beside the text clears the selection, and Copy is d
 selected after Copy. The app keeps one menu for all its texts: it implements `HasTextMenu` and attaches
 `text_context_menu` at the window root, as for [text fields](context-menus.md#text-fields).
 
+With `copy_as_markdown: true` in the `MarkdownContents`, the menu also has Copy as Markdown. It is Ruwel's own: Jewel
+copies only plain text, and so do Copy and Command C here.
+
+![The same menu with a second item, Copy as Markdown](img/markdown-copy-as-markdown.png)
+
+It copies the selection as Markdown with its headings, lists, quotes, code, styles, links and images:
+
+- **From one block** it copies only the text with its styles, without the `#` of a heading or the fence of code.
+- **Across blocks** each one keeps its marker, also when only a part of it is selected.
+- **The Markdown is written from what the document shows**, not cut out of its source. It reads as the same text but can
+  be spelled another way: `__a__` comes back as `**a**`, and interpreted HTML as Markdown.
+- **What Markdown has no syntax for** goes, such as an alignment from HTML or a line break in its code, which becomes a
+  space. So do the title of a link, spaces at the start of a line, more than one beside an image, and those around the
+  title or the alternative text of an image or the language of code.
+- **A few things can read differently** when the Markdown is opened again: bold and italic parts that touch each other
+  or a word can have other styles, an HTML tag alone in its paragraph is left out as an HTML block, and three empty lists inside each
+  other are a rule.
+
 ## Markdown HTML and images
 
 ![Two panes, light and dark, with HTML tags in grey in a paragraph and in a heading, an image and a linked image shown as their Markdown source, a link with a tag in grey, and a disabled document](img/markdown-html.png)
@@ -432,7 +450,7 @@ has, which later issues need:
 | `rune-kit` has | Ruwel's plan |
 | --- | --- |
 | A parse cache: a source drawn in the last two commits is not parsed again | None needed. The app keeps the `MarkdownDocument`, so nothing is parsed while drawing |
-| Selection across blocks | [#425](https://github.com/rock3r/ruwel/issues/425): Rune's own `El::selectable` and `El::selection_group` on the blocks, which `rune-kit` uses too. Copying as Markdown needs each block's range in the source, which pulldown-cmark reports (`into_offset_iter`) |
+| Selection across blocks | [#425](https://github.com/rock3r/ruwel/issues/425): Rune's own `El::selectable` and `El::selection_group` on the blocks, which `rune-kit` uses too. Copying as Markdown writes the parsed blocks back (`markdown/write.rs`), so it also works for a part of a block and for interpreted HTML, which have no range of their own in the source |
 | Parsing a growing source from its last block, and drawing unfinished syntax as what it will become (`markdown/stream.rs`) | [#426](https://github.com/rock3r/ruwel/issues/426): `MarkdownDocument` gets an append that keeps the finished blocks and parses again from the start of the last one. Block keys are positions, so finished blocks keep theirs. The rules for unfinished syntax can follow `stream.rs`, which works on the source and not on the look |
 
 Long documents (#425) need only the blocks in view to be laid out. Blocks are independent of each other
