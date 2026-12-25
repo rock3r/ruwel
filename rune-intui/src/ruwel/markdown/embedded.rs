@@ -2,7 +2,7 @@
 //! `parseEmbeddedHtml` (`MarkdownHtmlConverter` and `MarkdownHtmlInlinesConverter`). An element that Jewel
 //! doesn't know leaves nothing as a block, and shows its tags in a text.
 use super::html::{self, Element, Node};
-use super::parse::{Block, Builder, Code, Fence, ImageRun, Inlines, List, MAX_DEPTH, Marker, Reading, pixels};
+use super::parse::{Block, Builder, Code, Fence, ImageRun, Inlines, List, MAX_DEPTH, Marker, Reading, Table, pixels};
 use pulldown_cmark::{Event, Tag};
 use rune::Align;
 use std::ops::Range;
@@ -36,6 +36,7 @@ impl Reading {
             "code" => Block::Paragraph(Inlines::code(source().trim_matches('\n'))),
             "pre" => Block::Code(trim_indent(&source()).trim_matches('\n').into(), Some(Fence::default())),
             "img" => Block::Paragraph(Builder::image_alone(image(e))),
+            "table" if self.tables => Block::Table(self.html_table(&e.children, depth)?),
             _ => return None,
         };
         if e.attributes.is_empty() { return Some(block) }
@@ -56,6 +57,17 @@ impl Reading {
         out
     }
 
+    /// The table of a `table`'s children, if it has a cell and isn't mostly missing ones: the rows of its first `tbody`, with the first as the header.
+    fn html_table(self, children: &[Node], depth: usize) -> Option<Table> {
+        let body = elements(children, &["tbody"]).next()?;
+        let mut rows: Vec<Vec<Inlines>> = elements(&body.children, &["tr"]).map(|row| elements(&row.children, &["td", "th"]).map(|cell| self.inlines(&cell.children, depth)).collect()).collect();
+        let columns = rows.iter().map(Vec::len).max().filter(|columns| *columns > 0)?;
+        // As with `tables::ADDED_CELLS`, but lower, as this counts for one table and not for the document.
+        if rows.iter().map(|row| columns - row.len()).sum::<usize>() > 1 << 14 { return None }
+        for row in &mut rows { row.resize_with(columns, Inlines::default) }
+        Some(Table { columns: vec![None; columns], rows })
+    }
+
     /// Adds the paragraph of `nodes`, also of only a space, as Jewel does.
     fn between(self, nodes: &[Node], depth: usize, out: &mut Vec<Block>) {
         if nodes.iter().any(|node| !matches!(node, Node::Comment(_))) { out.push(Block::Paragraph(self.inlines(nodes, depth))) }
@@ -72,6 +84,11 @@ impl Reading {
         }
         out
     }
+}
+
+/// The elements among `nodes` with one of `tags`.
+fn elements<'a>(nodes: &'a [Node], tags: &'a [&str]) -> impl Iterator<Item = &'a Element> {
+    nodes.iter().filter_map(move |node| match node { Node::Element(e) if tags.contains(&e.tag.as_str()) => Some(e), _ => None })
 }
 
 /// Adds what Jewel reads again of a child: a text as it is, and an element as HTML.
@@ -253,6 +270,7 @@ mod tests {
             }
             Block::Item(b) => format!("item({})", outline(b, level)),
             Block::Alert(alert, b) => format!("{}({})", alert.title(), outline(b, level)),
+            Block::Table(table) => format!("T({})", table.rows.iter().map(|row| row.iter().map(inlines).collect::<Vec<_>>().join("|")).collect::<Vec<_>>().join("/")),
         }).collect::<Vec<_>>().join(" ")
     }
 
@@ -265,6 +283,26 @@ mod tests {
             (got != *expected).then(|| format!("{source:?}\n  Jewel: {expected:?}\n  Ruwel: {got:?}"))
         }).collect();
         assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), cases.len(), wrong[..wrong.len().min(20)].join("\n"));
+    }
+
+    /// As Jewel's `GitHubTableHtmlElementConverter` reads them, which leaves out the rows of a `<thead>`.
+    #[test]
+    fn an_html_table_is_a_table_with_that_extension() {
+        for (source, blocks) in [
+            ("<table><tr><td>a</td><td>*b*</td></tr><tr><td>c</td></tr></table>", "T(a|{e:b}/c|)"),
+            ("<table>\n<tbody>\n<tr><th>a</th><th align=\"right\">b</th></tr>\n<tr><td> c <b>d</b></td><td></td><td>x</td></tr>\n</tbody>\n</table>", "T(a|b|/c {b:d}||x)"),
+            ("<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>a</td></tr></tbody></table>", "T(a)"),
+            ("<table align=\"center\"><tr><td><p>a</p><p>b</p></td></tr></table>", "@center(T(ab))"),
+            ("<table></table>\n\n<table><tr></tr></table>", ""),
+            ("<ul><li><table><tr><td>b</td></tr></table></li></ul>", "-[0(T(b))]"),
+            ("| <b>a</b> | <br> |\n|-|-|\n| <i>x | y</i> |", "T({b:a}|\n/{h:<i>}x|y{h:</i>})"),
+        ] {
+            assert_eq!(outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Html, MarkdownExtension::Tables]).blocks, 0), blocks, "{source}");
+        }
+        assert_eq!(MarkdownDocument::parse_with("<table><tr><td>a</td></tr></table>", &[MarkdownExtension::Html]).blocks.len(), 0);
+        // Its rows are filled up, so a few bytes could ask for all of the memory.
+        let huge = format!("<table><tr>{}</tr>{}</table>", "<td>a</td>".repeat(1_000), "<tr><td>b</td></tr>".repeat(1_000));
+        assert_eq!(MarkdownDocument::parse_with(&huge, &[MarkdownExtension::Html, MarkdownExtension::Tables]).blocks.len(), 0);
     }
 
     #[test]

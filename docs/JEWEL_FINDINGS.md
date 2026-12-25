@@ -66,6 +66,46 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### An HTML table in Markdown loses the rows of its `<thead>`
+
+- **Status:** open
+- **Found:** 2026-12-25, while working on [#423](https://github.com/rock3r/ruwel/issues/423)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Certainty:** measured with a headless test of `MarkdownProcessor`
+
+**What happens.** With HTML and the GitHub tables extension on, a `<table>` with a `<thead>` and a `<tbody>` shows only
+the rows of the `<tbody>`, and the first of them is drawn as the header. The rows of a second `<tbody>` are gone too.
+
+**What should happen.** The row in the `<thead>` is the header, and all the others are under it.
+
+**How we found it.** Ruwel's reading of HTML tables was compared with Jewel's.
+
+**Minimal repro.** `MarkdownFindingsTest.anHtmlTableLosesItsHead` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/52-markdown-html-table-head.txt`.
+
+**Effect on Ruwel.** Ruwel does the same, so that a document shows the same in both.
+
+### A table that has to shrink is wider than its room
+
+- **Status:** open
+- **Found:** 2026-12-25, while working on [#423](https://github.com/rock3r/ruwel/issues/423)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/layout/BasicTableLayout.kt`
+- **Certainty:** measured with a headless Compose test
+
+**What happens.** When the columns of a `BasicTableLayout` need more room than there is, they shrink by the room divided
+by the table's width with its borders. The borders themselves don't shrink, so the table stays too wide, and Compose
+centres it on its room: nine columns with borders of 1 in 200 are 208 wide, and start 4 to the left.
+
+**What should happen.** The borders are taken from the room first, and the columns share the rest.
+
+**How we found it.** The wide table of the `markdown_tables` fixture starts half a point to the left of the others.
+
+**Minimal repro.** `MarkdownFindingsTest.aTableThatShrinksIsTooWide` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/53-table-too-wide.txt`.
+
+**Effect on Ruwel.** Ruwel draws the table where Jewel does.
+
 ### The title of a GitHub alert is not in the theme's font
 
 - **Status:** open

@@ -10,6 +10,7 @@ mod html;
 mod parse;
 mod selection;
 mod style;
+mod tables;
 mod write;
 mod lazy;
 
@@ -17,8 +18,8 @@ pub use lazy::{LazyMarkdownContents, lazy_markdown, lazy_markdown_with_menu};
 
 pub use highlighting::MarkdownHighlighting;
 pub use parse::{MarkdownDocument, MarkdownExtension};
-use parse::{Alert, BROKEN_IMAGE, Block, Code, Fence, Inlines, LinkRun, List, Marker};
-use style::{ALERT_ICON, ALERT_LINE, BLOCK_SPACING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, alert_color, alert_icon, alert_title, bullet, code_background, item_spacing, number, quote_colors, rule_look};
+use parse::{Alert, BROKEN_IMAGE, Block, Code, Fence, Inlines, LinkRun, List, Marker, Table};
+use style::{ALERT_ICON, ALERT_LINE, BLOCK_SPACING, CELL_PADDING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, TABLE_BORDER, alert_color, alert_icon, alert_title, bullet, code_background, item_spacing, number, quote_colors, rule_look, table_colors};
 
 use super::code::{CodeSpan, HighlightedCode};
 use super::divider::{DividerLook, Orientation, divider_with};
@@ -190,6 +191,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
                 let place = match align { Align::Center => place.items_center(), Align::End => place.items_end(), _ => place.items_start() };
                 place.child(self.block(key, block, Around { align: *align, ..around }))
             }
+            Block::Table(table) => self.table(&key, table, around),
             Block::Item(blocks) => col().items_start().gap(ITEM_BLOCK_SPACING).children(self.blocks(&key, blocks, around)),
         }
     }
@@ -247,6 +249,69 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         col().items_start().pl(LIST_INDENT).gap(item_spacing(list.tight)).children(items)
     }
 
+    /// A table, whose columns are as wide as their widest cell. When there is no room for that, all are narrower by the
+    /// same factor (Jewel's `BasicTableLayout`).
+    fn table(&self, key: &str, table: &Table, around: Around) -> El {
+        let pixels = |points: f32| (points * self.scale).round();
+        let (border, padding) = (pixels(TABLE_BORDER), 2.0 * pixels(CELL_PADDING.0));
+        let (border_color, second_row) = table_colors(self.t);
+        let style = |row: usize| {
+            let mut style = InlineStyle::paragraph(self.t, around.color);
+            if row == 0 { style.text.font_weight = 600.0 }
+            style
+        };
+        let mut widths = vec![0.0_f32; table.columns.len()];
+        for (row, cells) in table.rows.iter().enumerate() {
+            let style = style(row);
+            for (width, cell) in widths.iter_mut().zip(cells) { *width = width.max(self.natural_width(&style, cell) + padding) }
+        }
+        let (borders, room) = (border * (widths.len() + 1) as f32, (around.width * self.scale).floor());
+        let natural = widths.iter().sum::<f32>() + borders;
+        if natural > room { for width in &mut widths { *width = (*width * (room / natural)).floor() } }
+        // Jewel doesn't count the borders for the factor. So the table is a little too wide, and Compose centres it.
+        let shift = ((widths.iter().sum::<f32>() + borders - room).max(0.0) / 2.0).floor();
+        let points = |pixels: f32| pixels / self.scale;
+        let line = || el().fill(border_color);
+        let across = || line().h(points(border));
+        let rows = table.rows.iter().enumerate().flat_map(|(n, cells)| {
+            let style = style(n);
+            let cells = cells.iter().enumerate().flat_map(|(column, cell)| {
+                let width = points(widths[column]);
+                let text = self.text(format!("{key}_{n}_{column}"), &style, cell, Around { width: (width - points(padding)).max(0.0), ..around });
+                let cell = col().role(if n == 0 { "columnheader" } else { "cell" }).column_index(column + 1).w(width).px(CELL_PADDING.0).py(CELL_PADDING.1).clip_rounded(0.0);
+                let cell = match table.columns[column].unwrap_or(if n == 0 { Align::Center } else { Align::Start }) {
+                    Align::Center => cell.items_center(),
+                    Align::End => cell.items_end(),
+                    _ => cell.items_start(),
+                };
+                let cell = if n > 0 && n % 2 == 0 { cell.fill(second_row) } else { cell };
+                [cell.child(text), line().w(points(border))]
+            });
+            [row().role("row").row_index(n + 1).items_stretch().child(line().w(points(border))).children(cells), across()]
+        });
+        col().role("table").row_count(table.rows.len()).column_count(widths.len()).ml(-points(shift))
+            .w(points(widths.iter().sum::<f32>() + borders)).child(across()).children(rows)
+    }
+
+    /// The width of `inlines` without wrapping, in whole device pixels.
+    fn natural_width(&self, style: &InlineStyle, inlines: &Inlines) -> f32 {
+        let (failed, images) = self.images(inlines);
+        let inlines = inlines.with_failed(&failed.iter().map(|f| f.0).collect::<Vec<_>>());
+        let (inlines, at) = inlines.without_images(&images.iter().map(|i| i.0).collect::<Vec<_>>());
+        let boxes: Vec<_> = at.into_iter().zip(&images).map(|(at, (_, image))| (at, rune::InlineBox::new(image.size.0 * self.scale, 1.0))).collect();
+        let text = style.text.to_rune();
+        let spans = spans(style, style.code(self.t).font_size * self.scale, &inlines, self.enabled);
+        rune::text::measure_inline(&inlines.text, &spans, &boxes, rune::TextStyle { size: text.size * self.scale, ..text }, None).0.ceil()
+    }
+
+    /// What the app gives for the images of `inlines`, by number: the ones that failed, and the others.
+    #[allow(clippy::type_complexity)]
+    fn images(&self, inlines: &Inlines) -> (Vec<(usize, MarkdownImageContent)>, Vec<(usize, MarkdownImageContent)>) {
+        inlines.images.iter().enumerate().filter_map(|(n, i)| {
+            Some((n, (self.contents.images)(MarkdownImage { number: i.number, url: &i.url, alt: &i.alt, title: i.title.as_deref(), width: i.width, height: i.height })?))
+        }).partition(|(_, c)| c.failed)
+    }
+
     fn code(&self, key: &str, code: &str, fence: Option<&Fence>, around: Around) -> El {
         let background = code_background(self.t);
         let colors = fence.and_then(|f| (self.contents.code)(MarkdownCode { number: f.number, code, language: &f.language })).filter(|c| c.code() == code);
@@ -293,10 +358,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
     /// One block's text. A paragraph that wraps is `width` wide, and one that doesn't as wide as its
     /// longest line, as Compose sizes them.
     fn text(&self, key: String, style: &InlineStyle, inlines: &Inlines, Around { width, align, .. }: Around) -> El {
-        let contents: Vec<(usize, MarkdownImageContent)> = inlines.images.iter().enumerate().filter_map(|(n, i)| {
-            Some((n, (self.contents.images)(MarkdownImage { number: i.number, url: &i.url, alt: &i.alt, title: i.title.as_deref(), width: i.width, height: i.height })?))
-        }).collect();
-        let (failed, contents): (Vec<_>, Vec<_>) = contents.into_iter().partition(|(_, c)| c.failed);
+        let (failed, contents) = self.images(inlines);
         let with_failed = (!failed.is_empty()).then(|| inlines.with_failed(&failed.iter().map(|f| f.0).collect::<Vec<_>>()));
         let (parsed, inlines) = (inlines, with_failed.as_ref().unwrap_or(inlines));
         let (drawn, images): (Vec<usize>, Vec<Image>) = contents.into_iter().map(|(n, MarkdownImageContent { size, content, name, .. })| {
@@ -383,7 +445,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             }
             text = text.inline(at, room, el().child(content.mt(shift)));
         }
-        let text = match &placed { Some(p) => wrapping_on_bottom(&style.text, self.scale, text, p), None => wrapping(&style.text, self.scale, text) }.align(align);
+        let text = match &placed { Some(p) => wrapping_on_bottom(&style.text, self.scale, text, p), None => wrapping(&style.text, self.scale, text) }.wrap_anywhere().align(align);
         let links = || if self.enabled { inlines.links.iter().enumerate().filter(|(_, l)| !l.range.is_empty()).map(|(n, l)| (link_key(n, l), l.range.clone())).collect() } else { Vec::new() };
         let text = self.selectable(text, || selection::Text { key: key.clone(), content: inlines.text.clone(), links: links(), images: sources, replaced });
         let block = col().items_start().key(key).label(name).pt(above).pb(below);
@@ -418,7 +480,7 @@ impl<'a> Lines<'a> {
     /// would lay out a long one hundreds of times. `boxes` has each box's byte and width.
     fn new(text: &'a str, spans: &'a [Span], boxes: &[(usize, f32)], style: rune::TextStyle, width: f32) -> Lines<'a> {
         if !boxes.is_empty() { return Lines::with_boxes(text, spans, boxes, style, width) }
-        let lines = rune::text::measure_lines_styled(text, spans, style, Some(width.max(1.0)), rune::text::RichLayoutOptions::default());
+        let lines = rune::text::measure_lines_styled(text, spans, style, Some(width.max(1.0)), rune::text::RichLayoutOptions::new().wrap_anywhere());
         // An empty text has a line too.
         let starts = if text.is_empty() { vec![0] } else { lines.into_iter().map(|(range, _)| range.start).collect() };
         Lines { text, spans, starts, boxes: Vec::new() }
@@ -437,9 +499,9 @@ impl<'a> Lines<'a> {
             spans.iter().filter(|s| (s.start as usize) < part.end && part.start < s.end as usize)
                 .map(|s| Span { start: (s.start as usize).saturating_sub(part.start) as u32, end: ((s.end as usize).min(part.end) - part.start) as u32, ..s.clone() }).collect()
         };
-        // Where the lines of a part start, in a room of its own.
-        let starts_in = |part: std::ops::Range<usize>, room: f32| -> Vec<usize> {
-            let lines = rune::text::measure_lines_styled(&text[part.clone()], &cut(part.clone()), style, Some(room.max(1.0)), rune::text::RichLayoutOptions::default());
+        // Where the lines of a part start, in a room of its own. Only a word too long for a whole line is broken.
+        let starts_in = |part: std::ops::Range<usize>, room: f32, options: rune::text::RichLayoutOptions| -> Vec<usize> {
+            let lines = rune::text::measure_lines_styled(&text[part.clone()], &cut(part.clone()), style, Some(room.max(1.0)), options);
             lines.into_iter().map(|(range, _)| part.start + range.start).collect()
         };
         // The size of a part and the boxes in it, with lines of 100 points, so that the height counts them.
@@ -458,7 +520,7 @@ impl<'a> Lines<'a> {
                 let start = starts[starts.len() - 1];
                 // Rune rounds a width up to a whole point, so the room can be a point more.
                 let room = width - size(start..at, &boxes[first..n], None).0;
-                let next = [room + 1.0, room].into_iter().map(|room| starts_in(at..end, room).get(1).copied()).find(|next| {
+                let next = [room + 1.0, room].into_iter().map(|room| starts_in(at..end, room, Default::default()).get(1).copied()).find(|next| {
                     let words = text[..next.unwrap_or(end)].trim_end_matches([' ', '\n']).len().max(at);
                     fits(start..words, &boxes[first..n])
                 });
@@ -467,7 +529,7 @@ impl<'a> Lines<'a> {
                     (at, first) = (next, n);
                 }
             }
-            if at < end && first == n { starts.extend(starts_in(at..end, width).into_iter().skip(1)) }
+            if at < end && first == n { starts.extend(starts_in(at..end, width, rune::text::RichLayoutOptions::new().wrap_anywhere()).into_iter().skip(1)) }
             at = end;
             if n == boxes.len() { break }
             let start = starts[starts.len() - 1];
@@ -569,6 +631,24 @@ mod tests {
         let rt = show_document(MarkdownDocument::parse_with(source, &[MarkdownExtension::Alerts]), true);
         let top = |key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[1];
         assert_eq!(["doc_0_0", "doc_1_0_0_0", "doc_2_0", "doc_2_1"].map(top), [40.5, 138.5, 262.0, 313.5]);
+    }
+
+    /// As Compose does: the sizes are Jewel's at 2x, from the headless oracle.
+    #[test]
+    fn a_word_too_long_for_a_line_is_broken() {
+        let source = "| Name and **more** | What it does |\n|---|-:|\n| A link with a few words | Text that is much too long for its column, so it wraps |\n| Configurations | End |";
+        let rt = show_document(MarkdownDocument::parse_with(source, &[MarkdownExtension::Tables]), true);
+        let [_, _, width, height] = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0_2_0")).unwrap().rect;
+        assert_eq!([width, height], [70.0, 33.0]);
+    }
+
+    /// Jewel's tables are only texts for a screen reader.
+    #[test]
+    fn a_table_has_the_roles_of_one() {
+        let rt = show_document(MarkdownDocument::parse_with("| a | b |\n|---|---|\n| c | d |", &[MarkdownExtension::Tables]), true);
+        let elements = rt.elements();
+        let roles: Vec<&str> = elements.iter().map(|e| e.role).filter(|role| ["table", "row", "columnheader", "cell"].contains(role)).collect();
+        assert_eq!(roles, ["table", "row", "columnheader", "columnheader", "row", "cell", "cell"]);
     }
 
     /// A document whose text can be selected, with a path as its key: `docs/doc`.

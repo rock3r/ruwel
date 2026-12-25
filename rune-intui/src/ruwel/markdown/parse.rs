@@ -3,7 +3,8 @@
 use super::autolink::{self, Kind};
 use super::blanks::Blanks;
 use rune::Align;
-use pulldown_cmark::{CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
+use super::tables::{self, TableSource};
+use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -38,7 +39,13 @@ pub(super) enum Block {
     Attributed(Option<Align>, Box<Block>),
     /// An HTML list's item, which can also be without a list.
     Item(Vec<Block>),
+    Table(Table),
 }
+
+/// A table: how its columns place their cells, if it says so, and its rows. The first one is the header, and all have
+/// as many cells as there are columns, which is at least one.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Table { pub columns: Vec<Option<Align>>, pub rows: Vec<Vec<Inlines>> }
 
 /// The kinds of GitHub's alerts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -183,6 +190,8 @@ pub enum MarkdownExtension {
     /// GitHub's alerts: a quote whose first line is only `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or
     /// `[!CAUTION]`, in capitals or not. There is a space after its `>`.
     Alerts,
+    /// GitHub's tables: rows of cells with a `|` between them, and a line such as `|---|:-:|` under the first one.
+    Tables,
     /// The HTML that Jewel knows: the blocks `p`, `h1` to `h6`, `ul`, `ol`, `li`, `pre`, `code` and `img`, and in
     /// a text `a`, `b`, `strong`, `i`, `em`, `code`, `pre`, `br` and `img`. Other blocks are left out, and
     /// other tags in a text show as they are written.
@@ -210,12 +219,14 @@ impl MarkdownDocument {
                 MarkdownExtension::Autolinks => {}
                 // The parser's own (`Options::ENABLE_GFM`) finds others than Jewel does: see `Reading::blocks`.
                 MarkdownExtension::Alerts => {}
+                // These too: see `tables`.
+                MarkdownExtension::Tables => {}
                 // Nor this one: see `Reading::html`.
                 MarkdownExtension::Html => {}
             }
         }
         let autolinks = extensions.contains(&MarkdownExtension::Autolinks);
-        let reading = Reading { options, autolinks, alerts: extensions.contains(&MarkdownExtension::Alerts), html: extensions.contains(&MarkdownExtension::Html) };
+        let reading = Reading { options, autolinks, alerts: extensions.contains(&MarkdownExtension::Alerts), tables: extensions.contains(&MarkdownExtension::Tables), html: extensions.contains(&MarkdownExtension::Html) };
         let (mut blocks, mut images, mut fences) = (reading.blocks(source, 0), Vec::new(), Vec::new());
         number(&mut blocks, &mut images, &mut fences);
         MarkdownDocument { blocks: blocks.into(), images, fences }
@@ -237,10 +248,7 @@ impl MarkdownDocument {
 fn number(blocks: &mut [Block], sources: &mut Vec<String>, fences: &mut Vec<Fenced>) {
     for block in blocks {
         match block {
-            Block::Paragraph(inlines) | Block::Heading(_, inlines) => for image in &mut inlines.images {
-                image.number = sources.len();
-                sources.push(image.url.clone());
-            },
+            Block::Paragraph(inlines) | Block::Heading(_, inlines) => number_images(inlines, sources),
             Block::Quote(blocks) | Block::Alert(_, blocks) => number(blocks, sources, fences),
             Block::List(list) => for item in &mut list.items { number(item, sources, fences) },
             Block::Code(code, Some(fence)) => {
@@ -249,8 +257,16 @@ fn number(blocks: &mut [Block], sources: &mut Vec<String>, fences: &mut Vec<Fenc
             }
             Block::Attributed(_, block) => number(std::slice::from_mut(block), sources, fences),
             Block::Item(blocks) => number(blocks, sources, fences),
+            Block::Table(table) => for cell in table.rows.iter_mut().flatten() { number_images(cell, sources) },
             Block::Code(_, None) | Block::Rule => {}
         }
+    }
+}
+
+fn number_images(inlines: &mut Inlines, sources: &mut Vec<String>) {
+    for image in &mut inlines.images {
+        image.number = sources.len();
+        sources.push(image.url.clone());
     }
 }
 
@@ -283,7 +299,7 @@ fn attribute(text: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// Whether Java's `\s` matches `c`: no space outside ASCII, such as one that doesn't break.
-fn is_space(c: char) -> bool { matches!(c, ' ' | '\t'..='\r') }
+pub(super) fn is_space(c: char) -> bool { matches!(c, ' ' | '\t'..='\r') }
 
 /// A number of pixels, with or without its unit. Jewel's `parseDimensionSize`.
 pub(super) fn pixels(value: &str) -> Option<u32> {
@@ -295,16 +311,17 @@ pub(super) fn pixels(value: &str) -> Option<u32> {
 
 /// How a document is read, the Markdown in its HTML too.
 #[derive(Clone, Copy)]
-pub(super) struct Reading { options: Options, autolinks: bool, alerts: bool, html: bool }
+pub(super) struct Reading { options: Options, autolinks: bool, alerts: bool, pub tables: bool, html: bool }
 
 impl Reading {
     /// The blocks of `source`, which is `depth` quotes, lists and HTML elements deep.
     pub fn blocks(self, source: &str, depth: usize) -> Vec<Block> {
         let (source, alerts) = if self.alerts { self.alerts(source) } else { (source.into(), HashMap::new()) };
-        let events = Parser::new_ext(&source, self.options).into_offset_iter();
+        let (text, tables) = if self.tables { tables::take_out(&source, self.options) } else { (Cow::Borrowed(&*source), HashMap::new()) };
+        let events = Parser::new_ext(&text, self.options).into_offset_iter();
         let mut definitions: Vec<usize> = events.reference_definitions().iter().map(|(_, d)| d.span.start).collect();
         definitions.sort_unstable_by(|a, b| b.cmp(a));
-        Reader { source: &source, reading: self, events, blanks: Blanks::new(&source), definitions, alerts, lists: 0 }.blocks(depth).0
+        Reader { source: &text, reading: self, events, blanks: Blanks::new(&source), definitions, alerts, tables, lists: 0 }.blocks(depth).0
     }
 
     /// `source` with spaces in place of the `[!NOTE]` of each alert, and the kinds of the quotes that start there. So
@@ -329,8 +346,9 @@ impl Reading {
 }
 
 /// Reads the parser's events into blocks. `definitions` is where the link definitions that are still to come start,
-/// the last one first, `alerts` the quotes that are alerts, by where they start, and `lists` how many lists are open.
-struct Reader<'a> { source: &'a str, reading: Reading, events: OffsetIter<'a>, blanks: Blanks<'a>, definitions: Vec<usize>, alerts: HashMap<usize, Alert>, lists: usize }
+/// the last one first, `alerts` the quotes that are alerts and `tables` the paragraphs that are tables, by where they
+/// start, and `lists` how many lists are open.
+struct Reader<'a> { source: &'a str, reading: Reading, events: OffsetIter<'a>, blanks: Blanks<'a>, definitions: Vec<usize>, alerts: HashMap<usize, Alert>, tables: HashMap<usize, TableSource>, lists: usize }
 
 impl<'a> Reader<'a> {
     /// The blocks up to the end of the container that is open, and whether a blank line between them
@@ -346,6 +364,13 @@ impl<'a> Reader<'a> {
             // A link definition has no event, and to commonmark-java it is a paragraph until it ends.
             let read = if matches!(event, Event::End(_)) { range.end } else { range.start };
             while let Some(at) = self.definitions.pop_if(|at| *at < read) { loose |= self.blanks.block(at, true) }
+            if open.is_none() && let Some(table) = self.tables.remove(&range.start) {
+                loose |= self.blanks.block(range.start, false);
+                // Its paragraph has one event, and is without a start and an end in a tight item.
+                if event == Event::Start(Tag::Paragraph) { self.skip() }
+                out.extend(self.table(table));
+                continue;
+            }
             loose |= match &event {
                 Event::Start(Tag::Paragraph) => self.blanks.block(range.start, true),
                 Event::Start(Tag::Heading { .. } | Tag::BlockQuote(_) | Tag::List(_) | Tag::CodeBlock(_) | Tag::HtmlBlock) | Event::Rule => self.blanks.block(range.start, false),
@@ -403,6 +428,25 @@ impl<'a> Reader<'a> {
         }
         close(&mut open, &mut out, Block::Paragraph);
         (out, loose)
+    }
+
+    /// The table of `source`, if it has any columns.
+    fn table(&self, source: TableSource) -> Option<Block> {
+        if source.columns.is_empty() { return None }
+        let rows = source.rows.iter().map(|row| row.iter().map(|cell| self.cell(cell)).collect()).collect();
+        Some(Block::Table(Table { columns: source.columns, rows }))
+    }
+
+    /// The inlines of `source`, which can have links to the definitions of the document.
+    fn cell(&self, source: &str) -> Inlines {
+        // A heading, as nothing in one is another block. The `#` after it keeps those that `source` ends with.
+        let source = format!("# {source} #");
+        let link = |link: BrokenLink| self.events.reference_definitions().get(&link.reference).map(|d| (d.dest.clone().into_static(), d.title.clone().unwrap_or("".into()).into_static()));
+        let mut cell = Builder::new(self.reading);
+        for (event, range) in Parser::new_with_broken_link_callback(&source, self.reading.options, Some(link)).into_offset_iter() {
+            if !matches!(event, Event::Start(Tag::Heading { .. }) | Event::End(TagEnd::Heading(_))) { cell.push(event, range, &source) }
+        }
+        cell.finish()
     }
 
     /// Whether the fenced code at `range` has its closing fence.
@@ -684,8 +728,63 @@ mod tests {
             }
             Block::Code(code, _) => format!("c:{code:?}"),
             Block::Rule => "rule".into(),
+            Block::Table(table) => {
+                let columns: String = table.columns.iter().map(|c| match c { None => '-', Some(Align::Center) => '=', Some(Align::End) => '>', _ => '<' }).collect();
+                format!("T{columns}({})", table.rows.iter().map(|row| row.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>().join("|")).collect::<Vec<_>>().join("/"))
+            }
             other => format!("{other:?}"),
         }).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Rows are filled up to the header's cells, so a few bytes could ask for all of the memory.
+    #[test]
+    fn a_short_source_is_no_huge_table() {
+        let source = format!("{}\n{}\n{}", "|a".repeat(1_000), "|-".repeat(1_000), "|b\n".repeat(1_000));
+        let document = MarkdownDocument::parse_with(&source, &[MarkdownExtension::Tables]);
+        let [Block::Table(table), Block::Paragraph(rest)] = &document.blocks[..] else { panic!("{} blocks", document.blocks.len()) };
+        assert!((100..500).contains(&table.rows.len()), "{} rows", table.rows.len());
+        // The rows that are left show as they are.
+        assert_eq!(table.rows.len() - 1 + rest.text.matches("|b").count(), 1_000);
+    }
+
+    /// The expected ones are what commonmark-java's `TablesExtension` makes of them, which Jewel uses.
+    #[test]
+    fn rows_of_cells_under_a_header_are_a_table() {
+        for (source, blocks) in [
+            ("| a | b |\n|---|:-:|\n| c | d |\n\ne", "T-=(a|b/c|d) p:e"),
+            ("a|b|c|d\n:-|-:|-|-|-\nx", "T<>--(a|b|c|d/x|||)"),
+            // The header is a paragraph of one line, and has no more cells than the line under it.
+            ("| a\n|-\n\nb\n| a |\n|---|", "T-(a) p:b | a | |---|"),
+            ("a | b\n---", "h2:a | b"),
+            // Each row has as many cells as the header. Any line is a row but a blank one, a lone `|`, and one that starts another block.
+            ("|a|b|\n|-|-|\n|c|\n|d|e|f|\ng\n|\nh", "T--(a|b/c|/d|e/g|) p:| h"),
+            ("||\n|-|\na", "T-(/a)"),
+            // A row can look like another block.
+            ("|a|\n|-|\n- b | c\n> | d\n# e |\n- f\n|g|", "T-(a/- b/>/# e) -(p:f |g|)"),
+            // The `-` is an item, and no line under the text before it.
+            ("a|b\n-|-\n- \n  a|b\n-|-", "T--(a|b) -(p:a|b -|-)"),
+            ("|a|\n|-|\n    b", "T-(a) c:\"b\""),
+            ("a|b\n- | -\nc", "T--(a|b/c|)"),
+            // A `|` in code is between two cells too, unless it is after a backslash.
+            ("| `a|b` | c\\|d | `\\|` | \\\\| |\n|-|-|-|-|-|", "T-----(`a|b`|c|d||||)"),
+            ("|a|\n|-|\n| # b # |\n| 1. c |\n| [d] *e*|\n|~~~|\n\n[d]: /u", "T-(a/# b #/1. c/d e/~~~)"),
+            // Lazy lines are rows.
+            ("> |a|\n> |-|\n> |b|\nc\n> d\n\ne", ">(T-(a/b/c/d)) p:e"),
+            ("> |a|\n|-|", ">(p:|a| |-|)"),
+            // In items, with what is after them on its own.
+            ("- |a|\n  |-|\n  |b|\n- c\n\n10. d\n\n    |a|\n    |-|\n   |b|", "-(T-(a/b)|p:c) 10.~(p:d T-(a/b))"),
+            ("- |a|\n  |-|\n\n  # b\n- c", "-(T-(a) h1:b|p:c)"),
+            ("- > 1. |a|\n  >    |-|\n  >    |b|\n  >\n  >    c", "-(>(1.(T-(a/b) p:c)))"),
+            ("-\t|a|\n\t|-|\n\tb", "-(T-(a/b))"),
+            ("|a|\r\n|-|\r\n|b|\r\n\r\nc", "T-(a/b) p:c"),
+            // What is after a table is read on its own.
+            ("|a|\n|-|\n---\n|b|\n|-|\n===", "T-(a) rule T-(b/===)"),
+            ("|a|\n|-|\n```|\n|b|\n\n|c|\n|-|\n```|\n\n|d|\n|-|", "T-(a/```/b) T-(c/```) T-(d)"),
+            ("|a|\n|-|\n<foo>\n<div>\n\n|b|", "T-(a/<foo>) p:|b|"),
+            ("    |a|\n    |-|\n\n```\n|a|\n|-|\n```\n\n# a|\n|-|", "c:\"|a|\\n|-|\" c:\"|a|\\n|-|\" h1:a| p:|-|"),
+        ] {
+            assert_eq!(outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Tables]).blocks), blocks, "{source}");
+        }
     }
 
     /// As Jewel's `GitHubAlertProcessorExtension` reads them.

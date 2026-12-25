@@ -1,5 +1,5 @@
 //! The showcase's Markdown page (#422): documents with text, links, every heading level, lists,
-//! quotes, code and a rule, code in colours, HTML and the source of an image, HTML that is read, images, images that load, struck text, alerts, links made of addresses, a long document that builds only what is in view, and the text disabled.
+//! quotes, code and a rule, code in colours, HTML and the source of an image, HTML that is read, images, images that load, struck text, alerts, tables, links made of addresses, a long document that builds only what is in view, and the text disabled.
 use super::image_loading::gradient;
 use crate::ruwel::image::{ComponentRegistry, DataSource, DefaultImageSourceResolver, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, LoadError, MarkdownImages, Options};
 use crate::ruwel::code::{SimpleCodeHighlighter, SyntaxHighlightColors};
@@ -36,6 +36,8 @@ const FAILED: &str = "An image with a text: ![The project's logo](logo.png), one
 const STRUCK: &str = "- ~~Write the parser~~\n- ~~Draw **every** block~~\n- Rest";
 const ALERTS: &str = "> [!NOTE]\n> Something to know, with a [link](https://github.com/rock3r/ruwel).\n\n> [!TIP]\n> Something that helps.\n\n\
     > [!IMPORTANT]\n> Something that must not be missed.\n\n> [!WARNING]\n> Something that can go wrong.\n\n> [!CAUTION]\n> Something that can't be undone.";
+const TABLES: &str = "| Shortcut | What it does | |\n|:--|:--|--:|\n| `Cmd+C` | Copies the **selected** cells | 1 |\n| `Cmd+A` | Selects the whole document | 2 |\n\
+    | `Tab` | Goes to the next [link](https://github.com/rock3r/ruwel) | 3 |";
 const AUTOLINKS: &str = "Read https://example.com/guide, or write to me@example.com.";
 /// The document whose images load: the second one is the button's.
 const LOADING: [&str; 2] = [
@@ -75,7 +77,7 @@ impl Fetcher for DemoLoad {
 /// Enter opened.
 pub struct MarkdownPage {
     text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument, embedded: MarkdownDocument, selectable: MarkdownDocument, long: MarkdownDocument,
-    images: MarkdownDocument, struck: MarkdownDocument, alerts: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String>,
+    images: MarkdownDocument, struck: MarkdownDocument, alerts: MarkdownDocument, tables: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String>,
     failed: MarkdownDocument, loading: MarkdownDocument,
     loads: MarkdownImages,
     colored: MarkdownDocument,
@@ -93,6 +95,7 @@ impl Default for MarkdownPage {
         let struck = MarkdownDocument::parse_with(STRUCK, &[MarkdownExtension::Strikethrough]);
         let alerts = MarkdownDocument::parse_with(ALERTS, &[MarkdownExtension::Alerts]);
         let embedded = MarkdownDocument::parse_with(EMBEDDED, &[MarkdownExtension::Html]);
+        let tables = MarkdownDocument::parse_with(TABLES, &[MarkdownExtension::Tables]);
         let autolinks = MarkdownDocument::parse_with(AUTOLINKS, &[MarkdownExtension::Autolinks]);
         // Without a memory cache, so that the buttons show the load each time.
         let demo = Demo(Arc::new(ImageCache::new(Arc::new(|| {}))));
@@ -100,7 +103,7 @@ impl Default for MarkdownPage {
         let loads = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
         let part = |n| format!("## Part {n}\n\nOnly the blocks in view are built, so this document opens and scrolls as fast as a short one.\n\nA selection can start in one part and end in *another*, far below.\n\n1. Drag\n2. Scroll\n\n```\nlet part = {n};\n```\n\n");
         let long = MarkdownDocument::parse(&(1..=PARTS).map(part).collect::<String>());
-        MarkdownPage { text, headings, lists, quotes, code, html, embedded, selectable: MarkdownDocument::parse(SELECTABLE), long, images, struck, alerts, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
+        MarkdownPage { text, headings, lists, quotes, code, html, embedded, selectable: MarkdownDocument::parse(SELECTABLE), long, images, struck, alerts, tables, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
                        colored: MarkdownDocument::parse(COLORED), colors: MarkdownHighlighting::new(highlighter(false)), dark: None }
     }
 }
@@ -189,6 +192,8 @@ pub fn page<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage
         .child(markdown(s, cx, t, "md_struck", &state.struck, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown alerts", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_alerts", &state.alerts, WIDTH, true, bar, open))
+        .child(group_header(t, "Markdown tables", true, None, None).w(WIDTH))
+        .child(markdown(s, cx, t, "md_tables", &state.tables, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown autolinks", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_autolinks", &state.autolinks, WIDTH, true, bar, open))
 }

@@ -11,6 +11,9 @@ package findings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
@@ -65,6 +69,7 @@ import kotlinx.coroutines.flow.flowOf
 import org.jetbrains.jewel.foundation.code.MimeType
 import org.jetbrains.jewel.foundation.code.highlighting.CodeHighlighter
 import org.jetbrains.jewel.foundation.code.highlighting.LocalCodeHighlighter
+import org.jetbrains.jewel.foundation.layout.BasicTableLayout
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.markdown.standalone.ProvideMarkdownStyling
 import org.jetbrains.jewel.intui.markdown.standalone.light
@@ -81,6 +86,7 @@ import org.jetbrains.jewel.markdown.extensions.github.alerts.AlertStyling
 import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlert
 import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlertProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlertRendererExtension
+import org.jetbrains.jewel.markdown.extensions.github.tables.GitHubTableProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughRendererExtension
 import org.jetbrains.jewel.markdown.extensions.markdownProcessor
@@ -377,6 +383,46 @@ class MarkdownFindingsTest {
         assertEquals("Note(a) Tip(Quote(b) c)", alert)
         line()
         line("Result: the inner alert is after the outer one, and has a quote and the rest of the outer one. Reproduced.")
+    }
+
+    @Test
+    fun anHtmlTableLosesItsHead() = evidence("52-markdown-html-table-head.txt",
+        "Finding: an HTML table loses the rows of its thead") {
+        val processor = MarkdownProcessor(listOf(GitHubTableProcessorExtension), parseEmbeddedHtml = true)
+        // The classes of a table are internal, so this reads what they print.
+        fun cells(markdown: String) = Regex("content='([^']*)'").findAll(processor.processMarkdownDocument(markdown).single().toString()).map { it.groupValues[1] }.toList()
+        val rows = cells("<table><tr><th>Name</th></tr><tr><td>one</td></tr></table>")
+        val head = cells("<table><thead><tr><th>Name</th></tr></thead><tbody><tr><td>one</td></tr></tbody></table>")
+        line("The cells of a table with a row for the names and one under it:")
+        line()
+        line("Without a thead: ${rows.joinToString()}")
+        line("With a thead:    ${head.joinToString()}")
+        assertEquals(listOf("Name", "one"), rows)
+        assertEquals(listOf("one"), head)
+        line()
+        line("Result: the row in the thead is gone, and the first one of the tbody is the header. Reproduced.")
+    }
+
+    @Test
+    fun aTableThatShrinksIsTooWide() = evidence("53-table-too-wide.txt",
+        "Finding: a table without room for its columns is wider than its room, and starts to the left of it") {
+        runSkikoComposeUiTest(size = Size(400f, 100f), density = Density(1f)) {
+            setContent {
+                Box(Modifier.padding(start = 50.dp).width(200.dp)) {
+                    val cell: @Composable () -> Unit = { Box(Modifier.size(110.dp, 10.dp)) }
+                    BasicTableLayout(rowCount = 1, columnCount = 9, cellBorderColor = Color.Black, modifier = Modifier.testTag("table"), rows = listOf(List(9) { cell }))
+                }
+            }
+            val node = onNodeWithTag("table").fetchSemanticsNode()
+            val (left, width) = node.positionInRoot.x to node.size.width
+            line("A table of nine columns, each 110 wide, with borders of 1, in a room from 50 that is 200 wide.")
+            line()
+            line("The table starts at $left and is $width wide.")
+            assertEquals(208, width)
+            assertEquals(46f, left)
+            line()
+        }
+        line("Result: the table is wider than its room. Reproduced.")
     }
 
     /** A clipboard in memory, in place of the system's. */

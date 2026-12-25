@@ -1,0 +1,9 @@
+# Finding: a table without room for its columns is wider than its room, and starts to the left of it
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+A table of nine columns, each 110 wide, with borders of 1, in a room from 50 that is 200 wide.
+
+The table starts at 46.0 and is 208 wide.
+
+Result: the table is wider than its room. Reproduced.

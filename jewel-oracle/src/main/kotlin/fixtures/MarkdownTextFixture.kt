@@ -22,6 +22,8 @@ import org.jetbrains.jewel.intui.markdown.standalone.light
 import org.jetbrains.jewel.intui.markdown.standalone.styling.dark
 import org.jetbrains.jewel.intui.markdown.standalone.styling.extensions.github.alerts.dark
 import org.jetbrains.jewel.intui.markdown.standalone.styling.extensions.github.alerts.light
+import org.jetbrains.jewel.intui.markdown.standalone.styling.extensions.github.tables.dark
+import org.jetbrains.jewel.intui.markdown.standalone.styling.extensions.github.tables.light
 import org.jetbrains.jewel.intui.markdown.standalone.styling.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.markdown.Markdown
@@ -31,6 +33,9 @@ import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlertProcesso
 import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlertRendererExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughRendererExtension
+import org.jetbrains.jewel.markdown.extensions.github.tables.GfmTableStyling
+import org.jetbrains.jewel.markdown.extensions.github.tables.GitHubTableProcessorExtension
+import org.jetbrains.jewel.markdown.extensions.github.tables.GitHubTableRendererExtension
 import org.jetbrains.jewel.markdown.extensions.markdownProcessor
 import org.jetbrains.jewel.markdown.processing.MarkdownProcessor
 import org.jetbrains.jewel.markdown.rendering.MarkdownBlockRenderer
@@ -50,12 +55,12 @@ internal fun MarkdownDocument(tag: String, markdown: String, enabled: Boolean = 
 
 /**
  * A light pane and a dark pane side by side, each with [content] in Jewel's Markdown styling, with its
- * strikethrough extension if [strikethrough], its alerts if [alerts] and its autolink extension if [autolinks], and
- * with the HTML in the text converted if [embeddedHtml]. With [imageKeys], [SizedImages] draws the images.
+ * strikethrough extension if [strikethrough], its alerts if [alerts], its tables if [tables] and its autolink extension if
+ * [autolinks], and with the HTML in the text converted if [embeddedHtml]. With [imageKeys], [SizedImages] draws the images.
  */
 @OptIn(ExperimentalJewelApi::class)
 @Composable
-internal fun MarkdownPanes(strikethrough: Boolean = false, alerts: Boolean = false, autolinks: Boolean = false, embeddedHtml: Boolean = false, imageKeys: Map<String, String> = emptyMap(), content: @Composable (prefix: String) -> Unit) {
+internal fun MarkdownPanes(strikethrough: Boolean = false, alerts: Boolean = false, tables: Boolean = false, autolinks: Boolean = false, embeddedHtml: Boolean = false, imageKeys: Map<String, String> = emptyMap(), content: @Composable (prefix: String) -> Unit) {
     Row(Modifier.fillMaxSize()) {
         for (dark in listOf(false, true)) {
             IntUiTheme(isDark = dark) {
@@ -63,11 +68,12 @@ internal fun MarkdownPanes(strikethrough: Boolean = false, alerts: Boolean = fal
                     listOfNotNull(
                         GitHubStrikethroughRendererExtension.takeIf { strikethrough },
                         (if (dark) GitHubAlertRendererExtension(AlertStyling.dark(), MarkdownStyling.dark()) else GitHubAlertRendererExtension(AlertStyling.light(), MarkdownStyling.light())).takeIf { alerts },
+                        (if (dark) GitHubTableRendererExtension(GfmTableStyling.dark(), MarkdownStyling.dark()) else GitHubTableRendererExtension(GfmTableStyling.light(), MarkdownStyling.light())).takeIf { tables },
                         SizedImages(if (dark) "dark_" else "", imageKeys).takeIf { imageKeys.isNotEmpty() },
                     )
                 }
                 val renderer = remember(extensions) { if (dark) MarkdownBlockRenderer.dark(rendererExtensions = extensions) else MarkdownBlockRenderer.light(rendererExtensions = extensions) }
-                val processor = remember { MarkdownProcessor(listOfNotNull(GitHubStrikethroughProcessorExtension().takeIf { strikethrough }, GitHubAlertProcessorExtension.takeIf { alerts }, AutolinkProcessorExtension.takeIf { autolinks }), parseEmbeddedHtml = embeddedHtml) }
+                val processor = remember { MarkdownProcessor(listOfNotNull(GitHubStrikethroughProcessorExtension().takeIf { strikethrough }, GitHubAlertProcessorExtension.takeIf { alerts }, GitHubTableProcessorExtension.takeIf { tables }, AutolinkProcessorExtension.takeIf { autolinks }), parseEmbeddedHtml = embeddedHtml) }
                 ProvideMarkdownStyling(markdownProcessor = processor, markdownBlockRenderer = renderer) {
                     Column(
                         Modifier.width(320.dp).fillMaxHeight().background(JewelTheme.globalColors.panelBackground).padding(12.dp),

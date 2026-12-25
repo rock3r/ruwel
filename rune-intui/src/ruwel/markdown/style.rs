@@ -131,6 +131,15 @@ impl InlineStyle {
     }
 }
 
+/// The border of a table's cells, and what is between it and their text (`GfmTableMetrics.defaults`).
+pub const TABLE_BORDER: f32 = 1.0;
+pub const CELL_PADDING: (f32, f32) = (13.0, 6.0);
+
+/// The colours of a table's border and of every second row under the header (`GfmTableColors.light` and `.dark`).
+pub fn table_colors(t: &Theme) -> (Color, Color) {
+    if t.is_dark { (hex("#3D444D"), hex("#151B23")) } else { (hex("#D1D9E0"), hex("#F6F8FA")) }
+}
+
 /// How a heading looks: Jewel's `Heading.HN`.
 #[derive(Clone, Debug)]
 pub struct HeadingStyle { pub inlines: InlineStyle, pub underline: Option<Underline> }

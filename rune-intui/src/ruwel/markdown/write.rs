@@ -1,7 +1,8 @@
 //! Blocks back to Markdown source, for copying a selection. Jewel only copies plain text.
 //!
 //! What it writes reads as the same document, but not always as the same characters: `_a_` comes back as `*a*`.
-use super::parse::{Block, Code, ImageRun, Inlines, List, Marker};
+use super::parse::{Block, Code, ImageRun, Inlines, List, Marker, Table};
+use rune::Align;
 use std::cmp::Reverse;
 use std::ops::Range;
 
@@ -79,9 +80,25 @@ impl Writer {
             // `___` is no heading's line under a text, and no list's bullet.
             Block::Rule => (self.first < self.next && self.next <= self.last).then(|| written("___".into())),
             Block::Attributed(_, block) => return self.block(block, bullet),
+            Block::Table(table) => self.table(table),
             Block::Item(blocks) => return self.blocks(blocks),
         };
         block.into_iter().filter(|b| !b.source.is_empty()).collect()
+    }
+
+    fn table(&mut self, table: &Table) -> Option<Written> {
+        let written = |source: String| Written { source, paragraph: false, list: None };
+        let rows: Vec<Vec<Option<String>>> = table.rows.iter().map(|row| row.iter().map(|cell| self.range(cell.text.len()).map(|range| inlines(cell, range))).collect()).collect();
+        if self.first == self.last { return rows.into_iter().flatten().flatten().next().map(written) }
+        // A row that the selection only touches is not in it.
+        let rows = rows.into_iter().filter(|row| row.iter().all(Option::is_some) || row.iter().flatten().any(|cell| !cell.is_empty()));
+        let line = |cells: Vec<String>| format!("| {} |", cells.join(" | "));
+        // A row is one line, and a `|` in a cell would end it.
+        let mut lines: Vec<String> = rows.map(|row| line(row.into_iter().map(|cell| cell.unwrap_or_default().replace("\\\n", " ").replace('|', "\\|")).collect())).collect();
+        if lines.is_empty() { return None }
+        let marks = table.columns.iter().map(|column| match column { None => "---", Some(Align::Center) => ":-:", Some(Align::End) => "--:", Some(_) => ":--" }.to_owned());
+        lines.insert(1, line(marks.collect()));
+        Some(written(lines.join("\n")))
     }
 
     fn list(&mut self, list: &List, bullet: char) -> Option<Written> {
@@ -297,7 +314,7 @@ mod tests {
 
     /// All of `source` as it is written back.
     fn written(source: &str) -> String {
-        let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::Strikethrough, MarkdownExtension::Autolinks, MarkdownExtension::Alerts, MarkdownExtension::Html]);
+        let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::Strikethrough, MarkdownExtension::Autolinks, MarkdownExtension::Alerts, MarkdownExtension::Tables, MarkdownExtension::Html]);
         markdown(&document.blocks, (0, 0), ALL)
     }
 
@@ -314,6 +331,7 @@ mod tests {
             "> a\n>\n> - b\n>   > c\n\nd",
             "> [!NOTE]\n> a\n>\n> - b\n>   > [!TIP]\n>   > c\n\n> \\[!NOTE\\]\n\nd",
             "a\n\n___\n\nb",
+            "| a *b* | `c\\|d` |  |\n| :-- | :-: | --: |\n| \\# e | \\\\\\| | [f](u) |\n\n> |  |\n> | --- |\n> | g |",
             "````rust\nlet a = 1;\n\n```\n````",
             "- a\n  ```\n  b\n\n    c\n  ```",
             "~~~ a`b\nc\n~~~\n\nd",
@@ -359,6 +377,21 @@ mod tests {
     fn a_part_of_an_alert_keeps_its_kind() {
         let document = MarkdownDocument::parse_with("a\n\n> [!TIP]\n> b\n>\n> c", &[MarkdownExtension::Alerts]);
         for (from, to, source) in [((0, 0), (1, 2), "a\n\n> [!TIP]"), ((1, 1), (2, 1), "> [!TIP]\n> b"), ((2, 0), (3, 1), "> [!TIP]\n> b\n>\n> c"), ((1, 0), (1, 2), "Ti"), ((3, 0), (3, 1), "c"), ((0, 0), (0, 1), "a")] {
+            assert_eq!(markdown(&document.blocks, from, to), source);
+        }
+    }
+
+    /// Its first row that is in the selection is the header, as a table needs one.
+    #[test]
+    fn a_part_of_a_table_is_a_table() {
+        let document = MarkdownDocument::parse_with("a\n\n|b|**c** d\\|\n|-|-:|\n|e||\n|`f\\|`|g<br>h|\n\ni", &[MarkdownExtension::Tables, MarkdownExtension::Html]);
+        // The texts are a, the six cells and i.
+        for (from, to, source) in [
+            ((0, 0), (7, 1), "a\n\n| b | **c** d\\| |\n| --- | --: |\n| e |  |\n| `f\\|` | g h |\n\ni"),
+            ((2, 2), (3, 1), "|  | d\\| |\n| --- | --: |\n| e |  |"),
+            ((4, 0), (5, 1), "| `f` |  |\n| --- | --: |"),
+            ((2, 0), (2, 1), "**c**"),
+        ] {
             assert_eq!(markdown(&document.blocks, from, to), source);
         }
     }

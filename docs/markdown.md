@@ -230,8 +230,9 @@ MarkdownDocument::parse_with("<p align=\"center\">Some <b>HTML</b></p>", &[Markd
 - **`align`** on a block puts it at the `left`, in the `center` or at the `right`, and its lines too. The text of an
   `h1` or `h2` stays at the start, as in Jewel: the line under it makes the heading as wide as the document. No other
   attribute does anything, except a link's `href` and an image's `src`, `alt`, `title`, `width` and `height`.
-- **An unknown tag** in a text shows as it is written, in grey. An unknown block, such as a `div` or a `table`, is
-  left out with all that is in it. After a blank line Markdown goes on, so a paragraph between two such `div` tags shows.
+- **An unknown tag** in a text shows as it is written, in grey. An unknown block, such as a `div`, is left out
+  with all that is in it, and so is a `table` without the [tables extension](#markdown-tables). After a blank line
+  Markdown goes on, so a paragraph between two such `div` tags shows.
 - **Markdown in HTML counts**, also in a `p`: `<p>*text*</p>` is emphasised.
 - **HTML with errors is read as a browser would**: tags that aren't closed, or overlap.
 
@@ -352,6 +353,26 @@ and an alert with nothing in it isn't drawn. Without the extension it is a quote
 The title is a text like the others: people can select it, and a copy has it on a line of its own. Copy as Markdown
 gives the alert back with its kind.
 
+## Markdown tables
+
+![Two panes, light and dark, with a table with a column of each alignment, a table that is too wide and wraps its cells, a table in a quote, and a disabled document](img/markdown-tables.png)
+
+GitHub's tables are an extension, off unless the app asks for it, as in Jewel:
+
+```rust
+MarkdownDocument::parse_with("| Name | Size |\n|:-----|-----:|\n| a.rs | 12   |", &[MarkdownExtension::Tables])
+```
+
+The line under the header has a `-` for each column, with a `:` on the side that its text goes to, or on both to centre
+it. Without one, the header's text is centred and the other cells' starts at the left. A cell can hold styles, code,
+links and images, and `\|` is a `|` in it. Each row gets as many cells as the header has.
+
+A column is as wide as its widest cell. If the document has no room for that, all columns shrink by the same factor and
+their texts wrap. The cell `c` of row `r` has the key `<block's key>_<r>_<c>`; row 0 is the header.
+
+A cell is a text like the others: people can select it, and a copy has each cell on a line of its own. Copy as Markdown
+gives a table back, whose header is the first row that is selected.
+
 ## Markdown autolinks
 
 ![Two panes, light and dark, with links made of a URL in a sentence, a URL in brackets, an email address, a bold URL and a URL that wraps, a domain and a URL in code that are no links, and a disabled document](img/markdown-autolinks.png)
@@ -384,6 +405,11 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   Jewel's.
 - **An alert directly in an alert** is drawn in it. Jewel ends the outer one there
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **A table has the roles of one**, so a screen reader can tell its rows, columns and headers. In Jewel its cells are
+  only texts.
+- **A table made to fill the memory** isn't read in full. A row gets as many cells as the header, so a few kilobytes
+  can ask for millions. Ruwel adds at most 262,144 empty cells to a document, and shows the rows after that as text.
+  It leaves out an HTML table that needs more than 16,384.
 - **A line that starts with a tab and a `>`** goes on with the quote or alert before it. For Jewel it is indented too far
   for that, so it is code or text.
 - **A struck link keeps its line** under the pointer or with the focus, next to the underline. In Jewel's one
@@ -483,7 +509,10 @@ The code is in `rune-intui/src/ruwel/markdown/`:
 - `parse.rs` finds alerts by itself too. The parser's own option takes some that Jewel doesn't, such as `>[!NOTE]`, and
   reads the line after the kind as more of the same text. So `Reading::alerts` looks at the first line of each quote,
   puts spaces in place of the kind, and the source is parsed again.
-- `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt` and `IntUiGitHubAlertStyling.kt`. The icons of alerts
+- `tables.rs` finds tables by commonmark-java's rules, before the parser runs: the parser's own option reads other rows
+  and cells. It leaves a short paragraph in a table's place, which `parse.rs` turns into the table.
+- `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt`, `IntUiGitHubAlertStyling.kt` and
+  `IntUiGitHubTableStyling.kt`. The icons of alerts
   are in `alerts/`, as `markdown` takes no `Icons` from the app.
 - `mod.rs` draws each block as one text with styled spans. It lays a text out once
   to find where its lines start: Compose makes some of the lines that hold code, or the picture of a failed image, taller
@@ -547,7 +576,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 ### Tests
 
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`, `markdown_highlighted_code`,
-`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_alerts`, `markdown_autolinks`, `markdown_embedded_html`, `markdown_selection` and `markdown_lazy` fixtures compare the two panes with Jewel's, also with
+`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_alerts`, `markdown_tables`, `markdown_autolinks`, `markdown_embedded_html`, `markdown_selection` and `markdown_lazy` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The `markdown_loading` fixture loads images on the scenario's clock, through Jewel's own extension on the other
 side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.

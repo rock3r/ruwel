@@ -1,8 +1,7 @@
 //! A piece of HTML to a tree, for the HTML in a Markdown document: the part of the HTML standard's
 //! parser that such HTML needs, as jsoup, which Jewel uses, applies it to a fragment in a paragraph.
 //!
-//! Tables and their cells only end where they should: nothing draws what is in one, so the rows are not
-//! put in order, and what may not be in a table stays there.
+//! What may not be in a table stays there, where jsoup puts it before the table: nothing draws it.
 use pulldown_cmark::{Event, Parser};
 
 /// A node of the tree. An attribute without `=` has no value.
@@ -201,7 +200,7 @@ impl Tree {
         if self.select().is_some() && !self.start_in_select(tag) { return after }
         if IN_TABLE.contains(&tag) {
             let Some(table) = self.table() else { return after };
-            self.end_in_table(table + 1);
+            self.start_in_table(tag, table);
         } else if ["html", "head", "body"].contains(&tag) || tag == "form" && self.open.iter().any(|&n| self.tag(n) == "form") {
             return after;
         }
@@ -282,10 +281,7 @@ impl Tree {
             },
             tag if FORMATTING.contains(&tag) => self.end_formatting(tag),
             "table" => if let Some(table) = self.table() { self.end_in_table(table) },
-            tag if IN_TABLE.contains(&tag) => if let Some(table) = self.table() {
-                let ends = |cell: &str| if CELLS.contains(&tag) { cell == tag } else { cell != "caption" };
-                if self.cell().is_some_and(|cell| ends(self.tag(cell))) { self.end_in_table(table + 1) }
-            },
+            tag if IN_TABLE.contains(&tag) => if let Some(at) = self.table().and_then(|table| self.open_in(table, &[tag])) { self.end_in_table(at) },
             tag if ENDS_PARAGRAPH.contains(&tag) || ["button", "dd", "dt", "listing", "pre"].contains(&tag) => if self.in_scope(tag, &[]) { self.implied(tag); self.pop_to(tag) },
             tag => self.end_other(tag),
         }
@@ -320,6 +316,19 @@ impl Tree {
 
     /// The cell or the caption that is open in the innermost table.
     fn cell(&self) -> Option<usize> { self.open[self.table()?..].iter().copied().find(|&n| CELLS.contains(&self.tag(n))) }
+
+    /// Where the first of `tags` that is open in the table at `table` is.
+    fn open_in(&self, table: usize, tags: &[&str]) -> Option<usize> { (table + 1..self.open.len()).find(|&at| tags.contains(&self.tag(self.open[at]))) }
+
+    /// Ends what is open in the table at `table` and can't have a `tag` in it, and opens the row and the `tbody` that one needs.
+    fn start_in_table(&mut self, tag: &str, table: usize) {
+        let cell = tag == "td" || tag == "th";
+        let body = self.open_in(table, &["tbody", "tfoot", "thead"]).filter(|_| cell || tag == "tr");
+        let row = self.open_in(table, &["tr"]).filter(|_| cell);
+        self.end_in_table(row.or(body).unwrap_or(table) + 1);
+        let missing = [("tbody", body.is_none() && (cell || tag == "tr")), ("tr", row.is_none() && cell)];
+        for (tag, _) in missing.into_iter().filter(|(_, missing)| *missing) { self.open(Element { tag: tag.into(), ..Element::default() }); }
+    }
 
     /// Ends the open elements from the one at `at`, and the formatting in their cells.
     fn end_in_table(&mut self, at: usize) {

@@ -1,7 +1,7 @@
 //! A Markdown document that draws only the blocks in view, for long ones: Jewel's `LazyMarkdown`.
 use super::selection::{self, LazyTexts, ROW, Source};
-use super::parse::Block;
-use super::style::{BLOCK_SPACING, CODE_PADDING, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, LIST_INDENT, MARKER, QUOTE_PADDING, alert_title, item_spacing, rule_look};
+use super::parse::{Block, Inlines};
+use super::style::{BLOCK_SPACING, CELL_PADDING, CODE_PADDING, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, LIST_INDENT, MARKER, QUOTE_PADDING, TABLE_BORDER, alert_title, item_spacing, rule_look};
 use super::{Align, Around, HighlightedCode, MarkdownCode, MarkdownContents, MarkdownDocument, MarkdownImage, MarkdownImageContent, Page};
 use crate::ruwel::text_context_menu::HasTextMenu;
 use crate::ruwel::theme::{ScrollbarStyle, TextStyle};
@@ -16,13 +16,13 @@ use std::sync::Arc;
 fn estimated_height(t: &Theme, block: &Block, width: f32) -> f32 {
     // A character is about half as wide as it is high. The app may not know the width yet: with the
     // estimates for a width under 100, a long document came out only as high as the view.
-    let text = |text: &str, style: &TextStyle| text.split('\n').map(|line| (line.chars().count() as f32 * style.font_size * 0.5 / width.max(100.0)).ceil().max(1.0)).sum::<f32>() * style.line_height;
+    let text = |text: &str, style: &TextStyle, width: f32| text.split('\n').map(|line| (line.chars().count() as f32 * style.font_size * 0.5 / width.max(100.0)).ceil().max(1.0)).sum::<f32>() * style.line_height;
     let column = |blocks: &[Block], width: f32, gap: f32| blocks.iter().map(|block| estimated_height(t, block, width) + gap).sum::<f32>() - gap;
     match block {
-        Block::Paragraph(inlines) => text(&inlines.text, &t.default_text_style),
+        Block::Paragraph(inlines) => text(&inlines.text, &t.default_text_style, width),
         Block::Heading(level, inlines) => {
             let style = HeadingStyle::new(t, *level, t.global_colors.text.normal);
-            HEADING_PADDING.0 + text(&inlines.text, &style.inlines.text) + HEADING_PADDING.1 + style.underline.map_or(0.0, |u| u.gap + u.width)
+            HEADING_PADDING.0 + text(&inlines.text, &style.inlines.text, width) + HEADING_PADDING.1 + style.underline.map_or(0.0, |u| u.gap + u.width)
         }
         Block::Alert(_, blocks) => alert_title(t).line_height + BLOCK_SPACING + column(blocks, width - 2.0 * QUOTE_PADDING.0, BLOCK_SPACING) + 2.0 * QUOTE_PADDING.1,
         Block::Quote(blocks) => column(blocks, width - 2.0 * QUOTE_PADDING.0, BLOCK_SPACING) + 2.0 * QUOTE_PADDING.1,
@@ -33,6 +33,11 @@ fn estimated_height(t: &Theme, block: &Block, width: f32) -> f32 {
         Block::Code(code, _) => code.split('\n').count() as f32 * t.editor_text_style.line_height + 2.0 * CODE_PADDING,
         Block::Rule => rule_look(t).thickness.unwrap_or_default(),
         Block::Attributed(_, block) => estimated_height(t, block, width),
+        Block::Table(table) => {
+            let width = width / table.columns.len() as f32 - 2.0 * CELL_PADDING.0;
+            let row = |cells: &Vec<Inlines>| cells.iter().map(|cell| text(&cell.text, &t.default_text_style, width)).fold(0.0, f32::max);
+            table.rows.iter().map(|cells| row(cells) + 2.0 * CELL_PADDING.1 + TABLE_BORDER).sum::<f32>() + TABLE_BORDER
+        }
         Block::Item(blocks) => column(blocks, width, ITEM_BLOCK_SPACING),
     }
 }
@@ -134,7 +139,7 @@ mod tests {
             let none = Icons::with_sources(Arc::new(|| {}), vec![]);
             el().w_full().h_full().child(col().key("viewport").w_full().h_full().items_start().scroll(ScrollSpec { stick_bottom: false }).child(doc)).children(text_context_menu(cx, s, &t, &none))
         };
-        let mut rt = crate::ruwel::fonts::runtime(Pane { doc: MarkdownDocument::parse_with(source, &[crate::ruwel::MarkdownExtension::Alerts]), whole, width, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(Pane { doc: MarkdownDocument::parse_with(source, &[crate::ruwel::MarkdownExtension::Alerts, crate::ruwel::MarkdownExtension::Tables]), whole, width, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
         for _ in 0..3 { rt.frame(0.1); }
         let clipboard = rune::clipboard::memory();
         rt.use_clipboard(&clipboard);
@@ -142,7 +147,7 @@ mod tests {
     }
 
     fn long(parts: usize) -> String {
-        (0..parts).map(|n| format!("## Part {n}\n\nA paragraph with *emphasis*, `code` and [a link](u) that wraps onto a second line.\n\n1. One\n   - Nested {n}\n2. Two\n\n> Quoted\n\n```\nlet a = {n};\n```\n\n---\n\n> [!TIP]\n> Noted\n\n")).collect()
+        (0..parts).map(|n| format!("## Part {n}\n\nA paragraph with *emphasis*, `code` and [a link](u) that wraps onto a second line.\n\n1. One\n   - Nested {n}\n2. Two\n\n> Quoted\n\n```\nlet a = {n};\n```\n\n---\n\n> [!TIP]\n> Noted\n\n| Name | What it does |\n|---|---|\n| Long | A cell with words that wrap onto a second line |\n\n")).collect()
     }
 
     fn command(rt: &mut Runtime<Pane>, key: &str) {
@@ -176,7 +181,7 @@ mod tests {
     fn blocks_are_where_the_whole_document_has_them() {
         let (whole, _) = show(&long(2), true);
         let (lazy, _) = show(&long(2), false);
-        for key in ["docs/doc_0", "docs/doc_1", "docs/doc_2_0_0", "docs/doc_2_0_1_0_0", "docs/doc_3_0", "docs/doc_4", "docs/doc_6.title", "docs/doc_6_0", "docs/doc_7"] {
+        for key in ["docs/doc_0", "docs/doc_1", "docs/doc_2_0_0", "docs/doc_2_0_1_0_0", "docs/doc_3_0", "docs/doc_4", "docs/doc_6.title", "docs/doc_6_0", "docs/doc_7_1_1", "docs/doc_8"] {
             assert!(whole.find(key).is_some(), "{key}");
             assert_eq!(lazy.find(key), whole.find(key), "{key}");
         }
@@ -194,7 +199,7 @@ mod tests {
             clipboard.text().map(|text| text.to_string())
         };
         let lazy = copied(false);
-        assert!(lazy.as_deref().is_some_and(|text| text.starts_with("Short.\n") && text.ends_with("Tip\nNoted")), "{:?}", lazy.map(|t| t.len()));
+        assert!(lazy.as_deref().is_some_and(|text| text.starts_with("Short.\n") && text.ends_with("wrap onto a second line")), "{:?}", lazy.map(|t| t.len()));
         assert_eq!(lazy, copied(true));
     }
 
@@ -206,11 +211,11 @@ mod tests {
         command(&mut rt, "c");
         let copied = clipboard.text().map(|text| text.to_string()).unwrap();
         // A right press in the selection keeps it, with an end out of view and then with both.
-        for scroll in [150.0, 5000.0] {
+        for scroll in [250.0, 5200.0] {
             rt.wheel_xy(100.0, 100.0, 0.0, scroll);
             for _ in 0..3 { rt.frame(0.1); }
             // The first line of a paragraph in view.
-            let y = (0..300).filter_map(|n| rt.find(&format!("docs/doc_{}", n * 7 + 1))).map(|at| at.1 - 9.0).find(|y| (20.0..180.0).contains(y)).unwrap();
+            let y = (0..300).filter_map(|n| rt.find(&format!("docs/doc_{}", n * 8 + 1))).map(|at| at.1 - 9.0).find(|y| (20.0..330.0).contains(y)).unwrap();
             press(&mut rt, (62.0, y), PointerButton::Secondary);
             let copy = rt.find("docs/doc.copy_as_markdown").unwrap();
             press(&mut rt, copy, PointerButton::Primary);
@@ -251,7 +256,7 @@ mod tests {
     #[test]
     fn a_right_press_on_a_link_that_scrolled_into_view_selects_nothing() {
         let (mut rt, _) = show(&long(300), false);
-        rt.wheel_xy(100.0, 100.0, 0.0, -20000.0);
+        rt.wheel_xy(100.0, 100.0, 0.0, -20100.0);
         for _ in 0..3 { rt.frame(0.1); }
         let link = rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|key| key.ends_with(".link_0"))).map(|e| e.rect).find(|r| (20.0..380.0).contains(&r[1])).unwrap();
         press(&mut rt, (link[0] + 2.0, link[1] + 8.0), PointerButton::Secondary);

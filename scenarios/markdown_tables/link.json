@@ -1,0 +1,10 @@
+{
+  "name": "link",
+  "doc": "A link in a table's cell: the pointer underlines it, a click opens it, and Tab reaches it.",
+  "steps": [
+    {"op": "move", "key": "tables_1_1_0.link_0", "snap": "link_hovered"},
+    {"op": "click", "key": "tables_1_1_0.link_0"},
+    {"op": "move", "key": "dark_tables_1_1_0.link_0", "snap": "dark_link_hovered"},
+    {"op": "key", "name": "Tab"}
+  ]
+}
