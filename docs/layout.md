@@ -636,6 +636,14 @@ the pointer moves with the button down. With `TrackClickBehavior::NextPage`, the
 viewport toward the press. While the press is held, it moves another page after 300 milliseconds
 and then every 60 milliseconds, until the thumb reaches the pointer.
 
+A press on the thumb or the track stops a scroll that still runs, such as one that the app animates.
+
+A track can be so short that the shortest thumb, 24 points long, fills it. Such a scrollbar draws nothing, also under
+the pointer, and takes no press or drag. The wheel still scrolls the content.
+
+In a right-to-left layout (`El::dir`), a horizontal scrollbar starts at the right, and a vertical one is at the left of
+its container.
+
 ### How scrollable containers are tested
 
 The `scroll_containers` parity fixture has, in a light block and a dark block, a vertical container
@@ -644,7 +652,7 @@ rows, an always visible one over three rows that fit, and a horizontal one over 
 fixture sets macOS styles for these on both sides, so the host's settings don't change them. Below
 both blocks, a light and a dark band each hold a container over ten rows that takes the style the
 host's settings ask for: Jewel's default style on the oracle's side, and
-`SystemScrollbars::from_host` on Ruwel's. The bands come last so that the scenarios' places in the
+`SystemScrollbars::from_host` on Ruwel's. These bands come after the blocks so that the scenarios' places in the
 blocks stay where they were. Rune gives headless runs fixed
 settings, so the fixture reads the host's own when it starts. The two match only when Ruwel reads and
 maps the settings as Jewel does, on the machine that runs the parity check. The parity run
@@ -655,7 +663,8 @@ step: one notch scrolls 10 points on both sides. Its `wheel_when_scrolling` scen
 scrollbars of the when-scrolling containers just after a wheel scrolls them. Its `track_and_thumb`
 scenario pages the dark block's container down and back with presses on its track, jumps the light block's container to its
 end and near its start, drags its thumb 20 points, and jumps the horizontal container along. Its `drag_away`
-scenario holds that thumb while the pointer is off the track. The
+scenario holds that thumb while the pointer is off the track. At the bottom, a light and a dark band each hold two
+containers in a right-to-left layout and one whose thumb fills its track, which the `edges` scenario drags and presses. The
 fixture's light block jumps and its dark block pages, set on both sides. Its snaps come at whole rows and columns, with
 the always visible container scrolled to its end and the horizontal one a column along.
 
@@ -671,7 +680,7 @@ The theme comparison checks `theme.scrollbar` against Jewel's styling dump, whic
 piece of the scrollbar style for both platforms. Unit tests in
 `rune-intui/src/ruwel/scrollable_container.rs` check the thumb's length and position, the border
 of a when-scrolling thumb in the dark theme, how long that thumb shows after a scroll, the thumb drag
-past an end, and the track press. Unit tests in `rune-intui/src/ruwel/theme/scrollbar.rs` check
+past an end, the track press, and that a press on the thumb stops a scroll. Unit tests in `rune-intui/src/ruwel/theme/scrollbar.rs` check
 what `SystemScrollbars` gives for each
 combination of macOS preferences and off macOS, and that a view built with `system_style` follows
 a change of the window's preferences.

@@ -165,7 +165,8 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         None => (0.0, (c[i] - view).max(0.0)),
     };
     let first = (0.0, span(offset, max, view, track_len(view + track_extra)).1);
-    let thumb_shows = first.1 < track_len(view + track_extra) - 0.25;
+    // A thumb that fills its track can't move, so Jewel draws neither, and they take no press.
+    let thumb_shows = can_scroll && first.1 < track_len(view + track_extra) - 0.25;
     let (live, follow) = (kept.offset.clone(), kept.clone());
     let linger = Duration::from_millis(style.visibility.metrics().linger_duration.max(0) as u64);
     let (after_scroll, after_hover) = if style.visibility.is_always_visible() { (SCROLL_ENDS, Duration::ZERO) } else { (linger, linger) };
@@ -176,8 +177,13 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         if matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum | ScrollSource::EdgeReturn) {
             follow.showing.linger(after_scroll);
         }
-        let start = span(at.offset[i], at.max[i], at.viewport[i], track_len(at.viewport[i] + track_extra)).0;
-        live.set(match axis { Axis::Vertical => [0.0, start], Axis::Horizontal => [start, 0.0] });
+        let (offset, max, viewport, track) = (at.offset[i], at.max[i], at.viewport[i], track_len(at.viewport[i] + track_extra));
+        live.set(match axis {
+            Axis::Vertical => [0.0, span(offset, max, viewport, track).0],
+            // Rune lays the thumb out at the right end then, and a live offset is never mirrored.
+            Axis::Horizontal if at.direction == rune::Direction::Rtl => [-thumb_start_from_right(track, viewport, viewport + max, offset, max, min_len, scale), 0.0],
+            Axis::Horizontal => [span(offset, max, viewport, track).0, 0.0],
+        });
     });
 
     // Nor does Rune build the view again when it knows them.
@@ -187,10 +193,15 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
 
     let mut inner = el().key(keys.scrollbar.as_str()).grow(1.0);
     inner = match axis { Axis::Vertical => inner.w(bar.thumb_thickness).h_full(), Axis::Horizontal => inner.h(bar.thumb_thickness).w_full() };
-    // Where the pointer is along the axis, in an element's own points.
-    let along = move |d: &rune::Drag| match axis { Axis::Vertical => (d.y, d.dy), Axis::Horizontal => (d.x, d.dx) };
+    // Where the pointer is along the axis and how far it went, in an element's own points from where the content
+    // starts: its right end in a right-to-left layout.
+    let along = move |d: &rune::Drag, pos: ScrollPos| match axis {
+        Axis::Vertical => (d.y, d.dy),
+        Axis::Horizontal if pos.direction == rune::Direction::Rtl => (d.w - d.x, -d.dx),
+        Axis::Horizontal => (d.x, d.dx),
+    };
     let geometry = Geometry { axis, scale, min_len, pad, track_extra };
-    if can_scroll && thumb_shows {
+    if thumb_shows {
         // Jewel's `ScrollbarDragNode` and `SliderAdapter.onDragDelta`: the thumb follows the
         // pointer from the press, without slop, and the travel past either end waits until the
         // pointer comes back. `data` holds the travel already applied.
@@ -199,14 +210,23 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
             super::interaction::note_press(st, d.phase);
             tx.instant();
             let kept = st.scrolls().kept(&container_key);
-            if d.phase == rune::Phase::Down { d.data = 0.0; kept.unscrolled.set(0.0); return; }
-            let travel = along(d).1;
+            if d.phase == rune::Phase::Down {
+                d.data = 0.0;
+                kept.unscrolled.set(0.0);
+                // Jewel's `onDragStarted`: the thumb holds the content where it is.
+                tx.stop_scroll(content_key.as_str());
+                return;
+            }
+            let Some(mut pos) = kept.pos.get() else { return };
+            let travel = along(d, pos).1;
             let delta = (travel - d.data) * scale;
             d.data = travel;
-            let Some(pos) = kept.pos.get() else { return };
             let (offset, unscrolled) = geometry.drag(geometry.at(pos), delta as f64, kept.unscrolled.get());
             kept.unscrolled.set(unscrolled);
             geometry.scroll_to(tx, &content_key, offset);
+            // Rune reports it with the next frame, and another move can come first.
+            pos.offset[i] = (offset / scale as f64) as f32;
+            kept.pos.set(Some(pos));
         };
         inner = inner.child(thumb(&bar, first, axis, &kept.showing).live_offset(&kept.offset).on_drag(drag));
     }
@@ -217,7 +237,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         super::interaction::note_press(st, d.phase);
         let Some(pos) = st.scrolls().kept(&container_key).pos.get() else { return };
         let at = geometry.at(pos);
-        let (pointer, _) = along(d);
+        let (pointer, _) = along(d, pos);
         let toward = geometry.direction(at, pointer);
         match behavior {
             TrackClickBehavior::JumpToSpot => {
@@ -240,12 +260,13 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     };
     let scrollbar = keys.scrollbar.clone();
     let (showing, at_once) = (kept.showing.clone(), bar.rise == 0.0);
-    let inner = super::track_hover::<S>(inner.no_focus_ring(), scrollbar).on_drag(press)
+    let inner = super::track_hover::<S>(inner.no_focus_ring(), scrollbar)
         .on_hover_change_any(move |inside, _| showing.hovered(inside, at_once, after_hover));
+    let inner = if thumb_shows { inner.on_drag(press) } else { inner };
     let mut track = match axis { Axis::Vertical => col(), Axis::Horizontal => row() }
         .pl(bar.padding[0]).pt(bar.padding[1]).pr(bar.padding[2]).pb(bar.padding[3])
         .a11y_hidden().child(inner);
-    if let Some(fill) = bar.track_fill.filter(|_| can_scroll) { track = track.fill(fill); }
+    if let Some(fill) = bar.track_fill.filter(|_| thumb_shows) { track = track.fill(fill); }
     track = match axis { Axis::Vertical => track.w(bar.thickness), Axis::Horizontal => track.h(bar.thickness) };
     // `edges` pad the viewport in from the container's edges; the scrollbar keeps `inset` from them.
     let viewport = if edges == [0.0; 4] { viewport } else {
@@ -380,15 +401,26 @@ fn rect_of(axis: Axis, (start, len): (f32, f32), thickness: f32) -> [f32; 4] {
 /// `track` points long, for a viewport `viewport` long over content `content` long scrolled to
 /// `offset` of `max`, in points rounded to device pixels at `scale`.
 pub fn thumb_span(track: f32, viewport: f32, content: f32, offset: f32, max: f32, min_len: f32, scale: f32) -> (f32, f32) {
+    let (_, thumb, from_start) = thumb_px(track, viewport, content, offset, max, min_len, scale);
+    (from_start.round() as f32 / scale, thumb.round() as f32 / scale)
+}
+
+/// How far the thumb's end is from the right end of its track where the content starts there. Jewel rounds the thumb's
+/// left end, so this can be a pixel from the start that [`thumb_span`] gives.
+fn thumb_start_from_right(track: f32, viewport: f32, content: f32, offset: f32, max: f32, min_len: f32, scale: f32) -> f32 {
+    let (track, thumb, from_start) = thumb_px(track, viewport, content, offset, max, min_len, scale);
+    (track - (track - thumb - from_start).round() - thumb.round()) as f32 / scale
+}
+
+/// The track, the thumb's length and how far it is from where the content starts, in pixels that aren't rounded.
+fn thumb_px(track: f32, viewport: f32, content: f32, offset: f32, max: f32, min_len: f32, scale: f32) -> (f64, f64, f64) {
     // Jewel measures in whole pixels.
     let track_px = (track * scale).round() as f64;
     let visible = if content <= 0.0 { 1.0 } else { (viewport as f64 / content as f64).min(1.0) };
     let thumb = (track_px * visible).max((min_len * scale) as f64);
     let extra = (max * scale).round() as f64;
     let ratio = if extra == 0.0 { 1.0 } else { (track_px - thumb) / extra };
-    let start = (ratio * (offset * scale).round() as f64).round();
-    let end = start + thumb.round();
-    (start as f32 / scale, (end - start) as f32 / scale)
+    (track_px, thumb, ratio * (offset * scale).round() as f64)
 }
 
 /// What a scrollbar draws in its current state: Jewel's `BaseScrollbar`.
@@ -596,9 +628,10 @@ mod tests {
     }
 
     /// A 120 pt viewport over ten pages, or over none while `fits`, with the when-scrolling bar of
-    /// macOS, or of Windows and Linux while `windows`, or an always visible one while `always`.
+    /// macOS, or of Windows and Linux while `windows`, or an always visible one while `always`. While `low`, the
+    /// viewport is 28 pt high, so the shortest thumb there is fills its track.
     #[derive(Default)]
-    struct Overlay { held: Held, fits: bool, windows: bool, always: bool }
+    struct Overlay { held: Held, fits: bool, windows: bool, always: bool, low: bool }
     impl HasIx for Overlay {
         fn ix(&self) -> &super::super::Ix { &self.held.ix }
         fn ix_mut(&mut self) -> &mut super::super::Ix { &mut self.held.ix }
@@ -611,7 +644,7 @@ mod tests {
             let t = Theme::light();
             let style = t.scrollbar.style(if s.windows { ScrollbarPlatform::WindowsAndLinux } else { ScrollbarPlatform::MacOs }, if s.always { VisibilityKind::AlwaysVisible } else { VisibilityKind::WhenScrolling }, TrackClickBehavior::JumpToSpot);
             let content = el().w(80.0).h(if s.fits { 60.0 } else { 1200.0 });
-            col().child(vertically_scrollable_container(s, cx, &t, 2.0, KEYS, &style, content).w(120.0).h(120.0))
+            col().child(vertically_scrollable_container(s, cx, &t, 2.0, KEYS, &style, content).w(120.0).h(if s.low { 28.0 } else { 120.0 }))
         }
         let mut rt = super::super::fonts::runtime(Overlay::default(), view, (200.0, 160.0), rune::Env::new(false, 2.0));
         run(&mut rt, 100);
@@ -696,6 +729,81 @@ mod tests {
         assert_eq!(shown(&rt), 1.0, "it lingers after the release");
         run(&mut rt, 1600);
         assert_eq!(shown(&rt), 0.0);
+    }
+
+    /// Measured in Jewel: such a scrollbar draws nothing and takes no press, also under the pointer.
+    #[test]
+    fn a_track_that_its_thumb_fills_draws_nothing_under_the_pointer() {
+        let mut rt = overlay();
+        let tint = Theme::light().scrollbar.mac_os.colors.track_background_expanded;
+        rt.pointer_move(115.0, 14.0);
+        run(&mut rt, 100);
+        assert_eq!(drawn(&rt, tint), 1.0, "a thumb with room to move has a track");
+        rt.update(|s, tx| { s.low = true; tx.instant() });
+        run(&mut rt, 100);
+        assert_eq!(drawn(&rt, tint), 0.0);
+    }
+
+    /// Measured in Jewel, where a press on the thumb leaves the content where it is.
+    #[test]
+    fn a_press_on_the_thumb_stops_a_scroll_that_still_runs() {
+        let mut rt = overlay();
+        rt.update(|_, tx| tx.scroll_to_with("over_content", 0.0, 1080.0, Spring::new(2.0, 0.0)));
+        run(&mut rt, 100);
+        let offset = |rt: &rune::Runtime<Overlay>| rt.state.held.scrolls.offset("over");
+        let before = offset(&rt);
+        rt.pointer_move(115.0, 85.0);
+        rt.pointer_down(115.0, 85.0);
+        run(&mut rt, 500);
+        assert!(before > 0.0 && offset(&rt) - before < 3.0, "from {before} to {}", offset(&rt));
+        rt.pointer_up(115.0, 85.0);
+        run(&mut rt, 500);
+        assert!(offset(&rt) - before < 3.0, "nor does it go on after the release: {}", offset(&rt));
+    }
+
+    /// Jewel applies every move of a drag, however many come before the next frame.
+    #[test]
+    fn moves_of_a_thumb_drag_in_one_frame_add_up() {
+        let dragged = |frames: bool| {
+            let mut rt = overlay();
+            rt.pointer_move(115.0, 10.0);
+            rt.pointer_down(115.0, 10.0);
+            for y in [14.0, 18.0, 22.0] {
+                rt.pointer_move(115.0, y);
+                if frames { run(&mut rt, 10); }
+            }
+            rt.pointer_up(115.0, 22.0);
+            run(&mut rt, 50);
+            rt.state.held.scrolls.offset("over")
+        };
+        assert!(dragged(true) > 100.0);
+        assert_eq!(dragged(false), dragged(true));
+    }
+
+    /// Measured in Jewel at 2x: a 100 pt viewport over 400 pt starts at the right, a drag to the left goes on, and
+    /// a press near the left end goes to the end of the content.
+    #[test]
+    fn a_horizontal_scrollbar_starts_at_the_right_in_a_right_to_left_layout() {
+        fn view(s: &Held, cx: &mut Cx<Held>) -> El {
+            use super::super::theme::{ScrollbarPlatform, VisibilityKind};
+            const KEYS: ScrollKeys = ScrollKeys { container: UiKey::lit("rtl"), content: UiKey::lit("rtl_content"), scrollbar: UiKey::lit("rtl_bar") };
+            let t = Theme::light();
+            let style = t.scrollbar.style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+            col().w(100.0).items_start().dir(rune::Direction::Rtl).child(horizontally_scrollable_container(s, cx, &t, 2.0, KEYS, &style, el().w(400.0).h(10.0)).w(100.0).h(40.0))
+        }
+        let mut rt = super::super::fonts::runtime(Held::default(), view, (200.0, 160.0), rune::Env::new(false, 2.0));
+        let step = |rt: &mut rune::Runtime<Held>| for _ in 0..50 { rt.frame(0.01) ; };
+        let thumb = |rt: &rune::Runtime<Held>| {
+            let fill = Theme::light().scrollbar.mac_os.colors;
+            let e = rt.elements().into_iter().find(|e| e.fill == fill.thumb_opaque_background || e.fill == fill.thumb_opaque_background_hovered).expect("a thumb");
+            [e.rect[0], e.rect[0] + e.rect[2]]
+        };
+        step(&mut rt);
+        assert_eq!(thumb(&rt), [174.0, 198.0]);
+        rt.pointer_move(190.0, 33.0); rt.pointer_down(190.0, 33.0); rt.pointer_move(180.0, 33.0); rt.pointer_up(180.0, 33.0); step(&mut rt);
+        assert_eq!((thumb(&rt), rt.state.scrolls.offset("rtl")), ([164.0, 188.0], 41.5));
+        rt.pointer_move(115.0, 33.0); rt.pointer_down(115.0, 33.0); rt.pointer_up(115.0, 33.0); step(&mut rt);
+        assert_eq!((thumb(&rt), rt.state.scrolls.offset("rtl")), ([102.0, 126.0], 300.0));
     }
 
     /// An always visible thumb in the style of macOS, and how much of its plain and hovered looks show.

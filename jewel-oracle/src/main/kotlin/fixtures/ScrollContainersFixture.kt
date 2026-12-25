@@ -4,7 +4,8 @@
 // always visible one over three rows that fit, and a horizontal one with an always visible
 // scrollbar over eight columns. Below both blocks, so the scenarios' places stay where they were, a
 // light and a dark band each hold a vertical container over ten rows in Jewel's default style, which
-// follows the system's preferences (#193). Rune side: rune-intui/src/fixtures/scroll_containers.rs.
+// follows the system's preferences (#193). Last, a light and a dark band with a horizontal and a vertical container in a
+// right-to-left layout, and one so low that the shortest thumb fills its track (#802). Rune side: rune-intui/src/fixtures/scroll_containers.rs.
 // Scenarios: scenarios/scroll_containers/.
 //
 // The scrollbar style is macOS's with each visibility and track click behaviour set explicitly (jump
@@ -17,10 +18,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.put
@@ -42,7 +46,7 @@ import org.jetbrains.jewel.ui.theme.scrollbarStyle
 object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
     override val name = "scroll_containers"
     override val width = 440
-    override val height = 768
+    override val height = 960
 
     override val scenes = listOf(Scene("normal"))
 
@@ -64,6 +68,15 @@ object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
         Column(Modifier.fillMaxWidth()) {
             for (n in 1..count) {
                 Text("Row $n", Modifier.testTag("${key}_row_$n").fillMaxWidth().height(24.dp).padding(start = 8.dp))
+            }
+        }
+    }
+
+    @Composable
+    private fun Columns(key: String) {
+        Row(Modifier.fillMaxHeight()) {
+            for (n in 1..8) {
+                Text("Column $n", Modifier.testTag("${key}_col_$n").width(80.dp).fillMaxHeight().padding(start = 8.dp, top = 8.dp))
             }
         }
     }
@@ -104,11 +117,7 @@ object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
                 scrollState = state,
                 style = style(AlwaysVisible.macOs()),
             ) {
-                Row(Modifier.fillMaxHeight()) {
-                    for (n in 1..8) {
-                        Text("Column $n", Modifier.testTag("${key}_col_$n").width(80.dp).fillMaxHeight().padding(start = 8.dp, top = 8.dp))
-                    }
-                }
+                Columns(key)
             }
         }
     }
@@ -121,6 +130,43 @@ object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
         }
     }
 
+    /** Containers in a right-to-left layout, whose own contents run left to right, and a low one. */
+    @Composable
+    private fun EdgeBand(prefix: String) {
+        Row(
+            Modifier.fillMaxWidth().height(96.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            In(LayoutDirection.Rtl) {
+                val across = rememberScrollState()
+                scrollStates["${prefix}h_rtl"] = across
+                HorizontallyScrollableContainer(
+                    Modifier.testTag("${prefix}h_rtl").size(160.dp, 60.dp),
+                    scrollState = across,
+                    style = style(AlwaysVisible.macOs()),
+                ) { In(LayoutDirection.Ltr) { Columns("${prefix}h_rtl") } }
+                val down = rememberScrollState()
+                scrollStates["${prefix}v_rtl"] = down
+                VerticallyScrollableContainer(
+                    Modifier.testTag("${prefix}v_rtl").size(120.dp, 72.dp),
+                    scrollState = down,
+                    style = style(AlwaysVisible.macOs()),
+                ) { In(LayoutDirection.Ltr) { Rows("${prefix}v_rtl", 10) } }
+            }
+            val low = rememberScrollState()
+            scrollStates["${prefix}v_low"] = low
+            VerticallyScrollableContainer(
+                Modifier.testTag("${prefix}v_low").size(112.dp, 28.dp),
+                scrollState = low,
+                style = style(WhenScrolling.macOs()),
+            ) { Rows("${prefix}v_low", 10) }
+        }
+    }
+
+    @Composable
+    private fun In(direction: LayoutDirection, content: @Composable () -> Unit) =
+        CompositionLocalProvider(LocalLayoutDirection provides direction, content = content)
+
     @Composable
     override fun Content() {
         remember { reset() }
@@ -129,6 +175,8 @@ object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
             IntUiTheme(isDark = true) { Block("dark_") }
             IntUiTheme(isDark = false) { SystemBand("") }
             IntUiTheme(isDark = true) { SystemBand("dark_") }
+            IntUiTheme(isDark = false) { EdgeBand("") }
+            IntUiTheme(isDark = true) { EdgeBand("dark_") }
         }
     }
 

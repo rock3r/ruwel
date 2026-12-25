@@ -1,0 +1,18 @@
+{
+  "name": "edges",
+  "doc": "Scrollbars at their limits (#802). The pointer rests on a track that the shortest thumb fills, which draws nothing and takes no press or drag. In a right-to-left layout a horizontal scrollbar starts at the right: its thumb is dragged 20 points to the left in the light band, a press near the left end jumps to the end of the content, and in the dark band it pages. A vertical scrollbar is at the left there.",
+  "steps": [
+    {"op": "move", "at": [421, 794], "snap": "low_hovered"},
+    {"op": "down", "at": [421, 794]},
+    {"op": "move", "at": [421, 802]},
+    {"op": "up", "at": [421, 802]},
+    {"op": "down", "at": [150, 833]},
+    {"op": "move", "at": [130, 833]},
+    {"op": "up", "at": [130, 833]},
+    {"op": "click", "at": [20, 833], "snap": "from_the_right"},
+    {"op": "click", "at": [20, 929]},
+    {"op": "click", "at": [191, 847]},
+    {"op": "click", "at": [191, 943]},
+    {"op": "move", "at": [2, 2], "snap": "edges_scrolled"}
+  ]
+}
