@@ -841,7 +841,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// Scrollable containers with the host's scrollbars: one always visible, one shown while scrolling,
-/// one as the system's preferences ask, one that scrolls sideways and one that scrolls both ways.
+/// one as the system's preferences ask, one that scrolls sideways and one that scrolls both ways. Then two scroll
+/// indicators, each on a virtual list.
 fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El {
     use super::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
     let style = |v| t.scrollbar.style(ScrollbarPlatform::host(), v, TrackClickBehavior::JumpToSpot);
@@ -860,6 +861,15 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
     let column = |keys: ScrollKeys, style: &super::theme::ScrollbarStyle, label: &str| col().gap(8.0).items_start()
         .child(framed(vertically_scrollable_container(s, cx, t, scale, keys, style, rows()).w(140.0).h(160.0)))
         .child(caption(t, label.into()));
+    let indicator = |keys: ScrollKeys, kind, label: &str| {
+        let (row_theme, slot) = (t.clone(), keys.container.as_str().to_owned());
+        let rows = col().growth(rune::GrowthSpec::default()).virtual_rows(1000, 24.0, move |_: &App, i| format!("{slot}_row_{i}").into(),
+            move |_: &App, i| text(format!("Row {}", i + 1)).font(row_theme.body()).rounded_lines().trim_lines().color(row_theme.content_color).w_full().h(24.0).pl(8.0));
+        let viewport = col().scroll(rune::ScrollSpec::default());
+        col().gap(8.0).items_start()
+            .child(framed(super::scroll_indicator(s, cx, scale, keys, &style(kind), super::IndicatorOptions::default(), viewport, rows).w(160.0).h(120.0)))
+            .child(caption(t, label.into()))
+    };
     body.items_start()
         .child(row().gap(24.0)
             .child(column(ScrollKeys { container: crate::ruwel::UiKey::lit("sc_always"), content: crate::ruwel::UiKey::lit("sc_always_content"), scrollbar: crate::ruwel::UiKey::lit("sc_always_bar") },
@@ -877,6 +887,11 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
             vertical_scrollbar: crate::ruwel::UiKey::lit("sc_both_down"), horizontal_scrollbar: crate::ruwel::UiKey::lit("sc_both_across"),
         }, &style(VisibilityKind::AlwaysVisible), cells).w(344.0).h(136.0)))
         .child(caption(t, "Two-way scrolling, across and down".into()))
+        .child(row().gap(24.0)
+            .child(indicator(ScrollKeys { container: crate::ruwel::UiKey::lit("si_always"), content: crate::ruwel::UiKey::lit("si_always_rows"), scrollbar: crate::ruwel::UiKey::lit("si_always_bar") },
+                VisibilityKind::AlwaysVisible, "Scroll indicators: always visible"))
+            .child(indicator(ScrollKeys { container: crate::ruwel::UiKey::lit("si_when"), content: crate::ruwel::UiKey::lit("si_when_rows"), scrollbar: crate::ruwel::UiKey::lit("si_when_bar") },
+                VisibilityKind::WhenScrolling, "Overlay indicators")))
         .child(tab_strips(s, cx, t, scale))
 }
 

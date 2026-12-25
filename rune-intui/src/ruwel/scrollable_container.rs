@@ -55,9 +55,9 @@ pub struct TwoWayScrollKeys {
 
 /// Which way a container scrolls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Axis { Vertical, Horizontal }
+pub(super) enum Axis { Vertical, Horizontal }
 impl Axis {
-    fn i(self) -> usize { match self { Axis::Vertical => 1, Axis::Horizontal => 0 } }
+    pub(super) fn i(self) -> usize { match self { Axis::Vertical => 1, Axis::Horizontal => 0 } }
 }
 
 /// Jewel's `VerticallyScrollableContainer` with a `ScrollState`: `content` scrolls up and down in a
@@ -372,7 +372,7 @@ pub fn two_way_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, sc
 }
 
 /// Whether the user's own scroll moved the content.
-fn by_user(source: ScrollSource) -> bool { matches!(source, ScrollSource::Direct | ScrollSource::Momentum | ScrollSource::EdgeReturn) }
+pub(super) fn by_user(source: ScrollSource) -> bool { matches!(source, ScrollSource::Direct | ScrollSource::Momentum | ScrollSource::EdgeReturn) }
 
 /// Jewel's `chooseLanes`: whether content `full` in size needs a horizontal and a vertical scrollbar in a container of
 /// `size`, where each scrollbar takes `lane` from the other axis (none when it lies over the content).
@@ -466,7 +466,7 @@ impl Geometry {
 
 /// How long after the content last moved a scroll still counts as one in Compose, which waits so long
 /// for more of the wheel. Measured with Jewel 0.45 and Compose 1.13.0.
-const SCROLL_ENDS: Duration = Duration::from_millis(50);
+pub(super) const SCROLL_ENDS: Duration = Duration::from_millis(50);
 
 /// The thumb at `span` (start and length along the track, in points): two thumbs in one place, the
 /// active over the resting, and `showing` fades between them without building the view again.
@@ -494,7 +494,7 @@ fn thumb_box(bar: &Bar, w: f32, h: f32, (background, border): (Color, Color)) ->
 }
 
 /// Jewel compares a thumb's two colours as ARGB ints: two clear colours of different hues differ.
-fn differ(background: Color, border: Color) -> bool { background.hex() != border.hex() }
+pub(super) fn differ(background: Color, border: Color) -> bool { background.hex() != border.hex() }
 
 /// `[x, y, w, h]` of a thumb at `(start, len)` along the track and `thickness` across it.
 fn rect_of(axis: Axis, (start, len): (f32, f32), thickness: f32) -> [f32; 4] {
@@ -595,9 +595,9 @@ type Revealed = (UiKey, (f32, f32));
 
 /// Whether the thumb is active: the opacity of the active thumb and of the resting one. For a when-scrolling
 /// one, it is Jewel's `showScrollbar`.
-struct Showing {
-    active: Live<f32>,
-    resting: Live<f32>,
+pub(super) struct Showing {
+    pub(super) active: Live<f32>,
+    pub(super) resting: Live<f32>,
     /// The pointer is over the padded track, which keeps the thumb active.
     hovered: Cell<bool>,
 }
@@ -607,14 +607,15 @@ impl Default for Showing {
     }
 }
 impl Showing {
+    pub(super) fn is_hovered(&self) -> bool { self.hovered.get() }
     /// Makes the thumb active for `linger`, unless the pointer keeps it so.
-    fn linger(&self, linger: Duration) {
+    pub(super) fn linger(&self, linger: Duration) {
         if self.hovered.get() { return; }
         self.active.pulse(1.0, 0.0, linger);
         self.resting.pulse(0.0, 1.0, linger);
     }
     /// `at_once` is for a thumb that takes no time to become active: a value that goes down takes the time of the way back.
-    fn hovered(&self, inside: bool, at_once: bool, linger: Duration) {
+    pub(super) fn hovered(&self, inside: bool, at_once: bool, linger: Duration) {
         self.hovered.set(inside);
         if !inside { return self.linger(linger); }
         let to = |live: &Live<f32>, value: f32| if at_once { live.snap(value) } else { live.set(value) };
@@ -627,7 +628,7 @@ impl Showing {
 /// offsets to a callback that may not change the app's state, so this holds them on the side; put
 /// one in the app's state and return it from [`HasScrolls::scrolls`].
 #[derive(Default)]
-pub struct Scrolls(RefCell<HashMap<UiKey, Kept>>);
+pub struct Scrolls(RefCell<HashMap<UiKey, Kept>>, pub(super) super::scroll_indicator::Indicators);
 impl Scrolls {
     fn kept(&self, key: &UiKey) -> Kept {
         if let Some(k) = self.0.borrow().get(key) { return k.clone() }

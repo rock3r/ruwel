@@ -140,6 +140,8 @@ registry! {
     scroll_containers,
     overlay_scrollbars,
     two_way_scrolling,
+    scroll_indicators,
+    overlay_indicators,
     slim_buttons,
     tab_strips,
     selectable_lists,

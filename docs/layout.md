@@ -675,6 +675,50 @@ These parts of Jewel's component are not in Ruwel:
 A row of a virtual list can't read sizes while it is built, so a two-way container there shows no scrollbars. The wheel
 still scrolls it.
 
+### Scroll indicators
+
+`scroll_indicator` draws a scrollbar over a viewport that the app sets up, such as one with a virtual list or one that
+sticks to its bottom. It is Jewel's `Modifier.scrollIndicator`:
+
+```rust
+let keys = ScrollKeys { container: "log".into(), content: "log_lines".into(), scrollbar: "log_bar".into() };
+let viewport = col().scroll(ScrollSpec { stick_bottom: true });
+let lines = col().growth(GrowthSpec::default()).virtual_rows(count, 24.0, line_key, line);
+scroll_indicator(s, cx, scale, keys, &style, IndicatorOptions::default(), viewport, lines).w(320.0).h(200.0)
+```
+
+![The showcase's scroll indicators: an always visible one and an overlay one, each on a list of a thousand rows](img/scroll-indicators.png)
+
+The caller sizes the returned element. The viewport has no key, children or padding of its own, and
+`Scrolls::indicator_offset` reads how far it is scrolled. `IndicatorOptions` has Jewel's parameters: the orientation,
+`enabled`, and `keep_visible`, with which a when-scrolling indicator stays once it shows. A disabled indicator still
+shows where the content is, but takes no pointer.
+
+It takes the same styles as a scrollable container and looks the same at rest. As in Jewel, it follows Swing's
+scrollbars where the container doesn't:
+
+| | Scrollable container | Scroll indicator |
+| --- | --- | --- |
+| A press on a track that jumps | jumps by the pointer's share of the viewport | centres the thumb on the pointer |
+| A track over the content | takes a press at once | takes one only once it has expanded; until then the content does |
+| The thumb's place and length | rounded to device pixels | cut to device pixels |
+
+Jewel's `reverseLayout` is not in Ruwel. Jewel also gives up the room for an always visible indicator on macOS when the
+viewport is too narrow for both; Ruwel always keeps it.
+
+### Overlay indicators
+
+An overlay indicator is one with a when-scrolling style. Its thumb shows while the content scrolls or the pointer is
+over the track, and for the style's linger time after. Moving the pointer over the content keeps a thumb that shows for
+another linger time.
+
+The track waits under the pointer for the style's `expand_delay` before it expands, and goes back `collapse_delay` after
+the pointer leaves, or when the thumb goes if that is sooner. Disabling an indicator puts its track back at once, and
+the thumb goes after the linger time. In Jewel, the track gets narrower only after `collapse_delay` then. An indicator that is
+enabled again under a pointer that has not moved shows at once, where Jewel's waits for the pointer to move.
+
+![Three columns with overlay indicators: the pointer rests on the first one's, whose track has expanded, and the others don't show](img/overlay-indicators.png)
+
 ### How scrollable containers are tested
 
 The `scroll_containers` parity fixture has, in a light block and a dark block, a vertical container
@@ -710,6 +754,14 @@ scrollbar, one that needs a horizontal one only because of the vertical one, and
 the pointer on each scrollbar and on the corner, presses the tracks and drags the thumbs. A unit test checks in which
 cases each scrollbar takes room.
 
+The `scroll_indicators` fixture has, in a light half and a dark half, columns with an always visible, a when-scrolling
+and a Windows and Linux indicator, one in a right-to-left layout, a disabled one, one that fits, a lazy list, and two rows
+that scroll sideways, the second right to left. Presses on macOS's tracks jump in the light half and page in the dark one.
+Its scenarios scroll with the wheel, also over the indicator, and press the tracks and drag the thumbs. The
+`overlay_indicators` fixture runs on the scenario's clock and compares when the track expands and goes back, and when the
+thumb goes. Unit tests in `rune-intui/src/ruwel/scroll_indicator.rs` check a held press, which the scenarios can't time,
+and what is left of a hover when an indicator is disabled or its content stops overflowing.
+
 The tree keys every row and column, those out of view too. Both trees clip a node's bounds to the
 viewport, to an empty rect when the node is wholly out of view (#181), so the sixth column, which
 the horizontal viewport cuts, and the rows below the vertical viewports are compared as well.
@@ -724,7 +776,8 @@ combination of macOS preferences and off macOS, and that a view built with `syst
 a change of the window's preferences.
 
 The showcase's Scrolling page has a container always visible, one shown when scrolling, one with
-the system style, one that scrolls sideways and one that scrolls both ways. Its tab strips use the system's tab strip style.
+the system style, one that scrolls sideways and one that scrolls both ways, and
+two indicators on lists of a thousand rows. Its tab strips use the system's tab strip style.
 
 ## Tab strips
 

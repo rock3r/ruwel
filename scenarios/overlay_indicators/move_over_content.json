@@ -1,0 +1,13 @@
+{
+  "name": "move_over_content",
+  "doc": "The pointer moves from an indicator over the content of the dark macOS container, and moves again there: each move keeps the indicator for another linger time.",
+  "steps": [
+    {"op": "move", "at": [126, 160]},
+    {"op": "clock", "ms": 400, "snap": "hovered"},
+    {"op": "move", "at": [60, 180]},
+    {"op": "clock", "ms": 400},
+    {"op": "move", "at": [64, 184]},
+    {"op": "clock", "ms": 560, "snap": "kept"},
+    {"op": "clock", "ms": 400, "snap": "gone"}
+  ]
+}

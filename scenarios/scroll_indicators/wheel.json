@@ -1,0 +1,12 @@
+{
+  "name": "wheel",
+  "doc": "The wheel scrolls each always visible column, the disabled one and the rows that scroll sideways. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "wheel", "key": "si_always", "dy": 5},
+    {"op": "wheel", "key": "si_rtl", "dy": 3},
+    {"op": "wheel", "key": "si_off", "dy": 4},
+    {"op": "wheel", "key": "si_across", "dx": 6},
+    {"op": "wheel", "key": "dark_si_always", "dy": 20},
+    {"op": "move", "at": [2, 2], "snap": "scrolled"}
+  ]
+}

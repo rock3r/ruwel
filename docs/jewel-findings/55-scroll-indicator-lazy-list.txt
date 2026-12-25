@@ -1,0 +1,9 @@
+# Finding: an always visible scrollIndicator keeps a lazy list laying out
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+Ten rows of 24 dp in a list of 96 dp at density 1, on Mac OS X: how often the list is measured until the page
+is idle, with nothing changing. 500 means it was still not idle by then, and the test took the list away.
+LazyColumn, always visible: 500
+LazyColumn, when scrolling: 1
+Column with verticalScroll, always visible: 2

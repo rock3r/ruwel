@@ -1,0 +1,10 @@
+{
+  "name": "keep_visible",
+  "doc": "The pointer rests on an indicator that stays once it shows, and leaves its container.",
+  "steps": [
+    {"op": "move", "at": [258, 40]},
+    {"op": "clock", "ms": 400, "snap": "keep_hovered"},
+    {"op": "move", "at": [4, 4]},
+    {"op": "clock", "ms": 1600, "snap": "stays"}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "lane",
+  "doc": "The wheel turns over the lane that an always visible indicator takes next to its content, and scrolls the content.",
+  "steps": [
+    {"op": "wheel", "at": [139, 60], "dy": 3},
+    {"op": "wheel", "at": [19, 160], "dy": 5},
+    {"op": "wheel", "at": [60, 283], "dx": 4},
+    {"op": "move", "at": [2, 2], "snap": "scrolled"}
+  ]
+}

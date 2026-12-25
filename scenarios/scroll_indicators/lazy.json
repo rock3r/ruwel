@@ -1,0 +1,12 @@
+{
+  "name": "lazy",
+  "doc": "The wheel scrolls the lazy list, then a press on its track, once it has expanded, centres the thumb there in the light half and pages in the dark one. No snap: Compose keeps rows that scrolled away in its tree, at their old bounds.",
+  "steps": [
+    {"op": "wheel", "key": "si_lazy", "dy": 7},
+    {"op": "move", "at": [271, 189]},
+    {"op": "click", "at": [271, 190]},
+    {"op": "move", "at": [271, 489]},
+    {"op": "click", "at": [271, 490]},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

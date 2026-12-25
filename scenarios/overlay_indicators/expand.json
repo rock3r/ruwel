@@ -1,0 +1,19 @@
+{
+  "name": "expand",
+  "doc": "The pointer rests on an indicator that shows when scrolling, then leaves its container. The thumb shows at once; its track expands 150 ms later and goes back 300 ms after the pointer leaves, and the thumb goes after its linger time, 700 ms in macOS's style and 200 ms in the style of Windows and Linux. No snap falls in a fade.",
+  "steps": [
+    {"op": "move", "at": [126, 40]},
+    {"op": "clock", "ms": 64, "snap": "mac_shows"},
+    {"op": "clock", "ms": 400, "snap": "mac_expanded"},
+    {"op": "move", "at": [4, 4]},
+    {"op": "clock", "ms": 208, "snap": "mac_still_expanded"},
+    {"op": "clock", "ms": 272, "snap": "mac_collapsed"},
+    {"op": "clock", "ms": 496, "snap": "mac_gone"},
+    {"op": "move", "at": [390, 160]},
+    {"op": "clock", "ms": 64, "snap": "win_shows"},
+    {"op": "clock", "ms": 480, "snap": "win_expanded"},
+    {"op": "move", "at": [4, 4]},
+    {"op": "clock", "ms": 112, "snap": "win_lingers"},
+    {"op": "clock", "ms": 640, "snap": "win_gone"}
+  ]
+}

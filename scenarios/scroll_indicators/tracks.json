@@ -1,0 +1,25 @@
+{
+  "name": "tracks",
+  "doc": "The pointer rests on each always visible indicator, long enough for its colours to settle. In the light half a press on a track centres the thumb on it, and in the dark half it pages. A disabled indicator takes neither. The overlay_indicators fixture has the looks of one that shows while scrolling.",
+  "steps": [
+    {"op": "move", "at": [139, 61]},
+    {"op": "move", "at": [139, 60], "snap": "hovered"},
+    {"op": "move", "at": [19, 171]},
+    {"op": "move", "at": [19, 170], "snap": "rtl_hovered"},
+    {"op": "move", "at": [60, 284]},
+    {"op": "move", "at": [60, 283], "snap": "across_hovered"},
+    {"op": "move", "at": [403, 171]},
+    {"op": "move", "at": [403, 170], "snap": "disabled_hovered"},
+    {"op": "click", "at": [139, 100]},
+    {"op": "click", "at": [100, 283]},
+    {"op": "click", "at": [170, 283]},
+    {"op": "click", "at": [403, 200]},
+    {"op": "move", "at": [2, 2], "snap": "jumped"},
+    {"op": "click", "at": [139, 400]},
+    {"op": "click", "at": [110, 585]},
+    {"op": "move", "at": [2, 3]},
+    {"op": "move", "at": [2, 4]},
+    {"op": "move", "at": [2, 5]},
+    {"op": "move", "at": [2, 2], "snap": "paged"}
+  ]
+}

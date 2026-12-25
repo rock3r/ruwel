@@ -1,0 +1,84 @@
+{
+  "$comment": "Known differences from Jewel in the scroll_indicators fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "scroll-indicators-lazy-row-5-mounted",
+      "check": "tree",
+      "target": {
+        "component": "si_lazy_row_5",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's lazy list is a LazyColumn, which composes only the rows that show, so its tree has no node for a row below the viewport. The Ruwel page builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the last one that shows. This entry names one row mounted there, so a row inside the viewport that is missing or extra still fails. The same case as the lazy tree's mounted rows.",
+      "owner": "#9"
+    },
+    {
+      "id": "scroll-indicators-lazy-row-6-mounted",
+      "check": "tree",
+      "target": {
+        "component": "si_lazy_row_6",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's lazy list is a LazyColumn, which composes only the rows that show, so its tree has no node for a row below the viewport. The Ruwel page builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the last one that shows. This entry names one row mounted there, so a row inside the viewport that is missing or extra still fails. The same case as the lazy tree's mounted rows.",
+      "owner": "#9"
+    },
+    {
+      "id": "scroll-indicators-lazy-row-7-mounted",
+      "check": "tree",
+      "target": {
+        "component": "si_lazy_row_7",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's lazy list is a LazyColumn, which composes only the rows that show, so its tree has no node for a row below the viewport. The Ruwel page builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the last one that shows. This entry names one row mounted there, so a row inside the viewport that is missing or extra still fails. The same case as the lazy tree's mounted rows.",
+      "owner": "#9"
+    },
+    {
+      "id": "scroll-indicators-dark-lazy-row-5-mounted",
+      "check": "tree",
+      "target": {
+        "component": "dark_si_lazy_row_5",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's lazy list is a LazyColumn, which composes only the rows that show, so its tree has no node for a row below the viewport. The Ruwel page builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the last one that shows. This entry names one row mounted there, so a row inside the viewport that is missing or extra still fails. The same case as the lazy tree's mounted rows.",
+      "owner": "#9"
+    },
+    {
+      "id": "scroll-indicators-dark-lazy-row-6-mounted",
+      "check": "tree",
+      "target": {
+        "component": "dark_si_lazy_row_6",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's lazy list is a LazyColumn, which composes only the rows that show, so its tree has no node for a row below the viewport. The Ruwel page builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the last one that shows. This entry names one row mounted there, so a row inside the viewport that is missing or extra still fails. The same case as the lazy tree's mounted rows.",
+      "owner": "#9"
+    },
+    {
+      "id": "scroll-indicators-dark-lazy-row-7-mounted",
+      "check": "tree",
+      "target": {
+        "component": "dark_si_lazy_row_7",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's lazy list is a LazyColumn, which composes only the rows that show, so its tree has no node for a row below the viewport. The Ruwel page builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the last one that shows. This entry names one row mounted there, so a row inside the viewport that is missing or extra still fails. The same case as the lazy tree's mounted rows.",
+      "owner": "#9"
+    }
+  ]
+}

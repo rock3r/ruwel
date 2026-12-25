@@ -66,6 +66,30 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### An always visible scroll indicator keeps a lazy list laying out on macOS
+
+- **Status:** open
+- **Found:** 2026-12-25, while working on [#801](https://github.com/rock3r/ruwel/issues/801)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/ScrollIndicator.kt`
+- **Certainty:** measured with a headless Compose test on macOS. The cause is believed, not checked: the indicator reads
+  whether the list can scroll while it measures the list, to keep room for itself.
+
+**What happens.** A `LazyColumn` with `Modifier.scrollIndicator` in macOS's always visible style is laid out again and
+again, with nothing changing. The test stopped it after 500 times. With a when-scrolling style it is laid out once, and
+a `Column` with `verticalScroll` and the always visible style twice.
+
+**What should happen.** The list is laid out until its size is known, and then the page rests. As it is, the page never
+rests, and a Compose test that waits for it hangs.
+
+**How we found it.** The first capture of the `scroll_indicators` page never ended.
+
+**Minimal repro.** `ScrollIndicatorFindingsTest.anAlwaysVisibleIndicatorKeepsALazyListLayingOut`, with
+`./gradlew findingsTest` in `jewel-oracle/`. It writes `docs/jewel-findings/55-scroll-indicator-lazy-list.txt`.
+
+**Effect on Ruwel.** None: Ruwel's indicator rests on a virtual list too. The `scroll_indicators` page has a
+when-scrolling indicator on its lazy list, so the always visible one there can't be compared with Jewel.
+
 ### A `---` that nothing closes makes the lines after it disappear
 
 - **Status:** open
