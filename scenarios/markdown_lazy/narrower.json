@@ -1,0 +1,18 @@
+{
+  "name": "narrower",
+  "doc": "The document gets narrower in its middle. The first block in view stays where it is.",
+  "steps": [
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10, "snap": "wide"},
+    {"op": "click", "at": [100, 338], "snap": "narrow"},
+    {"op": "wheel", "at": [100, 150], "dy": 5, "snap": "narrow_scrolled"}
+  ]
+}

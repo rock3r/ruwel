@@ -195,15 +195,16 @@ mod shadow {
         pub fn check<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Result<(), String> {
             // Priming commits first, until the elements stop changing (at most 16): `El::virtual_rows`
             // mounts rows beyond the viewport a part per commit, and can stop a row short until the
-            // next one, so both passes start from the same mounted rows. A commit with memos doesn't
+            // next one, so both passes start from the same mounted rows. Their number alone can stay
+            // the same for a commit in which only the list's height changes. A commit with memos doesn't
             // refresh a stale memo, so this hides nothing the check is for.
-            let mut count = elements(rt).len();
+            let mut before = elements(rt);
             for _ in 0..16 {
                 rt.invalidate();
                 rt.frame(0.0);
-                let now = elements(rt).len();
-                if now == count { break }
-                count = now;
+                let now = elements(rt);
+                if now == before { break }
+                before = now;
             }
             let (memo_elements, memo_pixels) = (elements(rt), self.pixels(rt));
             rt.invalidate();

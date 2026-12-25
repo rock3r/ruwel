@@ -1,0 +1,25 @@
+{
+  "name": "wheel",
+  "doc": "Wheel steps smaller than the view build the blocks that come into view, and the thumb follows; then back up.",
+  "steps": [
+    {"op": "wheel", "at": [100, 150], "dy": 3, "snap": "a_little"},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10, "snap": "further"},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10, "snap": "far"},
+    {"op": "wheel", "at": [100, 150], "dy": -10},
+    {"op": "wheel", "at": [100, 150], "dy": -10},
+    {"op": "wheel", "at": [100, 150], "dy": -10},
+    {"op": "wheel", "at": [100, 150], "dy": -10},
+    {"op": "wheel", "at": [100, 150], "dy": -10},
+    {"op": "wheel", "at": [100, 150], "dy": -10, "snap": "back"}
+  ]
+}

@@ -11,6 +11,9 @@ mod parse;
 mod selection;
 mod style;
 mod write;
+mod lazy;
+
+pub use lazy::{LazyMarkdownContents, lazy_markdown, lazy_markdown_with_menu};
 
 pub use highlighting::MarkdownHighlighting;
 pub use parse::{MarkdownDocument, MarkdownExtension};
@@ -120,7 +123,7 @@ pub fn markdown_with_menu<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, t: &Th
                                                        scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: MarkdownContents) -> El {
     let key = key.into();
     let (body, texts) = document(s, cx, t, key.clone(), doc, width, enabled, scrollbar, on_url_click, contents, true);
-    match texts { Some(texts) => selection::menu_area(s, body, &key, texts, contents.copy_as_markdown.then(|| doc.blocks.clone())), None => body }
+    match texts { Some(texts) => selection::menu_area(s, body, &key, selection::Source::Whole(texts, doc.blocks.clone()), contents.copy_as_markdown), None => body }
 }
 
 /// The document, and its texts if people can select them. With `menu`, the document around them opens the menu of a
@@ -136,6 +139,14 @@ fn document<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: UiKey, doc
     let texts = Rc::new(page.texts.into_inner());
     let copy = texts.clone();
     (body.selection_group(true).selection_copy(move |selection| Some(selection::copied(selection, &copy))).selection_copy_html(|_| None), Some(texts))
+}
+
+/// What is before the item `i` of `list`, which is in `level` other lists.
+fn marker(list: &List, level: usize, i: usize) -> String {
+    match list.marker {
+        Marker::Bullet => bullet(level).to_owned(),
+        Marker::Number { start, delimiter } => format!("{}{delimiter}", number(level, start + i as u64)),
+    }
 }
 
 /// A text without links and images.
@@ -208,10 +219,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         let level = if list.outermost { 0 } else { around.level };
         let items = list.items.iter().enumerate().map(|(i, blocks)| {
             let key = format!("{key}_{i}");
-            let label = match list.marker {
-                Marker::Bullet => bullet(level).to_owned(),
-                Marker::Number { start, delimiter } => format!("{}{delimiter}", number(level, start + i as u64)),
-            };
+            let label = marker(list, level, i);
             let marker_width = self.width(&style, &label).max(MARKER.0);
             let align = if list.marker == Marker::Bullet { Align::Center } else { Align::End };
             let marker_key = format!("{key}.marker");

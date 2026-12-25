@@ -1,0 +1,16 @@
+{
+  "name": "select",
+  "doc": "A drag from the first heading that goes on while the wheel turns, so the heading is out of view when the drag ends.",
+  "steps": [
+    {"op": "down", "at": [30, 46]},
+    {"op": "move", "at": [60, 100], "snap": "dragging"},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "wheel", "at": [100, 150], "dy": 10},
+    {"op": "move", "at": [62, 150]},
+    {"op": "up", "at": [62, 150], "snap": "selected"}
+  ]
+}

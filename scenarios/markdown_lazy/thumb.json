@@ -1,0 +1,13 @@
+{
+  "name": "thumb",
+  "doc": "The thumb is dragged past the end of the track. On the way Jewel measures what is in view and Ruwel estimates the rest, so the two are not at the same block until the end.",
+  "steps": [
+    {"op": "move", "at": [301, 24]},
+    {"op": "down", "at": [301, 24]},
+    {"op": "move", "at": [301, 90]},
+    {"op": "move", "at": [301, 160]},
+    {"op": "move", "at": [301, 230]},
+    {"op": "move", "at": [301, 330]},
+    {"op": "up", "at": [301, 330], "snap": "bottom"}
+  ]
+}

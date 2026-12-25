@@ -176,6 +176,30 @@ It copies the selection as Markdown with its headings, lists, quotes, code, styl
   or a word can have other styles, an HTML tag alone in its paragraph is left out as an HTML block, and three empty lists inside each
   other are a rule.
 
+## Markdown: lazy documents
+
+![A light and a dark pane, each with a part of a long document and a scrollbar at its side. In the light one, a heading and the paragraph under it are selected](img/markdown-lazy.png)
+
+`markdown` builds all of its document each time the view runs. For a long one there is `lazy_markdown`, which builds
+only the blocks near the view, as Jewel's `LazyMarkdown` does:
+
+```rust
+let document = lazy_markdown(cx, t, "manual", &s.manual, 420.0, true, &bar, on_url_click, LazyMarkdownContents::default());
+vertically_scrollable_container(s, cx, t, scale, keys, &bar, document).h(300.0)
+```
+
+It goes in a container that scrolls up and down, with nothing else in it. `LazyMarkdownContents` has the options of
+`MarkdownContents`. Its functions for images and code also take the app's state, as a block is built when it comes into
+view, and are in an `Rc`. `lazy_markdown_with_menu` gives it the menu for selected text.
+
+- **A selection** can start and end anywhere in the document, and copies all that is between its ends, also blocks that
+  have never been in view. A failed image in such a block copies as its Markdown source, as the document doesn't know
+  yet that it failed.
+- **The scrollbar** goes by an estimate of each block's height from its text, until the block has been in view. After the
+  width changes, it goes by the old heights at first and gets closer as the document scrolls. So give the document its
+  real width from the start, and not 0.
+- **When the width changes**, the first block in view stays where it is.
+
 ## Markdown HTML and images
 
 ![Two panes, light and dark, with HTML tags in grey in a paragraph and in a heading, an image and a linked image shown as their Markdown source, a link with a tag in grey, and a disabled document](img/markdown-html.png)
@@ -359,6 +383,12 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   the document does ([#425](https://github.com/rock3r/ruwel/issues/425)).
 - **A right-click between a word and the punctuation after it** selects the word when it is on the half of either that
   touches the other. Jewel selects the one under the pointer, and so does Ruwel beside a link.
+- **A drag that starts above the first text** selects nothing when an element behind the document takes presses. In
+  Jewel it selects ([#425](https://github.com/rock3r/ruwel/issues/425)).
+- **The wheel during a drag** moves the selection's end when the pointer moves next. In Jewel it does at once
+  ([#425](https://github.com/rock3r/ruwel/issues/425)).
+- **A drag of the scrollbar of a lazy document** can show another block than Jewel's on its way, as the two estimate the
+  heights of blocks that haven't been in view by other rules. At the end of the track both are at the end.
 - **The menu of selected text** is Jewel's only with `markdown_with_menu`. With `markdown_with` it is Rune's, which is
   the system's on macOS ([#425](https://github.com/rock3r/ruwel/issues/425)).
 - **A tab at the end of a line** goes. Jewel keeps it before the space that the line break makes.
@@ -453,8 +483,25 @@ has, which later issues need:
 | Selection across blocks | [#425](https://github.com/rock3r/ruwel/issues/425): Rune's own `El::selectable` and `El::selection_group` on the blocks, which `rune-kit` uses too. Copying as Markdown writes the parsed blocks back (`markdown/write.rs`), so it also works for a part of a block and for interpreted HTML, which have no range of their own in the source |
 | Parsing a growing source from its last block, and drawing unfinished syntax as what it will become (`markdown/stream.rs`) | [#426](https://github.com/rock3r/ruwel/issues/426): `MarkdownDocument` gets an append that keeps the finished blocks and parses again from the start of the last one. Block keys are positions, so finished blocks keep theirs. The rules for unfinished syntax can follow `stream.rs`, which works on the source and not on the look |
 
-Long documents (#425) need only the blocks in view to be laid out. Blocks are independent of each other
-and have stable keys, so they can be the rows of a virtual list.
+### Long documents
+
+`lazy.rs` makes each block a row of Rune's `El::virtual_rows`. A row has half of the space between two blocks at its
+top and at its bottom, as in Jewel, so blocks are where `markdown` has them. Rune asks for a copied text with the two
+ends of the selection (`El::virtual_document_copy`), and `lazy.rs` answers from the parsed blocks without building them.
+
+Milliseconds for a document of short sections, the median of each of two runs and in brackets the 95th percentile.
+Measured without a window, in a view of 320 by 400 points at 2x, on a Mac with an M1 Max and 64 GB, in a release
+build at `12909ed`. Opening is the parsing and the first three frames, five times; the others are 60 frames each.
+
+| Lines | Function | Opening | A frame that scrolls | A frame that runs the view again |
+|---|---|---|---|---|
+| 992 | `markdown` | 22.9, 23.3 | 0.33 (0.40), 0.33 (0.40) | 3.54 (3.93), 3.74 (4.45) |
+| 992 | `lazy_markdown` | 3.8, 4.0 | 0.41 (0.92), 0.36 (0.72) | 0.24 (0.37), 0.24 (0.29) |
+| 10,000 | `markdown` | 226, 219 | 3.36 (4.02), 2.80 (3.05) | 48.4 (52.4), 44.3 (50.0) |
+| 10,000 | `lazy_markdown` | 6.1, 6.2 | 0.35 (0.95), 0.38 (0.95) | 0.23 (0.29), 0.23 (0.29) |
+| 100,000 | `lazy_markdown` | 28.0, 28.9 | 0.33 (0.55), 0.33 (0.55) | 0.23 (0.30), 0.23 (0.24) |
+
+At 992 lines, some frames that scroll take longer with `lazy_markdown`, as it builds the blocks that come into view.
 
 ### Fonts
 
@@ -464,7 +511,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 ### Tests
 
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`, `markdown_highlighted_code`,
-`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_autolinks`, `markdown_embedded_html` and `markdown_selection` fixtures compare the two panes with Jewel's, also with
+`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_autolinks`, `markdown_embedded_html`, `markdown_selection` and `markdown_lazy` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The `markdown_loading` fixture loads images on the scenario's clock, through Jewel's own extension on the other
 side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.
@@ -472,5 +519,5 @@ The test in `embedded.rs` compares the blocks of about 1,600 pieces of Markdown 
 which `./gradlew dumpMarkdownHtml` in `jewel-oracle` writes to `parity/jewel_markdown_html/blocks.json`.
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection
-copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `parse.rs` check the
+copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one, those in `parse.rs` check the
 parser, and those in `style.rs` check how items are numbered.

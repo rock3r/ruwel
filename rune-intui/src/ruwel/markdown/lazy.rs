@@ -1,0 +1,309 @@
+//! A Markdown document that draws only the blocks in view, for long ones: Jewel's `LazyMarkdown`.
+use super::selection::{self, LazyTexts, ROW, Source};
+use super::parse::Block;
+use super::style::{BLOCK_SPACING, CODE_PADDING, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, LIST_INDENT, MARKER, QUOTE_PADDING, item_spacing, rule_look};
+use super::{Align, Around, HighlightedCode, MarkdownCode, MarkdownContents, MarkdownDocument, MarkdownImage, MarkdownImageContent, Page};
+use crate::ruwel::text_context_menu::HasTextMenu;
+use crate::ruwel::theme::{ScrollbarStyle, TextStyle};
+use crate::ruwel::{HasIx, HasScrolls, Theme, UiKey};
+use rune::{Cx, El, GrowthSpec, col};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// About how high `block` is, `width` wide, without measuring its text: what the scrollbar goes by until the block has
+/// been in view.
+fn estimated_height(t: &Theme, block: &Block, width: f32) -> f32 {
+    // A character is about half as wide as it is high. The app may not know the width yet: with the
+    // estimates for a width under 100, a long document came out only as high as the view.
+    let text = |text: &str, style: &TextStyle| text.split('\n').map(|line| (line.chars().count() as f32 * style.font_size * 0.5 / width.max(100.0)).ceil().max(1.0)).sum::<f32>() * style.line_height;
+    let column = |blocks: &[Block], width: f32, gap: f32| blocks.iter().map(|block| estimated_height(t, block, width) + gap).sum::<f32>() - gap;
+    match block {
+        Block::Paragraph(inlines) => text(&inlines.text, &t.default_text_style),
+        Block::Heading(level, inlines) => {
+            let style = HeadingStyle::new(t, *level, t.global_colors.text.normal);
+            HEADING_PADDING.0 + text(&inlines.text, &style.inlines.text) + HEADING_PADDING.1 + style.underline.map_or(0.0, |u| u.gap + u.width)
+        }
+        Block::Quote(blocks) => column(blocks, width - 2.0 * QUOTE_PADDING.0, BLOCK_SPACING) + 2.0 * QUOTE_PADDING.1,
+        Block::List(list) => {
+            let (width, gap) = (width - LIST_INDENT - MARKER.0 - MARKER.1, item_spacing(list.tight));
+            list.items.iter().map(|item| column(item, width, ITEM_BLOCK_SPACING) + gap).sum::<f32>() - gap
+        }
+        Block::Code(code, _) => code.split('\n').count() as f32 * t.editor_text_style.line_height + 2.0 * CODE_PADDING,
+        Block::Rule => rule_look(t).thickness.unwrap_or_default(),
+        Block::Attributed(_, block) => estimated_height(t, block, width),
+        Block::Item(blocks) => column(blocks, width, ITEM_BLOCK_SPACING),
+    }
+}
+
+/// [`MarkdownContents`] for [`lazy_markdown`]. Its functions take the app's state, as a block is built when it comes
+/// into view, after the app's own view.
+#[allow(clippy::type_complexity)]
+pub struct LazyMarkdownContents<S> {
+    pub images: Rc<dyn Fn(&S, MarkdownImage) -> Option<MarkdownImageContent>>,
+    pub code: Rc<dyn Fn(&S, MarkdownCode) -> Option<Arc<HighlightedCode>>>,
+    pub selectable: bool,
+    pub copy_as_markdown: bool,
+}
+
+impl<S> Default for LazyMarkdownContents<S> {
+    fn default() -> Self { LazyMarkdownContents { images: Rc::new(|_, _| None), code: Rc::new(|_, _| None), selectable: false, copy_as_markdown: false } }
+}
+
+/// [`markdown_with`](super::markdown_with) for a long document: only the blocks in view are built, as in Jewel's
+/// `LazyMarkdown`. It goes in a vertical scroll viewport, with nothing else that scrolls with it.
+#[allow(clippy::too_many_arguments)]
+pub fn lazy_markdown<S: HasIx + HasScrolls>(cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
+                                            scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: LazyMarkdownContents<S>) -> El {
+    document(cx, t, &key.into(), doc, width, enabled, scrollbar, on_url_click, contents, false).0
+}
+
+/// [`lazy_markdown`] with the menu of [`markdown_with_menu`](super::markdown_with_menu).
+#[allow(clippy::too_many_arguments)]
+pub fn lazy_markdown_with_menu<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
+                                                            scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: LazyMarkdownContents<S>) -> El {
+    let (key, selectable, as_markdown) = (key.into(), contents.selectable, contents.copy_as_markdown);
+    let (body, texts) = document(cx, t, &key, doc, width, enabled, scrollbar, on_url_click, contents, true);
+    if selectable { selection::menu_area(s, body, &key, Source::Lazy(texts), as_markdown) } else { body }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn document<S: HasIx + HasScrolls>(cx: &Cx<S>, t: &Theme, key: &UiKey, doc: &MarkdownDocument, width: f32, enabled: bool, scrollbar: &ScrollbarStyle,
+                                   on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: LazyMarkdownContents<S>, menu: bool) -> (El, Rc<LazyTexts>) {
+    let texts = Rc::new(LazyTexts { key: key.as_str().to_owned(), blocks: doc.blocks.clone(), drawn: RefCell::default() });
+    // The rows are built after this view, so they take what it was built with.
+    let (cx, t, scrollbar, rows, selectable) = (cx.retype::<S>(), t.clone(), scrollbar.clone(), texts.clone(), contents.selectable);
+    let (theme, blocks) = (t.clone(), texts.blocks.clone());
+    let row_key = format!("{}_", texts.key);
+    let last = texts.blocks.len().saturating_sub(1);
+    let build = move |s: &S, i: usize| {
+        let (images, code) = (|image: MarkdownImage| (contents.images)(s, image), |code: MarkdownCode| (contents.code)(s, code));
+        let contents = MarkdownContents { images: &images, code: &code, selectable, copy_as_markdown: false };
+        let page = Page { s, cx: &cx, t: &t, scale: cx.env().scale, enabled, scrollbar: &scrollbar, on_url_click: on_url_click.clone(), contents, menu, texts: RefCell::default() };
+        let around = Around { width, color: t.global_colors.text.normal, level: 0, align: Align::Start };
+        let block = page.block(format!("{}_{i}", rows.key), &rows.blocks[i], around);
+        rows.drawn.borrow_mut().insert(i, page.texts.into_inner());
+        // Half of the space between two blocks is in each of them, as in Jewel.
+        let half = |none: bool| if none { 0.0 } else { BLOCK_SPACING / 2.0 };
+        col().role("presentation").w(width).items_start().pt(half(i == 0)).pb(half(i == last)).child(block)
+    };
+    // Another document has other blocks, so a selection in this one ends.
+    let version = Arc::as_ptr(&texts.blocks) as usize as u64;
+    let body = col().key(key.as_str()).w(width).instant_changes().growth(GrowthSpec::default())
+        .virtual_rows(texts.blocks.len(), BLOCK_SPACING, move |_: &S, i| format!("{row_key}{i}{ROW}").into(), build).virtual_rows_version(version)
+        .virtual_row_estimates(move |_: &S, i| estimated_height(&theme, &blocks[i], width) + BLOCK_SPACING).virtual_row_estimates_version((version, width.to_bits()));
+    if !selectable { return (body, texts) }
+    let copy = texts.clone();
+    (body.selection_group(true).virtual_document_copy(version, move |range| copy.copied(range)).selection_copy_html(|_| None), texts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::text_context_menu::{TextMenuState, text_context_menu};
+    use crate::ruwel::markdown::markdown_with;
+    use crate::ruwel::{Icons, Ix, Scrolls};
+    use rune::{Key, KeyEvent, Mods, PointerButton, Runtime, ScrollSpec, el};
+
+    #[derive(Default)]
+    struct Pane { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Pane>, whole: bool, width: f32, opened: Vec<String> }
+    impl HasIx for Pane {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    impl HasScrolls for Pane { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
+    impl HasTextMenu for Pane {
+        fn text_menu(&self) -> &TextMenuState<Pane> { &self.menu }
+        fn text_menu_mut(&mut self) -> &mut TextMenuState<Pane> { &mut self.menu }
+    }
+
+    /// `source` 296 points wide in a window of 320 by 400 that scrolls. With `whole`, all of it is drawn.
+    fn show(source: &str, whole: bool) -> (Runtime<Pane>, rune::clipboard::MemoryClipboard) { show_at(296.0, source, whole) }
+
+    fn show_at(width: f32, source: &str, whole: bool) -> (Runtime<Pane>, rune::clipboard::MemoryClipboard) {
+        let view = |s: &Pane, cx: &mut Cx<Pane>| {
+            let t = Theme::light();
+            let bar = t.scrollbar.system_style(cx);
+            let open = |s: &mut Pane, url: &str| s.opened.push(url.to_owned());
+            let doc = if s.whole {
+                markdown_with(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, MarkdownContents { selectable: true, ..Default::default() })
+            } else {
+                lazy_markdown_with_menu(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, LazyMarkdownContents { images: Rc::new(|_, _| Some(MarkdownImageContent::new((8.0, 8.0), el()))), selectable: true, copy_as_markdown: true, ..Default::default() })
+            };
+            let none = Icons::with_sources(Arc::new(|| {}), vec![]);
+            el().w_full().h_full().child(col().key("viewport").w_full().h_full().items_start().scroll(ScrollSpec { stick_bottom: false }).child(doc)).children(text_context_menu(cx, s, &t, &none))
+        };
+        let mut rt = crate::ruwel::fonts::runtime(Pane { doc: MarkdownDocument::parse(source), whole, width, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
+        for _ in 0..3 { rt.frame(0.1); }
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        (rt, clipboard)
+    }
+
+    fn long(parts: usize) -> String {
+        (0..parts).map(|n| format!("## Part {n}\n\nA paragraph with *emphasis*, `code` and [a link](u) that wraps onto a second line.\n\n1. One\n   - Nested {n}\n2. Two\n\n> Quoted\n\n```\nlet a = {n};\n```\n\n---\n\n")).collect()
+    }
+
+    fn command(rt: &mut Runtime<Pane>, key: &str) {
+        rt.key(KeyEvent { key: Key::Text(key.into()), mods: Mods { cmd: true, ..Default::default() } });
+        rt.frame(0.1);
+    }
+
+    fn press(rt: &mut Runtime<Pane>, (x, y): (f32, f32), button: PointerButton) {
+        rt.pointer_move(x, y);
+        rt.frame(0.1);
+        rt.button_down(x, y, button);
+        rt.frame(0.1);
+        rt.button_up(x, y, button);
+        for _ in 0..3 { rt.frame(0.1); }
+    }
+
+    /// Selects from the middle of the first heading to a paragraph far below.
+    fn select_far(rt: &mut Runtime<Pane>) {
+        rt.pointer_move(50.0, 12.0);
+        rt.button_down(50.0, 12.0, PointerButton::Primary);
+        rt.pointer_move(60.0, 60.0);
+        rt.frame(0.1);
+        for _ in 0..20 { rt.wheel_xy(100.0, 100.0, 0.0, -300.0); rt.frame(0.1); }
+        rt.pointer_move(61.0, 200.0);
+        rt.frame(0.1);
+        rt.button_up(61.0, 200.0, PointerButton::Primary);
+        rt.frame(0.1);
+    }
+
+    #[test]
+    fn blocks_are_where_the_whole_document_has_them() {
+        let (whole, _) = show(&long(2), true);
+        let (lazy, _) = show(&long(2), false);
+        for key in ["docs/doc_0", "docs/doc_1", "docs/doc_2_0_0", "docs/doc_2_0_1_0_0", "docs/doc_3_0", "docs/doc_4", "docs/doc_6"] {
+            assert!(whole.find(key).is_some(), "{key}");
+            assert_eq!(lazy.find(key), whole.find(key), "{key}");
+        }
+    }
+
+    /// Also in a document of more blocks than the 10,000 rows that Rune builds for a copy by itself.
+    #[test]
+    fn everything_is_copied_without_scrolling() {
+        let source = format!("{}{}", "Short.\n\n".repeat(10_100), long(20));
+        let copied = |whole| {
+            let (mut rt, clipboard) = show(&source, whole);
+            press(&mut rt, (250.0, 12.0), PointerButton::Primary);
+            command(&mut rt, "a");
+            command(&mut rt, "c");
+            clipboard.text().map(|text| text.to_string())
+        };
+        let lazy = copied(false);
+        assert!(lazy.as_deref().is_some_and(|text| text.starts_with("Short.\n") && text.ends_with("let a = 19;")), "{:?}", lazy.map(|t| t.len()));
+        assert_eq!(lazy, copied(true));
+    }
+
+    #[test]
+    fn a_selection_keeps_its_ends_when_they_leave_the_view() {
+        let (mut rt, clipboard) = show(&long(300), false);
+        select_far(&mut rt);
+        assert!(rt.find("docs/doc_0").is_none(), "the first block is still built");
+        command(&mut rt, "c");
+        let copied = clipboard.text().map(|text| text.to_string()).unwrap();
+        // A right press in the selection keeps it, with an end out of view and then with both.
+        for scroll in [-1.0, 5000.0] {
+            rt.wheel_xy(100.0, 100.0, 0.0, scroll);
+            for _ in 0..3 { rt.frame(0.1); }
+            // The first line of a paragraph in view.
+            let y = (0..300).filter_map(|n| rt.find(&format!("docs/doc_{}", n * 6 + 1))).map(|at| at.1 - 9.0).find(|y| (20.0..180.0).contains(y)).unwrap();
+            press(&mut rt, (62.0, y), PointerButton::Secondary);
+            let copy = rt.find("docs/doc.copy_as_markdown").unwrap();
+            press(&mut rt, copy, PointerButton::Primary);
+            let markdown = clipboard.text().map(|text| text.to_string()).unwrap();
+            assert!(markdown.starts_with("## ") && markdown.contains("\n\n1. One\n   - Nested 1\n2. Two\n\n> Quoted\n\n```\nlet a = 1;\n```\n\n___\n\n"), "{}", &markdown[..400.min(markdown.len())]);
+            command(&mut rt, "c");
+            assert_eq!(clipboard.text().map(|text| text.to_string()).unwrap(), copied);
+        }
+    }
+
+    /// Where a selection starts in a text with an image depends on how the image was drawn. The first copy is after the
+    /// view has been built again without that text in view.
+    #[test]
+    fn a_selection_that_starts_after_an_image_keeps_its_start_when_it_leaves_the_view() {
+        let first_line = |far: bool| {
+            let (mut rt, clipboard) = show(&format!("![An image](image.png) first second\n\n{}", long(300)), false);
+            if far {
+                select_far(&mut rt);
+                assert!(rt.elements().iter().filter(|e| e.key.as_deref() == Some("docs/doc_0")).all(|e| e.rect[1] < -400.0), "the image is still near the view");
+                rt.update(|_, _| {});
+                rt.frame(0.1);
+            } else {
+                rt.pointer_move(50.0, 12.0);
+                rt.button_down(50.0, 12.0, PointerButton::Primary);
+                rt.pointer_move(60.0, 60.0);
+                rt.frame(0.1);
+                rt.button_up(60.0, 60.0, PointerButton::Primary);
+            }
+            command(&mut rt, "c");
+            clipboard.text().unwrap().split('\n').next().unwrap().to_owned()
+        };
+        let near = first_line(false);
+        assert!(!near.is_empty() && "first second".ends_with(&near), "{near}");
+        assert_eq!(first_line(true), near);
+    }
+
+    /// The links of a block that only the wheel brought into view.
+    #[test]
+    fn a_right_press_on_a_link_that_scrolled_into_view_selects_nothing() {
+        let (mut rt, _) = show(&long(300), false);
+        rt.wheel_xy(100.0, 100.0, 0.0, -20000.0);
+        for _ in 0..3 { rt.frame(0.1); }
+        let link = rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|key| key.ends_with(".link_0"))).map(|e| e.rect).find(|r| (20.0..380.0).contains(&r[1])).unwrap();
+        press(&mut rt, (link[0] + 2.0, link[1] + 8.0), PointerButton::Secondary);
+        assert_eq!((rt.state.menu.open.as_ref().map(|open| open.selected), rt.selected_text()), (Some(false), None));
+    }
+
+    /// The wheel alone brings a wide code block into view, and the app's view isn't built again.
+    #[test]
+    fn code_that_scrolls_into_view_has_its_scrollbar() {
+        let source = format!("{}```\n{}\n```\n", "A paragraph.\n\n".repeat(100), "wide ".repeat(40));
+        let bar = |whole| {
+            let (mut rt, _) = show(&source, whole);
+            rt.wheel_xy(100.0, 100.0, 0.0, -60000.0);
+            for _ in 0..3 { rt.frame(0.1); }
+            let find = |key| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.target);
+            let (bar, code) = (find("docs/doc_100.scrollbar"), find("docs/doc_100.scroll").unwrap());
+            bar.map(|[x, y, w, h]| [x - code[0], y - code[1], w, h])
+        };
+        let whole = bar(true);
+        assert!(whole.is_some(), "the code isn't wide enough");
+        assert_eq!(bar(false), whole);
+    }
+
+    /// The height the scrollbar goes by, before most blocks have been in view.
+    #[test]
+    fn a_long_document_starts_out_about_as_high_as_it_is() {
+        let height = |whole| {
+            let (rt, _) = show(&format!("{}{}", long(50), format!("{}\n\n", "Several words. ".repeat(40)).repeat(50)), whole);
+            rt.elements().iter().find(|e| e.key.as_deref() == Some("docs/doc")).unwrap().target[3]
+        };
+        let (lazy, whole) = (height(false), height(true));
+        assert!((lazy / whole - 1.0).abs() < 0.05, "{lazy} is not about {whole}");
+    }
+
+    /// Rune keeps the height of the first width until the rows are laid out again, a few in each update.
+    #[test]
+    fn a_document_that_was_first_drawn_with_no_width_is_about_as_high_as_it_is() {
+        let height = |first: f32| {
+            let (mut rt, _) = show_at(first, &long(300), false);
+            rt.update(|s, _| s.width = 296.0);
+            for _ in 0..3 { rt.frame(0.1); }
+            rt.elements().iter().find(|e| e.key.as_deref() == Some("docs/doc")).unwrap().target[3]
+        };
+        let right = height(296.0);
+        for first in [0.0, 1.0, 50.0] {
+            let height = height(first);
+            assert!((height / right - 1.0).abs() < 0.2, "from {first}: {height} is not about {right}");
+        }
+    }
+
+    #[test]
+    fn only_the_blocks_near_the_view_are_built() {
+        let (rt, _) = show(&long(300), false);
+        assert!(rt.find("docs/doc_0").is_some() && rt.find("docs/doc_60").is_none());
+    }
+}

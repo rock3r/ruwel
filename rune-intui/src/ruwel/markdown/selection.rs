@@ -2,13 +2,16 @@
 //! opens on them.
 use crate::ruwel::text_context_menu::{HasTextMenu, OpenTextMenu, TextMenuKeys, TextMenuState, TextMenuTarget};
 use crate::ruwel::{UiKey, popup};
-use rune::{El, PointerButton, TextHit, TextSelection, Tx};
+use rune::{El, PointerButton, TextSelection, Tx};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use super::{parse::Block, write};
 
 /// A text that a document draws.
+#[derive(Clone)]
 pub(super) struct Text {
     /// The key of the block around it: the text itself has none.
     pub key: String,
@@ -69,11 +72,115 @@ fn selected_parts(selection: &TextSelection, texts: &[Text]) -> Vec<Part> {
     selection.texts().iter().filter(|text| !text.range().is_empty()).filter_map(|text| Some(Part { n: at_path(texts, text.path())?.0, range: text.range() })).collect()
 }
 
-/// What copying `parts` of `texts`, the ones of `blocks`, gives as Markdown.
-fn copied_markdown(parts: &[Part], texts: &[Text], blocks: &[Block]) -> String {
-    let (Some(first), Some(last)) = (parts.first(), parts.last()) else { return String::new() };
-    let (from, to) = (texts[first.n].parsed(first.range.clone()).start, texts[last.n].parsed(last.range.clone()).end);
-    write::markdown(blocks, (first.n, from), (last.n, to))
+/// Where the menu finds the texts of a document.
+pub(super) enum Source {
+    /// All of its blocks are drawn, with these texts.
+    Whole(Texts, Arc<Vec<Block>>),
+    Lazy(Rc<LazyTexts>),
+}
+
+impl Source {
+    /// What is selected as `tx`'s handler runs.
+    fn selected(&self, tx: &Tx) -> Option<Picked> {
+        match self {
+            Source::Whole(texts, blocks) => Some(Picked { parts: selected_parts(tx.text_selection()?, texts), texts: texts.clone(), blocks: 0..blocks.len() }),
+            Source::Lazy(lazy) => lazy.picked(tx.virtual_document_selection()?),
+        }
+    }
+
+    /// The text at `path` in Rune's tree, with none of it picked, and its place in it.
+    fn at(&self, path: &str) -> Option<(Picked, usize)> {
+        let (texts, blocks) = match self {
+            Source::Whole(texts, blocks) => (texts.clone(), 0..blocks.len()),
+            Source::Lazy(lazy) => {
+                let row = path.split('/').find_map(|part| part.strip_suffix(ROW)?.rsplit('_').next()?.parse::<usize>().ok()).filter(|row| *row < lazy.blocks.len())?;
+                (Rc::new(lazy.texts(row..row + 1)), row..row + 1)
+            }
+        };
+        let n = at_path(&texts, path)?.0;
+        Some((Picked { texts, parts: Vec::new(), blocks }, n))
+    }
+
+    fn blocks(&self) -> &[Block] { match self { Source::Whole(_, blocks) => blocks, Source::Lazy(lazy) => &lazy.blocks } }
+}
+
+/// `parts` of `texts`, which are the ones of the document's `blocks`.
+struct Picked { texts: Texts, parts: Vec<Part>, blocks: Range<usize> }
+
+impl Picked {
+    /// Whether the byte `at` of the text keyed `key` is in the parts, or at an end of one.
+    fn has(&self, key: &str, at: usize) -> bool { self.parts.iter().any(|part| self.texts[part.n].key == key && part.range.start <= at && at <= part.range.end) }
+
+    /// What copying the parts gives as Markdown, with the blocks of the whole document.
+    fn markdown(&self, blocks: &[Block]) -> String {
+        let (Some(first), Some(last)) = (self.parts.first(), self.parts.last()) else { return String::new() };
+        let (from, to) = (self.texts[first.n].parsed(first.range.clone()).start, self.texts[last.n].parsed(last.range.clone()).end);
+        write::markdown(&blocks[self.blocks.clone()], (first.n, from), (last.n, to))
+    }
+}
+
+/// What the keys of a lazy document's rows end with.
+pub(super) const ROW: &str = ".row";
+
+/// The texts of a document that draws only the blocks in view, one in each row.
+pub(super) struct LazyTexts {
+    pub key: String,
+    pub blocks: Arc<Vec<Block>>,
+    /// The texts of the rows that this view has built. Rune keeps the rows at both ends of a selection built when they
+    /// leave the view, so those are always here, and a selection's bytes fit them.
+    pub drawn: RefCell<HashMap<usize, Vec<Text>>>,
+}
+
+impl LazyTexts {
+    /// The texts of `rows`. An image in a row that isn't built is its source, as nothing says how it is drawn.
+    fn texts(&self, rows: Range<usize>) -> Vec<Text> {
+        let drawn = self.drawn.borrow();
+        rows.flat_map(|row| drawn.get(&row).cloned().unwrap_or_else(|| {
+            let mut texts = Vec::new();
+            block_texts(format!("{}_{row}", self.key), &self.blocks[row], 0, &mut texts);
+            texts
+        })).collect()
+    }
+
+    fn picked(&self, range: &rune::VirtualDocumentCopyRange) -> Option<Picked> {
+        let (start, end) = (range.start(), range.end());
+        let blocks = start.row_index()..end.row_index() + 1;
+        if blocks.is_empty() || blocks.end > self.blocks.len() { return None }
+        let texts = self.texts(blocks.clone());
+        let (first, last) = (at_path(&texts, start.child_path())?.0, at_path(&texts, end.child_path())?.0);
+        let mut parts: Vec<Part> = (first..=last).map(|n| {
+            let content = &texts[n].content;
+            Part { n, range: (if n == first { content.floor_char_boundary(start.byte_offset()) } else { 0 })..(if n == last { content.floor_char_boundary(end.byte_offset()) } else { content.len() }) }
+        }).collect();
+        // A selection that ends at the start of a text, or starts at the end of one, has nothing of it.
+        if parts.last().is_some_and(|part| part.range.is_empty()) { parts.pop(); }
+        if parts.first().is_some_and(|part| part.range.is_empty()) { parts.remove(0); }
+        Some(Picked { texts: Rc::new(texts), parts, blocks })
+    }
+
+    /// What copying `range` gives.
+    pub fn copied(&self, range: &rune::VirtualDocumentCopyRange) -> Option<String> { self.picked(range).map(|picked| copied_parts(&picked.parts, &picked.texts)) }
+}
+
+/// Adds the texts of `block`, keyed `key`, that the view draws when the app gives no image for it. `level` is how many
+/// lists it is in. Without links, as only a right press reads them, and it lands on a row that is drawn.
+fn block_texts(key: String, block: &Block, level: usize, out: &mut Vec<Text>) {
+    let nested = |blocks: &[Block], key: &str, level, out: &mut Vec<Text>| for (i, block) in blocks.iter().enumerate() { block_texts(format!("{key}_{i}"), block, level, out) };
+    match block {
+        Block::Paragraph(i) | Block::Heading(_, i) => out.push(super::plain(&key, &i.text)),
+        Block::Code(code, _) => out.push(super::plain(&key, code)),
+        Block::Quote(blocks) | Block::Item(blocks) => nested(blocks, &key, level, out),
+        Block::Attributed(_, block) => block_texts(key, block, level, out),
+        Block::List(list) => {
+            let level = if list.outermost { 0 } else { level };
+            for (i, blocks) in list.items.iter().enumerate() {
+                let key = format!("{key}_{i}");
+                out.push(super::plain(&format!("{key}.marker"), &super::marker(list, level, i)));
+                nested(blocks, &key, level + 1, out);
+            }
+        }
+        Block::Rule => {}
+    }
 }
 
 /// The bytes `range` of the text `n`.
@@ -98,41 +205,39 @@ fn copied_parts(parts: &[Part], texts: &[Text]) -> String {
     lines.join("\n")
 }
 
-/// `body`, the document keyed `key` with `texts`, with the text menu of a right press, as Jewel's: Copy, at the
-/// press. A press in the selection keeps it, and one on another word selects the word. One on a link or beside the
-/// texts leaves nothing selected. With `blocks`, the document's, the menu also has Copy as Markdown.
-pub(super) fn menu_area<S: HasTextMenu>(s: &S, body: El, key: &UiKey, texts: Texts, blocks: Option<Arc<Vec<Block>>>) -> El {
+/// `body`, the document keyed `key` with the texts of `source`, with the text menu of a right press, as Jewel's: Copy,
+/// at the press. A press in the selection keeps it, and one on another word selects the word. One on a link or beside
+/// the texts leaves nothing selected. With `as_markdown`, the menu also has Copy as Markdown.
+pub(super) fn menu_area<S: HasTextMenu>(s: &S, body: El, key: &UiKey, source: Source, as_markdown: bool) -> El {
     let popup_open = s.ix().popup.is_some();
-    let keys = TextMenuKeys::derived(key.clone());
+    let (keys, source) = (TextMenuKeys::derived(key.clone()), Rc::new(source));
     body.on_any_press_seen(move |_: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
         if seen.button != PointerButton::Secondary || !seen.on_self || popup_open { return }
         tx.instant();
         // Rune asks the boxes of the link. The caret position is also a link's end for a press beside the link.
-        let on_link = texts.iter().flat_map(|text| &text.links).any(|(key, _)| tx.is_hovered(key));
-        let selection = tx.text_selection().cloned();
-        let (keys, texts, blocks, at) = (keys.clone(), texts.clone(), blocks.clone(), (seen.at[0], seen.at[1]));
+        let hovered = tx.hovered().map(str::to_owned);
+        let selection = source.selected(tx);
+        let (keys, source, at) = (keys.clone(), source.clone(), (seen.at[0], seen.at[1]));
         tx.text_at_in(keys.field.as_str().to_owned(), at.0, at.1, false, move |s: &mut S, hit, tx| {
-            let selected = |hit: &TextHit| selection.iter().flat_map(TextSelection::texts).any(|t| t.path() == hit.path() && t.range().start <= hit.offset() && hit.offset() <= t.range().end);
             // A link takes the press as nothing to select, even one in the selection.
-            let hit = hit.filter(|_| !on_link);
-            let parts = if let Some(selection) = &selection && hit.as_ref().is_some_and(selected) {
-                selected_parts(selection, &texts)
-            } else {
-                let word = hit.and_then(|hit| {
-                    let (n, text) = at_path(&texts, hit.path())?;
-                    let range = pressed_word(&text.content, hit.offset(), &text.links);
-                    (!range.is_empty()).then(|| (hit.path().to_owned(), Part { n, range }))
-                });
-                match word {
-                    Some((path, part)) => {
-                        tx.select_text(path, part.range.clone());
-                        vec![part]
-                    }
-                    None => { tx.clear_text_selection(); Vec::new() }
+            let hit = hit.and_then(|hit| {
+                let (text, n) = source.at(hit.path())?;
+                let on_link = text.texts[n].links.iter().any(|(key, _)| hovered.as_ref() == Some(key));
+                (!on_link).then_some((hit, text, n))
+            });
+            let picked = match (selection, hit) {
+                (Some(selection), Some((hit, text, n))) if selection.has(&text.texts[n].key, hit.offset()) => Some(selection),
+                (_, hit) => {
+                    let word = hit.and_then(|(hit, text, n)| {
+                        let range = pressed_word(&text.texts[n].content, hit.offset(), &text.texts[n].links);
+                        (!range.is_empty()).then(|| (hit.path().to_owned(), Picked { parts: vec![Part { n, range }], ..text }))
+                    });
+                    match &word { Some((path, word)) => tx.select_text(path.clone(), word.parts[0].range.clone()), None => tx.clear_text_selection() }
+                    word.map(|word| word.1)
                 }
             };
-            let text = copied_parts(&parts, &texts);
-            let markdown = blocks.map(|blocks| copied_markdown(&parts, &texts, &blocks));
+            let text = picked.as_ref().map_or(String::new(), |picked| copied_parts(&picked.parts, &picked.texts));
+            let markdown = as_markdown.then(|| picked.map_or(String::new(), |picked| picked.markdown(source.blocks())));
             popup::opened(s, keys.menu.clone());
             *s.text_menu_mut() = TextMenuState { open: Some(OpenTextMenu { keys, at, selected: !text.is_empty(), target: TextMenuTarget::Selection { text, markdown } }), ..Default::default() };
         });

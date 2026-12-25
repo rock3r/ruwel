@@ -1,10 +1,11 @@
 //! The showcase's Markdown page (#422): documents with text, links, every heading level, lists,
-//! quotes, code and a rule, code in colours, HTML and the source of an image, HTML that is read, images, images that load, struck text, links made of addresses, and the text disabled.
+//! quotes, code and a rule, code in colours, HTML and the source of an image, HTML that is read, images, images that load, struck text, links made of addresses, a long document that builds only what is in view, and the text disabled.
 use super::image_loading::gradient;
 use crate::ruwel::image::{ComponentRegistry, DataSource, DefaultImageSourceResolver, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, LoadError, MarkdownImages, Options};
 use crate::ruwel::code::{SimpleCodeHighlighter, SyntaxHighlightColors};
+use crate::ruwel::scrollable_container::scrollbar_content_safe_padding;
 use crate::ruwel::text_context_menu::HasTextMenu;
-use crate::ruwel::{ButtonKind, HasScrolls, MarkdownContents, MarkdownDocument, MarkdownExtension, MarkdownHighlighting, MarkdownImage, MarkdownImageContent, Theme, button, group_header, markdown, markdown_with, markdown_with_images, markdown_with_menu};
+use crate::ruwel::{ButtonKind, HasScrolls, LazyMarkdownContents, MarkdownContents, MarkdownDocument, MarkdownExtension, MarkdownHighlighting, MarkdownImage, MarkdownImageContent, ScrollKeys, Theme, button, group_header, lazy_markdown_with_menu, markdown, markdown_with, markdown_with_images, markdown_with_menu, vertically_scrollable_container};
 use rune::{Cx, El, ImageCache, Waker, col, el, row, text};
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,6 +40,8 @@ const LOADING: [&str; 2] = [
     "This image takes two seconds: ![Slow](demo://blue \"A blue gradient\"){width=128 height=128}\n\nThis one fails: ![a broken image](demo://broken)",
     "This image takes two seconds: ![Slow](demo://orange \"An orange gradient\"){width=128 height=128}\n\nThis one fails: ![a broken image](demo://broken)",
 ];
+/// The parts of the long document, each a heading, two paragraphs, a list and code.
+const PARTS: usize = 1000;
 /// The documents' width, in points.
 const WIDTH: f32 = 420.0;
 
@@ -69,7 +72,7 @@ impl Fetcher for DemoLoad {
 /// The page's documents, parsed once, the images of the one that loads, and the last link that a click or
 /// Enter opened.
 pub struct MarkdownPage {
-    text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument, embedded: MarkdownDocument, selectable: MarkdownDocument,
+    text: MarkdownDocument, headings: MarkdownDocument, lists: MarkdownDocument, quotes: MarkdownDocument, code: MarkdownDocument, html: MarkdownDocument, embedded: MarkdownDocument, selectable: MarkdownDocument, long: MarkdownDocument,
     images: MarkdownDocument, struck: MarkdownDocument, autolinks: MarkdownDocument, opened: Option<String>,
     failed: MarkdownDocument, loading: MarkdownDocument,
     loads: MarkdownImages,
@@ -92,7 +95,9 @@ impl Default for MarkdownPage {
         let demo = Demo(Arc::new(ImageCache::new(Arc::new(|| {}))));
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(demo)).no_memory_cache().build();
         let loads = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
-        MarkdownPage { text, headings, lists, quotes, code, html, embedded, selectable: MarkdownDocument::parse(SELECTABLE), images, struck, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
+        let part = |n| format!("## Part {n}\n\nOnly the blocks in view are built, so this document opens and scrolls as fast as a short one.\n\nA selection can start in one part and end in *another*, far below.\n\n1. Drag\n2. Scroll\n\n```\nlet part = {n};\n```\n\n");
+        let long = MarkdownDocument::parse(&(1..=PARTS).map(part).collect::<String>());
+        MarkdownPage { text, headings, lists, quotes, code, html, embedded, selectable: MarkdownDocument::parse(SELECTABLE), long, images, struck, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
                        colored: MarkdownDocument::parse(COLORED), colors: MarkdownHighlighting::new(highlighter(false)), dark: None }
     }
 }
@@ -139,6 +144,9 @@ pub fn page<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage
     let bar = &t.scrollbar.system_style(cx);
     let scale = cx.env().scale;
     let act = |key: &'static str, label: &'static str, act: fn(&mut MarkdownPage)| button(s, t, key, label, ButtonKind::Outlined, true, move |s: &mut S| act(page(s)));
+    let long_keys = ScrollKeys { container: "md_long_view".into(), content: "md_long_content".into(), scrollbar: "md_long_scrollbar".into() };
+    let long = LazyMarkdownContents { selectable: true, copy_as_markdown: true, ..Default::default() };
+    let long = lazy_markdown_with_menu(s, cx, t, "md_long", &state.long, WIDTH - scrollbar_content_safe_padding(bar) - 16.0, true, bar, open, long);
     col().gap(12.0).items_start()
         .child(group_header(t, "Markdown text", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_text", &state.text, WIDTH, true, bar, open))
@@ -157,6 +165,9 @@ pub fn page<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage
         .child(markdown_with(s, cx, t, "md_colored", &state.colored, WIDTH, true, bar, open, MarkdownContents { code: &|code| state.colors.content(code), ..Default::default() }))
         .child(group_header(t, "Markdown selection", true, None, None).w(WIDTH))
         .child(markdown_with_menu(s, cx, t, "md_selectable", &state.selectable, WIDTH, true, bar, open, MarkdownContents { selectable: true, copy_as_markdown: true, ..Default::default() }))
+        .child(group_header(t, "Markdown: lazy documents", true, None, None).w(WIDTH))
+        .child(vertically_scrollable_container(s, cx, t, scale, long_keys, bar, long).w(WIDTH).h(240.0))
+        .child(caption(format!("{PARTS} parts, and only those in view are built")))
         .child(group_header(t, "Markdown HTML and images", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_html", &state.html, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown: embedded HTML", true, None, None).w(WIDTH))

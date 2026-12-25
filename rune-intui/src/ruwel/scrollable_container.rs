@@ -118,9 +118,16 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     // takes room across, and runs the container's length less `inset` at each end.
     let along = match axis { Axis::Vertical => edges[1] + edges[3], Axis::Horizontal => edges[0] + edges[2] };
     let track_extra = along - 2.0 * inset;
-    let viewport_size = cx.layout_size(&keys.container);
-    let content_size = cx.layout_size(&keys.content);
     let kept = s.scrolls().kept(&keys.container);
+    let (mut viewport_size, mut content_size) = (cx.layout_size(&keys.container), cx.layout_size(&keys.content));
+    // In a virtual list's row, which is built after the view, Rune has no sizes for these reads. The container's last
+    // scroll report has them.
+    let unread = viewport_size.is_none() && content_size.is_none();
+    let reported = kept.pos.get().map(|at| (at.viewport, at.max));
+    if let (true, Some((viewport, max))) = (unread, reported) {
+        viewport_size = Some(viewport.map(|size| size + along));
+        content_size = Some([0, 1].map(|n| viewport[n] + max[n]));
+    }
     // Jewel's `ScrollState.canScroll`: the content is longer than the viewport.
     let can_scroll = match (viewport_size, content_size) {
         (Some(v), Some(c)) => c[i] - (v[i] - along) > 0.25,
@@ -172,6 +179,11 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         let start = span(at.offset[i], at.max[i], at.viewport[i], track_len(at.viewport[i] + track_extra)).0;
         live.set(match axis { Axis::Vertical => [0.0, start], Axis::Horizontal => [start, 0.0] });
     });
+
+    // Nor does Rune build the view again when it knows them.
+    let viewport = if unread {
+        viewport.on_scroll_offset_state(move |_: &mut S, at, tx| if reported == Some((at.viewport, at.max)) { tx.live_only() })
+    } else { viewport };
 
     let mut inner = el().key(keys.scrollbar.as_str()).grow(1.0);
     inner = match axis { Axis::Vertical => inner.w(bar.thumb_thickness).h_full(), Axis::Horizontal => inner.h(bar.thumb_thickness).w_full() };
