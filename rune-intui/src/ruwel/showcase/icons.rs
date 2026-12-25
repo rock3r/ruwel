@@ -2,7 +2,7 @@
 //! for in different ways, with the file it resolved to underneath. The Icon patching page draws one
 //! icon through SVG patchers, and the Theme icons page draws icons through the theme's icon data.
 use super::super::icons::{AllIconsKeys, AnimationFrame, CustomLayer, DeferredIcon, DrawMode, IconKey, IconLoader, LayerCanvas};
-use super::super::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconShape, IconUnit, Icons, SvgPatcher, Theme, Tint, Vertical};
+use super::super::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconShape, IconUnit, Icons, SizeVariantPolicy, SvgPatcher, Theme, Tint, Vertical};
 use rune::{El, col, el, row, text};
 
 struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool, key: Option<&'static str> }
@@ -44,10 +44,32 @@ pub fn page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         .child(heading(t, "Size variants: the 20 pt version is drawn for 20 pt, not the 16 pt one scaled up"))
         .child(sizes(icons, t, "expui/general/settings.svg", scale))
         .child(sizes(icons, t, "expui/general/add.svg", scale))
+        .child(heading(t, "In a layout, a modifier chooses the file"))
+        .child(row().gap(8.0).children(chosen(icons, t, scale)))
         .child(heading(t, "Bitmaps: HiDPI displays use the @2x file"))
         .child(row().gap(8.0)
             .child(cell(icons, t, 200.0, Ask { label: "At this display's scale", path: bitmap, size: 16.0, scale, sized: false, key: None }))
             .child(cell(icons, t, 200.0, Ask { label: "At 1x", path: bitmap, size: 16.0, scale: 1.0, sized: false, key: Some("icons_bitmap_1x") })))
+}
+
+/// `settings.svg` through the modifiers that choose an image's file.
+fn chosen(icons: Option<&Icons>, t: &Theme, scale: f32) -> [El; 3] {
+    let cell = |w: f32, label: &str, file: &str, points: f32, layout: IconLayout| {
+        let layout = layout.scale(IconScale::Factor(points as f64 / 16.0));
+        let image = match icons { Some(i) => i.icon_laid_out(SETTINGS, t.is_dark, &layout, None, scale), None => el().size(points, points) };
+        col().w(w).gap(2.0)
+            .child(row().h(24.0).center_y().child(image))
+            .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal))
+            .child(text(file.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info))
+    };
+    let plain = IconLayout::new;
+    let (own, large, other) = if t.is_dark { ("settings_dark.svg", "settings@20x20_dark.svg", ("Forced light", "settings.svg", plain().force_light_variant())) }
+        else { ("settings.svg", "settings@20x20.svg", ("Forced dark", "settings_dark.svg", plain().force_dark_variant())) };
+    [
+        cell(148.0, "20 pt, None", own, 20.0, plain().size_variants(SizeVariantPolicy::None)),
+        cell(178.0, "24 pt, Fitting", large, 24.0, plain().size_variants(SizeVariantPolicy::Fitting)),
+        cell(148.0, other.0, other.1, 16.0, other.2),
+    ]
 }
 
 /// One patched icon: the icon, the operation in words, and the code that builds it.
@@ -137,7 +159,9 @@ pub fn layout_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             IconLayout::new().margin(Dp(2.0), Dp(1.0), Dp(3.0), Px(4)), None))
         .child(row_of("A factor scales the icon", "scale(Factor(1.25))", IconLayout::new().scale(IconScale::Factor(1.25)), None))
         .child(row_of("Fit area: the largest size that fits 24 x 20 pt", "scale(FitArea { 24 pt, 20 pt })",
-            IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None))
+            IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true, upscale: true, downscale: true }), None))
+        .child(row_of("Fit area as a maximum: the 16 pt icon is not enlarged", "scale(FitArea { 24 pt, 20 pt, upscale: false })",
+            IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true, upscale: false, downscale: true }), None))
         .child(row_of("Fill area: covers 24 x 20 pt, and cuts the rest", "scale(FillArea { 24 pt, 20 pt })",
             IconLayout::new().scale(IconScale::FillArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None))
 }

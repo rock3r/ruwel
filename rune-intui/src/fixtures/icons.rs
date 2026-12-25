@@ -18,14 +18,15 @@
 //! (`laid_out`), paint modifiers (`painted_cells`), layered icons (`layered_cells`,
 //! `layered_cells_2`), shapes and badges, light and dark (`shape_cells`), stroked icons, light
 //! and dark (`stroke_cells`), icons named by key, light and dark (`KEY_CELLS`), and the first frame
-//! of animated icons (`animation_cells`).
+//! of animated icons (`animation_cells`). The last row also has the modifiers that choose an image's
+//! file (`file_cells`).
 
 use super::Spec;
 use rune::{Cx, El, col, el, row};
 use ruwel::icons::theme_data::INT_UI_LIGHT;
-use ruwel::icons::{AllIconsKeys, AnimationFrame, IconKey};
+use ruwel::icons::{AllIconsKeys, AnimationFrame, Bundle, IconKey};
 use ruwel::theme::palette;
-use ruwel::{BlendMode, HasIx, Horizontal, Tint, IconAlign, IconHints, IconLayer, IconLayout, IconShape, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
+use ruwel::{BlendMode, HasIx, Horizontal, Tint, IconAlign, IconHints, IconLayer, IconLayout, IconShape, IconScale, IconUnit, Vertical, Icons, Ix, SizeVariantPolicy, SvgPatcher, Theme, ThemeIconData};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -43,9 +44,17 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         // Headless frames have no waker to repaint after decoding, so each draw waits instead.
-        State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), reference: false, showcase_stroke: false, theme_switch: false }
+        State { ix: Ix::default(), icons: Icons::with_app_sources(Arc::new(|| {}), vec![Box::new(PROBE)]).blocking(), reference: false, showcase_stroke: false, theme_switch: false }
     }
 }
+
+/// An icon with a stroke version of its 20 pt size, which no platform icon has. Each file is a
+/// different shape: a square, a flat bar and an upright bar.
+const PROBE: Bundle = Bundle::new(&[
+    ("icon_sizes/probe.svg", include_bytes!("../../../assets/icon_sizes/probe.svg")),
+    ("icon_sizes/probe@20x20.svg", include_bytes!("../../../assets/icon_sizes/probe@20x20.svg")),
+    ("icon_sizes/probe@20x20_stroke.svg", include_bytes!("../../../assets/icon_sizes/probe@20x20_stroke.svg")),
+]);
 
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
@@ -189,7 +198,7 @@ pub fn laid_out() -> [(&'static str, IconLayout, Option<IconScale>); 6] {
     [
         ("margin", IconLayout::new().margin(Dp(2.0), Dp(1.0), Dp(3.0), Px(4)), None),
         ("factor", IconLayout::new().scale(IconScale::Factor(1.25)), None),
-        ("fit", IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None),
+        ("fit", IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true, upscale: true, downscale: true }), None),
         ("fill", IconLayout::new().scale(IconScale::FillArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None),
         ("icon_scale", IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(2.0), Dp(2.0)), Some(IconScale::Factor(1.5))),
         // The layer's slot is its own space, which its margins fill on every side: bottom-right
@@ -247,7 +256,7 @@ pub fn layered_cells() -> Vec<(&'static str, Vec<IconLayer>)> {
         ("stack", vec![IconLayer::image(SETTINGS, plain()), IconLayer::image(CLASS, half().align(at(Vertical::Bottom, Horizontal::Right)))]),
         // One layer whose space is wider than its image: centring moves it by 4 pt.
         ("fit_center", vec![IconLayer::image(SETTINGS, IconLayout::new()
-            .scale(IconScale::FitArea { width: Dp(24.0), height: Dp(16.0), relative: true })
+            .scale(IconScale::FitArea { width: Dp(24.0), height: Dp(16.0), relative: true, upscale: true, downscale: true })
             .align(at(Vertical::Center, Horizontal::Center)))]),
         // 16 + 1 + 8 pt wide; the last child sits at the bottom of its row-high slot.
         ("row", vec![IconLayer::row(plain(), vec![
@@ -268,14 +277,18 @@ pub fn layered_cells() -> Vec<(&'static str, Vec<IconLayer>)> {
     ]
 }
 
-/// The second layered row (#73): a scaled row, a tint passed down from a row, and a scale passed
-/// to a whole layered icon. Each cell is (key suffix, layers, scale of the whole icon).
+/// The second layered row (#73): a scaled row, a tint passed down from a row, a scale passed to a
+/// whole layered icon, and areas that only shrink or only grow the image (#803). Each cell is (key suffix, layers, scale of the whole icon).
 pub fn layered_cells_2() -> Vec<(&'static str, Vec<IconLayer>, Option<IconScale>)> {
     let plain = IconLayout::new;
     let half = || IconLayout::new().scale(IconScale::Factor(0.5));
     let at = |vertical, horizontal| IconAlign { vertical, horizontal };
     let red = Tint::hex("#DB3B4B", BlendMode::SrcIn).expect("valid hex");
     let blue = Tint::hex("#3574F0", BlendMode::SrcIn).expect("valid hex");
+    let fit = |points, upscale, downscale| {
+        let area = IconScale::FitArea { width: IconUnit::Dp(points), height: IconUnit::Dp(points), relative: true, upscale, downscale };
+        vec![IconLayer::image(SETTINGS, IconLayout::new().scale(area))]
+    };
     vec![
         // A row scaled by 0.5: its children draw at half size, but the second one moves by the
         // first one's full 16 pt, as the platform measures at the row's own scaling.
@@ -287,6 +300,11 @@ pub fn layered_cells_2() -> Vec<(&'static str, Vec<IconLayer>, Option<IconScale>
         // Two top-level layers under a scale of 1.5 for the whole icon: slots grow with it.
         ("icon_scale", vec![IconLayer::image(SETTINGS, plain()), IconLayer::image(CLASS, half().align(at(Vertical::Bottom, Horizontal::Right)))],
             Some(IconScale::Factor(1.5))),
+        // The image is 16 pt. An area of 24 pt that may not enlarge it leaves it so, and so does one
+        // of 8 pt that may not shrink it. The third may enlarge it, to 24 pt.
+        ("fit_at_most", fit(24.0, false, true), None),
+        ("fit_at_least", fit(8.0, true, false), None),
+        ("fit_grown", fit(24.0, true, false), None),
     ]
 }
 
@@ -427,11 +445,32 @@ pub fn animation_cells() -> Vec<(&'static str, Vec<IconLayer>)> {
     ]
 }
 
+/// The file cells (#803): the modifiers that choose which file an image reads. Each cell is (key
+/// suffix, layers, scale of the whole icon).
+pub fn file_cells() -> Vec<(&'static str, Vec<IconLayer>, Option<IconScale>)> {
+    let plain = IconLayout::new;
+    vec![
+        // At 20 pt, the policy of the row keeps settings@20x20.svg away.
+        ("no_sizes", vec![IconLayer::row(plain().size_variants(SizeVariantPolicy::None), vec![IconLayer::image(SETTINGS, plain())])],
+            Some(IconScale::Factor(1.25))),
+        // At 24 pt there is no file of that size, so settings@20x20.svg is scaled up.
+        ("fitting", vec![IconLayer::image(SETTINGS, plain().size_variants(SizeVariantPolicy::Fitting))], Some(IconScale::Factor(1.5))),
+        // The dark file from the row in a light theme, and the light one from the image itself.
+        ("forced", vec![IconLayer::row(plain().force_dark_variant(), vec![
+            IconLayer::image(SETTINGS, plain()), IconLayer::image(SETTINGS, plain().force_light_variant()),
+        ])], None),
+        // At 20 pt, probe@20x20_stroke.svg.
+        ("sized_stroke", vec![IconLayer::image("icon_sizes/probe.svg", plain().stroke([0x35, 0x74, 0xF0, 0xFF]))], Some(IconScale::Factor(1.25))),
+    ]
+}
+
 fn animation_row(s: &State, scale: f32) -> El {
     let t = Theme::light();
-    row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(animation_cells().into_iter().map(|(cell, layers)| {
-        let key: &'static str = Box::leak(format!("light_animation_{cell}").into_boxed_str());
-        let icon = s.icons.icon_layered(&layers, false, None, scale);
+    let animations = animation_cells().into_iter().map(|(cell, layers)| (format!("light_animation_{cell}"), layers, None));
+    let files = file_cells().into_iter().map(|(cell, layers, icon_scale)| (format!("light_files_{cell}"), layers, icon_scale));
+    row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(animations.chain(files).map(|(key, layers, icon_scale)| {
+        let key: &'static str = Box::leak(key.into_boxed_str());
+        let icon = s.icons.icon_layered(&layers, false, icon_scale, scale);
         el().size(32.0, 32.0).child(icon.key(key).role("image").label(key))
     }))
 }

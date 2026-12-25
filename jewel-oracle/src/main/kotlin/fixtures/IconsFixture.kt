@@ -20,6 +20,8 @@ import com.intellij.platform.icons.design.circle
 import com.intellij.platform.icons.design.rectangle
 import com.intellij.platform.icons.design.sRGB
 import com.intellij.platform.icons.modifiers.cutoutMargin
+import com.intellij.platform.icons.modifiers.forceDarkVariant
+import com.intellij.platform.icons.modifiers.forceLightVariant
 import com.intellij.platform.icons.modifiers.stroke
 import com.intellij.platform.icons.iconDescriptor
 import com.intellij.platform.icons.modifiers.align
@@ -261,6 +263,35 @@ object IconsFixture : Fixture {
             image(SETTINGS, IconsFixture::class.java.classLoader)
             image(CLASS, IconsFixture::class.java.classLoader, half.align(IconAlign.BottomRight))
         }, factor(1.5f)),
+        // Areas that only shrink or only grow the image (#803).
+        Triple("fit_at_most", { fitted(24, upscale = false, downscale = true) }, null),
+        Triple("fit_at_least", { fitted(8, upscale = true, downscale = false) }, null),
+        Triple("fit_grown", { fitted(24, upscale = true, downscale = false) }, null),
+    )
+
+    private fun IconDesigner.fitted(size: Int, upscale: Boolean, downscale: Boolean) {
+        val area = fitArea(size.idp, size.idp, upscale = upscale, downscale = downscale)
+        image(SETTINGS, IconsFixture::class.java.classLoader, IconModifier.scale(area))
+    }
+
+    /** The file cells (#803), as the Rune fixture's file_cells: (key suffix, layers, scale of the whole icon). */
+    private val files: List<Triple<String, IconDesigner.() -> Unit, IconScale?>> = listOf(
+        Triple("no_sizes", {
+            row(IconModifier.sizeVariants(SizeVariantPolicy.None)) { image(SETTINGS, IconsFixture::class.java.classLoader) }
+        }, factor(1.25f)),
+        Triple("fitting", {
+            image(SETTINGS, IconsFixture::class.java.classLoader, IconModifier.sizeVariants(SizeVariantPolicy.Fitting))
+        }, factor(1.5f)),
+        Triple("forced", {
+            row(IconModifier.forceDarkVariant()) {
+                image(SETTINGS, IconsFixture::class.java.classLoader)
+                image(SETTINGS, IconsFixture::class.java.classLoader, IconModifier.forceLightVariant())
+            }
+        }, null),
+        // assets/icon_sizes: an icon with a stroke version of its 20 pt size.
+        Triple("sized_stroke", {
+            image("icon_sizes/probe.svg", IconsFixture::class.java.classLoader, IconModifier.stroke(sRGB("#3574F0")))
+        }, factor(1.25f)),
     )
 
     /** The shape cells (#74), as the Rune fixture's shape_cells: (key suffix, layers, scale of the whole icon). */
@@ -424,6 +455,12 @@ object IconsFixture : Fixture {
                 val key = "light_animation_$cell"
                 Box(Modifier.size(32.dp), contentAlignment = Alignment.TopStart) {
                     Icon(contentDescription = key, modifier = Modifier.testTag(key)) { design() }
+                }
+            }
+            for ((cell, design, iconScale) in files) {
+                val key = "light_files_$cell"
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.TopStart) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key), scale = iconScale) { design() }
                 }
             }
         }

@@ -31,8 +31,8 @@ flowchart LR
 1. `Icons::resolve` turns the path into an ordered list of files to try. Theme hints
    can first replace the path (`IconHints::path`). Then `candidates()` lists the `_dark` file in
    the dark theme, `@2x` files on HiDPI displays and size variants such as
-   `settings@20x20.svg`: when a size was asked for explicitly, or when a layer of a laid-out icon is
-   drawn at exactly that size. For a stroked icon, `stroke_candidates()` puts the
+   `settings@20x20.svg` when a size was asked for explicitly. A layer of a laid-out icon has a
+   policy instead (`Icons::variant`), and `Icons::size_file` reads the file of the size it picks. For a stroked icon, `stroke_candidates()` puts the
    hand-drawn `_stroke` variant first and lists only light files, in every theme. The rules come from
    `ImageDescriptor.kt` in the platform.
 2. Ruwel looks up the candidates in the first icon source, in order, and reads the first file
@@ -264,12 +264,13 @@ draws its result.
 
 ## Caching
 
-`Icons` keeps six caches, each keyed by everything that changes what it holds:
+`Icons` keeps these caches, each keyed by everything that changes what it holds:
 
 | Cache | Key | Holds |
 | --- | --- | --- |
 | `loaded` | path, theme, whether a size variant was asked for, size, scale, patcher, theme hints, stroke | Rune `Image`s from the image cache |
 | `sizes` | path, theme, scale | an image's own size in points, for layout |
+| `fitting` | path, theme, whether it is stroked, scale, the largest size it may read | the size variant that the `Fitting` policy found, so a redraw does not look for up to 64 files again |
 | `painted` | path, theme, size in device pixels, scale, tint, alpha, stroke | tinted or faded rasters |
 | `analytic` | path, theme hints, size in device pixels, scale | rasters made with Skia's analytic anti-aliasing |
 | `composited` | the laid-out icon (with each custom layer's `id`), theme, scale | whole icons with shape or custom layers, but not those that are fading |

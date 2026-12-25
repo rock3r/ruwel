@@ -17,7 +17,7 @@
 //!    each child its whole box. A fill cuts its content at its box.
 //!
 //! A layout or a nested icon passes its tint down to the images inside it, which can set their
-//! own (`DefaultRenderingContext.adjustTo`). A stroke is passed down the same way. The alpha of a
+//! own (`DefaultRenderingContext.adjustTo`). A stroke, a size variant policy and a forced theme are passed down the same way. The alpha of a
 //! nested icon multiplies the alpha of everything in it. The alpha of a layout is not passed down.
 //!
 //! A shape is a filled circle or rectangle in a colour of its own: no tint and no alpha of its own
@@ -26,7 +26,7 @@
 //! under it (`IconDesigner.badge`). The icon is painted in a layer of its own, so a cutout shows
 //! what is behind the icon, never a hole through it.
 
-use super::layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Scaling, Vertical, round};
+use super::layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Scaling, SizeVariantPolicy, Vertical, round};
 use super::animation::{AnimationFrame, steps};
 use super::deferred::DeferredIcon;
 use super::extend::{Custom, CustomLayer};
@@ -329,19 +329,37 @@ impl Drawn {
     }
 }
 
-/// The size variant (`@WxH`) of an image of `base` points drawn into `w` by `h` device pixels, as
-/// `SizeVariants` picks it with the `Exact` policy: the size in points it is drawn at, when both
-/// sides are whole numbers and it is not the image's own size. An image drawn at its own size times
-/// `context` has that size before it is rounded to pixels; any other takes it from its pixels.
-pub(super) fn size_variant(base: (f64, f64), [_, _, w, h]: [i32; 4], density: f32, context: f32) -> Option<(u32, u32)> {
+/// The size in points an image of `base` points is drawn at, in `w` by `h` device pixels
+/// (`SizeVariants.paintedSize`). An image drawn at its own size times `context` has that size before
+/// it is rounded to pixels; any other takes it from its pixels.
+fn painted_size(base: (f64, f64), [_, _, w, h]: [i32; 4], density: f32, context: f32) -> (f64, f64) {
     let (density, context) = (density as f64, context as f64);
-    let base = (base.0.round(), base.1.round());
-    let exact = (base.0 * context, base.1 * context);
+    let exact = (base.0.round() * context, base.1.round() * context);
     let px = |v: f64| (v * density + 0.5).floor() as i32;
-    let (dw, dh) = if (px(exact.0), px(exact.1)) == (w, h) { exact } else { (w as f64 / density, h as f64 / density) };
+    if (px(exact.0), px(exact.1)) == (w, h) { exact } else { (w as f64 / density, h as f64 / density) }
+}
+
+/// The size variant (`@WxH`) an image reads with the `Exact` policy (`SizeVariants`): the size in
+/// points it is drawn at, when both sides are whole numbers and it is not the image's own size.
+pub(super) fn size_variant(base: (f64, f64), rect: [i32; 4], density: f32, context: f32) -> Option<(u32, u32)> {
+    let (dw, dh) = painted_size(base, rect, density, context);
+    let base = (base.0.round(), base.1.round());
     let whole = |v: f64| ((v - v.round()).abs() <= 0.01 && v.round() > 0.0).then(|| v.round());
     let size = (whole(dw)?, whole(dh)?);
     (size != base).then_some((size.0 as u32, size.1 as u32))
+}
+
+/// The size variants an image may read with the `Fitting` policy, the largest first
+/// (`SizeVariants.fitting`): those with its proportions that are larger than its own size and no
+/// larger than the size it is drawn at. The platform looks for 64 at most.
+pub(super) fn fitting_sizes(base: (f64, f64), rect: [i32; 4], density: f32, context: f32) -> Vec<(u32, u32)> {
+    let (dw, dh) = painted_size(base, rect, density, context);
+    let (dw, dh) = ((dw + 0.01).floor() as u32, (dh + 0.01).floor() as u32);
+    let (bw, bh) = (base.0.round() as u32, base.1.round() as u32);
+    if bw == 0 || bh == 0 { return Vec::new() }
+    (bw + 1..=dw).rev()
+        .map(|w| (w, (w as f64 * bh as f64 / bw as f64).round() as u32))
+        .filter(|&(_, h)| h > bh && h <= dh).take(64).collect()
 }
 
 /// A laid-out icon: its size in device pixels, its painted layers in painting order, and the
@@ -371,25 +389,31 @@ struct Out { drawn: Vec<Drawn>, pending: Vec<DeferredIcon> }
 
 /// The image modifiers a layout or nested icon passes down to the images inside it.
 #[derive(Clone, Copy, Default)]
-struct Inherited { tint: Option<Tint>, stroke: Option<[u8; 4]> }
+struct Inherited { tint: Option<Tint>, stroke: Option<[u8; 4]>, size_variants: Option<SizeVariantPolicy>, dark: Option<bool> }
 
 impl Inherited {
     /// The modifiers `layout` passes on: its own where it sets them, else those it was given.
     fn through(self, layout: &IconLayout) -> Inherited {
-        Inherited { tint: layout.tint.or(self.tint), stroke: layout.stroke.or(self.stroke) }
+        Inherited {
+            tint: layout.tint.or(self.tint), stroke: layout.stroke.or(self.stroke),
+            size_variants: layout.size_variants.or(self.size_variants), dark: layout.dark.or(self.dark),
+        }
     }
 }
+
+/// An image file's own size in points, by its path and whether the layer forces its dark file (true)
+/// or its light one (false).
+pub type SizeOf<'a> = dyn Fn(&str, Option<bool>) -> (f64, f64) + 'a;
 
 /// The layout node of `layer`. `visible` is false inside an animation frame that does not show: such
 /// a frame is measured, but the animations in it do not move on and ask for no draw, as the platform
 /// only moves an animation on when it draws it.
-fn build(layer: &IconLayer, inherited: Inherited, size_of: &dyn Fn(&str) -> (f64, f64), live: &dyn Live, visible: bool) -> Node {
+fn build(layer: &IconLayer, inherited: Inherited, size_of: &SizeOf, live: &dyn Live, visible: bool) -> Node {
     match layer {
         IconLayer::Image { path, layout } => {
-            let (w, h) = size_of(path);
-            let mut layout = *layout;
-            layout.tint = layout.tint.or(inherited.tint);
-            layout.stroke = layout.stroke.or(inherited.stroke);
+            let Inherited { tint, stroke, size_variants, dark } = inherited.through(layout);
+            let layout = IconLayout { tint, stroke, size_variants, dark, ..*layout };
+            let (w, h) = size_of(path, layout.dark);
             Node { layout, kind: Kind::Image(path.clone(), (IconUnit::Dp(w), IconUnit::Dp(h))) }
         }
         IconLayer::Spacer { layout } => Node { layout: *layout, kind: Kind::Spacer },
@@ -499,13 +523,13 @@ fn cutout([x, y, w, h]: [i32; 4], margin: f32) -> Option<[i32; 4]> {
 /// Lays out an icon made of `layers` on a display of `density`, with `icon_scale` passed to the
 /// whole icon (`Scaling.resolve`, then `DefaultIconRenderer.render`, as Jewel's `Icon` draws).
 /// `size_of` gives an image file's own size in points.
-pub fn compose(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>, size_of: &dyn Fn(&str) -> (f64, f64)) -> Composed {
+pub fn compose(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>, size_of: &SizeOf) -> Composed {
     compose_live(layers, density, icon_scale, size_of, &Still)
 }
 
 /// [`compose`] at a moment `live` describes: which frame each animation shows and what each
 /// deferred icon draws.
-pub fn compose_live(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>, size_of: &dyn Fn(&str) -> (f64, f64), live: &dyn Live) -> Composed {
+pub fn compose_live(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>, size_of: &SizeOf, live: &dyn Live) -> Composed {
     let nodes: Vec<Node> = layers.iter().map(|l| build(l, Inherited::default(), size_of, live, true)).collect();
     // A factor is part of the scaling of the whole icon. An area is measured as a layer's scale is,
     // and a fill centres the content in it.
@@ -553,7 +577,16 @@ mod tests {
         assert_eq!(size_variant((16.0, 16.0), [0, 0, 20, 16], 1.0, 1.0), Some((20, 16)));
     }
 
-    fn size_of(path: &str) -> (f64, f64) { if path == B { (8.0, 8.0) } else { (16.0, 16.0) } }
+    #[test]
+    fn a_fitting_variant_keeps_the_images_proportions() {
+        let sizes = |base, w, h| fitting_sizes(base, [0, 0, w, h], 2.0, 1.0);
+        assert_eq!(sizes((16.0, 8.0), 40, 20), [(20, 10), (19, 10), (18, 9), (17, 9)]);
+        assert_eq!(sizes((16.0, 8.0), 40, 18), [(18, 9), (17, 9)], "no higher than the image is drawn");
+        assert_eq!(sizes((16.0, 16.0), 35, 35), [(17, 17)], "17.5 pt");
+        assert_eq!(sizes((16.0, 16.0), 32, 32), []);
+    }
+
+    fn size_of(path: &str, _: Option<bool>) -> (f64, f64) { if path == B { (8.0, 8.0) } else { (16.0, 16.0) } }
     fn rects(c: &Composed) -> Vec<[i32; 4]> { c.drawn.iter().map(|d| d.rect).collect() }
     fn img(path: &str) -> IconLayer { IconLayer::image(path, IconLayout::new()) }
     fn aligned(path: &str, vertical: Vertical, horizontal: Horizontal) -> IconLayer {
@@ -582,7 +615,7 @@ mod tests {
     fn a_single_layer_aligns_in_its_own_space() {
         // The slot is the layer's own space, so align moves it only where that is larger than its
         // box: here uneven margins centred. A fit takes the size of its image, so nothing moves.
-        let fit = IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(16.0), relative: true });
+        let fit = IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(16.0), relative: true, upscale: true, downscale: true });
         let center = super::super::IconAlign { vertical: Vertical::Center, horizontal: Horizontal::Center };
         let c = compose(&[IconLayer::image(A, fit.align(center))], 1.0, None, &size_of);
         assert_eq!((c.width, c.height, rects(&c)), (16, 16, vec![[0, 0, 16, 16]]));
@@ -633,7 +666,7 @@ mod tests {
 
     #[test]
     fn nested_scales_do_not_double_the_measuring() {
-        let fit = IconScale::FitArea { width: Dp(16.0), height: Dp(16.0), relative: true };
+        let fit = IconScale::FitArea { width: Dp(16.0), height: Dp(16.0), relative: true, upscale: true, downscale: true };
         for scale in [IconScale::Factor(1.0), fit] {
             let nested = (0..16).fold(img(A), |inner, _| IconLayer::boxed(IconLayout::new().scale(scale), vec![inner]));
             MEASURES.set(0);

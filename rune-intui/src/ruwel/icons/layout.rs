@@ -35,9 +35,11 @@ impl IconUnit {
 pub enum IconScale {
     /// `factor(x)`: the size times `x`.
     Factor(f64),
-    /// `fitArea(width, height, relative)`: the largest size that fits the area, keeping the
-    /// icon's proportions. With `relative`, the area follows the context scale.
-    FitArea { width: IconUnit, height: IconUnit, relative: bool },
+    /// `fitArea(width, height, relative, upscale, downscale)`: the largest size that fits the area, keeping the
+    /// icon's proportions. With `relative`, the area follows the context scale. Without `upscale`, an
+    /// icon smaller than the area keeps its size, so the area is a maximum. Without `downscale`, a
+    /// larger one does, so the area is a minimum.
+    FitArea { width: IconUnit, height: IconUnit, relative: bool, upscale: bool, downscale: bool },
     /// `fillArea(width, height, relative)`: the smallest size that covers the area, keeping the
     /// icon's proportions. The layer takes the area, and what reaches past it is cut.
     FillArea { width: IconUnit, height: IconUnit, relative: bool },
@@ -47,15 +49,16 @@ impl IconScale {
     /// `IconScale.toFactor`. An area that is not relative ignores the context scale, but keeps the
     /// scale of the whole icon.
     pub(super) fn factor(self, s: Scaling, width: i32, height: i32) -> f32 {
-        let (w, h, fit) = match self {
+        let (w, h) = match self {
             IconScale::Factor(f) => return f as f32,
-            IconScale::FitArea { width, height, .. } => (width, height, true),
-            IconScale::FillArea { width, height, .. } => (width, height, false),
+            IconScale::FitArea { width, height, .. } | IconScale::FillArea { width, height, .. } => (width, height),
         };
         if width <= 0 || height <= 0 { return 0.0 }
         let area = self.area_scaling(s);
         let (fw, fh) = (w.fractional(area) / width as f32, h.fractional(area) / height as f32);
-        if fit { fw.min(fh) } else { fw.max(fh) }
+        let IconScale::FitArea { upscale, downscale, .. } = self else { return fw.max(fh) };
+        let factor = if upscale { fw.min(fh) } else { fw.min(fh).min(1.0) };
+        if downscale { factor } else { factor.max(1.0) }
     }
 
     /// The scaling an area is measured in.
@@ -88,6 +91,21 @@ impl Scaling {
 /// Kotlin's `Float.roundToInt`: half rounds up (`Math.round`).
 pub(super) fn round(v: f32) -> i32 { (v + 0.5).floor() as i32 }
 
+/// Whether an image drawn at another size than its own reads a file drawn for that size, such as
+/// `settings@20x20.svg` for `settings.svg` (`SizeVariantPolicy`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SizeVariantPolicy {
+    /// Only the file of exactly the size the image is drawn at, in points.
+    #[default]
+    Exact,
+    /// The largest file that is no larger than the size the image is drawn at, scaled up to it. It
+    /// has the image's proportions and is larger than the image's own file. At most 64 sizes are
+    /// looked for.
+    Fitting,
+    /// Never: the image's own file, scaled.
+    None,
+}
+
 /// The layout modifiers of one icon layer: its margins and its scale.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct IconLayout {
@@ -108,6 +126,11 @@ pub struct IconLayout {
     /// `stroke(color)`: draws the image as a one-colour outline (see `icons::stroke`). Straight-alpha
     /// sRGB.
     pub stroke: Option<[u8; 4]>,
+    /// `sizeVariants(policy)`: which size variants an image reads. [`SizeVariantPolicy::Exact`] when unset.
+    pub size_variants: Option<SizeVariantPolicy>,
+    /// `forceDarkVariant()` or `forceLightVariant()`: whether an image reads its dark file. The
+    /// theme decides when unset.
+    pub dark: Option<bool>,
 }
 
 /// Where an icon is drawn, in device pixels: the size of the whole icon, and the image's box in it.
@@ -132,6 +155,15 @@ impl IconLayout {
     pub fn cutout(mut self, size: IconUnit) -> IconLayout { self.cutout = Some(size); self }
     /// `stroke(color)`.
     pub fn stroke(mut self, color: [u8; 4]) -> IconLayout { self.stroke = Some(color); self }
+    /// `sizeVariants(policy)`. It passes down to the images inside a row, column, box, nested icon
+    /// or animation, which can set their own.
+    pub fn size_variants(mut self, policy: SizeVariantPolicy) -> IconLayout { self.size_variants = Some(policy); self }
+    /// `forceDarkVariant()`: the dark file in every theme, for a background that is always dark. It
+    /// passes down as [`IconLayout::size_variants`] does. An image without a dark file, or with a
+    /// stroke, reads its light one.
+    pub fn force_dark_variant(mut self) -> IconLayout { self.dark = Some(true); self }
+    /// `forceLightVariant()`: the light file in every theme.
+    pub fn force_light_variant(mut self) -> IconLayout { self.dark = Some(false); self }
     /// Whether the icon's pixels are painted (tinted or faded) before drawing.
     pub fn painted(&self) -> bool { self.tint.is_some() || self.alpha.is_some_and(|a| a != 1.0) }
 
@@ -141,7 +173,7 @@ impl IconLayout {
     /// `density`, with `icon_scale` passed to the whole icon: a one-layer icon, laid out as
     /// `icons::layers::compose` lays out any icon.
     pub fn place(&self, w: f64, h: f64, density: f32, icon_scale: Option<IconScale>) -> Placed {
-        let c = super::layers::compose(&[super::layers::IconLayer::image("", *self)], density, icon_scale, &|_| (w, h));
+        let c = super::layers::compose(&[super::layers::IconLayer::image("", *self)], density, icon_scale, &|_, _| (w, h));
         Placed { width: c.width, height: c.height, image: c.drawn[0].rect }
     }
 }
@@ -195,9 +227,19 @@ mod tests {
 
     #[test]
     fn fit_area_takes_the_size_of_the_image_scaled_to_fit() {
-        let fit = IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true });
+        let fit = IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true, upscale: true, downscale: true });
         // The 32 px image grows by min(48/32, 40/32) to 40 px, and the layer takes that.
         assert_eq!(fit.place(16.0, 16.0, 2.0, None), Placed { width: 40, height: 40, image: [0, 0, 40, 40] });
+    }
+
+    #[test]
+    fn a_fit_area_can_only_shrink_or_only_grow_the_image() {
+        let fit = |points, upscale, downscale| IconLayout::new()
+            .scale(IconScale::FitArea { width: Dp(points), height: Dp(points), relative: true, upscale, downscale })
+            .place(16.0, 16.0, 2.0, None).width;
+        assert_eq!((fit(24.0, false, true), fit(8.0, false, true)), (32, 16), "a maximum size");
+        assert_eq!((fit(24.0, true, false), fit(8.0, true, false)), (48, 32), "a minimum size");
+        assert_eq!((fit(24.0, false, false), fit(8.0, false, false)), (32, 32));
     }
 
     #[test]
@@ -219,7 +261,7 @@ mod tests {
 
     #[test]
     fn an_absolute_area_keeps_the_icon_scale_but_not_a_parents() {
-        let fit = |relative| IconLayout::new().scale(IconScale::FitArea { width: Dp(20.0), height: Dp(20.0), relative });
+        let fit = |relative| IconLayout::new().scale(IconScale::FitArea { width: Dp(20.0), height: Dp(20.0), relative, upscale: true, downscale: true });
         // The scale of the whole icon reaches both.
         let icon = Some(IconScale::Factor(2.0));
         assert_eq!(fit(false).place(16.0, 16.0, 1.0, icon).image[2], 40);
@@ -227,7 +269,7 @@ mod tests {
         // The scale of a parent layer reaches only the relative one.
         let inside = |relative| {
             let row = IconLayer::row(IconLayout::new().scale(IconScale::Factor(0.5)), vec![IconLayer::image("", fit(relative))]);
-            let c = super::super::layers::compose(&[row], 1.0, None, &|_| (16.0, 16.0));
+            let c = super::super::layers::compose(&[row], 1.0, None, &|_, _| (16.0, 16.0));
             (c.width, c.drawn[0].rect[2])
         };
         assert_eq!(inside(false), (20, 20));

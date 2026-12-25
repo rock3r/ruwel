@@ -51,7 +51,7 @@ toolbars. To use one, call `icon_sized`:
 icons.icon_sized("expui/general/settings.svg", theme.dark, 20.0, scale)
 ```
 
-The showcase's Icons page shows the difference. On each row, the third icon is the size variant;
+The showcase's Icons page shows the difference. On the first two rows, the third icon is the size variant;
 the second is the 16 point drawing scaled to 20 points. The grey text under each icon is the file
 Ruwel read.
 
@@ -63,7 +63,35 @@ Ruwel read.
 has no variant for that size, it scales the icon, as `icon` does. `icon` never uses size variants.
 A [laid-out](#lay-out-an-icon) or [layered](#layer-an-icon) icon uses one on its own when an image
 is drawn at exactly that size, as Jewel's new icon API does: `settings.svg` at a factor of 1.25 is
-20 points, so Ruwel reads `settings@20x20.svg`.
+20 points, so Ruwel reads `settings@20x20.svg`. A stroked icon reads the stroke version of that
+size, such as `run@20x20_stroke.svg`, when there is one next to `run@20x20.svg`.
+
+`IconLayout::size_variants(policy)` changes this for a laid-out or layered icon:
+
+| Policy | Which size variant an image reads |
+| --- | --- |
+| `SizeVariantPolicy::Exact` | The one of exactly the size it is drawn at. This is the default. |
+| `SizeVariantPolicy::Fitting` | The largest one that is no larger than the size it is drawn at, scaled up to that size. At 24 points, `settings.svg` reads `settings@20x20.svg`. The variant must be larger than the icon's own file and have its proportions. Ruwel looks for 64 sizes at most, as the platform does. |
+| `SizeVariantPolicy::None` | None: Ruwel always scales the icon's own file. |
+
+The third row of the showcase's Icons page draws `settings.svg` with `None`, with `Fitting`, and with
+the file of the other theme (see below).
+
+### An icon on a background of its own
+
+The theme decides whether an image reads its dark file. When the background does not follow the
+theme, such as a dark bar in a light theme, choose the file with
+`IconLayout::force_dark_variant()` or `IconLayout::force_light_variant()`:
+
+```rust
+let on_dark = IconLayout::new().force_dark_variant();
+icons.icon_laid_out("expui/general/settings.svg", theme.is_dark, &on_dark, None, scale)
+```
+
+An icon without a dark file, and a stroked icon, reads its light file either way.
+
+Both modifiers pass down from a row, column, box, nested icon or animation to the images inside it.
+The innermost one wins.
 
 ## Patch an icon's colours
 
@@ -120,7 +148,7 @@ The icon takes the space of its image plus its margins. Its image size is the SV
 | --- | --- |
 | `margin(left, top, right, bottom)` | Adds space around the image. A margin is in points (`Dp`) or device pixels (`Px`). |
 | `scale(IconScale::Factor(f))` | Draws the image `f` times its size. |
-| `scale(IconScale::FitArea { width, height, relative })` | The image grows or shrinks to the largest size that fits the area, keeping its proportions. The icon takes the size of the image. |
+| `scale(IconScale::FitArea { width, height, relative, upscale, downscale })` | The image grows or shrinks to the largest size that fits the area, keeping its proportions. The icon takes the size of the image. With `upscale: false`, an image smaller than the area keeps its size, so the area is a maximum. With `downscale: false`, a larger one does, so the area is a minimum. |
 | `scale(IconScale::FillArea { width, height, relative })` | The icon takes the area. The image grows or shrinks to the smallest size that covers it, keeping its proportions. It is centred, and Ruwel cuts what reaches past the area. |
 | `align(...)` | Moves the image within its slot. A single icon's slot is its own space, so align moves the image only with uneven margins and a centre align. See [Layer an icon](#layer-an-icon). |
 
@@ -204,9 +232,11 @@ icons.icon_laid_out("expui/run/run.svg", theme.is_dark, &outline, None, scale)
 
 A stroked icon reads its files in a different order:
 
-1. Its hand-drawn stroke variant, such as `run_stroke.svg` for `run.svg`. Only some icons have
+1. In a layout, the stroke version of the size it is drawn at, then the plain file of that size. See
+   [Size variants](#size-variants).
+2. Its hand-drawn stroke variant, such as `run_stroke.svg` for `run.svg`. Only some icons have
    one, mostly the run and debug actions.
-2. When the icon has no such variant, Ruwel tries its light files, in the same order as the light
+3. When the icon has no such variant, Ruwel tries its light files, in the same order as the light
    rows of the table in [Which file Ruwel reads](#which-file-ruwel-reads).
 
 A stroked icon reads light files in the dark theme too. The stroke colours are defined for the
@@ -620,7 +650,13 @@ another display shows the right file.
 ## Differences from Jewel
 
 Jewel's new icon API uses a size variant whenever one fits the size exactly. `Icons::icon` never
-does, so an app asks for it with `Icons::icon_sized`. The order in which Ruwel tries the files comes
+does, so an app asks for it with `Icons::icon_sized`.
+
+The platform also has `DarkStateModifier`, the dark state of a whole Swing icon, as
+`IconLoader.getDarkIcon` sets it. Ruwel leaves it out: it is internal to the platform, only the
+IDE's Swing icons add it, and `force_dark_variant()` on a nested icon does the same.
+
+The order in which Ruwel tries the files comes
 from the IntelliJ Platform (`ImageDescriptor.kt`, at the revision of the pinned icons JAR,
 263.7307.200).
 
@@ -659,6 +695,14 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   run compares their sizes in the tree and their pixels. The rendering test also checks, at 1.25x
   and 1.5x, that each image lands in the box worked out by hand from the platform's rules. The
   arithmetic is unit-tested in `rune-intui/src/ruwel/icons/layout.rs`.
+- **Areas with one direction.** Three cells draw `settings.svg` in a fit area that may only shrink or
+  only grow it. Jewel draws the same cells.
+- **The choice of a file.** Four cells draw an image whose row turns size variants off, one that
+  reads the 20 point variant at 24 points, a row that forces the dark file with an image in it that
+  forces the light one, and a stroked icon of 20 points. The last one is the fixture's own icon
+  (`assets/icon_sizes/`), as no icon in the JAR has a stroke version of a size. Its three files are
+  different shapes, so the parity run shows which one was read. The rules are unit-tested in
+  `rune-intui/src/ruwel/icons.rs`.
 - **Paint.** Two rows, light and dark, draw `class.svg` at alpha 0.5 and with a red tint in each
   blend mode. The parity run compares them with Jewel. The rendering test also checks two solid
   pixels of each cell against the colours Jewel draws there, and the blend formulas are unit-tested
@@ -754,9 +798,10 @@ icons JAR at 263.7307.200.
 | Dark variants | `dark_*` cells of the `icons` fixture; `dark_tries_every_dark_spelling_then_falls_back_to_light` | Jewel for `_dark`; expected files for the rest |
 | Theme palette and path overrides | `*_theme_*` parity cells; `theme_data.rs` unit tests; render test `themed_checkboxes_get_the_light_palette_and_dark_keeps_the_files_colours` | Jewel |
 | Selection palette | not ported (see below) | none to compare with |
+| Size variant policies, forced dark and light files, stroke versions of a size | the `light_files_*` parity cells; `a_size_variant_policy_picks_the_file`, `a_policy_and_a_forced_theme_pass_down_and_the_innermost_wins` and `a_stroked_icon_reads_the_stroke_version_of_its_size` (`icons.rs`); `a_fitting_variant_keeps_the_images_proportions` (`layers.rs`) | Jewel, and the platform's `SizeVariantPolicyTest` |
 | Size variants and `@2x` bitmaps | the `reference` scene and render test `the_size_variant_and_the_retina_bitmap_change_the_pixels`; `the_official_jar_*` unit tests | Jewel, and expected files |
 | Rasters cached per scale and theme | `each_request_is_resolved_once_and_a_new_scale_or_theme_resolves_again`, `a_painted_icon_at_another_display_scale_reads_its_own_file`, `a_laid_out_icon_reads_its_file_once` (`icons.rs`) | hand-written |
-| Fit area, fill area, factor; relative and absolute | the layout parity cells; `fit_area_*`, `fill_area_*`, `an_absolute_area_keeps_the_icon_scale_but_not_a_parents` (`layout.rs`) | Jewel |
+| Fit area, fill area, factor; relative and absolute | the layout parity cells and `light_layers_fit_*`; `fit_area_*`, `a_fit_area_can_only_*`, `fill_area_*`, `an_absolute_area_keeps_the_icon_scale_but_not_a_parents` (`layout.rs`) | Jewel |
 | Points and pixels, inherited scale | `a_row_adds_the_rounded_sizes_of_its_children`, `a_layout_scale_multiplies_the_scale_of_its_children`, `an_icon_scale_scales_slots_and_offsets` (`layers.rs`) | the platform's rules |
 | Intrinsic size | `reads_the_svg_root_size` (`icons.rs`); `a_plain_icon_is_its_svg_size_at_the_display_density` (`layout.rs`) | the platform's rules |
 | Clipping what overflows | the `light_layout_fill` parity cell; `a_fill_cuts_the_layer_at_its_box_but_not_its_cutout` (`layers.rs`) | Jewel |

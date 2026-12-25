@@ -35,7 +35,7 @@ pub use sources::Bundle;
 #[cfg(not(target_arch = "wasm32"))]
 pub use sources::Folder;
 pub use layers::{Composed, Direction, Drawn, IconLayer, Ink, Shape};
-pub use layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Placed, Vertical};
+pub use layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Placed, SizeVariantPolicy, Vertical};
 pub use paint::{BlendMode, Tint};
 pub use patch::SvgPatcher;
 pub use theme_data::{IconHints, ThemeIconData};
@@ -217,6 +217,7 @@ pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
 type Key = (String, bool, Variant, u32, u32, Option<SvgPatcher>, Option<IconHints>, Option<[u8; 4]>);
 /// A laid-out request: path, theme and display scale bits.
 type SizeKey = (String, bool, u32);
+type FittingKey = (String, bool, bool, u32, (u32, u32));
 /// A painted raster: path, theme, size in device pixels, display scale bits, size variant, tint,
 /// alpha bits and stroke.
 type PaintKey = (String, bool, u32, u32, Variant, Option<Tint>, u32, Option<[u8; 4]>);
@@ -239,6 +240,10 @@ pub struct Icons {
     /// The intrinsic size, in points, of each laid-out request (path, theme, scale), so a redraw
     /// does not read the file again.
     sizes: RefCell<HashMap<SizeKey, (f32, f32)>>,
+    /// The size variant each request with [`SizeVariantPolicy::Fitting`] reads, by path, theme,
+    /// whether it is stroked, scale and the largest size it may read, so a redraw does not look for
+    /// the files again.
+    fitting: RefCell<HashMap<FittingKey, Option<(u32, u32)>>>,
     /// Painted rasters: path, theme, size in device pixels, display scale bits (which picks the
     /// file, such as `@2x`), size variant, tint, alpha bits and stroke.
     painted: RefCell<HashMap<PaintKey, Option<Image>>>,
@@ -312,7 +317,7 @@ impl Icons {
         let resolver = deferred::Resolver { done: Arc::default(), waker: waker.clone(), in_place: cfg!(target_arch = "wasm32") };
         Icons {
             cache: ImageCache::new(waker.clone()), sources, loaders: Vec::new(), loaded: RefCell::new(HashMap::new()),
-            sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), disabled: RefCell::new(HashMap::new()),
+            sizes: RefCell::new(HashMap::new()), fitting: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), disabled: RefCell::new(HashMap::new()),
             analytic: RefCell::new(HashMap::new()),
             composited: RefCell::new(HashMap::new()), selected: RefCell::new(HashMap::new()),
             blocking: false, clock: std::cell::Cell::new(0.0), due: std::cell::Cell::new(None),
@@ -378,13 +383,7 @@ impl Icons {
     }
 
     fn resolve_with(&self, path: &str, dark: bool, size: f32, scale: f32, sized: Variant, stroked: bool) -> Option<Resolved> {
-        if let (Variant::Exact(w, h), true) = (sized, path.ends_with(".svg")) {
-            let list = if stroked { stroke_candidates(path, scale, Some((w, h))) } else { candidates(path, dark, scale, Some((w, h))) };
-            // Only a file that really is drawn for that size counts, as in `ComposePainterImageResource`.
-            let r = self.first_of(&list)?;
-            let named = r.path.contains(&format!("@{w}x{h}"));
-            if !named || svg_size(&r.bytes).is_some_and(|(rw, rh)| (rw.round() as u32, rh.round() as u32) == (w, h)) { return Some(r) }
-        }
+        if let Variant::Exact(w, h) = sized && let Some(r) = self.size_file(path, dark, scale, stroked, (w, h)) { return Some(r) }
         let custom = if sized == Variant::ForSize && path.ends_with(".svg") {
             self.read(path).as_deref().and_then(svg_size).and_then(|(w, h)| {
                 let k = size / w;
@@ -393,6 +392,22 @@ impl Icons {
         } else { None };
         let list = if stroked { stroke_candidates(path, scale, custom) } else { candidates(path, dark, scale, custom) };
         self.first_of(&list)
+    }
+
+    /// The file of `path` drawn for `w` by `h` points: its stroke version (`run@20x20_stroke.svg`) for
+    /// a stroked icon, its dark one in a dark theme, else the plain one, as
+    /// `ComposeImageResourceProvider` reads it. There is none without the plain file, and only a file
+    /// that really has that size counts. It comes from the source that has the icon, as in `first_of`.
+    fn size_file(&self, path: &str, dark: bool, scale: f32, stroked: bool, (w, h): (u32, u32)) -> Option<Resolved> {
+        let stem = path.strip_suffix(".svg")?;
+        let own = candidates(path, dark, scale, None);
+        let plain = format!("{stem}@{w}x{h}.svg");
+        let source = self.sources.iter().find(|s| s.bytes(&plain).is_some() || own.iter().any(|p| s.bytes(p).is_some()))?;
+        let bytes = source.bytes(&plain)?;
+        let suffix = if stroked { stroke::SUFFIX } else if dark { "_dark" } else { "" };
+        let version = format!("{stem}@{w}x{h}{suffix}.svg");
+        let r = match source.bytes(&version) { Some(bytes) => Resolved { path: version, bytes }, None => Resolved { path: plain, bytes } };
+        svg_size(&r.bytes).is_some_and(|(rw, rh)| (rw.round() as u32, rh.round() as u32) == (w, h)).then_some(r)
     }
 
     /// The first file of `list` that exists.
@@ -449,7 +464,7 @@ impl Icons {
     /// in a layer of its size. An icon with a shape is painted whole on the CPU, so that a
     /// cutout can clear the layers under it (see `Icons::composited`).
     pub fn icon_layered(&self, layers: &[IconLayer], dark: bool, icon_scale: Option<IconScale>, scale: f32) -> El {
-        let c = layers::compose_live(layers, scale, icon_scale, &|path| self.intrinsic(path, dark, scale), &Now(self));
+        let c = layers::compose_live(layers, scale, icon_scale, &|path, own| self.intrinsic(path, own.unwrap_or(dark), scale), &Now(self));
         for icon in &c.pending { self.resolver.start(icon, &self.pending) }
         if c.drawn.iter().any(Drawn::needs_canvas) { return self.composited(&c, dark, scale) }
         let pt = |px: i32| px as f32 / scale;
@@ -461,7 +476,8 @@ impl Icons {
             let Ink::Image(path) = &d.ink else { return None };
             let [x, y, w, h] = d.rect;
             let size = pt(w.max(h));
-            let sized = self.variant(path, d.rect, dark, scale, d.context);
+            let dark = d.layout.dark.unwrap_or(dark);
+            let sized = self.variant(path, d.rect, &d.layout, dark, scale, d.context);
             let image = if d.layout.painted() { self.draw_painted(path, dark, size, scale, sized, &d.layout) }
                 else { self.draw_with(path, dark, size, scale, sized, None, None, d.layout.stroke) };
             Some(image.size(pt(w), pt(h)).absolute(pt(x), pt(y)))
@@ -520,9 +536,10 @@ impl Icons {
     fn draw_into(&self, canvas: &mut resvg::tiny_skia::Pixmap, path: &str, rect: [i32; 4], layout: &IconLayout, dark: bool, scale: f32, context: f32, fade: f32, clip: Option<&resvg::tiny_skia::Mask>) {
         let [_, _, w, h] = rect;
         if w <= 0 || h <= 0 { return }
+        let dark = layout.dark.unwrap_or(dark);
         let size = w.max(h) as f32 / scale;
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
-        let Some(r) = self.source(path, dark, size, scale, self.variant(path, rect, dark, scale, context), None, None, layout.stroke) else { return };
+        let Some(r) = self.source(path, dark, size, scale, self.variant(path, rect, layout, dark, scale, context), None, None, layout.stroke) else { return };
         let Some((iw, ih, mut rgba)) = self.decode(&r, px) else { return };
         let alpha = layout.alpha.unwrap_or(1.0) * fade;
         if layout.painted() || fade != 1.0 { paint::paint(&mut rgba, layout.tint, alpha) }
@@ -542,9 +559,29 @@ impl Icons {
         (w as f64, h as f64)
     }
 
-    /// The size variant a layer drawn into `rect` reads, as Jewel's new-API `Icon` picks it.
-    fn variant(&self, path: &str, rect: [i32; 4], dark: bool, scale: f32, context: f32) -> Variant {
-        layers::size_variant(self.intrinsic(path, dark, scale), rect, scale, context).map_or(Variant::Never, |(w, h)| Variant::Exact(w, h))
+    /// The file a layer of the image `path` drawn into `rect` reads.
+    #[cfg(test)]
+    fn file(&self, path: &str, rect: [i32; 4], layout: &IconLayout, dark: bool, scale: f32, context: f32) -> Option<Resolved> {
+        let dark = layout.dark.unwrap_or(dark);
+        let sized = self.variant(path, rect, layout, dark, scale, context);
+        self.resolve_with(path, dark, rect[2].max(rect[3]) as f32 / scale, scale, sized, layout.stroke.is_some())
+    }
+
+    /// The size variant a layer drawn into `rect` reads, as Jewel's new-API `Icon` picks it with the
+    /// layer's policy.
+    fn variant(&self, path: &str, rect: [i32; 4], layout: &IconLayout, dark: bool, scale: f32, context: f32) -> Variant {
+        let base = self.intrinsic(path, dark, scale);
+        let size = match layout.size_variants.unwrap_or_default() {
+            SizeVariantPolicy::None => None,
+            SizeVariantPolicy::Exact => layers::size_variant(base, rect, scale, context),
+            SizeVariantPolicy::Fitting => {
+                let sizes = layers::fitting_sizes(base, rect, scale, context);
+                let stroked = layout.stroke.is_some();
+                sizes.first().copied().and_then(|largest| *self.fitting.borrow_mut().entry((path.to_string(), dark, stroked, scale.to_bits(), largest))
+                    .or_insert_with(|| sizes.iter().copied().find(|&size| self.size_file(path, dark, scale, stroked, size).is_some())))
+            }
+        };
+        size.map_or(Variant::Never, |(w, h)| Variant::Exact(w, h))
     }
 
     /// The icon rasterized, tinted and faded on the CPU (`icons::paint`), then drawn as pixels:
@@ -830,11 +867,79 @@ mod tests {
         const LARGE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>"#;
         let files = HashMap::from([("a.svg", SMALL), ("a@20x20.svg", LARGE), ("b.svg", SMALL), ("b@20x20.svg", SMALL)]);
         let i = Icons::with_sources(waker(), vec![Box::new(Counting(files, Arc::default()))]).blocking();
-        let read = |path: &str, px: i32| i.resolve_with(path, false, px as f32, 1.0, i.variant(path, [0, 0, px, px], false, 1.0, 1.0), false).unwrap().path;
+        let read = |path: &str, px: i32| i.resolve_with(path, false, px as f32, 1.0, i.variant(path, [0, 0, px, px], &IconLayout::new(), false, 1.0, 1.0), false).unwrap().path;
         assert_eq!(read("a.svg", 20), "a@20x20.svg");
         assert_eq!(read("a.svg", 16), "a.svg");
         assert_eq!(read("a.svg", 24), "a.svg");
         assert_eq!(read("b.svg", 20), "b.svg", "the file named 20x20 is 16 pt");
+    }
+
+    /// An icon file `size` points square, for the tests that only ask which file is read.
+    const fn square(size: u8) -> &'static [u8] {
+        match size {
+            14 => br#"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"/>"#,
+            16 => br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>"#,
+            20 => br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>"#,
+            _ => br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>"#,
+        }
+    }
+
+    /// The file the only image of `layers` reads when the whole icon is `size` points at 1x.
+    fn file_at(i: &Icons, layers: &[IconLayer], dark: bool, size: i32) -> String {
+        let scale = Some(IconScale::Factor(size as f64 / 16.0));
+        let c = layers::compose(layers, 1.0, scale, &|p, own| i.intrinsic(p, own.unwrap_or(dark), 1.0));
+        let d = &c.drawn[0];
+        let Ink::Image(path) = &d.ink else { panic!("{d:?}") };
+        i.file(path, d.rect, &d.layout, dark, 1.0, d.context).unwrap().path
+    }
+
+    /// The platform's own cases (`SizeVariantPolicyTest`), and a second variant.
+    #[test]
+    fn a_size_variant_policy_picks_the_file() {
+        use SizeVariantPolicy::{Exact, Fitting, None};
+        let files = HashMap::from([("a.svg", square(16)), ("a@14x14.svg", square(14)), ("a@20x20.svg", square(20)), ("a@24x24.svg", square(24))]);
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(files, Arc::default()))]);
+        let read = |policy, size| file_at(&i, &[IconLayer::image("a.svg", IconLayout::new().size_variants(policy))], false, size);
+        assert_eq!([read(Exact, 20), read(Exact, 22)], ["a@20x20.svg", "a.svg"]);
+        assert_eq!([read(None, 20), read(None, 22)], ["a.svg", "a.svg"]);
+        assert_eq!([read(Fitting, 20), read(Fitting, 22), read(Fitting, 40)], ["a@20x20.svg", "a@20x20.svg", "a@24x24.svg"]);
+        assert_eq!(read(Fitting, 18), "a.svg", "the 14 pt file is smaller than the icon's own");
+        assert_eq!(read(Fitting, 24 + 64), "a.svg", "24 is the 65th size below 88");
+        assert_eq!(read(Fitting, 24 + 63), "a@24x24.svg");
+    }
+
+    #[test]
+    fn a_policy_and_a_forced_theme_pass_down_and_the_innermost_wins() {
+        let files = HashMap::from([("a.svg", square(16)), ("a_dark.svg", square(16)), ("a@20x20.svg", square(20))]);
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(files, Arc::default()))]);
+        let plain = IconLayout::new;
+        let inside = |outer: IconLayout, own: IconLayout| {
+            let image = || vec![IconLayer::image("a.svg", own)];
+            [IconLayer::row(outer, image()), IconLayer::icon(outer, image()), IconLayer::animation(outer, vec![AnimationFrame::new(1000, image())])]
+        };
+        for l in inside(plain().size_variants(SizeVariantPolicy::None), plain()) { assert_eq!(file_at(&i, &[l], false, 20), "a.svg") }
+        for l in inside(plain().size_variants(SizeVariantPolicy::None), plain().size_variants(SizeVariantPolicy::Exact)) { assert_eq!(file_at(&i, &[l], false, 20), "a@20x20.svg") }
+        for l in inside(plain().force_dark_variant(), plain()) { assert_eq!(file_at(&i, &[l], false, 16), "a_dark.svg") }
+        for l in inside(plain().force_dark_variant(), plain().force_light_variant()) { assert_eq!(file_at(&i, &[l], true, 16), "a.svg") }
+        assert_eq!(file_at(&i, &[IconLayer::image("a.svg", plain().force_dark_variant().stroke([0xFF; 4]))], false, 16), "a.svg", "a stroked icon reads light files");
+    }
+
+    /// As `PathImageResourceLocation` reads them: a stroke or a dark version of a size counts only
+    /// next to the plain file of that size.
+    #[test]
+    fn a_stroked_icon_reads_the_stroke_version_of_its_size() {
+        let files = HashMap::from([
+            ("a.svg", square(16)), ("a_stroke.svg", square(16)), ("a@20x20.svg", square(20)), ("a@20x20_stroke.svg", square(20)),
+            ("b.svg", square(16)), ("b_stroke.svg", square(16)), ("b@20x20.svg", square(20)),
+            ("c.svg", square(16)), ("c_stroke.svg", square(16)), ("c@20x20_stroke.svg", square(20)), ("c@20x20_dark.svg", square(20)),
+        ]);
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(files, Arc::default()))]);
+        let read = |path, layout, dark| file_at(&i, &[IconLayer::image(path, layout)], dark, 20);
+        let stroke = IconLayout::new().stroke([0xFF; 4]);
+        assert_eq!(read("a.svg", stroke, false), "a@20x20_stroke.svg");
+        assert_eq!(read("b.svg", stroke, false), "b@20x20.svg");
+        assert_eq!(read("c.svg", stroke, false), "c_stroke.svg");
+        assert_eq!(read("c.svg", IconLayout::new(), true), "c.svg");
     }
 
     fn resolved(i: &Icons, path: &str, dark: bool, size: f32, scale: f32, sized: bool) -> String {
@@ -954,7 +1059,7 @@ mod tests {
         let key = AllIconsKeys::General::Settings;
         assert_eq!(resolved(&i, key.new_ui_path(), true, 16.0, 2.0, false), "expui/general/settings_dark.svg");
         let layers = [IconLayer::key(key, IconLayout::new())];
-        let c = layers::compose(&layers, 1.0, None, &|p| i.intrinsic(p, false, 1.0));
+        let c = layers::compose(&layers, 1.0, None, &|p, _| i.intrinsic(p, false, 1.0));
         assert_eq!(c.drawn[0].ink, Ink::Image("expui/general/settings.svg".into()));
     }
 
@@ -1003,7 +1108,7 @@ mod tests {
         let _ = i.icon("a.box", false, 16.0, 1.0);
         assert_eq!(i.rasters().iter().find(|r| r.0 == "a.box").map(|r| r.2), Some([4, 2]));
         let layers = [IconLayer::image("a.box", IconLayout::new()), IconLayer::shape([0, 0, 0xFF, 0xFF], Shape::rectangle(IconUnit::Px(1), IconUnit::Px(1)), IconLayout::new())];
-        let c = layers::compose(&layers, 1.0, None, &|p| i.intrinsic(p, false, 1.0));
+        let c = layers::compose(&layers, 1.0, None, &|p, _| i.intrinsic(p, false, 1.0));
         let px = i.paint_layers(&c, false, 1.0).unwrap();
         assert_eq!((c.width, c.height), (4, 2));
         assert_eq!(&px[4..8], [0xFF, 0, 0, 0xFF], "the decoded pixels are drawn");
@@ -1033,7 +1138,7 @@ mod tests {
         let i = Icons::with_sources(waker(), vec![Box::new(Counting(HashMap::from([("x.svg", SVG), ("b.svg", SVG)]), Arc::default()))]);
         let m = IconLayout::new().margin(IconUnit::Dp(1.0), IconUnit::Dp(1.0), IconUnit::Dp(0.0), IconUnit::Dp(0.0));
         let layers = [IconLayer::row(IconLayout::new(), vec![IconLayer::image("b.svg", IconLayout::new()), IconLayer::custom(Cross, m)])];
-        let c = layers::compose(&layers, 2.0, None, &|p| i.intrinsic(p, false, 2.0));
+        let c = layers::compose(&layers, 2.0, None, &|p, _| i.intrinsic(p, false, 2.0));
         // 16 + 1 + 6 points at 2x; the cross's box starts after the image and its margin.
         assert_eq!((c.width, c.height), (46, 32));
         assert_eq!(c.drawn[1].rect, [34, 2, 12, 12]);
@@ -1055,7 +1160,7 @@ mod tests {
     /// Draws `layers` at the icons' clock, as `icon_layered` would, and returns the composed icon
     /// and its pixels.
     fn draw_now(i: &Icons, layers: &[IconLayer]) -> (Composed, Vec<u8>) {
-        let c = layers::compose_live(layers, 1.0, None, &|p| i.intrinsic(p, false, 1.0), &Now(i));
+        let c = layers::compose_live(layers, 1.0, None, &|p, _| i.intrinsic(p, false, 1.0), &Now(i));
         for icon in &c.pending { i.resolver.start(icon, &i.pending) }
         let px = i.paint_layers(&c, false, 1.0).unwrap_or_default();
         (c, px)
@@ -1134,10 +1239,10 @@ mod tests {
     #[test]
     fn a_deferred_icon_without_a_placeholder_takes_no_space_until_it_is_ready() {
         let icon = DeferredIcon::new(None, || vec![rect(BLUE, 3)]);
-        let c = layers::compose(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_| (16.0, 16.0));
+        let c = layers::compose(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_, _| (16.0, 16.0));
         assert_eq!((c.width, c.height, c.drawn.len()), (0, 0, 0));
         icon.finish(vec![rect(BLUE, 3)]);
-        let c = layers::compose(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_| (16.0, 16.0));
+        let c = layers::compose(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_, _| (16.0, 16.0));
         assert_eq!((c.width, c.height), (3, 3));
     }
 
@@ -1202,7 +1307,7 @@ mod tests {
     fn a_draw_that_read_the_placeholder_hears_of_a_result_that_lands_during_it() {
         let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), || vec![rect(BLUE, 2)]);
         let i = Icons::with_sources(waker(), vec![]);
-        let c = layers::compose_live(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_| (16.0, 16.0), &FinishesAfterRead);
+        let c = layers::compose_live(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_, _| (16.0, 16.0), &FinishesAfterRead);
         assert_eq!(pixel(&i.paint_layers(&c, false, 1.0).unwrap(), 2, 0, 0), RED, "this draw shows the placeholder it read");
         assert_eq!(c.pending, std::slice::from_ref(&icon), "so it still waits for the result");
         for icon in &c.pending { i.resolver.start(icon, &i.pending) }
