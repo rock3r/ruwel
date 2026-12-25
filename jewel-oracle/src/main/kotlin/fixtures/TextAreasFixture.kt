@@ -58,6 +58,10 @@ object TextAreasFixture : Fixture, oracle.ScrollProbe {
     private const val LONG_TEXT = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8"
     private var long = TextFieldState(LONG_TEXT)
     private var longScroll: ScrollState? = null
+
+    /** A word that is too long for its line (#851). */
+    private const val WORD = "Internationalization"
+    private var word = TextFieldState(WORD)
     private var density = 1f
 
     private fun key(dark: Boolean, name: String) = if (dark) "dark_$name" else name
@@ -88,6 +92,7 @@ object TextAreasFixture : Fixture, oracle.ScrollProbe {
         density = LocalDensity.current.density
         Row(
             Modifier.fillMaxWidth().height(88.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Top,
         ) {
             TextArea(
@@ -99,6 +104,7 @@ object TextAreasFixture : Fixture, oracle.ScrollProbe {
                     scrollbarVisibility = AlwaysVisible.macOs(),
                 ),
             )
+            TextArea(word, Modifier.size(104.dp, 64.dp).testTag("area_word"))
         }
     }
 
@@ -115,6 +121,7 @@ object TextAreasFixture : Fixture, oracle.ScrollProbe {
     override fun reset() {
         edits = initial()
         long = TextFieldState(LONG_TEXT)
+        word = TextFieldState(WORD)
     }
 
     override fun scrollPositions() =

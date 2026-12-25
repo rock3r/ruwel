@@ -2,7 +2,7 @@
 //! Jewel oracle's `TextAreasFixture.kt`. Each block has three 104 by 64 point areas: one with two
 //! lines of text, an empty one with a placeholder, and one with the error outline (#444). Below
 //! them, a light area of the same size holds eight lines, more than fit, and scrolls with macOS's
-//! always visible scrollbar (#452). Scenarios: `scenarios/text_areas/`.
+//! always visible scrollbar (#452). Beside it, one holds a word that is too long for its line (#851). Scenarios: `scenarios/text_areas/`.
 use super::Spec;
 use rune::{Cx, El, TextEdit, col, row};
 use ruwel::text_field::{Outline, TextArea};
@@ -31,17 +31,22 @@ const KEYS: [ScrollKeys; 6] = [
 const LONG: ScrollKeys = ScrollKeys { container: ruwel::UiKey::lit("area_long"), content: ruwel::UiKey::lit("area_long_content"), scrollbar: ruwel::UiKey::lit("area_long_scrollbar") };
 const LONG_TEXT: &str = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8";
 
+/// The area with a word that is too long for its line, and that word.
+const WORD: ScrollKeys = ScrollKeys { container: ruwel::UiKey::lit("area_word"), content: ruwel::UiKey::lit("area_word_content"), scrollbar: ruwel::UiKey::lit("area_word_scrollbar") };
+const WORD_TEXT: &str = "Internationalization";
+
 pub struct State {
     pub ix: Ix,
     /// The light block's areas, then the dark block's, in the order of [`AREAS`].
     pub edits: Vec<TextEdit>,
     pub long: TextEdit,
+    pub word: TextEdit,
     pub scrolls: Scrolls,
 }
 impl Default for State {
     fn default() -> Self {
         State { ix: Ix::default(), edits: (0..2).flat_map(|_| AREAS.iter().map(|a| TextEdit::new(a.1))).collect(),
-                long: TextEdit::new(LONG_TEXT), scrolls: Scrolls::default() }
+                long: TextEdit::new(LONG_TEXT), word: TextEdit::new(WORD_TEXT), scrolls: Scrolls::default() }
     }
 }
 impl HasIx for State {
@@ -71,7 +76,9 @@ fn long_row(s: &State, cx: &Cx<State>) -> El {
     let t = &Theme::light();
     let bar = t.scrollbar.style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
     let area = TextArea::new(LONG).scrollbar(bar).on_edit(|s: &mut State| &mut s.long).view(s, cx, t, &s.long);
-    row().w_full().h(88.0).fill(t.global_colors.panel_background).padding(12.0).items_start().child(area.w(SIZE.0).min_w(SIZE.0).h(SIZE.1))
+    let word = TextArea::new(WORD).on_edit(|s: &mut State| &mut s.word).view(s, cx, t, &s.word);
+    row().w_full().h(88.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0).items_start()
+        .child(area.w(SIZE.0).min_w(SIZE.0).h(SIZE.1)).child(word.w(SIZE.0).min_w(SIZE.0).h(SIZE.1))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

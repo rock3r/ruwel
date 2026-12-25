@@ -16,7 +16,7 @@ import org.jetbrains.jewel.ui.component.InfoText
 
 object InfoTextsFixture : Fixture {
     override val name = "info_texts"
-    override val width = 320
+    override val width = 396
     override val height = 144
 
     override val scenes = listOf(Scene("normal"))
@@ -30,6 +30,7 @@ object InfoTextsFixture : Fixture {
         ) {
             InfoText("Saved 2 minutes ago", Modifier.testTag("${prefix}short"))
             InfoText("Changes apply after the IDE restarts, in every open project.", Modifier.testTag("${prefix}wrapped").width(160.dp))
+            InfoText("Configurations", Modifier.testTag("${prefix}word").width(60.dp))
         }
     }
 

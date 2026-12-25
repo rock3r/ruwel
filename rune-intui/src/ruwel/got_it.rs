@@ -469,7 +469,7 @@ fn inline_boxes<S>(t: &Theme, body: &GotItBody<S>) -> Vec<(usize, rune::InlineBo
 /// 100 pt, which no box is taller than.
 fn lines_of(t: &Theme, text: &str, spans: &[rune::text::Span], boxes: &[(usize, rune::InlineBox)], width: f32) -> usize {
     let style = rune::TextStyle { line_height: 100.0, ..t.default_text_style.to_rune() };
-    let (_, h) = rune::text::measure_inline(text, spans, boxes, style, Some(width.max(1.0)));
+    let (_, h) = rune::text::measure_inline_with(text, spans, boxes, style, Some(width.max(1.0)), rune::text::RichLayoutOptions::new().wrap_anywhere());
     ((h / 100.0).round() as usize).max(1)
 }
 
@@ -992,6 +992,9 @@ mod tests {
         // Inter 13 on a 30 pt line: 22 words take three lines at 280, so the tooltip stays at 280.
         assert_eq!(body_lines(&t, &plain(22), 280.0), 3);
         assert_eq!(widths(22, false, 30.0), [280.0; 6]);
+        // A word that is wider than the line breaks inside (#851), so 100 letters take more than one line.
+        let word: &'static str = Box::leak("m".repeat(100).into_boxed_str());
+        assert!(body_lines(&t, &GotItBody::<St>::from(word), 280.0) > 3);
     }
 
     /// The timeout dismisses the tooltip once, that long after it appeared; hidden, the tooltip

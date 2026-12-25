@@ -1096,7 +1096,7 @@ mod tests {
         let mut seed = 7u32;
         let mut random = |n: usize| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345); (seed >> 16) as usize % n };
         for _ in 0..200 {
-            let words = ["a", "word", "well-known", "`code`", "https://example.com/a/long/address/that-breaks", "end.\\\nNext"];
+            let words = ["a", "word", "well-known", "`code`", "https://example.com/a/long/address/that-breaks", "Donaudampfschifffahrtsgesellschaft", "end.\\\nNext"];
             let source = (0..3 + random(12)).map(|_| words[random(words.len())]).collect::<Vec<_>>().join(" ");
             let document = MarkdownDocument::parse(&source);
             let [Block::Paragraph(inlines)] = document.blocks.as_slice() else { panic!("{document:?}") };
@@ -1112,7 +1112,7 @@ mod tests {
             let drawn = |to: usize, boxed: usize| {
                 let spans: Vec<Span> = spans.iter().filter(|s| (s.start as usize) < to).map(|s| Span { end: s.end.min(to as u32), ..s.clone() }).collect();
                 let boxes: Vec<_> = boxes[..boxed].iter().map(|&(at, w)| (at, rune::InlineBox::new(w, 1.0))).collect();
-                (rune::text::measure_inline(&text[..to], &spans, &boxes, rune::TextStyle { line_height: 100.0, ..style.text.to_rune() }, Some(200.0)).1 / 100.0).round() as usize
+                (rune::text::measure_inline_with(&text[..to], &spans, &boxes, rune::TextStyle { line_height: 100.0, ..style.text.to_rune() }, Some(200.0), rune::text::RichLayoutOptions::new().wrap_anywhere()).1 / 100.0).round() as usize
             };
             assert_eq!(lines.count(), drawn(text.len(), boxes.len()), "{text:?} {boxes:?} {:?}", lines.starts);
             for (n, b) in boxes.iter().enumerate() { assert_eq!(lines.boxes[n] + 1, drawn(b.0, n + 1), "box {n} of {text:?} {boxes:?} {:?}", lines.starts) }

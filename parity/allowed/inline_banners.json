@@ -1,0 +1,90 @@
+{
+  "$comment": "Known differences from Jewel in the inline_banners fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "inline-word-normal-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "inline_word",
+        "scene": "normal",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0263
+      },
+      "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0239.",
+      "owner": "#851"
+    },
+    {
+      "id": "inline-word-real-update-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "inline_word",
+        "scene": "real_update_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0263
+      },
+      "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0239.",
+      "owner": "#851"
+    },
+    {
+      "id": "inline-word-real-inline-close-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "inline_word",
+        "scene": "real_inline_close_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0263
+      },
+      "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0239.",
+      "owner": "#851"
+    },
+    {
+      "id": "dark-inline-word-normal-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_inline_word",
+        "scene": "normal",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0321
+      },
+      "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0291.",
+      "owner": "#851"
+    },
+    {
+      "id": "dark-inline-word-real-update-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_inline_word",
+        "scene": "real_update_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0321
+      },
+      "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0291.",
+      "owner": "#851"
+    },
+    {
+      "id": "dark-inline-word-real-inline-close-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_inline_word",
+        "scene": "real_inline_close_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0321
+      },
+      "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0291.",
+      "owner": "#851"
+    }
+  ]
+}

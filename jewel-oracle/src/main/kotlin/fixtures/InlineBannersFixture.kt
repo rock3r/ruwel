@@ -28,7 +28,7 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 object InlineBannersFixture : Fixture {
     override val name = "inline_banners"
     override val width = 440
-    override val height = 480
+    override val height = 680
 
     override val scenes = listOf(Scene("normal"))
 
@@ -50,7 +50,7 @@ object InlineBannersFixture : Fixture {
     @Composable
     private fun Block(prefix: String) {
         Column(
-            Modifier.fillMaxWidth().height(240.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            Modifier.fillMaxWidth().height(340.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             InlineInformationBanner(
@@ -66,6 +66,7 @@ object InlineBannersFixture : Fixture {
                 linkActions = { action("Details") { details++ } },
             )
             InlineSuccessBanner("All tests passed.", Modifier.testTag("${prefix}inline_success").fillMaxWidth())
+            InlineSuccessBanner("Internationalization", Modifier.testTag("${prefix}inline_word").width(120.dp), title = "Configurations")
         }
     }
 

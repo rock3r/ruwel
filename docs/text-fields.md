@@ -146,7 +146,7 @@ slot and colours, since its text is the speed search's own state rather than a `
 `TextArea` is Jewel's `TextArea`: a field of several lines, in `theme.text_area`'s style, which has
 the text field's colours and a content padding of 5 by 4 points.
 
-![Three text areas in the light and the dark theme: one with the two lines First line and Second, an empty one with the placeholder Notes, and one holding Too short with the red error outline](img/text-areas.png)
+![Three text areas in the light and the dark theme: one with the two lines First line and Second, an empty one with the placeholder Notes, and one holding Too short with the red error outline; below them, one that scrolls and one whose long word breaks where the line ends](img/text-areas.png)
 
 ```rust
 const NOTES: ScrollKeys = ScrollKeys { container: "notes", content: "notes_content", scrollbar: "notes_scrollbar" };

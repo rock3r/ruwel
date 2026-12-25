@@ -1,6 +1,7 @@
 //! Inline banners: Ruwel's inline banners in a light block and a dark block, each with an
 //! information banner with a title, two link actions and a close icon action, an error banner with
-//! one link action, and a success banner without actions, the same layout and keys as the Jewel
+//! one link action, a success banner without actions, and a narrow one with words that are too long
+//! for their lines (#851), the same layout and keys as the Jewel
 //! oracle's `InlineBannersFixture.kt`. Scenarios: `scenarios/inline_banners/`.
 
 use super::Spec;
@@ -32,13 +33,15 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     // the parity run checks its accessible name on the owned path too.
     let close = [BannerIcon::new(k("inline_close", "dark_inline_close"), String::from("Close"), AllIconsKeys::General::Close, |s: &mut State| s.closed += 1)];
     let details = [BannerLink::new(k("inline_details", "dark_inline_details"), "Details", |s: &mut State| s.details += 1)];
-    col().w_full().h(240.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
+    col().w_full().h(340.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
         .child(inline_banner(s, t, &s.icons, scale, BannerKind::Information, Some("Update available"), "Version 2.4 is ready to install.",
             &links, None, &close).w_full().key(k("inline_info", "dark_inline_info")))
         .child(inline_banner(s, t, &s.icons, scale, BannerKind::Error, None, "The connection was refused.", &details, None, &[])
             .w_full().key(k("inline_error", "dark_inline_error")))
         .child(inline_banner(s, t, &s.icons, scale, BannerKind::Success, None, "All tests passed.", &[], None, &[])
             .w_full().key(k("inline_success", "dark_inline_success")))
+        .child(inline_banner(s, t, &s.icons, scale, BannerKind::Success, Some("Configurations"), "Internationalization", &[], None, &[])
+            .w(120.0).key(k("inline_word", "dark_inline_word")))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -50,7 +53,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 impl Spec for State {
     const NAME: &'static str = "inline_banners";
-    const SIZE: (f32, f32) = (440.0, 480.0);
+    const SIZE: (f32, f32) = (440.0, 680.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, into: &mut Map<String, Value>) {

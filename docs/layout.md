@@ -103,7 +103,7 @@ Info text uses the theme's info text colour, `global_colors.text.info` (gray 7, 
 `medium` typography: Inter 12 on a 15-point line. It wraps at the width its parent gives it, as
 Jewel's text does by default. It takes no input or focus, and accessibility tools read it as text.
 
-![Info texts in a light and a dark block: Saved 2 minutes ago, and a sentence that wraps onto three lines](img/info-texts.png)
+![Info texts in a light and a dark block: Saved 2 minutes ago, a sentence that wraps onto three lines, and Configurations in a narrow text, broken after Configura](img/info-texts.png)
 
 ### Where Ruwel differs from Jewel
 
@@ -284,7 +284,7 @@ Jewel's row of link actions always lays out its "More" dropdown link, which is 1
 when it hides it. So the row is 16 points tall and the links sit in its middle. Ruwel gives its row
 the same height.
 
-![Inline banners in a light and a dark block: information with a title, Update, Later and a close icon; error with Details; and success](img/inline-banners.png)
+![Inline banners in a light and a dark block: information with a title, Update, Later and a close icon; error with Details; success; and a narrow one whose long words break where the line ends](img/inline-banners.png)
 
 ### How inline banners are tested
 

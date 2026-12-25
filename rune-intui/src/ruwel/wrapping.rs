@@ -25,6 +25,8 @@
 //! (54 + 56 − 56 = 54 against 53) and for Inter 12 on 15 at 2.5x. The margins make several lines
 //! right, and one line takes Compose's height in layout (`El::one_line_height`), its glyphs where
 //! they are, so both are Compose's (#595).
+//!
+//! A word that is too long for its line breaks where the line ends, as Compose breaks it (#851).
 use super::theme::{ComposeLines, TextStyle};
 use rune::{El, text};
 
@@ -39,13 +41,13 @@ pub fn wrapping_text(style: &TextStyle, scale: f32, label: impl Into<String>) ->
 pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
     let (Some(c), Some(extents)) = (style.compose_lines(scale), style.font_extents(scale)) else {
         // A family whose metrics Ruwel does not know: the style's line height, trimmed by Rune.
-        return el.font(style.to_rune()).rounded_lines().trim_lines().wrap();
+        return el.font(style.to_rune()).rounded_lines().trim_lines().wrap_anywhere();
     };
     let (top, bottom, single) = margins(&c, extents);
     // The caret and the selection keep to a single line raised above a middle one.
     let min = single.filter(|&h| h > c.middle).unwrap_or(0.0);
     let font = rune::TextStyle { line_height: c.middle / scale, ..style.to_rune() };
-    let el = el.font(font).rounded_lines().wrap().mt(-top / scale).mb(-bottom / scale)
+    let el = el.font(font).rounded_lines().wrap_anywhere().mt(-top / scale).mb(-bottom / scale)
         .line_boxes(lift(&c, top) / scale, top / scale, bottom / scale, min / scale);
     // Compose's first baseline, which differs for one line and several: the margin above pulls
     // the text's top up by `top`, so it sits that much further below Rune's top.
@@ -68,7 +70,7 @@ pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
 pub fn wrapping_boxed(style: &TextStyle, scale: f32, el: El, lines: usize, boxes: &[(usize, f32)]) -> El {
     let Some(b) = boxed_lines(style, scale, lines, boxes) else { return wrapping(style, scale, el) };
     let font = rune::TextStyle { line_height: b.middle / scale, ..style.to_rune() };
-    el.font(font).rounded_lines().wrap().mt(-b.top / scale).mb(-b.bottom / scale)
+    el.font(font).rounded_lines().wrap_anywhere().mt(-b.top / scale).mb(-b.bottom / scale)
 }
 
 /// How far each of `boxes` (as [`wrapping_boxed`] takes them) must move down from where Rune's
@@ -232,7 +234,7 @@ pub fn bottom_boxes(style: &TextStyle, scale: f32, lines: &[LineText], boxes: &[
 /// [`wrapping`] for a text with [`BottomBoxes`].
 pub fn wrapping_on_bottom(style: &TextStyle, scale: f32, el: El, boxes: &BottomBoxes) -> El {
     let line_height = style.compose_lines(scale).map_or(style.line_height, |c| c.middle / scale);
-    el.font(rune::TextStyle { line_height, ..style.to_rune() }).rounded_lines().trim_lines().wrap().mt(boxes.top).mb(boxes.bottom)
+    el.font(rune::TextStyle { line_height, ..style.to_rune() }).rounded_lines().trim_lines().wrap_anywhere().mt(boxes.top).mb(boxes.bottom)
 }
 
 /// A text with boxes in its lines as Compose lays it out, in device pixels: its middle line, what
@@ -347,16 +349,20 @@ mod tests {
         let t = Theme::light();
         let lines = |h1: bool, words: &str| {
             let style = rune::TextStyle { line_height: 100.0, ..style(&t, h1).to_rune() };
-            (rune::text::measure(words, &[], style, Some(80.0)).1 / 100.0).round()
+            (rune::text::measure_with(words, &[], style, Some(80.0), rune::text::RichLayoutOptions::new().wrap_anywhere()).1 / 100.0).round()
         };
         for (h1, scale) in [(false, 1.5), (false, 1.75), (false, 2.0), (true, 2.0)] {
             let c = style(&t, h1).compose_lines(scale).unwrap();
-            for words in ["Tab", "Tab moves to the next field"] {
+            for words in ["Tab", "Tab moves to the next field", "Internationalization"] {
                 let mut rt = crate::ruwel::fonts::runtime(St { h1, words }, v, (200.0, 400.0), rune::Env::new(false, scale));
                 for _ in 0..10 { rt.frame(1.0 / 60.0); }
                 let h = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("box")).expect("the box").rect[3];
                 let n = lines(h1, words);
-                assert_eq!(h * scale, compose_height(&c, n), "h1 {h1}, {words:?}, {n} lines at {scale}x");
+                // One word that is wider than the box breaks inside, as in Compose (#851).
+                assert!(n > 1.0 || words == "Tab", "{words:?} takes {n} line");
+                let expected = compose_height(&c, n);
+                // At 1.75x a point is no whole number of pixels, so `h` can be off by a rounding error.
+                assert!((h * scale - expected).abs() < 0.001, "h1 {h1}, {words:?}, {n} lines at {scale}x: {} px, not {expected}", h * scale);
             }
         }
     }

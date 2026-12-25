@@ -207,6 +207,7 @@ pixel, as Skia does. A theme test lays out one line of Inter 13 and of Inter 12 
 know, Rune trims from the font's own ascent and descent.
 
 Text that wraps onto several lines is laid out by `wrapping::wrapping_text`, which takes the scale.
+A word that is too long for its line breaks where the line ends, as in Compose.
 Compose doesn't space those lines by the style's line height: Skia rounds each line to whole device
 pixels, from the font's metrics scaled to the line height, and the line that starts every line is
 scaled by the font's height rounded to whole pixels first (`TextStyle::compose_lines` cites the Skia
