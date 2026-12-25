@@ -520,9 +520,9 @@ private const val SETTLE_TIMEOUT_MS = 3000L
  * while the content scrolls and stays for 700 ms after, then it fades out. After 500 ms the two
  * equal captures of [captureSettled] came before the fade in one run and after it in another. A wheel
  * step with a [snap] waits less, so both come while the scrollbar still shows, as in the headless
- * run's frame. Without a snap it waits as long as the others, so its scrollbar is gone in the next one.
+ * run's frame. Without a snap it waits until its scrollbar is gone, so that it is not in the next step's.
  */
-internal fun waitAfter(op: String, snap: Boolean): Long = if (op == "wheel" && snap) 200 else 500
+internal fun waitAfter(op: String, snap: Boolean): Long = if (op != "wheel") 500 else if (snap) 200 else 1200
 
 /**
  * Captures the window once it has stopped changing: two captures [SETTLE_INTERVAL_MS] apart must

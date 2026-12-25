@@ -131,7 +131,10 @@ class SettleTest {
 
     @Test
     fun aScrollbarIsGoneInTheSnapOfTheNextStep() {
-        // Two wheel steps, and only the second has a snap: the scrollbar of the first is no longer there.
-        assertFalse(showsTheScrollbar(waitAfter("wheel", snap = false) + waitAfter("wheel", snap = true), 0))
+        // Two wheel steps, and only the second has a snap: the scrollbar of the first is no longer there, also when the
+        // frames that draw its scroll and its end come late.
+        for (late in listOf(0L, 100, 300)) {
+            assertFalse(showsTheScrollbar(waitAfter("wheel", snap = false) + waitAfter("wheel", snap = true) - late, 0), "$late ms late")
+        }
     }
 }

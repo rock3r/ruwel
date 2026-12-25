@@ -120,7 +120,7 @@ A `wheel` step with a `snap` waits 200 ms, not 500 ms. An overlay scrollbar stay
 a scroll and does not change in that time, so two captures can be identical before it starts to
 fade. After a wait of 500 ms, some runs captured the frame with the scrollbar and some without it.
 With the shorter wait, the golden shows the scrollbar, as the headless frame does. A `wheel` step
-without a `snap` waits 500 ms, so its scrollbar is gone in the next golden.
+without a `snap` waits 1200 ms, so its scrollbar is gone in the next golden.
 
 ### The state check
 
