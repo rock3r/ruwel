@@ -200,6 +200,10 @@ mod tests {
     /// What Jewel makes of pieces of Markdown with HTML: `./gradlew dumpMarkdownHtml` in jewel-oracle.
     const BLOCKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../parity/jewel_markdown_html/blocks.json");
 
+    /// What Jewel makes of the sources in its own parser tests, the CommonMark specification's examples among them:
+    /// `./gradlew dumpMarkdownSpec` in jewel-oracle.
+    const SPEC_BLOCKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../parity/jewel_markdown_spec/blocks.json");
+
     /// The text in pieces of one style each: `{e:…}` for emphasis, `b` for strong, `c` for code, `h` for a tag,
     /// the destination of a link in `<>`, and `{i:source|alt|title|width|height}` for an image.
     fn inlines(i: &Inlines) -> String {
@@ -238,7 +242,10 @@ mod tests {
                 let marker = match l.marker { Marker::Bullet => "-".into(), Marker::Number { start, delimiter } => format!("{start}{delimiter}") };
                 format!("{marker}{}[{}]", if l.tight { "" } else { "~" }, l.items.iter().map(|i| format!("{level}({})", outline(i, level + 1))).collect::<String>())
             }
-            Block::Code(code, _) => format!("c'{code}'"),
+            Block::Code(code, fence) => {
+                let language = fence.as_ref().filter(|f| !f.language.is_empty()).map_or(String::new(), |f| format!("<{}>", f.language));
+                format!("c{language}'{code}'")
+            }
             Block::Rule => "---".into(),
             Block::Attributed(align, b) => {
                 let align = match align { Some(Align::Start) => "left", Some(Align::Center) => "center", Some(_) => "right", None => "" };
@@ -248,17 +255,22 @@ mod tests {
         }).collect::<Vec<_>>().join(" ")
     }
 
-    #[test]
-    fn html_is_read_as_jewel_reads_it() {
-        let cases: Vec<(String, String)> = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(BLOCKS).unwrap()).unwrap()
-            .as_array().unwrap().iter().map(|case| (case[0].as_str().unwrap().into(), case[1].as_str().unwrap().into())).collect();
+    /// Compares the blocks of each source in a dump with Jewel's.
+    fn assert_as_jewel(dump: &str, extensions: &[MarkdownExtension]) {
+        let cases: Vec<(String, String)> = serde_json::from_str(&std::fs::read_to_string(dump).unwrap()).unwrap();
         assert!(cases.len() > 100);
         let wrong: Vec<String> = cases.iter().filter_map(|(source, expected)| {
-            let got = outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Html]).blocks, 0);
+            let got = outline(&MarkdownDocument::parse_with(source, extensions).blocks, 0);
             (got != *expected).then(|| format!("{source:?}\n  Jewel: {expected:?}\n  Ruwel: {got:?}"))
         }).collect();
         assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), cases.len(), wrong[..wrong.len().min(20)].join("\n"));
     }
+
+    #[test]
+    fn html_is_read_as_jewel_reads_it() { assert_as_jewel(BLOCKS, &[MarkdownExtension::Html]) }
+
+    #[test]
+    fn the_sources_of_jewels_parser_tests_are_read_as_jewel_reads_them() { assert_as_jewel(SPEC_BLOCKS, &[]) }
 
     #[test]
     fn thousands_of_tags_in_each_other_are_read() {

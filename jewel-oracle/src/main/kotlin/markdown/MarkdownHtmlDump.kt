@@ -67,7 +67,7 @@ private fun outline(inlines: List<InlineMarkdown>): String {
     return parts.joinToString("") { (style, text) -> if (style.isEmpty()) text else "{$style:$text}" }
 }
 
-private fun outlines(blocks: List<MarkdownBlock>): String = blocks.joinToString(" ") { outline(it) }
+internal fun outlines(blocks: List<MarkdownBlock>): String = blocks.joinToString(" ") { outline(it) }
 
 private fun items(list: MarkdownBlock.ListBlock): String =
     list.children.joinToString("", (if (list.isTight) "" else "~") + "[", "]") { "${it.level}(${outlines(it.children)})" }
@@ -80,7 +80,10 @@ private fun outline(block: MarkdownBlock): String = when (block) {
     is MarkdownBlock.ListItem -> "item(${outlines(block.children)})"
     is MarkdownBlock.ListBlock.OrderedList -> "${block.startFrom}${block.delimiter}${items(block)}"
     is MarkdownBlock.ListBlock.UnorderedList -> "-${items(block)}"
-    is MarkdownBlock.CodeBlock -> "c'${block.content}'"
+    is MarkdownBlock.CodeBlock -> {
+        val language = (block as? MarkdownBlock.CodeBlock.FencedCodeBlock)?.language.orEmpty()
+        "c${if (language.isEmpty()) "" else "<$language>"}'${block.content}'"
+    }
     is MarkdownBlock.ThematicBreak -> "---"
     is MarkdownBlock.HtmlBlockWithAttributes ->
         "@${block.attributes["align"]?.takeIf { it in listOf("left", "center", "right") } ?: ""}(${outline(block.mdBlock)})"

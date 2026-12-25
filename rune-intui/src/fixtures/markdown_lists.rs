@@ -31,7 +31,13 @@ const DOCUMENT: &str = "1. One\n\
     \n\
     5. ### Loose heading\n\
     \n\
-    6. ### Another";
+    6. ### Another\n\
+    \n\
+    3) Before\n\
+    4) Loose, for the definition after it\n\
+    \n\
+    \x20  [link]: https://example.com\n\
+    5) After";
 
 pub struct State { pub ix: Ix, scrolls: Scrolls, document: MarkdownDocument, opened: Vec<String> }
 impl Default for State {
@@ -50,7 +56,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 impl Spec for State {
     const NAME: &'static str = "markdown_lists";
-    const SIZE: (f32, f32) = (640.0, 544.0);
+    const SIZE: (f32, f32) = (640.0, 644.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, into: &mut Map<String, Value>) { into.insert("opened".into(), self.opened.clone().into()); }

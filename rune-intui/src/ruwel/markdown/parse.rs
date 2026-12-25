@@ -266,12 +266,16 @@ pub(super) struct Reading { options: Options, autolinks: bool, html: bool }
 impl Reading {
     /// The blocks of `source`, which is `depth` quotes, lists and HTML elements deep.
     pub fn blocks(self, source: &str, depth: usize) -> Vec<Block> {
-        Reader { source, reading: self, events: Parser::new_ext(source, self.options).into_offset_iter(), blanks: Blanks::new(source), lists: 0 }.blocks(depth).0
+        let events = Parser::new_ext(source, self.options).into_offset_iter();
+        let mut definitions: Vec<usize> = events.reference_definitions().iter().map(|(_, d)| d.span.start).collect();
+        definitions.sort_unstable_by(|a, b| b.cmp(a));
+        Reader { source, reading: self, events, blanks: Blanks::new(source), definitions, lists: 0 }.blocks(depth).0
     }
 }
 
-/// Reads the parser's events into blocks. `lists` is how many lists are open.
-struct Reader<'a> { source: &'a str, reading: Reading, events: OffsetIter<'a>, blanks: Blanks<'a>, lists: usize }
+/// Reads the parser's events into blocks. `definitions` is where the link definitions that are still to come start,
+/// the last one first, and `lists` how many lists are open.
+struct Reader<'a> { source: &'a str, reading: Reading, events: OffsetIter<'a>, blanks: Blanks<'a>, definitions: Vec<usize>, lists: usize }
 
 impl<'a> Reader<'a> {
     /// The blocks up to the end of the container that is open, and whether a blank line between them
@@ -284,6 +288,9 @@ impl<'a> Reader<'a> {
             out.extend(open.take().map(Builder::finish).map(block));
         };
         while let Some((event, range)) = self.events.next() {
+            // A link definition has no event, and to commonmark-java it is a paragraph until it ends.
+            let read = if matches!(event, Event::End(_)) { range.end } else { range.start };
+            while let Some(at) = self.definitions.pop_if(|at| *at < read) { loose |= self.blanks.block(at, true) }
             loose |= match &event {
                 Event::Start(Tag::Paragraph) => self.blanks.block(range.start, true),
                 Event::Start(Tag::Heading { .. } | Tag::BlockQuote(_) | Tag::List(_) | Tag::CodeBlock(_) | Tag::HtmlBlock) | Event::Rule => self.blanks.block(range.start, false),
@@ -649,6 +656,11 @@ mod tests {
             ("- > a\n\n  # b", "-~(>(p:a) h1:b)"),
             ("- # a\n  ```\n\n  ```\n- # b", "-(h1:a c:\"\"|h1:b)"),
             ("- ```\n  a\n  ```\n\n- ```\n  b\n  ```", "-~(c:\"a\"|c:\"b\")"),
+            // A link definition is a paragraph here, though it draws nothing.
+            ("- a\n\n  [b]: /c\n- d", "-~(p:a|p:d)"),
+            ("- a\n  - b\n\n  [c]: /d\n- e", "-~(p:a -(p:b)|p:e)"),
+            ("- # a\n\n  [b]: /c\n- d", "-(h1:a|p:d)"),
+            ("- # a\n  [b]: /c\n\n  # d", "-~(h1:a h1:d)"),
         ] {
             assert_eq!(outline(&MarkdownDocument::parse(source).blocks), blocks, "{source}");
         }

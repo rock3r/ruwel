@@ -68,7 +68,7 @@ In the dark theme, the links and lines of headings have the light theme's colour
 
 ## Markdown lists
 
-![Two panes, light and dark, with a numbered list three levels deep, a numbered list with space between its items, a bulleted list three levels deep, a list numbered from nine, and a list of headings with space between its items](img/markdown-lists.png)
+![Two panes, light and dark, with a numbered list three levels deep, a numbered list with space between its items, a bulleted list three levels deep, a list numbered from nine, a list of headings with space between its items, and a list with space between its items because of a link definition](img/markdown-lists.png)
 
 | In | Bullet | Number |
 | --- | --- | --- |
@@ -414,6 +414,14 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
 
     b
   ```
+- **Some rare sources** are read in another way, as the two use different parsers (#422). Of 20,000 documents put
+  together at random, with many link definitions, 526 differed, all in one of these ways or as in the list above:
+  - an empty item in the line after a link definition is the text `-` or `1.`. In Jewel it is an item;
+  - a second definition on the same line, as in `[a]: /b [c]: /d`, makes the line a text. Jewel draws nothing;
+  - a definition of a name that is already defined doesn't make its list loose;
+  - in code between fences, a line of only spaces in a list's item can keep some of them, and blank lines at the end can
+    be missing when there is no closing fence;
+  - inline code that goes on in an indented line keeps the spaces at the start of that line.
 - **A paragraph with images has its text as its name** in the accessibility tree. Jewel's name also has the
   source of each image, such as `![](cat.png)`, next to the image's own name
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
@@ -517,6 +525,8 @@ The `markdown_loading` fixture loads images on the scenario's clock, through Jew
 side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.
 The test in `embedded.rs` compares the blocks of about 1,600 pieces of Markdown with HTML with the ones Jewel makes of them,
 which `./gradlew dumpMarkdownHtml` in `jewel-oracle` writes to `parity/jewel_markdown_html/blocks.json`.
+Another test there does the same with the 662 different sources in Jewel's own parser tests, most of them the examples
+of the CommonMark specification. `./gradlew dumpMarkdownSpec` writes `parity/jewel_markdown_spec/blocks.json`.
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection
 copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one, those in `parse.rs` check the

@@ -1,4 +1,4 @@
-// Markdown lists: numbers and bullets on every level, a loose list, and numbers wider than their column. Rune side: rune-intui/src/fixtures/markdown_lists.rs. Scenarios: scenarios/markdown_lists/.
+// Markdown lists: numbers and bullets on every level, loose lists, one of them for a link definition, and numbers wider than their column. Rune side: rune-intui/src/fixtures/markdown_lists.rs. Scenarios: scenarios/markdown_lists/.
 package fixtures
 
 import androidx.compose.runtime.Composable
@@ -9,7 +9,7 @@ import kotlinx.serialization.json.putJsonArray
 object MarkdownListsFixture : Fixture {
     override val name = "markdown_lists"
     override val width = 640
-    override val height = 544
+    override val height = 644
 
     override val scenes = listOf(Scene("normal"))
 
@@ -38,7 +38,13 @@ object MarkdownListsFixture : Fixture {
         "\n" +
         "5. ### Loose heading\n" +
         "\n" +
-        "6. ### Another"
+        "6. ### Another\n" +
+        "\n" +
+        "3) Before\n" +
+        "4) Loose, for the definition after it\n" +
+        "\n" +
+        "   [link]: https://example.com\n" +
+        "5) After"
 
     /** The texts under the document, with the keys Ruwel gives them. */
     private val TEXTS = listOf(
@@ -77,6 +83,12 @@ object MarkdownListsFixture : Fixture {
         "lists_4_0_0" to "Loose heading",
         "lists_4_1.marker" to "6.",
         "lists_4_1_0" to "Another",
+        "lists_5_0.marker" to "3)",
+        "lists_5_0_0" to "Before",
+        "lists_5_1.marker" to "4)",
+        "lists_5_1_0" to "Loose, for the definition after it",
+        "lists_5_2.marker" to "5)",
+        "lists_5_2_0" to "After",
     )
 
     override val derivedKeys = listOf("", "dark_").flatMap { p ->
