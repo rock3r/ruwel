@@ -20,7 +20,10 @@
 //! (`El::on_any_press_seen`), as `context_menu_area` does, and reads the byte under it from
 //! `PressSeen::text_offset` (rune-ruwel-input.patch).
 //!
-//! The app keeps one [`TextMenuState`] for all its fields, as only one menu is open at a time, and
+//! Text that people can select and not edit has the same menu with only Copy
+//! ([`TextMenuTarget::Selection`], `markdown_with_menu`).
+//!
+//! The app keeps one [`TextMenuState`] for all its texts, as only one menu is open at a time, and
 //! attaches [`text_context_menu`] at the window root, after everything it covers.
 //!
 //! [menus.md]: ../../../docs/menus.md
@@ -60,18 +63,32 @@ impl TextMenuKeys {
 /// the row the field is in (#442).
 pub type EditAccess<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
 
-/// The field the menu is open on: its keys, where the press went down in window points, how to reach
-/// its text, whether it had a selection once the press set it, and whether it had the focus as the
-/// menu opened.
+/// What a text menu acts on.
+pub enum TextMenuTarget<S> {
+    /// A text field: how to reach its text, and whether it had the focus as the menu opened.
+    Field { edit: EditAccess<S>, focused: bool },
+    /// Text that people can select and not edit: what Copy, the menu's only item, copies.
+    Selection(String),
+}
+impl<S> Clone for TextMenuTarget<S> {
+    fn clone(&self) -> Self {
+        match self {
+            TextMenuTarget::Field { edit, focused } => TextMenuTarget::Field { edit: edit.clone(), focused: *focused },
+            TextMenuTarget::Selection(copy) => TextMenuTarget::Selection(copy.clone()),
+        }
+    }
+}
+
+/// The text the menu is open on: its keys, where the press went down in window points, whether it had a
+/// selection once the press set it, and what the menu acts on.
 pub struct OpenTextMenu<S> {
     pub keys: TextMenuKeys,
     pub at: (f32, f32),
-    pub edit: EditAccess<S>,
     pub selected: bool,
-    pub field_focused: bool,
+    pub target: TextMenuTarget<S>,
 }
 impl<S> Clone for OpenTextMenu<S> {
-    fn clone(&self) -> Self { OpenTextMenu { keys: self.keys.clone(), at: self.at, edit: self.edit.clone(), selected: self.selected, field_focused: self.field_focused } }
+    fn clone(&self) -> Self { OpenTextMenu { keys: self.keys.clone(), at: self.at, selected: self.selected, target: self.target.clone() } }
 }
 
 /// The app's text menu: the field it is open on, if any, its `MenuState`, and whether the clipboard
@@ -116,7 +133,7 @@ pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextM
         let (a, b) = edit(s).range();
         // The window point: `context_menu` turns it into the field's points with the field as drawn.
         let field_focused = edit(s).focused;
-        let open = OpenTextMenu { keys: keys.clone(), at: (seen.at[0], seen.at[1]), edit: edit.clone(), selected: a != b, field_focused };
+        let open = OpenTextMenu { keys: keys.clone(), at: (seen.at[0], seen.at[1]), selected: a != b, target: TextMenuTarget::Field { edit: edit.clone(), focused: field_focused } };
         *s.text_menu_mut() = TextMenuState { open: Some(open), menu: MenuState::default(), can_paste: false };
         tx.read_clipboard(|s: &mut S, content: &rune::ClipboardContent, _| s.text_menu_mut().can_paste = !content.text().is_empty());
         popup::opened(s, keys.menu.clone());
@@ -130,15 +147,13 @@ pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextM
 pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons) -> Option<El> {
     let m = s.text_menu();
     let open = m.open.clone()?;
-    let edit = open.edit.clone();
-    let (cut, copy, paste, all) = (edit.clone(), edit.clone(), edit.clone(), edit);
     let on_dismiss: Dismiss<S> = Rc::new(|s: &mut S, _, tx| {
         // A click outside the native menu that focused a control behind it (`Ix::focused_behind`
         // cleared) took the focus from the field, which kept it in Jewel's main window while the
         // menu was open: Compose collapses the field's selection to its end as it loses the focus.
         let open = s.text_menu_mut().open.take();
-        if let Some(o) = open && o.field_focused && s.ix().focused_behind.is_none() && s.ix().focused.as_ref().is_some_and(|f| *f != o.keys.field) {
-            let e = (o.edit)(s);
+        if let Some(OpenTextMenu { keys, target: TextMenuTarget::Field { edit, focused: true }, .. }) = open && s.ix().focused_behind.is_none() && s.ix().focused.as_ref().is_some_and(|f| *f != keys.field) {
+            let e = edit(s);
             let (_, b) = e.range();
             e.set_selection(b, b);
         }
@@ -147,6 +162,16 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
     let props: MenuProps<S> = MenuProps { key: open.keys.menu.clone(), anchor: open.keys.field.clone(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                             state: |s: &S| &s.text_menu().menu, state_mut: |s: &mut S| &mut s.text_menu_mut().menu, on_dismiss };
     let (selected, k) = (open.selected, open.keys.clone());
+    let edit = match open.target {
+        TextMenuTarget::Field { edit, .. } => edit,
+        TextMenuTarget::Selection(copy) => {
+            let copy = MenuItem::with_tx(k.copy, "Copy", move |_: &mut S, tx: &mut Tx| tx.copy(copy.clone()));
+            let copy = copy.icon(AllIconsKeys::Actions::Copy).keybinding(KEYS[1]).enabled(selected);
+            // The text stays selected after a press on the menu, as in Jewel.
+            return Some(context_menu(cx, s, t, icons, props, open.at, vec![MenuEntry::Item(copy)]).keeps_text_selection());
+        }
+    };
+    let (cut, copy, paste, all) = (edit.clone(), edit.clone(), edit.clone(), edit);
     let entries = vec![
         MenuEntry::Item(MenuItem::with_tx(k.cut.clone(), "Cut", move |s: &mut S, tx: &mut Tx| {
             let e = cut(s);
@@ -234,7 +259,8 @@ mod tests {
         assert!(a1 < b1, "the right press selected a word in row one");
         let open = rt.state.text_menu.open.clone().expect("the menu opened");
         assert_eq!(open.keys.field, "f1");
-        assert_eq!((open.edit)(&mut rt.state).text, "row one");
+        let TextMenuTarget::Field { edit, .. } = open.target else { panic!("a field's menu") };
+        assert_eq!(edit(&mut rt.state).text, "row one");
         // Cut, from the open menu: the word the right press selected goes from row one only.
         let selected = rt.state.edits[1].selected().to_owned();
         let (x, y) = rt.find("c1").expect("the menu shows Cut");

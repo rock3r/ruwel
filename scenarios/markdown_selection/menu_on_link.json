@@ -1,0 +1,14 @@
+{
+  "name": "menu_on_link",
+  "doc": "A right press on a link opens the menu with Copy disabled, selects nothing and does not open the link. With a selection, it clears it.",
+  "steps": [
+    {"op": "click", "at": [228, 123], "button": "secondary", "snap": "menu_on_link"},
+    {"op": "click", "key": "selection.copy", "snap": "menu_disabled_copy"},
+    {"op": "key", "name": "Escape"},
+    {"op": "move", "key": "selection_0"},
+    {"op": "down", "key": "selection_0"},
+    {"op": "move", "key": "selection_2_0_0"},
+    {"op": "up", "key": "selection_2_0_0", "snap": "menu_on_link_before"},
+    {"op": "click", "at": [228, 123], "button": "secondary", "snap": "menu_on_link_selected"}
+  ]
+}

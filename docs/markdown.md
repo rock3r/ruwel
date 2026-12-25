@@ -149,6 +149,15 @@ opens it, and a drag that starts on a link only selects. Copying gives plain tex
 line of its own, and also each bullet or number of a list, as in Jewel. A drawn image copies as its Markdown source,
 such as `![A cat](cat.png)`. An image can't be selected by itself.
 
+`markdown_with_menu` takes the same arguments and gives the document Jewel's menu too:
+
+![The same document with a selection from its heading to its list, and the menu open over it at the pointer. The menu has one item, Copy, with its icon and the keys Command C](img/markdown-selection-menu.png)
+
+A right-click opens it at the pointer. It has one item, Copy. A right-click on a word outside the selection selects the
+word first. One on a link or beside the text clears the selection, and Copy is disabled, as in Jewel. The text stays
+selected after Copy. The app keeps one menu for all its texts: it implements `HasTextMenu` and attaches
+`text_context_menu` at the window root, as for [text fields](context-menus.md#text-fields).
+
 ## Markdown HTML and images
 
 ![Two panes, light and dark, with HTML tags in grey in a paragraph and in a heading, an image and a linked image shown as their Markdown source, a link with a tag in grey, and a disabled document](img/markdown-html.png)
@@ -330,8 +339,10 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   past the end of each line of code that isn't the last. In Jewel it covers only the text. In a heading and at the top
   of code it is one device pixel taller. A click anywhere in the window clears the selection; in Jewel only a click in
   the document does ([#425](https://github.com/rock3r/ruwel/issues/425)).
-- **The menu of selected text** is the system's on macOS. Jewel's looks like its other menus
-  ([#425](https://github.com/rock3r/ruwel/issues/425)).
+- **A right-click between a word and the punctuation after it** selects the word when it is on the half of either that
+  touches the other. Jewel selects the one under the pointer, and so does Ruwel beside a link.
+- **The menu of selected text** is Jewel's only with `markdown_with_menu`. With `markdown_with` it is Rune's, which is
+  the system's on macOS ([#425](https://github.com/rock3r/ruwel/issues/425)).
 - **A tab at the end of a line** goes. Jewel keeps it before the space that the line break makes.
 - **Badly broken HTML** can be read in another way than Jewel's: `</` without a name, `<!` that isn't closed, blocks
   directly in a `<table>`, which Jewel moves out of it, a table in a `<pre>` or a heading, and some formatting tags
@@ -442,5 +453,6 @@ side. `image/occurrences_tests.rs` checks the same rules without a window, and w
 The test in `embedded.rs` compares the blocks of about 1,600 pieces of Markdown with HTML with the ones Jewel makes of them,
 which `./gradlew dumpMarkdownHtml` in `jewel-oracle` writes to `parity/jewel_markdown_html/blocks.json`.
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
-The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection copies,
-those in `parse.rs` check the parser, and those in `style.rs` check how items are numbered.
+The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection
+copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `parse.rs` check the
+parser, and those in `style.rs` check how items are numbered.

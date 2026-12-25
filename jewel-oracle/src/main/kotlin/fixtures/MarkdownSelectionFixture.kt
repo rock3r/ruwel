@@ -1,12 +1,18 @@
 // Markdown whose text can be selected (`selectable` of Jewel's Markdown), in a light pane and a dark pane:
-// a heading, a paragraph that wraps with styles, code and a link, a list, a quote and a code block. Rune side:
+// a heading, a paragraph that wraps with styles, code and a link, a list, a quote and a code block. A right press
+// opens Jewel's text menu on it, which has only Copy. The documents get a clipboard in memory, as Copy would
+// overwrite the clipboard of the machine that runs the oracle. Rune side:
 // rune-intui/src/fixtures/markdown_selection.rs. Scenarios: scenarios/markdown_selection/.
 package fixtures
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalClipboard
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.putJsonArray
+import org.jetbrains.jewel.intui.standalone.styling.defaults
+import org.jetbrains.jewel.ui.component.styling.PopupContainerMetrics
 
 object MarkdownSelectionFixture : Fixture {
     override val name = "markdown_selection"
@@ -30,7 +36,10 @@ object MarkdownSelectionFixture : Fixture {
         "\n" +
         "The end"
 
-    override val derivedKeys = listOf("", "dark_").flatMap { p ->
+    /** The light document's menu. The scenarios open none on the dark one, as nothing in a menu tells the two apart. */
+    override val popups = listOf(oracle.PopupSpec("selection.menu", anchor = "selection", shadow = PopupContainerMetrics.defaults().shadowSize.value, marker = "selection.copy"))
+
+    override val derivedKeys = listOf(oracle.DerivedKey("selection.copy", "selection.menu", "", "Copy⌘C", lazy = true)) + listOf("", "dark_").flatMap { p ->
         listOf(
             "selection_0" to "A heading",
             "selection_1" to "A paragraph wraps onto a second line, with emphasis, strong text, code and a link.",
@@ -49,7 +58,11 @@ object MarkdownSelectionFixture : Fixture {
     private val opened = mutableListOf<String>()
 
     @Composable
-    override fun Content() = MarkdownPanes { p -> MarkdownDocument("${p}selection", DOCUMENT, selectable = true) { opened += it } }
+    override fun Content() = CompositionLocalProvider(LocalClipboard provides clipboard) {
+        MarkdownPanes { p -> MarkdownDocument("${p}selection", DOCUMENT, selectable = true) { opened += it } }
+    }
+
+    private val clipboard = MemoryClipboard()
 
     override fun reset() = opened.clear()
 

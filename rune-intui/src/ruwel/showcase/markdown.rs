@@ -3,7 +3,8 @@
 use super::image_loading::gradient;
 use crate::ruwel::image::{ComponentRegistry, DataSource, DefaultImageSourceResolver, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, LoadError, MarkdownImages, Options};
 use crate::ruwel::code::{SimpleCodeHighlighter, SyntaxHighlightColors};
-use crate::ruwel::{ButtonKind, HasIx, HasScrolls, MarkdownContents, MarkdownDocument, MarkdownExtension, MarkdownHighlighting, MarkdownImage, MarkdownImageContent, Theme, button, group_header, markdown, markdown_with, markdown_with_images};
+use crate::ruwel::text_context_menu::HasTextMenu;
+use crate::ruwel::{ButtonKind, HasScrolls, MarkdownContents, MarkdownDocument, MarkdownExtension, MarkdownHighlighting, MarkdownImage, MarkdownImageContent, Theme, button, group_header, markdown, markdown_with, markdown_with_images, markdown_with_menu};
 use rune::{Cx, El, ImageCache, Waker, col, el, row, text};
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,7 +25,7 @@ const HTML: &str = "Press <kbd>Enter</kbd> to go on.\n\nAn image: ![a cat](cat.p
 const EMBEDDED: &str = "<h3 align=\"center\">Ruwel</h3>\n<p align=\"center\">A page of a project, with <b>HTML</b> tags and <a href=\"https://github.com/rock3r/ruwel\">a link</a></p>\n\n\
     <ol>\n  <li>A list\n    <ul>\n      <li>and one in it</li>\n    </ul>\n  </li>\n  <li>with <code>code</code></li>\n</ol>\n\n\
     Press <kbd>Enter</kbd>: this tag means nothing.";
-const SELECTABLE: &str = "### Before the release\n\nDrag across these blocks and **copy** them: the text goes to the clipboard *without its styles*.\n\n\
+const SELECTABLE: &str = "### Before the release\n\nDrag across these blocks and **copy** them: the text goes to the clipboard *without its styles*. A right-click opens a menu with Copy.\n\n\
     1. Run `./gradlew test`\n2. Read [the checklist](https://github.com/rock3r/ruwel)\n\n> A click on a link still opens it.";
 const IMAGES: &str = "The accent ![Accent colour](accent) and the panel ![Panel colour](panel) of this theme, and an image \
     wider than the text:\n\n![Accent colour](wide)\n\n\
@@ -132,7 +133,7 @@ impl MarkdownPage {
 }
 
 /// The page, for an app state `S` that holds it where `page` finds it.
-pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &Theme, page: impl Fn(&mut S) -> &mut MarkdownPage + Copy + 'static) -> El {
+pub fn page<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &Theme, page: impl Fn(&mut S) -> &mut MarkdownPage + Copy + 'static) -> El {
     let caption = |words: String| text(words).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info);
     let open = move |s: &mut S, url: &str| page(s).opened = Some(url.to_owned());
     let bar = &t.scrollbar.system_style(cx);
@@ -155,7 +156,7 @@ pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &
         .child(group_header(t, "Markdown: highlighted code", true, None, None).w(WIDTH))
         .child(markdown_with(s, cx, t, "md_colored", &state.colored, WIDTH, true, bar, open, MarkdownContents { code: &|code| state.colors.content(code), ..Default::default() }))
         .child(group_header(t, "Markdown selection", true, None, None).w(WIDTH))
-        .child(markdown_with(s, cx, t, "md_selectable", &state.selectable, WIDTH, true, bar, open, MarkdownContents { selectable: true, ..Default::default() }))
+        .child(markdown_with_menu(s, cx, t, "md_selectable", &state.selectable, WIDTH, true, bar, open, MarkdownContents { selectable: true, ..Default::default() }))
         .child(group_header(t, "Markdown HTML and images", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_html", &state.html, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown: embedded HTML", true, None, None).w(WIDTH))

@@ -1,0 +1,17 @@
+{
+  "name": "menu_beside_link",
+  "doc": "A right press on the half of a character beside a link that touches the link isn't on the link: it opens the menu for the text there, and keeps a selection it is in.",
+  "steps": [
+    {"op": "click", "at": [211, 123], "button": "secondary", "snap": "menu_before_link"},
+    {"op": "key", "name": "Escape"},
+    {"op": "click", "at": [245, 123], "button": "secondary", "snap": "menu_after_link"},
+    {"op": "key", "name": "Escape"},
+    {"op": "move", "key": "selection_0"},
+    {"op": "down", "key": "selection_0"},
+    {"op": "move", "key": "selection_2_0_0"},
+    {"op": "up", "key": "selection_2_0_0", "snap": "menu_beside_link_before"},
+    {"op": "click", "at": [211, 123], "button": "secondary", "snap": "menu_before_link_selected"},
+    {"op": "key", "name": "Escape"},
+    {"op": "click", "at": [245, 123], "button": "secondary", "snap": "menu_after_link_selected"}
+  ]
+}

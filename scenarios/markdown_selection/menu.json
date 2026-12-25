@@ -1,0 +1,9 @@
+{
+  "name": "menu",
+  "doc": "A right press on a text of the document selects the word under the pointer and opens the text menu there, with only Copy. Copy closes it.",
+  "steps": [
+    {"op": "click", "at": [60, 48], "button": "secondary", "snap": "menu_word"},
+    {"op": "click", "key": "selection.copy"},
+    {"op": "move", "at": [2, 2], "snap": "menu_copied"}
+  ]
+}

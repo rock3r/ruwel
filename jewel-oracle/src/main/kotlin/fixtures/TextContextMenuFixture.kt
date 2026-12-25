@@ -37,6 +37,15 @@ import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.styling.PopupContainerMetrics
 
+/** A clipboard in memory, in place of the system's, with a private AWT clipboard as its native one. */
+internal class MemoryClipboard : Clipboard {
+    var entry: ClipEntry? = null
+    override suspend fun getClipEntry(): ClipEntry? = entry
+    override suspend fun setClipEntry(clipEntry: ClipEntry?) { entry = clipEntry }
+    @Deprecated("Use platform-specific extension to get platform reference")
+    override val nativeClipboard: Any = java.awt.datatransfer.Clipboard("memory")
+}
+
 object TextContextMenuFixture : Fixture {
     override val name = "text_context_menu"
     override val width = 320
@@ -56,14 +65,6 @@ object TextContextMenuFixture : Fixture {
 
     private var field = TextFieldState("Hello brave world")
 
-    /** A clipboard in memory, in place of the system's, with a private AWT clipboard as its native one. */
-    private class MemoryClipboard : Clipboard {
-        var entry: ClipEntry? = null
-        override suspend fun getClipEntry(): ClipEntry? = entry
-        override suspend fun setClipEntry(clipEntry: ClipEntry?) { entry = clipEntry }
-        @Deprecated("Use platform-specific extension to get platform reference")
-        override val nativeClipboard: Any = java.awt.datatransfer.Clipboard("text_context_menu")
-    }
     private var clipboard = MemoryClipboard()
 
     @Composable

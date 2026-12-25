@@ -8,6 +8,7 @@ mod embedded;
 mod highlighting;
 mod html;
 mod parse;
+mod selection;
 mod style;
 
 pub use highlighting::MarkdownHighlighting;
@@ -22,11 +23,12 @@ use super::wrapping::{LineText, RunFont, bottom_boxes, mixed_growth, wrapping, w
 use super::scrollable_container::{HasScrolls, ScrollKeys, horizontal_scroll_around};
 use super::theme::{ScrollbarStyle, TextStyle};
 use super::activation::on_activation_keys_tx;
+use super::text_context_menu::HasTextMenu;
 use super::{HasIx, Theme, UiKey, interactive};
 use rune::text::{Link, LinkPaint, Span};
 use rune::{Align, Color, Cx, El, col, el, row};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// `doc` as a column `width` points wide. `width` decides where the lines break, which the height of
@@ -91,7 +93,7 @@ pub struct MarkdownContents<'a> {
     pub images: &'a dyn Fn(MarkdownImage) -> Option<MarkdownImageContent>,
     pub code: &'a dyn Fn(MarkdownCode) -> Option<Arc<HighlightedCode>>,
     /// Whether people can select the document's text, across its blocks too, and copy it. Off by default, as in
-    /// Jewel.
+    /// Jewel. [`markdown_with_menu`] gives it Jewel's menu too.
     pub selectable: bool,
 }
 
@@ -103,43 +105,40 @@ impl Default for MarkdownContents<'_> {
 #[allow(clippy::too_many_arguments)]
 pub fn markdown_with<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
                                             scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: MarkdownContents) -> El {
+    document(s, cx, t, key.into(), doc, width, enabled, scrollbar, on_url_click, contents, false).0
+}
+
+/// [`markdown_with`] for a document whose text people can select, with Jewel's menu on a right press: Copy, in the
+/// look of the other menus. The menu is keyed `<key>.menu` and its item `<key>.copy`. The app attaches
+/// [`text_context_menu`](super::text_context_menu::text_context_menu) at the window root, as for a text field's.
+#[allow(clippy::too_many_arguments)]
+pub fn markdown_with_menu<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, doc: &MarkdownDocument, width: f32, enabled: bool,
+                                                       scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: MarkdownContents) -> El {
     let key = key.into();
+    let (body, texts) = document(s, cx, t, key.clone(), doc, width, enabled, scrollbar, on_url_click, contents, true);
+    match texts { Some(texts) => selection::menu_area(s, body, &key, texts), None => body }
+}
+
+/// The document, and its texts if people can select them. With `menu`, the document around them opens the menu of a
+/// right press.
+#[allow(clippy::too_many_arguments)]
+fn document<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: UiKey, doc: &MarkdownDocument, width: f32, enabled: bool,
+                                   scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: MarkdownContents, menu: bool) -> (El, Option<selection::Texts>) {
     let around = Around { width, color: t.global_colors.text.normal, level: 0, align: Align::Start };
-    let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click, contents, drawn: RefCell::default() };
+    let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click, contents, menu, texts: RefCell::default() };
     // An image that loads takes its room at once, as in Jewel.
     let body = col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).instant_changes().children(page.blocks(key.as_str(), &doc.blocks, around));
-    if !page.contents.selectable { return body }
-    let drawn = page.drawn.into_inner();
-    body.selection_group(true).selection_copy(move |selection| Some(copied(selection, &drawn))).selection_copy_html(|_| None)
+    if !page.contents.selectable { return (body, None) }
+    let texts = Rc::new(page.texts.into_inner());
+    let copy = texts.clone();
+    (body.selection_group(true).selection_copy(move |selection| Some(selection::copied(selection, &copy))).selection_copy_html(|_| None), Some(texts))
 }
 
-/// The source of each image that a text draws, by the text's key, with the byte of the text where the image is.
-type DrawnImages = HashMap<String, Vec<(usize, String)>>;
-
-/// What copying `selection` gives: each text on a line of its own, an item's bullet or number too, with the source
-/// of the images in it, as in Jewel. An image at an end of a text is in it when that end is selected.
-fn copied(selection: &rune::TextSelection, drawn: &DrawnImages) -> String {
-    let texts = selection.texts();
-    let selected = |text: &rune::SelectedText| !text.range().is_empty();
-    let (Some(first), Some(last)) = (texts.iter().position(selected), texts.iter().rposition(selected)) else { return String::new() };
-    let lines: Vec<String> = texts[first..=last].iter().filter_map(|text| {
-        // The text itself has no key: the block around it does. Rune's path has `#!docs%2Fa_0` for the key `docs/a_0`.
-        let block = text.path().rsplit('/').nth(1).unwrap_or_default();
-        let block = block.strip_prefix("#!").map_or(block.into(), |key| key.replace("%2F", "/").replace("%25", "%"));
-        let images = drawn.get(&block).map_or(&[][..], Vec::as_slice);
-        let (range, mut line) = (text.range(), text.text().to_owned());
-        for (at, source) in images.iter().rev() {
-            let inside = range.start < *at && *at < range.end;
-            let at_end = (*at == 0 && range.start == 0) || (*at == text.len() && range.end == *at);
-            if inside || at_end { line.insert_str(at - range.start, source) }
-        }
-        (!line.is_empty()).then_some(line)
-    }).collect();
-    lines.join("\n")
-}
+/// A text without links and images.
+fn plain(key: &str, content: &str) -> selection::Text { selection::Text { key: key.into(), content: content.into(), links: Vec::new(), images: Vec::new() } }
 
 /// What is the same for every block of a document.
-struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F, contents: MarkdownContents<'a>, drawn: RefCell<DrawnImages> }
+struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F, contents: MarkdownContents<'a>, menu: bool, texts: RefCell<Vec<selection::Text>> }
 
 /// What a block takes from the blocks around it: its width, its text colour, how many lists' items it
 /// is in, and where its lines start.
@@ -147,9 +146,13 @@ struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f
 struct Around { width: f32, color: Color, level: usize, align: Align }
 
 impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F> {
-    /// `text`, which people can select if the app lets them.
-    fn selectable(&self, text: El) -> El {
-        if self.contents.selectable { text.selectable(true).selection_style(rune::SelectionStyle::new(self.t.extras.text_selection_background).radius(0.0)) } else { text }
+    /// `el`, which draws `text`: people can select it if the app lets them.
+    fn selectable(&self, el: El, text: impl FnOnce() -> selection::Text) -> El {
+        if !self.contents.selectable { return el }
+        self.texts.borrow_mut().push(text());
+        // The text takes the right press, so Rune selects no word on the release and its own menus stay shut.
+        let el = if self.menu { el.on_secondary_press(|_: &mut S, _, _| {}).on_link_secondary(|_: &mut S, _, _, _| {}) } else { el };
+        el.selectable(true).selection_style(rune::SelectionStyle::new(self.t.extras.text_selection_background).radius(0.0))
     }
 
     fn blocks(&self, key: &str, blocks: &[Block], around: Around) -> Vec<El> {
@@ -207,8 +210,9 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             };
             let marker_width = self.width(&style, &label).max(MARKER.0);
             let align = if list.marker == Marker::Bullet { Align::Center } else { Align::End };
-            let marker = self.selectable(wrapping_text(&style, self.scale, label.clone()).color(around.color).align(align).w_full());
-            let marker = col().key(format!("{key}.marker")).label(label).w(marker_width).child(marker);
+            let marker_key = format!("{key}.marker");
+            let marker = self.selectable(wrapping_text(&style, self.scale, label.clone()).color(around.color).align(align).w_full(), || plain(&marker_key, &label));
+            let marker = col().key(marker_key).label(label).w(marker_width).child(marker);
             let width = (around.width - LIST_INDENT - marker_width - MARKER.1).max(0.0);
             row().items_start().gap(MARKER.1).child(marker)
                 .child(col().items_start().gap(ITEM_BLOCK_SPACING).children(self.blocks(&key, blocks, Around { width, level: level + 1, ..around })))
@@ -227,7 +231,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             span
         }).collect();
         let text = wrapping(&self.t.editor_text_style, self.scale, rune::rich(code, spans)).span_features(0..code.len(), CODE_LIGATURES).color(around.color).align(around.align);
-        let text = col().key(key).label(code).child(self.selectable(text));
+        let text = col().key(key).label(code).child(self.selectable(text, || plain(key, code)));
         let keys = ScrollKeys { container: format!("{key}.scroll").into(), content: format!("{key}.content").into(), scrollbar: format!("{key}.scrollbar").into() };
         let scroll = horizontal_scroll_around(self.s, self.cx, self.t, self.scale, keys, self.scrollbar, el().padding(CODE_PADDING).child(text));
         let scroll = scroll.role("presentation");
@@ -274,10 +278,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             (n, Image { size: self.fit(size, width), content, name: name.unwrap_or_else(|| i.title.clone().unwrap_or_else(|| i.alt.clone())), link })
         }).unzip();
         let (without, at) = inlines.without_images(&drawn);
-        if self.contents.selectable && !drawn.is_empty() {
-            let sources = drawn.iter().map(|&n| inlines.text[inlines.images[n].range.clone()].to_owned());
-            self.drawn.borrow_mut().insert(key.clone(), at.iter().copied().zip(sources).collect());
-        }
+        let sources: Vec<(usize, String)> = at.iter().copied().zip(drawn.iter().map(|&n| inlines.text[inlines.images[n].range.clone()].to_owned())).collect();
         let inlines = if drawn.is_empty() { inlines } else { &without };
         // Without the spaces that were around the sources of the images.
         let name = if drawn.is_empty() { inlines.text.clone() } else { inlines.text.split([' ', '\n']).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ") };
@@ -353,7 +354,8 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             text = text.inline(at, room, el().child(content.mt(shift)));
         }
         let text = match &placed { Some(p) => wrapping_on_bottom(&style.text, self.scale, text, p), None => wrapping(&style.text, self.scale, text) }.align(align);
-        let text = self.selectable(text);
+        let links = || if self.enabled { inlines.links.iter().enumerate().filter(|(_, l)| !l.range.is_empty()).map(|(n, l)| (link_key(n, l), l.range.clone())).collect() } else { Vec::new() };
+        let text = self.selectable(text, || selection::Text { key: key.clone(), content: inlines.text.clone(), links: links(), images: sources });
         let block = col().items_start().key(key).label(name).pt(above).pb(below);
         if count > inlines.text.matches('\n').count() + 1 { block.w(width).child(text.w(width)) } else { block.child(text) }
     }

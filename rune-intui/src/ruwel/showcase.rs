@@ -80,7 +80,7 @@ struct App {
     zoom: f32,
     link_clicks: u32,
     name: TextEdit,
-    /// The Text fields page's text menu (`ruwel::text_context_menu`).
+    /// The text menu of the Text fields and the Markdown page (`ruwel::text_context_menu`).
     text_menu: super::text_context_menu::TextMenuState<App>,
     locked: TextEdit,
     /// The read-only field of the text fields page.
@@ -243,7 +243,7 @@ fn text_menu_scene(s: &mut App, mode: Mode) {
     s.name = TextEdit::new("Ada Lovelace");
     s.name.set_selection(0, 3);
     s.text_menu = super::text_context_menu::TextMenuState {
-        open: Some(super::text_context_menu::OpenTextMenu { keys: NAME_KEYS, at: TEXT_MENU_AT, edit: std::rc::Rc::new(name_edit), selected: true, field_focused: false }),
+        open: Some(super::text_context_menu::OpenTextMenu { keys: NAME_KEYS, at: TEXT_MENU_AT, selected: true, target: super::text_context_menu::TextMenuTarget::Field { edit: std::rc::Rc::new(name_edit), focused: false } }),
         ..Default::default()
     };
     popup::opened(s, NAME_KEYS.menu);
@@ -802,8 +802,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         return root.child(super::menu::popup_menu(cx, s, t, icons, sort_props(), sort_entries()));
     }
-    // And the Text fields page's text menu.
-    if s.section == TEXT_FIELDS && s.text_menu.open.is_some() {
+    // And the text menu of the Text fields and the Markdown page.
+    if (s.section == TEXT_FIELDS || s.section == MARKDOWN) && s.text_menu.open.is_some() {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         if let Some(menu) = super::text_context_menu::text_context_menu(cx, s, t, icons) { return root.child(menu) }

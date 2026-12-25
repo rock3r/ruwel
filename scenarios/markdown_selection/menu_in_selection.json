@@ -1,0 +1,14 @@
+{
+  "name": "menu_in_selection",
+  "doc": "A right press inside a selection across blocks keeps it, and so does Escape, which closes the menu. A right press outside it selects the word there.",
+  "steps": [
+    {"op": "move", "key": "selection_0"},
+    {"op": "down", "key": "selection_0"},
+    {"op": "move", "key": "selection_1"},
+    {"op": "move", "key": "selection_2_1_0"},
+    {"op": "up", "key": "selection_2_1_0"},
+    {"op": "click", "at": [66, 155], "button": "secondary", "snap": "menu_in_selection"},
+    {"op": "key", "name": "Escape", "snap": "menu_escaped"},
+    {"op": "click", "at": [55, 221], "button": "secondary", "snap": "menu_outside_selection"}
+  ]
+}

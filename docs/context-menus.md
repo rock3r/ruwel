@@ -109,6 +109,9 @@ The field takes its secondary press itself, so Rune's own field menu, which focu
 moves its caret, stays shut. The area reads the byte under the press from `PressSeen::text_offset`
 and the word from `rune::text::word_at` (rune-ruwel-input.patch, [RUNE_PATCHES.md](RUNE_PATCHES.md)).
 
+A Markdown document whose text people can select has the same menu with only Copy
+([markdown.md](markdown.md#markdown-selection)).
+
 ## Tests
 
 The `context_menus` fixture is the same area on both sides, filling the window less its padding,

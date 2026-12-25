@@ -1,0 +1,13 @@
+{
+  "name": "menu_beside_text",
+  "doc": "A right press beside the texts of the document opens the menu with Copy disabled and selects nothing. With a selection, it clears it.",
+  "steps": [
+    {"op": "click", "at": [250, 214], "button": "secondary", "snap": "menu_beside_text"},
+    {"op": "key", "name": "Escape"},
+    {"op": "move", "key": "selection_0"},
+    {"op": "down", "key": "selection_0"},
+    {"op": "move", "key": "selection_2_0_0"},
+    {"op": "up", "key": "selection_2_0_0", "snap": "menu_beside_text_before"},
+    {"op": "click", "at": [250, 214], "button": "secondary", "snap": "menu_beside_text_selected"}
+  ]
+}
