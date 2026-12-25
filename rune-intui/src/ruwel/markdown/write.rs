@@ -1,6 +1,7 @@
 //! Blocks back to Markdown source, for copying a selection. Jewel only copies plain text.
 //!
 //! What it writes reads as the same document, but not always as the same characters: `_a_` comes back as `*a*`.
+use super::front_matter::{is_blank, unquoted};
 use super::parse::{Block, Code, ImageRun, Inlines, List, Marker, Table};
 use rune::Align;
 use std::cmp::Reverse;
@@ -81,6 +82,7 @@ impl Writer {
             Block::Rule => (self.first < self.next && self.next <= self.last).then(|| written("___".into())),
             Block::Attributed(_, block) => return self.block(block, bullet),
             Block::Table(table) => self.table(table),
+            Block::FrontMatter(rows) => self.front_matter(rows),
             Block::Item(blocks) => return self.blocks(blocks),
         };
         block.into_iter().filter(|b| !b.source.is_empty()).collect()
@@ -101,6 +103,42 @@ impl Writer {
         Some(written(lines.join("\n")))
     }
 
+    fn front_matter(&mut self, rows: &[[Block; 2]]) -> Option<Written> {
+        let mut out = vec!["---".to_owned()];
+        for [key, value] in rows {
+            let Block::Paragraph(key) = key else { continue };
+            let key_range = self.range(key.text.len());
+            // The parts of the texts, and whether an item is in the selection, maybe with only its bullet.
+            let texts: Vec<(Option<&str>, bool)> = match value {
+                Block::Paragraph(text) => vec![(self.range(text.text.len()).map(|range| &text.text[range]), true)],
+                Block::List(list) => list.items.iter().flatten().filter_map(|item| match item {
+                    Block::Paragraph(text) => {
+                        let bullet = self.range(1).is_some();
+                        let text = self.range(text.text.len()).map(|range| &text.text[range]);
+                        Some((text, bullet || text.is_some()))
+                    }
+                    _ => None,
+                }).collect(),
+                _ => continue,
+            };
+            let selected = key_range.clone().map(|range| &key.text[range]).into_iter().chain(texts.iter().filter_map(|text| text.0)).find(|text| !text.is_empty());
+            let Some(selected) = selected else { continue };
+            if self.first == self.last {
+                let text = Inlines { text: selected.to_owned(), ..Default::default() };
+                return Some(Written { source: inlines(&text, 0..text.text.len()), paragraph: false, list: None });
+            }
+            let mut row = format!("{}:", key.text);
+            match value {
+                Block::List(list) if list.items.is_empty() => row += " []",
+                Block::List(_) => for (text, _) in texts.iter().filter(|text| text.1) { row += &format!("\n  - {}", yaml_line(text.unwrap_or_default())) },
+                _ => row += &yaml(texts[0].0.unwrap_or_default()),
+            }
+            out.push(row);
+        }
+        out.push("---".into());
+        (out.len() > 2).then(|| Written { source: out.join("\n"), paragraph: false, list: None })
+    }
+
     fn list(&mut self, list: &List, bullet: char) -> Option<Written> {
         let one = self.first == self.last;
         let mut items: Vec<String> = Vec::new();
@@ -119,6 +157,28 @@ impl Writer {
         let source = items.join(if list.tight { "\n" } else { "\n\n" });
         (!items.is_empty()).then_some(Written { source, paragraph: false, list: Some(match list.marker { Marker::Bullet => bullet, Marker::Number { delimiter, .. } => delimiter }) })
     }
+}
+
+/// `text` as what follows a key and its `:` in front matter.
+fn yaml(text: &str) -> String {
+    let lines = text.trim_end_matches('\n');
+    if !text.contains('\n') || lines.trim_matches(is_blank).is_empty() { return format!(" {}", yaml_line(lines)) }
+    let breaks = text.len() - lines.len();
+    // The first line with a text tells how far all of them are indented.
+    let first = lines.split('\n').position(|line| !line.trim_matches(is_blank).is_empty());
+    let lines: String = lines.split('\n').enumerate().map(|(n, line)| match line {
+        line if line.trim_matches(is_blank).is_empty() => "\n".into(),
+        line => format!("\n  {}", if Some(n) == first { line.trim_start_matches(is_blank) } else { line }),
+    }).collect();
+    let end = match breaks { 0 => "-", 1 => "", _ => "+" };
+    format!(" |{end}{lines}{}", "\n".repeat(breaks.saturating_sub(1)))
+}
+
+/// A text of one line in front matter, in quotes if it would be read as another one without them.
+fn yaml_line(text: &str) -> String {
+    let is_mark = matches!(text.strip_prefix(['|', '>']), Some("" | "+" | "-"));
+    let is_list = text.starts_with('[') && text.ends_with(']');
+    if text.is_empty() || is_mark || is_list || unquoted(text) != text { format!("\"{text}\"") } else { text.to_owned() }
 }
 
 /// `source` with `prefix` before each line, or `blank` before one without text.
@@ -391,6 +451,23 @@ mod tests {
             ((2, 2), (3, 1), "|  | d\\| |\n| --- | --: |\n| e |  |"),
             ((4, 0), (5, 1), "| `f` |  |\n| --- | --: |"),
             ((2, 0), (2, 1), "**c**"),
+        ] {
+            assert_eq!(markdown(&document.blocks, from, to), source);
+        }
+    }
+
+    /// A value needs its key, so that is written whole, also when only a part of it is selected.
+    #[test]
+    fn front_matter_is_written_as_front_matter() {
+        let source = "---\na b: c: *d*\ne:\n  - f\n  - \"\"\n  - \"'g'\"\nh: []\ni: \"\"\nj: \"[k]\"\nl: |\n  m\n    n\n\n  o\np: |-\n  q\n  r\ns: |+\n  t\n\nu: \">\"\n---\n\n# v";
+        let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::FrontMatter]);
+        assert_eq!(markdown(&document.blocks, (0, 0), ALL), source);
+        // The texts are a b, c: *d*, e, a bullet, f, a bullet and so on.
+        for (from, to, source) in [
+            ((1, 3), (4, 1), "---\na b: *d*\ne:\n  - f\n---"),
+            ((0, 1), (2, 0), "---\na b: c: *d*\n---"),
+            ((1, 1), (1, 6), ": \\*d\\*"),
+            ((4, 0), (4, 1), "f"),
         ] {
             assert_eq!(markdown(&document.blocks, from, to), source);
         }

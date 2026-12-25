@@ -373,6 +373,31 @@ their texts wrap. The cell `c` of row `r` has the key `<block's key>_<r>_<c>`; r
 A cell is a text like the others: people can select it, and a copy has each cell on a line of its own. Copy as Markdown
 gives a table back, whose header is the first row that is selected.
 
+## Markdown front matter
+
+![Two panes, light and dark, with a table of keys and values: a title, a list of tags, a key without a value, a list whose second item wraps, a text of two paragraphs, a text with an indented line and a URL, then a paragraph, and a disabled document](img/markdown-front-matter.png)
+
+Front matter is YAML between two `---` at the start of a document. Reading it is an extension, off unless the app asks
+for it, as in Jewel:
+
+```rust
+MarkdownDocument::parse_with("---\ntitle: Release notes\ntags: [parser, layout]\n---\n\nText", &[MarkdownExtension::FrontMatter])
+```
+
+It shows as a table with a key and its value in each row. As in Jewel, it reads only a part of YAML:
+
+- `key: value`, where the value can be in quotes. Styles and links in a value show as they are written.
+- A list, as `[one, two]` or with each item after a `-` on a line of its own.
+- A text of several lines after `|`, or after `>` to join them.
+- Comments on lines of their own.
+
+A line that is none of these ends the front matter. Without a second `---` there is no table, and the lines read until
+then don't show ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry). So use the extension for documents that can have
+front matter, and not for any text.
+
+The key in row `r` has the key `<block's key>_<r>_0`, and the value `<block's key>_<r>_1`. Copy as Markdown gives front
+matter back, with the whole keys of the rows that are selected.
+
 ## Markdown autolinks
 
 ![Two panes, light and dark, with links made of a URL in a sentence, a URL in brackets, an email address, a bold URL and a URL that wraps, a domain and a URL in code that are no links, and a disabled document](img/markdown-autolinks.png)
@@ -405,8 +430,8 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   Jewel's.
 - **An alert directly in an alert** is drawn in it. Jewel ends the outer one there
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
-- **A table has the roles of one**, so a screen reader can tell its rows, columns and headers. In Jewel its cells are
-  only texts.
+- **A table and front matter have the roles of a table**, so a screen reader can tell its rows, columns and headers. In
+  Jewel the cells are only texts.
 - **A table made to fill the memory** isn't read in full. A row gets as many cells as the header, so a few kilobytes
   can ask for millions. Ruwel adds at most 262,144 empty cells to a document, and shows the rows after that as text.
   It leaves out an HTML table that needs more than 16,384.
@@ -511,6 +536,7 @@ The code is in `rune-intui/src/ruwel/markdown/`:
   puts spaces in place of the kind, and the source is parsed again.
 - `tables.rs` finds tables by commonmark-java's rules, before the parser runs: the parser's own option reads other rows
   and cells. It leaves a short paragraph in a table's place, which `parse.rs` turns into the table.
+- `front_matter.rs` reads front matter as Jewel's `FrontMatterBlockParser` does. It is a line reader and no YAML parser.
 - `style.rs` has the values of Jewel's `IntUiMarkdownStyling.kt`, `IntUiGitHubAlertStyling.kt` and
   `IntUiGitHubTableStyling.kt`. The icons of alerts
   are in `alerts/`, as `markdown` takes no `Icons` from the app.
@@ -576,7 +602,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 ### Tests
 
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`, `markdown_highlighted_code`,
-`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_alerts`, `markdown_tables`, `markdown_autolinks`, `markdown_embedded_html`, `markdown_selection` and `markdown_lazy` fixtures compare the two panes with Jewel's, also with
+`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_alerts`, `markdown_tables`, `markdown_front_matter`, `markdown_autolinks`, `markdown_embedded_html`, `markdown_selection` and `markdown_lazy` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The `markdown_loading` fixture loads images on the scenario's clock, through Jewel's own extension on the other
 side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.

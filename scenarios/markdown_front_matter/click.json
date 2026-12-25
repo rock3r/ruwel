@@ -1,0 +1,7 @@
+{
+  "name": "click",
+  "doc": "A value is only text, so a click on a URL in one opens nothing.",
+  "steps": [
+    {"op": "click", "key": "fm_0_6_1", "snap": "url_clicked"}
+  ]
+}

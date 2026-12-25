@@ -82,6 +82,7 @@ import org.jetbrains.jewel.markdown.MarkdownBlock
 import org.jetbrains.jewel.markdown.extensions.ImageRenderResult
 import org.jetbrains.jewel.markdown.extensions.ImageRendererExtension
 import org.jetbrains.jewel.markdown.extensions.MarkdownRendererExtension
+import org.jetbrains.jewel.markdown.extensions.frontmatter.FrontMatterProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.alerts.AlertStyling
 import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlert
 import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlertProcessorExtension
@@ -401,6 +402,29 @@ class MarkdownFindingsTest {
         assertEquals(listOf("one"), head)
         line()
         line("Result: the row in the thead is gone, and the first one of the tbody is the header. Reproduced.")
+    }
+
+    @Test
+    fun frontMatterThatNothingClosesIsGone() = evidence("54-markdown-unclosed-front-matter.txt",
+        "Finding: a rule at the start of a document hides the lines after it that look like front matter") {
+        val markdown = "---\nNote: read this\n\nText"
+        fun texts(processor: MarkdownProcessor) = processor.processMarkdownDocument(markdown).joinToString {
+            when (it) {
+                is MarkdownBlock.Paragraph -> it.inlineContent.joinToString("") { i -> (i as InlineMarkdown.Text).content }
+                is MarkdownBlock.ThematicBreak -> "a rule"
+                else -> error("$it")
+            }
+        }
+        val without = texts(MarkdownProcessor())
+        val with = texts(MarkdownProcessor(listOf(FrontMatterProcessorExtension)))
+        line("What shows of a rule, 'Note: read this', an empty line and 'Text':")
+        line()
+        line("Without the front matter extension: $without")
+        line("With it:                            $with")
+        assertEquals("a rule, Note: read this, Text", without)
+        assertEquals("Text", with)
+        line()
+        line("Result: the rule and the line after it are gone. Reproduced.")
     }
 
     @Test

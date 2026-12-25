@@ -33,6 +33,10 @@ fn estimated_height(t: &Theme, block: &Block, width: f32) -> f32 {
         Block::Code(code, _) => code.split('\n').count() as f32 * t.editor_text_style.line_height + 2.0 * CODE_PADDING,
         Block::Rule => rule_look(t).thickness.unwrap_or_default(),
         Block::Attributed(_, block) => estimated_height(t, block, width),
+        Block::FrontMatter(rows) => {
+            let cell = |block: &Block| estimated_height(t, block, width / 2.0 - 2.0 * CELL_PADDING.0);
+            rows.iter().map(|[key, value]| cell(key).max(cell(value)) + 2.0 * CELL_PADDING.1 + TABLE_BORDER).sum::<f32>() + TABLE_BORDER
+        }
         Block::Table(table) => {
             let width = width / table.columns.len() as f32 - 2.0 * CELL_PADDING.0;
             let row = |cells: &Vec<Inlines>| cells.iter().map(|cell| text(&cell.text, &t.default_text_style, width)).fold(0.0, f32::max);
@@ -139,7 +143,7 @@ mod tests {
             let none = Icons::with_sources(Arc::new(|| {}), vec![]);
             el().w_full().h_full().child(col().key("viewport").w_full().h_full().items_start().scroll(ScrollSpec { stick_bottom: false }).child(doc)).children(text_context_menu(cx, s, &t, &none))
         };
-        let mut rt = crate::ruwel::fonts::runtime(Pane { doc: MarkdownDocument::parse_with(source, &[crate::ruwel::MarkdownExtension::Alerts, crate::ruwel::MarkdownExtension::Tables]), whole, width, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(Pane { doc: MarkdownDocument::parse_with(source, &[crate::ruwel::MarkdownExtension::Alerts, crate::ruwel::MarkdownExtension::Tables, crate::ruwel::MarkdownExtension::FrontMatter]), whole, width, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
         for _ in 0..3 { rt.frame(0.1); }
         let clipboard = rune::clipboard::memory();
         rt.use_clipboard(&clipboard);
@@ -190,7 +194,7 @@ mod tests {
     /// Also in a document of more blocks than the 10,000 rows that Rune builds for a copy by itself.
     #[test]
     fn everything_is_copied_without_scrolling() {
-        let source = format!("{}{}", "Short.\n\n".repeat(10_100), long(20));
+        let source = format!("---\ntitle: Long\ntags: [a, b]\n---\n\n{}{}", "Short.\n\n".repeat(10_100), long(20));
         let copied = |whole| {
             let (mut rt, clipboard) = show(&source, whole);
             press(&mut rt, (250.0, 12.0), PointerButton::Primary);
@@ -199,7 +203,7 @@ mod tests {
             clipboard.text().map(|text| text.to_string())
         };
         let lazy = copied(false);
-        assert!(lazy.as_deref().is_some_and(|text| text.starts_with("Short.\n") && text.ends_with("wrap onto a second line")), "{:?}", lazy.map(|t| t.len()));
+        assert!(lazy.as_deref().is_some_and(|text| text.starts_with("title\nLong\ntags\n•\na\n•\nb\nShort.\n") && text.ends_with("wrap onto a second line")), "{:?}", lazy.map(|t| t.len()));
         assert_eq!(lazy, copied(true));
     }
 

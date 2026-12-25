@@ -5,6 +5,7 @@
 mod autolink;
 mod blanks;
 mod embedded;
+mod front_matter;
 mod highlighting;
 mod html;
 mod parse;
@@ -192,6 +193,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
                 place.child(self.block(key, block, Around { align: *align, ..around }))
             }
             Block::Table(table) => self.table(&key, table, around),
+            Block::FrontMatter(rows) => self.front_matter(&key, rows, around),
             Block::Item(blocks) => col().items_start().gap(ITEM_BLOCK_SPACING).children(self.blocks(&key, blocks, around)),
         }
     }
@@ -249,12 +251,8 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         col().items_start().pl(LIST_INDENT).gap(item_spacing(list.tight)).children(items)
     }
 
-    /// A table, whose columns are as wide as their widest cell. When there is no room for that, all are narrower by the
-    /// same factor (Jewel's `BasicTableLayout`).
     fn table(&self, key: &str, table: &Table, around: Around) -> El {
-        let pixels = |points: f32| (points * self.scale).round();
-        let (border, padding) = (pixels(TABLE_BORDER), 2.0 * pixels(CELL_PADDING.0));
-        let (border_color, second_row) = table_colors(self.t);
+        let second_row = table_colors(self.t).1;
         let style = |row: usize| {
             let mut style = InlineStyle::paragraph(self.t, around.color);
             if row == 0 { style.text.font_weight = 600.0 }
@@ -263,8 +261,45 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         let mut widths = vec![0.0_f32; table.columns.len()];
         for (row, cells) in table.rows.iter().enumerate() {
             let style = style(row);
-            for (width, cell) in widths.iter_mut().zip(cells) { *width = width.max(self.natural_width(&style, cell) + padding) }
+            for (width, cell) in widths.iter_mut().zip(cells) { *width = width.max(self.natural_width(&style, cell)) }
         }
+        self.grid(widths, table.rows.len(), around, |n, column, around| {
+            let text = self.text(format!("{key}_{n}_{column}"), &style(n), &table.rows[n][column], around);
+            let cell = col().role(if n == 0 { "columnheader" } else { "cell" }).child(text);
+            let cell = match table.columns[column].unwrap_or(if n == 0 { Align::Center } else { Align::Start }) {
+                Align::Center => cell.items_center(),
+                Align::End => cell.items_end(),
+                _ => cell.items_start(),
+            };
+            if n > 0 && n % 2 == 0 { cell.fill(second_row) } else { cell }
+        })
+    }
+
+    /// The keys of front matter next to their values, in a table without a header.
+    fn front_matter(&self, key: &str, rows: &[[Block; 2]], around: Around) -> El {
+        let style = InlineStyle::paragraph(self.t, around.color);
+        let pixels = |points: f32| (points * self.scale).round();
+        let natural = |block: &Block| match block {
+            Block::Paragraph(inlines) => self.natural_width(&style, inlines),
+            Block::List(list) => pixels(LIST_INDENT) + list.items.iter().flatten().map(|item| match item {
+                Block::Paragraph(inlines) => pixels(MARKER.0) + pixels(MARKER.1) + self.natural_width(&style, inlines),
+                _ => 0.0,
+            }).fold(0.0, f32::max),
+            _ => 0.0,
+        };
+        let widths = [0, 1].map(|column| rows.iter().map(|row| natural(&row[column])).fold(0.0, f32::max));
+        self.grid(widths.to_vec(), rows.len(), around, |n, column, around| {
+            col().role(if column == 0 { "rowheader" } else { "cell" }).items_start().child(self.block(format!("{key}_{n}_{column}"), &rows[n][column], around))
+        })
+    }
+
+    /// `rows` rows of cells with lines around them, in columns as wide as `widths`, in pixels, and the cells' padding.
+    /// When there is no room for that, all are narrower by the same factor (Jewel's `BasicTableLayout`).
+    fn grid(&self, mut widths: Vec<f32>, rows: usize, around: Around, cell: impl Fn(usize, usize, Around) -> El) -> El {
+        let pixels = |points: f32| (points * self.scale).round();
+        let (border, padding) = (pixels(TABLE_BORDER), 2.0 * pixels(CELL_PADDING.0));
+        let border_color = table_colors(self.t).0;
+        for width in &mut widths { *width += padding }
         let (borders, room) = (border * (widths.len() + 1) as f32, (around.width * self.scale).floor());
         let natural = widths.iter().sum::<f32>() + borders;
         if natural > room { for width in &mut widths { *width = (*width * (room / natural)).floor() } }
@@ -273,24 +308,15 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         let points = |pixels: f32| pixels / self.scale;
         let line = || el().fill(border_color);
         let across = || line().h(points(border));
-        let rows = table.rows.iter().enumerate().flat_map(|(n, cells)| {
-            let style = style(n);
-            let cells = cells.iter().enumerate().flat_map(|(column, cell)| {
-                let width = points(widths[column]);
-                let text = self.text(format!("{key}_{n}_{column}"), &style, cell, Around { width: (width - points(padding)).max(0.0), ..around });
-                let cell = col().role(if n == 0 { "columnheader" } else { "cell" }).column_index(column + 1).w(width).px(CELL_PADDING.0).py(CELL_PADDING.1).clip_rounded(0.0);
-                let cell = match table.columns[column].unwrap_or(if n == 0 { Align::Center } else { Align::Start }) {
-                    Align::Center => cell.items_center(),
-                    Align::End => cell.items_end(),
-                    _ => cell.items_start(),
-                };
-                let cell = if n > 0 && n % 2 == 0 { cell.fill(second_row) } else { cell };
-                [cell.child(text), line().w(points(border))]
-            });
+        let lines = (0..rows).flat_map(|n| {
+            let cells = widths.iter().enumerate().flat_map(|(column, width)| {
+                let cell = cell(n, column, Around { width: points((width - padding).max(0.0)), ..around });
+                [cell.column_index(column + 1).w(points(*width)).px(CELL_PADDING.0).py(CELL_PADDING.1).clip_rounded(0.0), line().w(points(border))]
+            }).collect::<Vec<_>>();
             [row().role("row").row_index(n + 1).items_stretch().child(line().w(points(border))).children(cells), across()]
-        });
-        col().role("table").row_count(table.rows.len()).column_count(widths.len()).ml(-points(shift))
-            .w(points(widths.iter().sum::<f32>() + borders)).child(across()).children(rows)
+        }).collect::<Vec<_>>();
+        col().role("table").row_count(rows).column_count(widths.len()).ml(-points(shift))
+            .w(points(widths.iter().sum::<f32>() + borders)).child(across()).children(lines)
     }
 
     /// The width of `inlines` without wrapping, in whole device pixels.

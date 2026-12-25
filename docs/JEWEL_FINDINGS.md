@@ -66,6 +66,28 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A `---` that nothing closes makes the lines after it disappear
+
+- **Status:** open
+- **Found:** 2026-12-25, while working on [#423](https://github.com/rock3r/ruwel/issues/423)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `markdown/extensions/front-matter/src/main/kotlin/org/jetbrains/jewel/markdown/extensions/frontmatter/FrontMatterProcessorExtension.kt`, `processMarkdownBlock`
+- **Certainty:** measured with a headless test of `MarkdownProcessor`
+
+**What happens.** With the front matter extension, a document that starts with a rule and a line such as `Note: read
+this` shows neither. The parser takes lines as front matter until one can't be, and when no `---` closed it the block is
+dropped with the lines in it.
+
+**What should happen.** The lines show as Markdown, as they do without the extension. The documentation of
+`FrontMatterProcessorExtension` says that such content "is not treated as front matter".
+
+**How we found it.** Read in the source, and then tested.
+
+**Minimal repro.** `MarkdownFindingsTest.frontMatterThatNothingClosesIsGone` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/54-markdown-unclosed-front-matter.txt`.
+
+**Effect on Ruwel.** Ruwel does the same, so that a document shows the same in both.
+
 ### An HTML table in Markdown loses the rows of its `<thead>`
 
 - **Status:** open

@@ -3,6 +3,7 @@
 use super::autolink::{self, Kind};
 use super::blanks::Blanks;
 use rune::Align;
+use super::front_matter;
 use super::tables::{self, TableSource};
 use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
 use std::borrow::Cow;
@@ -40,6 +41,8 @@ pub(super) enum Block {
     /// An HTML list's item, which can also be without a list.
     Item(Vec<Block>),
     Table(Table),
+    /// What is between two `---` at the start of a document: keys, and for each a text or a list of texts.
+    FrontMatter(Vec<[Block; 2]>),
 }
 
 /// A table: how its columns place their cells, if it says so, and its rows. The first one is the header, and all have
@@ -192,6 +195,8 @@ pub enum MarkdownExtension {
     Alerts,
     /// GitHub's tables: rows of cells with a `|` between them, and a line such as `|---|:-:|` under the first one.
     Tables,
+    /// YAML front matter: lines such as `title: A page` between two `---` at the start of the document.
+    FrontMatter,
     /// The HTML that Jewel knows: the blocks `p`, `h1` to `h6`, `ul`, `ol`, `li`, `pre`, `code` and `img`, and in
     /// a text `a`, `b`, `strong`, `i`, `em`, `code`, `pre`, `br` and `img`. Other blocks are left out, and
     /// other tags in a text show as they are written.
@@ -221,13 +226,16 @@ impl MarkdownDocument {
                 MarkdownExtension::Alerts => {}
                 // These too: see `tables`.
                 MarkdownExtension::Tables => {}
-                // Nor this one: see `Reading::html`.
+                // Nor these: see `front_matter` and `Reading::html`.
+                MarkdownExtension::FrontMatter => {}
                 MarkdownExtension::Html => {}
             }
         }
         let autolinks = extensions.contains(&MarkdownExtension::Autolinks);
         let reading = Reading { options, autolinks, alerts: extensions.contains(&MarkdownExtension::Alerts), tables: extensions.contains(&MarkdownExtension::Tables), html: extensions.contains(&MarkdownExtension::Html) };
-        let (mut blocks, mut images, mut fences) = (reading.blocks(source, 0), Vec::new(), Vec::new());
+        let (rows, source) = if extensions.contains(&MarkdownExtension::FrontMatter) { front_matter::take_out(source) } else { (Vec::new(), source) };
+        let mut blocks: Vec<Block> = (!rows.is_empty()).then_some(Block::FrontMatter(rows)).into_iter().chain(reading.blocks(source, 0)).collect();
+        let (mut images, mut fences) = (Vec::new(), Vec::new());
         number(&mut blocks, &mut images, &mut fences);
         MarkdownDocument { blocks: blocks.into(), images, fences }
     }
@@ -258,7 +266,7 @@ fn number(blocks: &mut [Block], sources: &mut Vec<String>, fences: &mut Vec<Fenc
             Block::Attributed(_, block) => number(std::slice::from_mut(block), sources, fences),
             Block::Item(blocks) => number(blocks, sources, fences),
             Block::Table(table) => for cell in table.rows.iter_mut().flatten() { number_images(cell, sources) },
-            Block::Code(_, None) | Block::Rule => {}
+            Block::Code(_, None) | Block::Rule | Block::FrontMatter(_) => {}
         }
     }
 }

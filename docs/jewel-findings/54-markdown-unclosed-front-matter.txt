@@ -1,0 +1,10 @@
+# Finding: a rule at the start of a document hides the lines after it that look like front matter
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+What shows of a rule, 'Note: read this', an empty line and 'Text':
+
+Without the front matter extension: a rule, Note: read this, Text
+With it:                            Text
+
+Result: the rule and the line after it are gone. Reproduced.

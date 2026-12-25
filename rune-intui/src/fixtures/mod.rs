@@ -205,6 +205,7 @@ registry! {
     markdown_strikethrough,
     markdown_alerts,
     markdown_tables,
+    markdown_front_matter,
     markdown_autolinks,
     markdown_code,
     markdown_selection,

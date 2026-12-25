@@ -186,6 +186,7 @@ fn block_texts(key: String, block: &Block, level: usize, out: &mut Vec<Text>) {
         Block::Table(table) => for (n, row) in table.rows.iter().enumerate() {
             out.extend(row.iter().enumerate().map(|(column, cell)| super::plain(&format!("{key}_{n}_{column}"), &cell.text)));
         },
+        Block::FrontMatter(rows) => for (n, row) in rows.iter().enumerate() { nested(row, &format!("{key}_{n}"), 0, out) },
         Block::Rule => {}
     }
 }
