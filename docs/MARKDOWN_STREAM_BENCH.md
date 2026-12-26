@@ -113,3 +113,33 @@ window, each for a second, and an empty one after each:
 | 400 with mixed blocks | 1.7 MB | 23.3 MB | 0.5 MB |
 
 The mixed documents add about 0.1 MB each at first, and nothing after some 350.
+
+## Next to @pierre/words
+
+[`@pierre/words`](https://diffs.com/words) is a streaming Markdown renderer for the web, written in WebAssembly. Its
+[benchmark](https://github.com/pierrecomputer/pierre/tree/main/packages/words/benchmark) sends pieces of up to 256
+characters too, so the two can stand side by side. They can't be compared as a race: the documents, the machines and
+the work that is timed all differ.
+
+| | Ruwel, `mixed` | Words, `simd.md` | Words, `gfm-spec.md` |
+|---|--:|--:|--:|
+| Size | 97 KiB | 39 KiB | 211 KiB |
+| Pieces | 387 | 156 | 844 |
+| One piece, median | 1.6 ms | 0.4 ms | 0.3 ms |
+| All pieces together | 0.6 s | 0.07 s | 0.26 s |
+| Memory, finished | 3.5 MB | 1.1 MB | 1.9 MB |
+| Machine | M1 Max | M4 Pro | M4 Pro |
+
+Ruwel's numbers are those of the table above, on 26 December 2026. A piece is its append, its colours and its frame. The
+numbers for Words are its own, from 16 November 2026, in Chromium with highlighting and fades. We haven't run it.
+
+- **Time isn't like for like.** Words' time ends when the DOM is written. The browser's layout, text shaping and paint come
+  after that, and aren't in it. Ruwel's ends with the list of what to draw, so it has layout and shaping, and lacks only
+  the GPU's part. That frame is 1.5 of the 1.6 ms. The append and the colours, which are closer to what Words does, take
+  0.1 ms together, but they don't build the elements that Words writes to the DOM.
+- **Memory isn't like for like.** Words counts JavaScript's heap without the DOM, WebAssembly and graphics memory. Ruwel
+  counts the whole heap of the process.
+- **The whole parse isn't like for like.** Ruwel parses `mixed` at about 31 MiB/s into the blocks that it lays out. Words
+  turns `gfm-spec.md` into an HTML string at 366 MiB/s on an M4 Max.
+
+Words also publishes times from JSDOM. Those have no layout or paint either, and no highlighting, so they aren't here.

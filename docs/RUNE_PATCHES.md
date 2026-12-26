@@ -41,7 +41,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
 | `rune-mono-features.patch` | `El::font_features` and a style's features can turn ligatures on in `Family::Mono` (anomalyco/rune#12216, #428) |
 | `rune-mono-ligature-lines.patch` | Lines with ligatures wait until they come into view, when the font's ligatures keep every character's width (anomalyco/rune#12217, #428) |
-| `rune-styled-lines.patch` | Lines with bold or italic text wait too, when the bold or italic font keeps the size of the line (#428) |
+| `rune-styled-lines.patch` | Lines with bold or italic text wait too, when the bold or italic font keeps the size of the line (anomalyco/rune#12340, #428) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1893,5 +1893,6 @@ character, as high, and with no substitution that changes a width in either. Jet
 
 `code_below_the_view_waits_when_its_colours_come` (`rune-intui/src/ruwel/markdown/lazy.rs`) fails without the
 patch. In Rune, `crates/rune-text/src/paragraphs/restyled_tests.rs` has a test for each case, and one test in
-`paragraphs/tests.rs` has a span that is now underlined too, as an italic one alone waits. The draft of the request
-is in [rune-requests/STYLED_LINES.md](rune-requests/STYLED_LINES.md), not filed.
+`paragraphs/tests.rs` has a span that is now underlined too, as an italic one alone waits. The request is
+[anomalyco/rune#12340](https://github.com/anomalyco/rune/issues/12340), with its draft in
+[rune-requests/STYLED_LINES.md](rune-requests/STYLED_LINES.md).

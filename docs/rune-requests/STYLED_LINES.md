@@ -1,7 +1,8 @@
 # Let lines with bold or italic text wait in a fixed-pitch font
 
-Not filed yet, for #428. The patch is `rune-styled-lines.patch` ([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text
-below is the draft, measured on 2026-12-26.
+Filed as [anomalyco/rune#12340](https://github.com/anomalyco/rune/issues/12340), for #428. The patch is
+`rune-styled-lines.patch` ([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the draft, measured on
+2026-12-26. The issue has numbers from Linux too.
 
 **This needs two other changes first:** anomalyco/rune#12216 and anomalyco/rune#12217. The change below uses the check that the second one adds. Only the "Today" numbers without ligatures are from the unpatched `dev` branch.
 
