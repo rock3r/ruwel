@@ -35,7 +35,7 @@ Each one is the median over the rounds, with the least and the most.
 | `append_ms`, `colors_ms`, `frame_ms` | What one piece costs in the document, in `MarkdownHighlighting` and in the frame that shows it: the median piece, the 95th percentile, the slowest one and all of them together |
 | `total_ms` | From the first piece to the frame with the finished document in its final colours |
 | `colors_wait_ms` | How much of that is spent waiting for colours after the last piece. They come from another thread |
-| `heap_bytes` | What the heap has more than with an empty document, once the document is finished and once it is gone. The view stays, so the second one is what its caches keep |
+| `heap_bytes` | What the heap has more than with an empty document, once the document is finished and once it is gone, each after the window came to rest. The view stays, so the second one is what its caches keep |
 | `parse_ms` | One parse of the whole source |
 
 A frame ends with Rune's list of what to draw. What the GPU does with it isn't measured.
@@ -46,19 +46,19 @@ On 26 December 2026, with a release build on an Apple M1 Max under macOS 27.3 th
 
 | Document | Append, median | Frame, median | Frame, 95% | Total | Heap, finished | Whole parse |
 |---|--:|--:|--:|--:|--:|--:|
-| `mixed` | 0.04 ms | 1.4 ms | 1.8 ms | 0.6 s | 13 MB | 2.8 ms |
-| `paragraph` | 0.52 ms | 3.9 ms | 6.8 ms | 0.6 s | 6 MB | 0.42 ms |
-| `code_500_lines` | 0.03 ms | 1.5 ms | 2.1 ms | 0.18 s | 6 MB | 0.04 ms |
-| `code_2000_lines` | 0.16 ms | 5.2 ms | 6.0 ms | 0.10 s | 11 MB | 0.11 ms |
-| `code_2000_lines_plain` | 0.16 ms | 2.0 ms | 2.6 ms | 0.05 s | 6 MB | 0.10 ms |
+| `mixed` | 0.05 ms | 1.3 ms | 1.8 ms | 0.6 s | 3 MB | 3.0 ms |
+| `paragraph` | 0.57 ms | 4.3 ms | 7.5 ms | 0.6 s | 3 MB | 0.42 ms |
+| `code_500_lines` | 0.03 ms | 1.5 ms | 2.4 ms | 0.19 s | 4 MB | 0.04 ms |
+| `code_2000_lines` | 0.17 ms | 3.4 ms | 3.7 ms | 0.07 s | 10 MB | 0.11 ms |
+| `code_2000_lines_plain` | 0.16 ms | 2.2 ms | 2.5 ms | 0.05 s | 6 MB | 0.12 ms |
 
 Until 26 December 2026 all of the benchmark's code was Rust, so its earlier numbers are for code without colours.
 
 ### Code
 
 A code block is one text, laid out line by line (`El::by_line` in Rune): when a piece arrives, only the lines it touches
-are shaped again. With one layout for the whole block, all of them were, and long code couldn't keep up. In the same
-hour, that took:
+are shaped again. With one layout for the whole block, all of them were, and long code couldn't keep up. That took, with
+the heap as it was before the window came to rest:
 
 | Document | Frame, median | Frame, 95% | Total | Heap, finished |
 |---|--:|--:|--:|--:|
@@ -80,21 +80,32 @@ width then take under 1 ms without colours.
 of JavaScript, which have 14,000 coloured parts, a piece takes 0.09 ms, where all of them from the start take 4.6 ms. That
 is on another thread. `MarkdownHighlighting::set` takes 0.17 ms on the UI thread.
 
-The rest of what colours cost is in the frame, which takes 5.2 ms with them and 2.0 ms without. A profile shows that Rune
-reads every line and every coloured part of the block again for each piece, to find what changed, and lays the frame out
-twice.
+The rest of what colours cost is in the frame, which takes 3.4 ms with them and 2.2 ms without. A profile shows that Rune
+reads every line and every coloured part of the block again for each piece, to find what changed.
 
-### Memory after a document is gone
+### One layout for each frame
+
+A view that reads a size with `Cx::layout_size` is built and laid out again when that size changes, which the height of a
+document that streams in does with each piece. So the scroll containers read only what they need of it, with
+`Cx::layout_with`: whether the content scrolls, and how long the thumb is. With a long document the thumb has its shortest
+length and the frame has one layout. An app that reads the size of a streaming document itself brings the second one back.
+In the same minutes, a frame took 5.5 ms with two layouts and 3.1 ms with one for `code_2000_lines`, and 1.6 and 1.3 ms
+for `mixed`. `code_500_lines` stayed at 1.5 ms.
+
+### Memory
 
 Rune keeps the layouts of texts that no longer show, in case they come back: up to 16 MB on a desktop, 384 KB on iOS,
-Android and the web. It has smaller caches for glyphs and widths. So memory stays in use for as long as the window is open,
-but it has a limit. This is what the heap had more than with an empty document, on macOS, with long documents one after
-another in the same window:
+Android and the web. It has smaller caches for glyphs and widths. When nothing has happened in the window for two seconds
+it drops all that the window doesn't show. "Finished" is the heap after that. While pieces of `code_2000_lines` arrive it
+goes up to 57 MB, as Rune lets go of the layouts of earlier pieces over the next few.
 
-| Documents | After the first | After the last | Then, over 600 more frames |
+This is what the heap had more than with an empty document, on macOS, with long documents one after another in the same
+window, each for a second, and an empty one after each:
+
+| Documents | After the first | After the last | Two seconds later |
 |---|--:|--:|--:|
-| 10 with 2,000 lines of code without colours | 5.8 MB | 6.5 MB | 6.5 MB |
-| 10 with one long paragraph | 4.7 MB | 7.7 MB | 5.2 MB |
-| 400 with mixed blocks | 1.9 MB | 23.5 MB | 23.5 MB |
+| 10 with 2,000 lines of code without colours | 5.8 MB | 5.9 MB | 0.4 MB |
+| 10 with one long paragraph | 4.6 MB | 7.6 MB | 0.5 MB |
+| 400 with mixed blocks | 1.7 MB | 23.3 MB | 0.5 MB |
 
-The mixed documents add about 0.1 MB each at first, and nothing after some 350. Closing the window frees all but 2 MB.
+The mixed documents add about 0.1 MB each at first, and nothing after some 350.

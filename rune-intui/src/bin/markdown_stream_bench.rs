@@ -167,12 +167,15 @@ fn round(source: &Source) -> Round {
     r.total = ms(start);
 
     settle(&mut rt);
+    // As in a window where nothing happens for two seconds. Until then Rune still has layouts of the last pieces.
+    rt.rest();
     r.finished = used() - before;
     rt.update(|s, _| {
         s.document = MarkdownDocument::parse_with("", &EXTENSIONS);
         s.colors.set(&s.document);
     });
     settle(&mut rt);
+    rt.rest();
     r.gone = used() - before;
 
     let at = Instant::now();

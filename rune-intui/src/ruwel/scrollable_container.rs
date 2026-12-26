@@ -138,30 +138,32 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     let along = match axis { Axis::Vertical => edges[1] + edges[3], Axis::Horizontal => edges[0] + edges[2] };
     let track_extra = along - 2.0 * inset;
     let kept = s.scrolls().kept(&keys.container);
-    let (mut viewport_size, mut content_size) = (cx.layout_size(&keys.container), cx.layout_size(&keys.content));
-    // In a virtual list's row, which is built after the view, Rune has no sizes for these reads. The container's last
-    // scroll report has them.
-    let unread = viewport_size.is_none() && content_size.is_none();
-    let reported = kept.pos.get().map(|at| (at.viewport, at.max));
-    if let (true, Some((viewport, max))) = (unread, reported) {
-        viewport_size = Some(viewport.map(|size| size + along));
-        content_size = Some([0, 1].map(|n| viewport[n] + max[n]));
-    }
-    // Jewel's `ScrollState.canScroll`: the content is longer than the viewport.
-    let can_scroll = match (viewport_size, content_size) {
-        (Some(v), Some(c)) => c[i] - (v[i] - along) > 0.25,
-        _ => false,
-    };
     let hovered = s.ix().state(&keys.scrollbar, true).hovered;
     let bar = Bar::new(style, hovered);
-    let reserves = !bar_at_start && can_scroll && style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible();
-
-    // The thumb's span along a track `len` long, scrolled to `offset` of `max` over a viewport
-    // `viewport` long.
     let min_len = bar.min_len;
     let pad = bar.pad_along(axis);
-    let span = move |offset: f32, max: f32, viewport: f32, len: f32| thumb_span(len, viewport, viewport + max, offset, max, min_len, scale);
-    let track_len = move |len: f32| (len - pad).max(0.0);
+    let track_len = move |view: f32| (view + track_extra - pad).max(0.0);
+    // Jewel's `ScrollState.canScroll`, the content being longer than the viewport, and the thumb's length, which does
+    // not depend on how far the content scrolled.
+    let fit = move |view: f32, content: f32| {
+        let max = (content - view).max(0.0);
+        (content - view > 0.25, thumb_span(track_len(view), view, view + max, 0.0, max, min_len, scale).1)
+    };
+    // Rune builds the view again when what it read of a size changes. Of the content's that is only its `fit`, so content
+    // that grows is mostly laid out once a frame.
+    let viewport_size = cx.layout_size(&keys.container);
+    let read = viewport_size.map_or(0.0, |v| v[i] - along);
+    let content_fit = cx.layout_with(&keys.content, move |rect| fit(read, rect[2 + i]));
+    // In a virtual list's row, which is built after the view, Rune has no sizes for these reads. The container's last
+    // scroll report has them.
+    let unread = viewport_size.is_none() && content_fit.is_none();
+    let reported = kept.pos.get().map(|at| (at.viewport, at.max));
+    let (view, (can_scroll, length)) = match (viewport_size, content_fit, reported) {
+        (Some(_), Some(fits), _) => (read, fits),
+        (None, None, Some((viewport, max))) => (viewport[i], fit(viewport[i], viewport[i] + max[i])),
+        _ => (0.0, (false, 0.0)),
+    };
+    let reserves = !bar_at_start && can_scroll && style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible();
 
     let viewport = match axis {
         Axis::Horizontal if hugs => row().w_full().min_w(0.0).scroll_x()
@@ -173,17 +175,11 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     };
 
     let outer = match axis { Axis::Vertical => row(), Axis::Horizontal => col() }.key(keys.container.as_str()).min_w(0.0).min_h(0.0);
-    // The thumb's length, from the last offset Rune reported or the start. Its length does not
-    // change as the content scrolls, so the view lays it out at the start of the track, and only
-    // a live offset, which the scroll callback sets, moves it: a view built again (or a fresh
-    // build) never moves it twice.
-    let (v, c) = (viewport_size.unwrap_or([0.0; 2]), content_size.unwrap_or([0.0; 2]));
-    let view = v[i] - along;
-    // The last scroll report can be from before the content grew. The sizes are the ones of now.
-    let (offset, max) = (kept.pos.get().map_or(0.0, |at| at.offset[i]), (c[i] - view).max(0.0));
-    let first = (0.0, span(offset, max, view, track_len(view + track_extra)).1);
+    // The view lays the thumb out at the start of the track, and only a live offset, which the
+    // scroll callback sets, moves it: a view built again (or a fresh build) never moves it twice.
+    let first = (0.0, length);
     // A thumb that fills its track can't move, so Jewel draws neither, and they take no press.
-    let thumb_shows = can_scroll && first.1 < track_len(view + track_extra) - 0.25;
+    let thumb_shows = can_scroll && length < track_len(view) - 0.25;
     let geometry = Geometry { axis, scale, min_len, pad, track_extra };
     let (live, follow) = (kept.offset.clone(), kept.clone());
     let (after_scroll, _) = lingers(style);
@@ -1038,12 +1034,42 @@ mod tests {
             rt
         };
         let drawn = |rt: &rune::Runtime<Sized>| crate::ruwel::layout_lint::window_instances(rt).iter().map(|q| q.rect).collect::<Vec<_>>();
-        for (before, after) in [(400.0, 800.0), (800.0, 400.0), (400.0, 410.0)] {
+        for (before, after) in [(400.0, 800.0), (800.0, 400.0), (400.0, 410.0), (100.0, 400.0), (400.0, 100.0)] {
             let mut rt = show(before);
-            rt.update(|s, _| s.length = after);
+            rt.update(|s, tx| {
+                s.length = after;
+                // Rune fades out a scrollbar that goes. This is about the frame that follows without that.
+                if after == 100.0 { tx.instant() }
+            });
             rt.frame(0.01);
             assert_eq!(drawn(&rt), drawn(&show(after)), "from {before} to {after}");
         }
+    }
+
+    /// Content that streams in grows with each frame, and its layout can be most of the frame. A second one is only
+    /// for a scrollbar that looks different.
+    #[test]
+    fn content_that_grows_is_laid_out_once_while_the_thumb_keeps_its_length() {
+        #[derive(Default)]
+        struct Sized { held: Held, length: f32, views: std::cell::Cell<usize> }
+        impl HasIx for Sized {
+            fn ix(&self) -> &super::super::Ix { &self.held.ix }
+            fn ix_mut(&mut self) -> &mut super::super::Ix { &mut self.held.ix }
+        }
+        impl HasScrolls for Sized { fn scrolls(&self) -> &Scrolls { &self.held.scrolls } }
+        fn view(s: &Sized, cx: &mut Cx<Sized>) -> El {
+            s.views.set(s.views.get() + 1);
+            let t = Theme::light();
+            let keys = ScrollKeys { container: "view".into(), content: "content".into(), scrollbar: "bar".into() };
+            bottom_following_container(s, cx, &t, 2.0, keys, &t.scrollbar.system_style(cx), el().w(80.0).h(s.length)).w(120.0).h(120.0)
+        }
+        // The thumb has its shortest length from the start.
+        let mut rt = super::super::fonts::runtime(Sized { length: 4000.0, ..Default::default() }, view, (120.0, 120.0), rune::Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(0.01); }
+        rt.state.views.set(0);
+        rt.update(|s, _| s.length = 4100.0);
+        rt.frame(0.01);
+        assert_eq!(rt.state.views.get(), 1, "views built for a frame");
     }
 
     #[test]
