@@ -6,8 +6,8 @@
 //!
 //! Each document arrives in chunks of at most 256 bytes, with a frame after each one, in a `lazy_markdown` that fades new
 //! text in, colours code and stays at the bottom. The chunks don't wait for the next refresh, so the times are of the work.
-//! Of the longer code only the last 16 do: the rest (`bytes_before`) is there before the clock starts, as each frame lays
-//! the whole block out again and all of them would take minutes.
+//! Of the longer code only the last 16 do: the rest (`bytes_before`) is there before the clock starts, so the times are
+//! those of a long block. `code_2000_lines_plain` is the same code in a language that has no colours.
 //! The JSON on stdout has, for each document:
 //!
 //! - `append_ms`, `colors_ms` and `frame_ms`: what a chunk costs on the UI thread, in the document, in
@@ -57,20 +57,26 @@ const CHUNK: usize = 256;
 const SIZE: (f32, f32) = (640.0, 800.0);
 const EXTENSIONS: [MarkdownExtension; 2] = [MarkdownExtension::Tables, MarkdownExtension::Strikethrough];
 
-/// A document, whose first `there` bytes are there before the rest streams in.
-struct Source { name: &'static str, text: String, there: usize }
+/// A document, whose first `there` bytes are there before the rest streams in. Its code has colours, or none when it is
+/// `plain`.
+struct Source { name: &'static str, text: String, there: usize, plain: bool }
 
 /// The documents, which are the same in each run.
-fn documents() -> [Source; 4] {
-    let part = |n| format!("## Part {n}\n\nA paragraph with *emphasis*, **strong text**, `code` and [a link](https://example.com/{n}) that wraps onto a second line of the view.\n\n1. One\n   - Nested {n}\n2. Two\n\n> Quoted text number {n}\n\n```rust\nlet part = {n};\nassert!(part > 0);\n```\n\n| Name | What it does |\n|---|---|\n| Part | A cell with number {n} |\n\n");
-    let code = |lines: usize| format!("```rust\n{}```\n", (0..lines).map(|n| format!("    let value_{n} = [1, 2, 3].map(|x| x * {n}); // line {n}\n")).collect::<String>());
-    let all = |name, text| Source { name, text, there: 0 };
-    let long = code(2_000);
+fn documents() -> [Source; 5] {
+    let part = |n| format!("## Part {n}\n\nA paragraph with *emphasis*, **strong text**, `code` and [a link](https://example.com/{n}) that wraps onto a second line of the view.\n\n1. One\n   - Nested {n}\n2. Two\n\n> Quoted text number {n}\n\n```javascript\nlet part = {n};\nconsole.log(part > 0);\n```\n\n| Name | What it does |\n|---|---|\n| Part | A cell with number {n} |\n\n");
+    let code = |language: &str, lines: usize| format!("```{language}\n{}```\n", (0..lines).map(|n| format!("    let value_{n} = [1, 2, 3].map(|x| x * {n}); // line {n}\n")).collect::<String>());
+    let all = |name, text| Source { name, text, there: 0, plain: name == "paragraph" };
+    let long = |name, language, plain| {
+        let text = code(language, 2_000);
+        Source { name, there: text.len() - 16 * CHUNK, text, plain }
+    };
     [
         all("mixed", (0..300).map(part).collect()),
         all("paragraph", (0..1000).map(|n| format!("Several **words** and `code_{n}`. ")).collect()),
-        all("code_500_lines", code(500)),
-        Source { name: "code_2000_lines", there: long.len() - 16 * CHUNK, text: long },
+        all("code_500_lines", code("javascript", 500)),
+        long("code_2000_lines", "javascript", false),
+        // Ruwel, as Jewel, has no colours for Rust. The code is the same.
+        long("code_2000_lines_plain", "rust", true),
     ]
 }
 
@@ -111,10 +117,11 @@ struct Round { append: Vec<f64>, colors: Vec<f64>, frame: Vec<f64>, colors_wait:
 fn round(source: &Source) -> Round {
     let mut r = Round::default();
     let (there, arrives) = source.text.split_at(source.there);
-    let source = &*source.text;
+    let (source, plain) = (&*source.text, source.plain);
     let whole = MarkdownDocument::parse_with(source, &EXTENSIONS);
     let all_colors: Vec<_> = whole.code_blocks().map(|c| highlighter().highlight(c.code, c.language, None)).collect();
     drop(whole);
+    assert!(all_colors.iter().all(|c| c.spans().is_empty() == plain), "the code has colours, unless it is meant to have none");
     let app = App { ix: Ix::default(), scrolls: Scrolls::default(), document: MarkdownDocument::parse_with("", &EXTENSIONS), colors: MarkdownHighlighting::new(highlighter()) };
     let shown = |s: &App| s.document.code_blocks().zip(&all_colors).all(|(code, all)| s.colors.content(code).is_some_and(|c| c.spans() == all.spans()));
     let mut rt = ruwel::fonts::runtime(app, view, SIZE, Env::new(false, 2.0));
