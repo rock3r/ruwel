@@ -157,7 +157,7 @@ mod tests {
     /// The blocks of `source`, with a front matter's texts in `<>`.
     fn outline(source: &str) -> String {
         let text = |block: &Block| match block { Block::Paragraph(i) => format!("<{}>", i.text.replace('\n', "\\n")), other => panic!("{other:?}") };
-        MarkdownDocument::parse_with(source, &[MarkdownExtension::FrontMatter]).blocks.iter().map(|block| match block {
+        MarkdownDocument::parse_with(source, &[MarkdownExtension::FrontMatter]).blocks.iter().map(|block| match &**block {
             Block::FrontMatter(rows) => format!("F({})", rows.iter().map(|[key, value]| match value {
                 Block::List(list) => format!("{}=[{}]", text(key), list.items.iter().map(|item| text(&item[0])).collect::<Vec<_>>().join(",")),
                 value => format!("{}={}", text(key), text(value)),

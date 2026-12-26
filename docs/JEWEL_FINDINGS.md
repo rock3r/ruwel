@@ -66,6 +66,28 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### An editor's Markdown preview shows other blocks than its text has
+
+- **Status:** open
+- **Found:** 2026-12-26, while working on [#863](https://github.com/rock3r/ruwel/issues/863)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/processing/MarkdownProcessor.kt`, `findChangedBlocks`
+- **Certainty:** measured with a headless test of `MarkdownProcessor`
+
+**What happens.** With `MarkdownMode.EditorPreview`, a new fence takes in only the paragraph after it, and not the rest of
+the document. A heading that becomes text under a paragraph isn't joined to it. A link keeps its old destination when
+its definition changes. The blocks stay wrong until an edit near them.
+
+**What should happen.** The blocks that parsing the new text gives.
+
+**How we found it.** Read in the source: it parses the text up to the first block after the edit, and doesn't look
+whether that changes the blocks on either side. Then tested.
+
+**Minimal repro.** `MarkdownFindingsTest.anEditorPreviewShowsOtherBlocksThanItsText` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/56-markdown-edits.txt`.
+
+**Effect on Ruwel.** None: `MarkdownDocument::edit` gives the blocks of the new text. `docs/markdown.md` has the difference.
+
 ### An always visible scroll indicator keeps a lazy list laying out on macOS
 
 - **Status:** open

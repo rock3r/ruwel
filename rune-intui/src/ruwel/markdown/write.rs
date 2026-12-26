@@ -4,13 +4,14 @@
 use super::front_matter::{is_blank, unquoted};
 use super::parse::{Block, Code, ImageRun, Inlines, List, Marker, Table};
 use rune::Align;
+use std::borrow::Borrow;
 use std::cmp::Reverse;
 use std::ops::Range;
 
 /// The Markdown of the texts `first..=last` of `blocks`, counted as the view draws them: a text for each paragraph,
 /// heading, code block and alert's title, and one for each item's marker, before the item's. `from` is where the first one starts,
 /// and `to` where the last one ends, in bytes. In one text it's the text without its block's marker.
-pub(super) fn markdown(blocks: &[Block], (first, from): (usize, usize), (last, to): (usize, usize)) -> String {
+pub(super) fn markdown(blocks: &[impl Borrow<Block>], (first, from): (usize, usize), (last, to): (usize, usize)) -> String {
     let mut writer = Writer { first, from, last, to, next: 0 };
     writer.blocks(blocks).into_iter().map(|b| b.source).collect::<Vec<_>>().join("\n\n")
 }
@@ -28,9 +29,10 @@ impl Writer {
         (self.first..=self.last).contains(&n).then(|| (if n == self.first { self.from } else { 0 })..(if n == self.last { self.to.min(len) } else { len }))
     }
 
-    fn blocks(&mut self, blocks: &[Block]) -> Vec<Written> {
+    fn blocks(&mut self, blocks: &[impl Borrow<Block>]) -> Vec<Written> {
         let mut out: Vec<Written> = Vec::new();
         for block in blocks {
+            let block: &Block = block.borrow();
             let last = out.last().and_then(|b| b.list);
             let blocks = self.block(block, if last == Some('-') { '*' } else { '-' });
             // Only a block that doesn't show can be between two lists with the same numbers.
@@ -425,7 +427,7 @@ mod tests {
             ("# a", "\\# a"), ("- a", "\\- a"), ("> a", "\\> a"), ("12. a", "12\\. a"), ("1.5 a", "1.5 a"), ("---", "\\---"),
         ] {
             let mut document = MarkdownDocument::parse("a");
-            let Some(Block::Paragraph(inlines)) = std::sync::Arc::make_mut(&mut document.blocks).first_mut() else { panic!("a paragraph") };
+            let Some(Block::Paragraph(inlines)) = std::sync::Arc::make_mut(&mut document.blocks).first_mut().map(std::sync::Arc::make_mut) else { panic!("a paragraph") };
             inlines.text = shown.into();
             assert_eq!(markdown(&document.blocks, (0, 0), ALL), source);
             assert_eq!(MarkdownDocument::parse(source), document, "{source} reads as {shown}");

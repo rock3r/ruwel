@@ -79,6 +79,7 @@ import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.markdown.InlineMarkdown
 import org.jetbrains.jewel.markdown.Markdown
 import org.jetbrains.jewel.markdown.MarkdownBlock
+import org.jetbrains.jewel.markdown.MarkdownMode
 import org.jetbrains.jewel.markdown.extensions.ImageRenderResult
 import org.jetbrains.jewel.markdown.extensions.ImageRendererExtension
 import org.jetbrains.jewel.markdown.extensions.MarkdownRendererExtension
@@ -533,5 +534,42 @@ class MarkdownFindingsTest {
         assertEquals("One\na  ![cat](u)  b\nTwo", between)
         line()
         line("Result: the paragraph is cut short when the selection ends in it. Reproduced.")
+    }
+
+    @Test
+    fun anEditorPreviewShowsOtherBlocksThanItsText() = evidence("56-markdown-edits.txt",
+        "Finding: after some edits, a processor for an editor's preview gives other blocks than the new text has") {
+        fun text(inlines: List<InlineMarkdown>): String = inlines.joinToString("") {
+            when (it) {
+                is InlineMarkdown.Text -> it.content
+                is InlineMarkdown.SoftLineBreak -> " "
+                is InlineMarkdown.Link -> "${text(it.inlineContent)} (to ${it.destination})"
+                else -> error("$it")
+            }
+        }
+        fun shown(blocks: List<MarkdownBlock>) = blocks.joinToString(", ") {
+            when (it) {
+                is MarkdownBlock.Paragraph -> "'${text(it.inlineContent)}'"
+                is MarkdownBlock.CodeBlock.FencedCodeBlock -> "code '${it.content.replace("\n", "\\n")}'"
+                else -> error("$it")
+            }
+        }
+        fun measure(what: String, before: String, after: String): Pair<String, String> {
+            val editor = MarkdownProcessor(markdownMode = MarkdownMode.EditorPreview(null))
+            editor.processMarkdownDocument(before)
+            val blocks = shown(editor.processMarkdownDocument(after)) to shown(MarkdownProcessor().processMarkdownDocument(after))
+            line(what)
+            line("  the edited document: ${blocks.first}")
+            line("  the new text parsed: ${blocks.second}")
+            return blocks
+        }
+        val fence = measure("A new fence before 'one' and 'two':", "one\n\ntwo", "```\none\n\ntwo")
+        val heading = measure("'# two' under 'one' without its space:", "one\n# two", "one\n#two")
+        val link = measure("Another destination for the link 'one':", "[one]\n\n[one]: a\n\ntwo", "[one]\n\n[one]: b\n\ntwo")
+        assertEquals("code 'one', 'two'" to "code 'one\\n\\ntwo'", fence)
+        assertEquals("'one', '#two'" to "'one #two'", heading)
+        assertEquals("'one (to a)', 'two'" to "'one (to b)', 'two'", link)
+        line()
+        line("Result: the blocks around the edit are the old ones, also where the edit changes them. Reproduced.")
     }
 }

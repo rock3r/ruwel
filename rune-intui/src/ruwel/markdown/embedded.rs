@@ -249,8 +249,8 @@ mod tests {
     }
 
     /// The blocks in the form of the dump, in items `level` deep.
-    fn outline(blocks: &[Block], level: usize) -> String {
-        blocks.iter().map(|b| match b {
+    fn outline(blocks: &[impl std::borrow::Borrow<Block>], level: usize) -> String {
+        blocks.iter().map(|b| match b.borrow() {
             Block::Paragraph(i) => format!("p'{}'", inlines(i)),
             Block::Heading(n, i) => format!("h{n}'{}'", inlines(i)),
             Block::Quote(b) => format!(">({})", outline(b, level)),
@@ -280,7 +280,7 @@ mod tests {
         let cases: Vec<(String, String)> = serde_json::from_str(&std::fs::read_to_string(dump).unwrap()).unwrap();
         assert!(cases.len() > 100);
         let wrong: Vec<String> = cases.iter().filter_map(|(source, expected)| {
-            let got = outline(&MarkdownDocument::parse_with(source, extensions).blocks, 0);
+            let got = outline(&MarkdownDocument::parse_with(source, extensions).blocks[..], 0);
             (got != *expected).then(|| format!("{source:?}\n  Jewel: {expected:?}\n  Ruwel: {got:?}"))
         }).collect();
         assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), cases.len(), wrong[..wrong.len().min(20)].join("\n"));
@@ -298,7 +298,7 @@ mod tests {
             ("<ul><li><table><tr><td>b</td></tr></table></li></ul>", "-[0(T(b))]"),
             ("| <b>a</b> | <br> |\n|-|-|\n| <i>x | y</i> |", "T({b:a}|\n/{h:<i>}x|y{h:</i>})"),
         ] {
-            assert_eq!(outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Html, MarkdownExtension::Tables]).blocks, 0), blocks, "{source}");
+            assert_eq!(outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Html, MarkdownExtension::Tables]).blocks[..], 0), blocks, "{source}");
         }
         assert_eq!(MarkdownDocument::parse_with("<table><tr><td>a</td></tr></table>", &[MarkdownExtension::Html]).blocks.len(), 0);
         // Its rows are filled up, so a few bytes could ask for all of the memory.

@@ -74,10 +74,10 @@ impl<'a> Blanks<'a> {
 
     /// Whether the line before the one at `at` is blank. It notes whether the blank lines there count.
     fn before(&mut self, at: usize) -> bool {
-        let line = |end: usize| self.source[..end].rfind('\n').map_or(0, |i| i + 1);
+        let line = |end: usize| self.source[..end].rfind(['\n', '\r']).map_or(0, |i| i + 1);
         let (mut blank, mut start) = (0, line(at));
         while blank < 2 && start > self.from {
-            let above = line(start - 1);
+            let above = line(start - if self.source[..start].ends_with("\r\n") { 2 } else { 1 });
             if above <= self.from && self.from > 0 || !self.is_blank(&self.source[above..start]) { break }
             (blank, start) = (blank + 1, above);
         }

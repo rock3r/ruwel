@@ -3,7 +3,7 @@
 use super::autolink::{self, Kind};
 use super::blanks::Blanks;
 use rune::Align;
-use super::front_matter;
+use super::edit::Edited;
 use super::tables::{self, TableSource};
 use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
 use std::borrow::Cow;
@@ -14,12 +14,24 @@ use super::MarkdownCode;
 
 /// A parsed Markdown document. Parse it once, when its source changes, and keep it in the app's
 /// state: the view reads it every frame.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct MarkdownDocument { pub(super) blocks: Arc<Vec<Block>>, images: Vec<String>, fences: Vec<Fenced> }
+#[derive(Clone, Debug, Default)]
+pub struct MarkdownDocument {
+    pub(super) blocks: Arc<Vec<Arc<Block>>>,
+    /// What tells each block from the others, also after an edit that moves it: its place in a source that was not edited.
+    pub(super) ids: Arc<Vec<usize>>,
+    pub(super) images: Vec<String>,
+    pub(super) fences: Vec<Fenced>,
+    pub(super) source: Edited,
+}
+
+/// Two documents are the same with the same blocks, however they came to have them.
+impl PartialEq for MarkdownDocument {
+    fn eq(&self, other: &Self) -> bool { self.blocks == other.blocks }
+}
 
 /// The code between two fences, and what the first one says after it.
 #[derive(Clone, Debug, PartialEq)]
-struct Fenced { code: Arc<str>, language: Arc<str> }
+pub(super) struct Fenced { pub code: Arc<str>, pub language: Arc<str> }
 
 /// One block.
 #[derive(Clone, Debug, PartialEq)]
@@ -216,6 +228,12 @@ impl MarkdownDocument {
 
     /// Parses `source` as [`parse`](MarkdownDocument::parse) does, with `extensions` to CommonMark.
     pub fn parse_with(source: &str, extensions: &[MarkdownExtension]) -> MarkdownDocument {
+        MarkdownDocument::read(source, extensions.to_vec())
+    }
+}
+
+impl Reading {
+    pub fn with(extensions: &[MarkdownExtension]) -> Reading {
         let mut options = Options::empty();
         for extension in extensions {
             match extension {
@@ -232,12 +250,7 @@ impl MarkdownDocument {
             }
         }
         let autolinks = extensions.contains(&MarkdownExtension::Autolinks);
-        let reading = Reading { options, autolinks, alerts: extensions.contains(&MarkdownExtension::Alerts), tables: extensions.contains(&MarkdownExtension::Tables), html: extensions.contains(&MarkdownExtension::Html) };
-        let (rows, source) = if extensions.contains(&MarkdownExtension::FrontMatter) { front_matter::take_out(source) } else { (Vec::new(), source) };
-        let mut blocks: Vec<Block> = (!rows.is_empty()).then_some(Block::FrontMatter(rows)).into_iter().chain(reading.blocks(source, 0)).collect();
-        let (mut images, mut fences) = (Vec::new(), Vec::new());
-        number(&mut blocks, &mut images, &mut fences);
-        MarkdownDocument { blocks: blocks.into(), images, fences }
+        Reading { options, autolinks, alerts: extensions.contains(&MarkdownExtension::Alerts), tables: extensions.contains(&MarkdownExtension::Tables), html: extensions.contains(&MarkdownExtension::Html) }
     }
 }
 
@@ -251,30 +264,20 @@ impl MarkdownDocument {
     }
 }
 
-/// Numbers the images of `blocks` after the ones in `sources` and their code after the one in `fences`,
-/// and adds them there.
-fn number(blocks: &mut [Block], sources: &mut Vec<String>, fences: &mut Vec<Fenced>) {
-    for block in blocks {
-        match block {
-            Block::Paragraph(inlines) | Block::Heading(_, inlines) => number_images(inlines, sources),
-            Block::Quote(blocks) | Block::Alert(_, blocks) => number(blocks, sources, fences),
-            Block::List(list) => for item in &mut list.items { number(item, sources, fences) },
-            Block::Code(code, Some(fence)) => {
-                fence.number = fences.len();
-                fences.push(Fenced { code: code.clone(), language: fence.language.clone() });
-            }
-            Block::Attributed(_, block) => number(std::slice::from_mut(block), sources, fences),
-            Block::Item(blocks) => number(blocks, sources, fences),
-            Block::Table(table) => for cell in table.rows.iter_mut().flatten() { number_images(cell, sources) },
-            Block::Code(_, None) | Block::Rule | Block::FrontMatter(_) => {}
-        }
-    }
-}
+/// The number of an image or of a fenced code block among the document's, and what the document says of it.
+pub(super) enum Numbered<'a> { Image(&'a mut usize, &'a str), Fence(&'a mut usize, &'a Arc<str>, &'a Arc<str>) }
 
-fn number_images(inlines: &mut Inlines, sources: &mut Vec<String>) {
-    for image in &mut inlines.images {
-        image.number = sources.len();
-        sources.push(image.url.clone());
+/// Gives `on` what has a number in `block`, in the order of the text.
+pub(super) fn numbered(block: &mut Block, on: &mut dyn FnMut(Numbered)) {
+    let images = |inlines: &mut Inlines, on: &mut dyn FnMut(Numbered)| for image in &mut inlines.images { on(Numbered::Image(&mut image.number, &image.url)) };
+    match block {
+        Block::Paragraph(inlines) | Block::Heading(_, inlines) => images(inlines, on),
+        Block::Quote(blocks) | Block::Alert(_, blocks) | Block::Item(blocks) => for block in blocks { numbered(block, on) },
+        Block::List(list) => for block in list.items.iter_mut().flatten() { numbered(block, on) },
+        Block::Code(code, Some(fence)) => on(Numbered::Fence(&mut fence.number, code, &fence.language)),
+        Block::Attributed(_, block) => numbered(block, on),
+        Block::Table(table) => for cell in table.rows.iter_mut().flatten() { images(cell, on) },
+        Block::Code(_, None) | Block::Rule | Block::FrontMatter(_) => {}
     }
 }
 
@@ -323,13 +326,22 @@ pub(super) struct Reading { options: Options, autolinks: bool, alerts: bool, pub
 
 impl Reading {
     /// The blocks of `source`, which is `depth` quotes, lists and HTML elements deep.
-    pub fn blocks(self, source: &str, depth: usize) -> Vec<Block> {
+    pub fn blocks(self, source: &str, depth: usize) -> Vec<Block> { self.read(source, depth).0 }
+
+    /// The same, with where each block starts that is in no other, and the definitions that links in `source` can have.
+    pub fn read(self, source: &str, depth: usize) -> (Vec<Block>, Vec<Start>, Vec<Definition>) {
         let (source, alerts) = if self.alerts { self.alerts(source) } else { (source.into(), HashMap::new()) };
         let (text, tables) = if self.tables { tables::take_out(&source, self.options) } else { (Cow::Borrowed(&*source), HashMap::new()) };
         let events = Parser::new_ext(&text, self.options).into_offset_iter();
         let mut definitions: Vec<usize> = events.reference_definitions().iter().map(|(_, d)| d.span.start).collect();
         definitions.sort_unstable_by(|a, b| b.cmp(a));
-        Reader { source: &text, reading: self, events, blanks: Blanks::new(&source), definitions, alerts, tables, lists: 0 }.blocks(depth).0
+        let mut links: Vec<Definition> = events.reference_definitions().iter().map(|(label, d)| Definition { at: d.span.start, label: label.into(), url: d.dest.to_string(), title: d.title.as_ref().map(ToString::to_string) }).collect();
+        links.sort_unstable_by_key(|d| d.at);
+        let mut reader = Reader { source: &text, reading: self, events, blanks: Blanks::new(&source), definitions, alerts, tables, lists: 0, starts: Vec::new(), open: 0 };
+        let blocks = reader.blocks(depth).0;
+        // The ones after the last event.
+        reader.starts.extend(reader.definitions.iter().rev().map(|at| Start { at: *at, blocks: blocks.len() }));
+        (blocks, reader.starts, links)
     }
 
     /// `source` with spaces in place of the `[!NOTE]` of each alert, and the kinds of the quotes that start there. So
@@ -353,10 +365,19 @@ impl Reading {
     }
 }
 
+/// Where a block starts that is in no other, and how many of the document's are before it. A link definition is one
+/// here, and so is one that the document leaves out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Start { pub at: usize, pub blocks: usize }
+
+/// A link definition: where it starts, and what it says.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Definition { pub at: usize, pub label: String, pub url: String, pub title: Option<String> }
+
 /// Reads the parser's events into blocks. `definitions` is where the link definitions that are still to come start,
 /// the last one first, `alerts` the quotes that are alerts and `tables` the paragraphs that are tables, by where they
-/// start, and `lists` how many lists are open.
-struct Reader<'a> { source: &'a str, reading: Reading, events: OffsetIter<'a>, blanks: Blanks<'a>, definitions: Vec<usize>, alerts: HashMap<usize, Alert>, tables: HashMap<usize, TableSource>, lists: usize }
+/// start, and `lists` how many lists are open. `open` is how many quotes and items are, and `starts` where the blocks in none start.
+struct Reader<'a> { source: &'a str, reading: Reading, events: OffsetIter<'a>, blanks: Blanks<'a>, definitions: Vec<usize>, alerts: HashMap<usize, Alert>, tables: HashMap<usize, TableSource>, lists: usize, starts: Vec<Start>, open: usize }
 
 impl<'a> Reader<'a> {
     /// The blocks up to the end of the container that is open, and whether a blank line between them
@@ -371,7 +392,12 @@ impl<'a> Reader<'a> {
         while let Some((event, range)) = self.events.next() {
             // A link definition has no event, and to commonmark-java it is a paragraph until it ends.
             let read = if matches!(event, Event::End(_)) { range.end } else { range.start };
-            while let Some(at) = self.definitions.pop_if(|at| *at < read) { loose |= self.blanks.block(at, true) }
+            while let Some(at) = self.definitions.pop_if(|at| *at < read) {
+                if self.open == 0 { self.starts.push(Start { at, blocks: out.len() }) }
+                loose |= self.blanks.block(at, true);
+            }
+            // One in no other has a paragraph around its text.
+            if self.open == 0 && open.is_none() && !matches!(event, Event::End(_)) { self.starts.push(Start { at: range.start, blocks: out.len() }) }
             if open.is_none() && let Some(table) = self.tables.remove(&range.start) {
                 loose |= self.blanks.block(range.start, false);
                 // Its paragraph has one event, and is without a start and an end in a tight item.
@@ -396,7 +422,9 @@ impl<'a> Reader<'a> {
                 Event::Start(Tag::BlockQuote(_)) if depth < MAX_DEPTH => {
                     close(&mut open, &mut out, Block::Paragraph);
                     let outer = self.blanks.quote(range.start);
+                    self.open += 1;
                     let blocks = self.blocks(depth + 1).0;
+                    self.open -= 1;
                     match self.alerts.get(&range.start) {
                         Some(alert) => if !blocks.is_empty() { out.push(Block::Alert(*alert, blocks)) },
                         None => out.push(Block::Quote(blocks)),
@@ -473,9 +501,9 @@ impl<'a> Reader<'a> {
                 list.marker = Marker::Number { start, delimiter: if after.starts_with(')') { ')' } else { '.' } };
             }
             let (after_blank, outer) = self.blanks.item(range.start, list.items.is_empty());
-            self.lists += 1;
+            (self.lists, self.open) = (self.lists + 1, self.open + 1);
             let (blocks, loose) = self.blocks(depth);
-            self.lists -= 1;
+            (self.lists, self.open) = (self.lists - 1, self.open - 1);
             self.blanks.end_item(outer);
             list.tight &= !after_blank && !loose;
             list.items.push(blocks);
@@ -670,7 +698,9 @@ mod tests {
     use super::*;
 
     fn only(source: &str) -> Inlines {
-        match MarkdownDocument::parse(source).blocks.as_slice() { [Block::Paragraph(i)] => i.clone(), other => panic!("{other:?}") }
+        let document = MarkdownDocument::parse(source);
+        let (1, Block::Paragraph(i)) = (document.blocks.len(), &*document.blocks[0]) else { panic!("{document:?}") };
+        i.clone()
     }
 
     /// Nested styles add up on the same text, and a link keeps the styles inside it.
@@ -690,7 +720,7 @@ mod tests {
     fn images_are_numbered_through_the_document() {
         let doc = MarkdownDocument::parse("![](a) ![](b)\n\n> 1. ![](c)\n>\n>    # ![](d)\n\n[![](e)](url)");
         assert_eq!(doc.image_sources().collect::<Vec<_>>(), ["a", "b", "c", "d", "e"]);
-        let [.., Block::Paragraph(last)] = doc.blocks.as_slice() else { panic!("{doc:?}") };
+        let Some(Block::Paragraph(last)) = doc.blocks.last().map(|b| &**b) else { panic!("{doc:?}") };
         assert_eq!(last.images[0].number, 4);
     }
 
@@ -724,8 +754,8 @@ mod tests {
 
     /// The blocks as a short text: `p:`, `h1:`, `c:`, `rule`, `>(…)`, `-(item|item)` or `3)(item|item)`, with a `~`
     /// before the items of a loose list.
-    fn outline(blocks: &[Block]) -> String {
-        blocks.iter().map(|b| match b {
+    fn outline(blocks: &[impl std::borrow::Borrow<Block>]) -> String {
+        blocks.iter().map(|b| match b.borrow() {
             Block::Paragraph(i) => format!("p:{}", i.text),
             Block::Heading(level, i) => format!("h{level}:{}", i.text),
             Block::Quote(b) => format!(">({})", outline(b)),
@@ -749,7 +779,7 @@ mod tests {
     fn a_short_source_is_no_huge_table() {
         let source = format!("{}\n{}\n{}", "|a".repeat(1_000), "|-".repeat(1_000), "|b\n".repeat(1_000));
         let document = MarkdownDocument::parse_with(&source, &[MarkdownExtension::Tables]);
-        let [Block::Table(table), Block::Paragraph(rest)] = &document.blocks[..] else { panic!("{} blocks", document.blocks.len()) };
+        let (2, Block::Table(table), Block::Paragraph(rest)) = (document.blocks.len(), &*document.blocks[0], &*document.blocks[1]) else { panic!("{} blocks", document.blocks.len()) };
         assert!((100..500).contains(&table.rows.len()), "{} rows", table.rows.len());
         // The rows that are left show as they are.
         assert_eq!(table.rows.len() - 1 + rest.text.matches("|b").count(), 1_000);
@@ -791,7 +821,7 @@ mod tests {
             ("|a|\n|-|\n<foo>\n<div>\n\n|b|", "T-(a/<foo>) p:|b|"),
             ("    |a|\n    |-|\n\n```\n|a|\n|-|\n```\n\n# a|\n|-|", "c:\"|a|\\n|-|\" c:\"|a|\\n|-|\" h1:a| p:|-|"),
         ] {
-            assert_eq!(outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Tables]).blocks), blocks, "{source}");
+            assert_eq!(outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Tables]).blocks[..]), blocks, "{source}");
         }
     }
 
@@ -811,9 +841,9 @@ mod tests {
             ("a\n> [!NOTE]\n> b\nc", "p:a Note(p:b c)"),
             ("- > [!NOTE]\n  > a\n- b\n\n> > [!TIP]\n> > a\n> b\n>\n> c", "-(Note(p:a)|p:b) >(Tip(p:a b) p:c)"),
         ] {
-            assert_eq!(outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Alerts]).blocks), blocks, "{source}");
+            assert_eq!(outline(&MarkdownDocument::parse_with(source, &[MarkdownExtension::Alerts]).blocks[..]), blocks, "{source}");
         }
-        assert_eq!(outline(&MarkdownDocument::parse("> [!NOTE]\n> a").blocks), ">(p:[!NOTE] a)");
+        assert_eq!(outline(&MarkdownDocument::parse("> [!NOTE]\n> a").blocks[..]), ">(p:[!NOTE] a)");
     }
 
     /// Quotes and lists keep their blocks, and a tight item's text is a paragraph as in a loose one.
@@ -833,6 +863,9 @@ mod tests {
             ("- ```\n  a\n  ```\n- b", "-(c:\"a\"|p:b)"),
             // A blank line before an item, whatever the items hold.
             ("- a\n\n- b", "-~(p:a|p:b)"),
+            ("- a\r\r- b", "-~(p:a|p:b)"),
+            ("\n- a\r- b", "-(p:a|p:b)"),
+            ("- a\r\n- b", "-(p:a|p:b)"),
             ("- # a\n\n- # b", "-~(h1:a|h1:b)"),
             ("- > a\n\n- > b", "-~(>(p:a)|>(p:b))"),
             ("- - a\n\n- - b", "-~(-(p:a)|-(p:b))"),
@@ -850,7 +883,7 @@ mod tests {
             ("- # a\n\n  [b]: /c\n- d", "-(h1:a|p:d)"),
             ("- # a\n  [b]: /c\n\n  # d", "-~(h1:a h1:d)"),
         ] {
-            assert_eq!(outline(&MarkdownDocument::parse(source).blocks), blocks, "{source}");
+            assert_eq!(outline(&MarkdownDocument::parse(source).blocks[..]), blocks, "{source}");
         }
     }
 
@@ -874,7 +907,7 @@ mod tests {
             assert_eq!(only(source).text, text, "{source:?}");
         }
         let blocks = MarkdownDocument::parse("a  \n**b**\n\n**c**\nd").blocks;
-        let [_, Block::Paragraph(second)] = blocks.as_slice() else { panic!("{blocks:?}") };
+        let (2, Block::Paragraph(second)) = (blocks.len(), &*blocks[1]) else { panic!("{blocks:?}") };
         assert_eq!(second.text, "c d", "each paragraph starts anew");
     }
 
@@ -884,7 +917,7 @@ mod tests {
         let source = "~~a **b**~~ ~c~";
         assert_eq!(only(source).text, "~~a b~~ ~c~");
         let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::Strikethrough]);
-        let [Block::Paragraph(i)] = document.blocks.as_slice() else { panic!("{document:?}") };
+        let (1, Block::Paragraph(i)) = (document.blocks.len(), &*document.blocks[0]) else { panic!("{document:?}") };
         let runs: Vec<_> = i.runs.iter().map(|r| (&i.text[r.range.clone()], r.struck, r.strong)).collect();
         assert_eq!((i.text.as_str(), runs), ("a b c", vec![("a ", true, false), ("b", true, true), ("c", true, false)]));
     }
@@ -905,7 +938,7 @@ mod tests {
             ("![https://example.com](cat.png)", &[]),
         ] {
             let document = MarkdownDocument::parse_with(source, &[MarkdownExtension::Autolinks]);
-            let [Block::Paragraph(i)] = document.blocks.as_slice() else { panic!("{document:?}") };
+            let (1, Block::Paragraph(i)) = (document.blocks.len(), &*document.blocks[0]) else { panic!("{document:?}") };
             assert_eq!(i.links.iter().map(|l| (&i.text[l.range.clone()], l.url.as_str())).collect::<Vec<_>>(), links, "{source}");
         }
         assert_eq!(only("See https://example.com.").links, []);
@@ -925,7 +958,7 @@ mod tests {
             ("![ a cat ](cat.png)", "p: ![a cat](cat.png) "),
             ("[![](dog.png)](url)", "p: ![](dog.png) "),
         ] {
-            assert_eq!(outline(&MarkdownDocument::parse(source).blocks), blocks, "{source}");
+            assert_eq!(outline(&MarkdownDocument::parse(source).blocks[..]), blocks, "{source}");
         }
     }
 

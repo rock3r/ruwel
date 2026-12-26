@@ -1,0 +1,15 @@
+# Finding: after some edits, a processor for an editor's preview gives other blocks than the new text has
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+A new fence before 'one' and 'two':
+  the edited document: code 'one', 'two'
+  the new text parsed: code 'one\n\ntwo'
+'# two' under 'one' without its space:
+  the edited document: 'one', '#two'
+  the new text parsed: 'one #two'
+Another destination for the link 'one':
+  the edited document: 'one (to a)', 'two'
+  the new text parsed: 'one (to b)', 'two'
+
+Result: the blocks around the edit are the old ones, also where the edit changes them. Reproduced.

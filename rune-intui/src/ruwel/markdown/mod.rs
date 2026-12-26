@@ -4,6 +4,7 @@
 //! [`markdown`]. See docs/markdown.md.
 mod autolink;
 mod blanks;
+mod edit;
 mod embedded;
 mod front_matter;
 mod highlighting;
@@ -137,7 +138,7 @@ fn document<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, key: UiKey, doc
     let around = Around { width, color: t.global_colors.text.normal, level: 0, align: Align::Start };
     let page = Page { s, cx, t, scale: cx.env().scale, enabled, scrollbar, on_url_click, contents, menu, texts: RefCell::default() };
     // An image that loads takes its room at once, as in Jewel.
-    let body = col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).instant_changes().children(page.blocks(key.as_str(), &doc.blocks, around));
+    let body = col().key(key.as_str()).w(width).items_start().gap(BLOCK_SPACING).instant_changes().children(doc.blocks.iter().zip(&*doc.ids).map(|(block, id)| page.block(format!("{}_{id}", key.as_str()), block, around)));
     if !page.contents.selectable { return (body, None) }
     let texts = Rc::new(page.texts.into_inner());
     let copy = texts.clone();
@@ -1099,7 +1100,7 @@ mod tests {
     #[test]
     fn a_long_struck_text_is_laid_out_once() {
         let document = MarkdownDocument::parse_with(&format!("~~{}~~", ["word"; 800].join(" ")), &[MarkdownExtension::Strikethrough]);
-        let [Block::Paragraph(inlines)] = document.blocks.as_slice() else { panic!("{document:?}") };
+        let (1, Block::Paragraph(inlines)) = (document.blocks.len(), &*document.blocks[0]) else { panic!("{document:?}") };
         let style = InlineStyle::paragraph(&Theme::light(), Color::BLACK);
         let spans = spans(&style, 11.0, inlines, true);
         // Also with an image in it.
@@ -1125,7 +1126,7 @@ mod tests {
             let words = ["a", "word", "well-known", "`code`", "https://example.com/a/long/address/that-breaks", "Donaudampfschifffahrtsgesellschaft", "end.\\\nNext"];
             let source = (0..3 + random(12)).map(|_| words[random(words.len())]).collect::<Vec<_>>().join(" ");
             let document = MarkdownDocument::parse(&source);
-            let [Block::Paragraph(inlines)] = document.blocks.as_slice() else { panic!("{document:?}") };
+            let (1, Block::Paragraph(inlines)) = (document.blocks.len(), &*document.blocks[0]) else { panic!("{document:?}") };
             let text = inlines.text.as_str();
             let mut boxes: Vec<(usize, f32)> = (0..1 + random(3)).map(|_| (random(text.len() + 1), [8.0, 60.0, 150.0, 200.0][random(4)])).collect();
             boxes.iter_mut().for_each(|b| b.0 = text[..b.0].rfind([' ', '\n']).map_or(0, |i| i + 1));

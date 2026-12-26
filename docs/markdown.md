@@ -200,6 +200,22 @@ view, and are in an `Rc`. `lazy_markdown_with_menu` gives it the menu for select
   real width from the start, and not 0.
 - **When the width changes**, the first block in view stays where it is.
 
+### A source that is edited
+
+Beside an editor, the document can follow each key. `MarkdownDocument::edit` takes the whole new source and gives the
+same document as parsing it, but it parses only the blocks around the edit, as Jewel's `MarkdownMode.EditorPreview`
+does:
+
+```rust
+s.preview.edit(&s.editor_text);
+```
+
+- **The other blocks stay as they were**: their keys, their layout, and the blocks in view of a `lazy_markdown` stay where
+  they are, also when the edit is above them. So a block's key has the place it had when it was first parsed, and a new
+  block gets a number that none had before. `markdown` draws all of its blocks, so what is under an edit moves with it.
+- **An edit of a link's definition** parses the whole source, as links anywhere can go to it. So does one in front matter.
+- The extensions are the ones that the document was parsed with.
+
 ## Markdown HTML and images
 
 ![Two panes, light and dark, with HTML tags in grey in a paragraph and in a heading, an image and a linked image shown as their Markdown source, a link with a tag in grey, and a disabled document](img/markdown-html.png)
@@ -430,6 +446,9 @@ Ruwel finds the same addresses as Jewel: `autolink.rs` is a port of the library 
   Jewel's.
 - **An alert directly in an alert** is drawn in it. Jewel ends the outer one there
   ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
+- **An edited document has the blocks of its new text.** In Jewel's editor preview, a new fence takes in only the next
+  block, and a link keeps its old destination when its definition changes
+  ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md) has an entry).
 - **A table and front matter have the roles of a table**, so a screen reader can tell its rows, columns and headers. In
   Jewel the cells are only texts.
 - **A table made to fill the memory** isn't read in full. A row gets as many cells as the header, so a few kilobytes
@@ -530,6 +549,8 @@ The code is in `rune-intui/src/ruwel/markdown/`:
   commonmark-java.
 - `html.rs` reads HTML into a tree, by the rules that [jsoup](https://jsoup.org) follows in Jewel, and `embedded.rs`
   makes blocks and styled text of that tree.
+- `edit.rs` finds what an edit changed and parses that part again. It starts a block before the edit and stops after a
+  block that is still what it was, or else reads on. Links there can go to definitions elsewhere, so those are read with it.
 - `blanks.rs` tells which blank lines make a list loose, by commonmark-java's rules.
 - `parse.rs` finds alerts by itself too. The parser's own option takes some that Jewel doesn't, such as `>[!NOTE]`, and
   reads the line after the kind as more of the same text. So `Reading::alerts` looks at the first line of each quote,
@@ -594,6 +615,19 @@ build at `12909ed`. Opening is the parsing and the first three frames, five time
 
 At 992 lines, some frames that scroll take longer with `lazy_markdown`, as it builds the blocks that come into view.
 
+A key typed in a paragraph near the start, 60 times, measured in the same way on a Mac with an M1 Max and 32 GB that was
+also doing other work. `edit` is new here, and `parse` is `MarkdownDocument::parse_with` on the whole source:
+
+| Lines | Function | `parse` | `edit` | The frame after `parse` | The frame after `edit` |
+|---|---|---|---|---|---|
+| 989 | `markdown` | 0.56, 0.57 | 0.03, 0.02 | 5.12 (6.00), 5.18 (6.38) | 5.19 (5.94), 5.08 (5.92) |
+| 989 | `lazy_markdown` | 0.49, 0.50 | 0.01, 0.01 | 0.40 (0.93), 0.40 (0.71) | 0.34 (0.46), 0.33 (0.65) |
+| 10,005 | `markdown` | 5.45, 5.55 | 0.06, 0.06 | 62.2 (69.3), 63.3 (70.5) | 62.2 (68.0), 62.5 (68.9) |
+| 10,005 | `lazy_markdown` | 5.19, 4.93 | 0.03, 0.03 | 1.27 (1.98), 1.07 (1.63) | 0.73 (1.14), 0.63 (0.98) |
+| 100,004 | `lazy_markdown` | 53.5, 54.8 | 0.23, 0.22 | 6.51 (7.55), 6.60 (7.09) | 4.17 (4.93), 4.00 (4.46) |
+
+`markdown` builds the whole document for each frame that runs the view, so a long preview needs `lazy_markdown`.
+
 ### Fonts
 
 Strong emphasis and code in headings use three more of the faces that Jewel ships, which Ruwel now
@@ -613,4 +647,4 @@ of the CommonMark specification. `./gradlew dumpMarkdownSpec` writes `parity/jew
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection
 copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one, those in `parse.rs` check the
-parser, and those in `style.rs` check how items are numbered.
+parser, those in `edit.rs` that a document after thousands of random edits is the one that its source gives, and those in `style.rs` check how items are numbered.

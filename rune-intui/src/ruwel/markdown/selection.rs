@@ -75,7 +75,7 @@ fn selected_parts(selection: &TextSelection, texts: &[Text]) -> Vec<Part> {
 /// Where the menu finds the texts of a document.
 pub(super) enum Source {
     /// All of its blocks are drawn, with these texts.
-    Whole(Texts, Arc<Vec<Block>>),
+    Whole(Texts, Arc<Vec<Arc<Block>>>),
     Lazy(Rc<LazyTexts>),
 }
 
@@ -93,7 +93,7 @@ impl Source {
         let (texts, blocks) = match self {
             Source::Whole(texts, blocks) => (texts.clone(), 0..blocks.len()),
             Source::Lazy(lazy) => {
-                let row = path.split('/').find_map(|part| part.strip_suffix(ROW)?.rsplit('_').next()?.parse::<usize>().ok()).filter(|row| *row < lazy.blocks.len())?;
+                let row = path.split('/').find_map(|part| part.strip_suffix(ROW)?.rsplit('_').next()?.parse::<usize>().ok()).and_then(|id| lazy.ids.iter().position(|i| *i == id))?;
                 (Rc::new(lazy.texts(row..row + 1)), row..row + 1)
             }
         };
@@ -101,7 +101,7 @@ impl Source {
         Some((Picked { texts, parts: Vec::new(), blocks }, n))
     }
 
-    fn blocks(&self) -> &[Block] { match self { Source::Whole(_, blocks) => blocks, Source::Lazy(lazy) => &lazy.blocks } }
+    fn blocks(&self) -> &[Arc<Block>] { match self { Source::Whole(_, blocks) => blocks, Source::Lazy(lazy) => &lazy.blocks } }
 }
 
 /// `parts` of `texts`, which are the ones of the document's `blocks`.
@@ -112,7 +112,7 @@ impl Picked {
     fn has(&self, key: &str, at: usize) -> bool { self.parts.iter().any(|part| self.texts[part.n].key == key && part.range.start <= at && at <= part.range.end) }
 
     /// What copying the parts gives as Markdown, with the blocks of the whole document.
-    fn markdown(&self, blocks: &[Block]) -> String {
+    fn markdown(&self, blocks: &[Arc<Block>]) -> String {
         let (Some(first), Some(last)) = (self.parts.first(), self.parts.last()) else { return String::new() };
         let (from, to) = (self.texts[first.n].parsed(first.range.clone()).start, self.texts[last.n].parsed(last.range.clone()).end);
         write::markdown(&blocks[self.blocks.clone()], (first.n, from), (last.n, to))
@@ -125,7 +125,8 @@ pub(super) const ROW: &str = ".row";
 /// The texts of a document that draws only the blocks in view, one in each row.
 pub(super) struct LazyTexts {
     pub key: String,
-    pub blocks: Arc<Vec<Block>>,
+    pub blocks: Arc<Vec<Arc<Block>>>,
+    pub ids: Arc<Vec<usize>>,
     /// The texts of the rows that this view has built. Rune keeps the rows at both ends of a selection built when they
     /// leave the view, so those are always here, and a selection's bytes fit them.
     pub drawn: RefCell<HashMap<usize, Vec<Text>>>,
@@ -137,7 +138,7 @@ impl LazyTexts {
         let drawn = self.drawn.borrow();
         rows.flat_map(|row| drawn.get(&row).cloned().unwrap_or_else(|| {
             let mut texts = Vec::new();
-            block_texts(format!("{}_{row}", self.key), &self.blocks[row], 0, &mut texts);
+            block_texts(format!("{}_{}", self.key, self.ids[row]), &self.blocks[row], 0, &mut texts);
             texts
         })).collect()
     }

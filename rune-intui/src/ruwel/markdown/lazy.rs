@@ -80,10 +80,10 @@ pub fn lazy_markdown_with_menu<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, t
 #[allow(clippy::too_many_arguments)]
 fn document<S: HasIx + HasScrolls>(cx: &Cx<S>, t: &Theme, key: &UiKey, doc: &MarkdownDocument, width: f32, enabled: bool, scrollbar: &ScrollbarStyle,
                                    on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: LazyMarkdownContents<S>, menu: bool) -> (El, Rc<LazyTexts>) {
-    let texts = Rc::new(LazyTexts { key: key.as_str().to_owned(), blocks: doc.blocks.clone(), drawn: RefCell::default() });
+    let texts = Rc::new(LazyTexts { key: key.as_str().to_owned(), blocks: doc.blocks.clone(), ids: doc.ids.clone(), drawn: RefCell::default() });
     // The rows are built after this view, so they take what it was built with.
     let (cx, t, scrollbar, rows, selectable) = (cx.retype::<S>(), t.clone(), scrollbar.clone(), texts.clone(), contents.selectable);
-    let (theme, blocks) = (t.clone(), texts.blocks.clone());
+    let (theme, blocks, ids) = (t.clone(), texts.blocks.clone(), texts.ids.clone());
     let row_key = format!("{}_", texts.key);
     let last = texts.blocks.len().saturating_sub(1);
     let build = move |s: &S, i: usize| {
@@ -91,16 +91,16 @@ fn document<S: HasIx + HasScrolls>(cx: &Cx<S>, t: &Theme, key: &UiKey, doc: &Mar
         let contents = MarkdownContents { images: &images, code: &code, selectable, copy_as_markdown: false };
         let page = Page { s, cx: &cx, t: &t, scale: cx.env().scale, enabled, scrollbar: &scrollbar, on_url_click: on_url_click.clone(), contents, menu, texts: RefCell::default() };
         let around = Around { width, color: t.global_colors.text.normal, level: 0, align: Align::Start };
-        let block = page.block(format!("{}_{i}", rows.key), &rows.blocks[i], around);
+        let block = page.block(format!("{}_{}", rows.key, rows.ids[i]), &rows.blocks[i], around);
         rows.drawn.borrow_mut().insert(i, page.texts.into_inner());
         // Half of the space between two blocks is in each of them, as in Jewel.
         let half = |none: bool| if none { 0.0 } else { BLOCK_SPACING / 2.0 };
         col().role("presentation").w(width).items_start().pt(half(i == 0)).pb(half(i == last)).child(block)
     };
     // Another document has other blocks, so a selection in this one ends.
-    let version = Arc::as_ptr(&texts.blocks) as usize as u64;
+    let version = doc.source.version;
     let body = col().key(key.as_str()).w(width).instant_changes().growth(GrowthSpec::default())
-        .virtual_rows(texts.blocks.len(), BLOCK_SPACING, move |_: &S, i| format!("{row_key}{i}{ROW}").into(), build).virtual_rows_version(version)
+        .virtual_rows(texts.blocks.len(), BLOCK_SPACING, move |_: &S, i| format!("{row_key}{}{ROW}", ids[i]).into(), build).virtual_rows_version(version)
         .virtual_row_estimates(move |_: &S, i| estimated_height(&theme, &blocks[i], width) + BLOCK_SPACING).virtual_row_estimates_version((version, width.to_bits()));
     if !selectable { return (body, texts) }
     let copy = texts.clone();
@@ -316,5 +316,76 @@ mod tests {
     fn only_the_blocks_near_the_view_are_built() {
         let (rt, _) = show(&long(300), false);
         assert!(rt.find("docs/doc_0").is_some() && rt.find("docs/doc_60").is_none());
+    }
+
+    /// Changes `old` to `new` in the document's source.
+    fn edit(rt: &mut Runtime<Pane>, source: &mut String, old: &str, new: &str) {
+        assert!(source.contains(old), "{old:?}");
+        *source = source.replacen(old, new, 1);
+        rt.update(|s, _| s.doc.edit(source));
+        rt.frame(0.1);
+    }
+
+    /// Rune counts the texts it lays out.
+    #[test]
+    fn an_edit_lays_out_only_the_block_it_is_in() {
+        // Other tests can change the fonts that the process measures with, and then every text is laid out again.
+        let _families = rune::text::with_families(crate::ruwel::fonts::FAMILIES.0, crate::ruwel::fonts::FAMILIES.1);
+        let laid_out = |rest: &str, whole: bool, old: &str, new: &str| {
+            let mut source = format!("Some words here.\n\n{rest}");
+            let (mut rt, _) = show(&source, whole);
+            // The list lays out the rows after the view a few at a time.
+            while { rt.update(|_, _| {}); rt.frame(0.1); rt.stats.shaped > 0 } {}
+            edit(&mut rt, &mut source, old, new);
+            rt.stats.shaped
+        };
+        for whole in [false, true] {
+            let one = laid_out("", whole, "words", "other words");
+            assert!(one > 0);
+            assert_eq!(laid_out(&long(20), whole, "words", "other words"), one, "whole: {whole}");
+            assert_eq!(laid_out(&long(20), whole, "Some words here.\n", "Some words here.\n\nSome other words here.\n"), one, "a new block, whole: {whole}");
+        }
+    }
+
+    #[test]
+    fn an_edit_leaves_the_blocks_in_view_where_they_are() {
+        let mut source = long(300);
+        let (mut rt, _) = show(&source, false);
+        rt.wheel_xy(100.0, 100.0, 0.0, -20_300.0);
+        for _ in 0..3 { rt.frame(0.1); }
+        // The blocks by their number, and how far down they are.
+        let tops = |rt: &Runtime<Pane>| rt.elements().iter().filter_map(|e| Some((e.key.as_deref()?.strip_prefix("docs/doc_")?.parse::<usize>().ok()?, e.rect[1]))).filter(|(_, y)| (0.0..380.0).contains(y)).collect::<Vec<_>>();
+        let before = tops(&rt);
+        let part = (0..300).find(|n| before.iter().any(|(block, _)| *block == n * 8 + 1)).expect("a paragraph in view");
+        assert!(before.len() > 2 && part > 10, "{before:?}");
+        for (what, old, new) in [
+            ("a new block above", "## Part 0\n".to_owned(), "New\n\n## Part 0\n".to_owned()),
+            ("a higher block above", "## Part 1\n\nA paragraph".to_owned(), format!("## Part 1\n\n{}", "Many words. ".repeat(60))),
+            ("no more of some blocks above", "## Part 2\n\nA paragraph with *emphasis*, `code` and [a link](u) that wraps onto a second line.\n\n".to_owned(), String::new()),
+            ("in view", format!("## Part {part}\n\nA paragraph"), format!("## Part {part}\n\nThe paragraph")),
+            ("a new block below", "## Part 290\n".to_owned(), "New\n\n## Part 290\n".to_owned()),
+        ] {
+            edit(&mut rt, &mut source, &old, &new);
+            for _ in 0..3 { rt.frame(0.1); }
+            assert_eq!(tops(&rt), before, "{what}");
+        }
+    }
+
+    #[test]
+    fn the_blocks_of_an_edited_document_are_copied_from_where_they_are() {
+        let mut source = "One\n\nTwo\n\nThree\n".to_owned();
+        let (mut rt, clipboard) = show(&source, false);
+        edit(&mut rt, &mut source, "One\n", "One\n\nNew\n");
+        press(&mut rt, (250.0, 12.0), PointerButton::Primary);
+        command(&mut rt, "a");
+        command(&mut rt, "c");
+        assert_eq!(clipboard.text().unwrap().to_string(), "One\nNew\nTwo\nThree");
+        // The word under a right press, in the block that was the second one.
+        let (_, y) = rt.find("docs/doc_1").unwrap();
+        press(&mut rt, (250.0, 390.0), PointerButton::Primary);
+        press(&mut rt, (8.0, y), PointerButton::Secondary);
+        let copy = rt.find("docs/doc.copy_as_markdown").unwrap();
+        press(&mut rt, copy, PointerButton::Primary);
+        assert_eq!(clipboard.text().unwrap().to_string(), "Two");
     }
 }
