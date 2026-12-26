@@ -2,7 +2,7 @@
 //! WebCodecs `ImageDecoder` on the web and native decoders on desktop), plus hardware/OS video
 //! playback and progressive thumbnail extraction (`rune::Player`, `rune::Thumbnails`, `El::video`),
 //! driven by runtime-loaded GStreamer 1.x on Linux and `HTMLVideoElement` + WebGPU on the web.
-use crate::ruwel::button::button_tx;
+use crate::ruwel::button::button;
 use crate::ruwel::{
     ButtonKind, HasIx, Icons, Theme, checkbox, group_header, interactive, segmented_control,
 };
@@ -197,10 +197,6 @@ fn caption(t: &Theme, text_str: String) -> El {
     text(text_str).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info)
 }
 
-fn wake_poll(tx: &mut Tx) {
-    tx.wake_after(Duration::ZERO);
-}
-
 fn animated_card(t: &Theme, key: &'static str, label: &'static str, title: &'static str, img: Option<&Image>) -> El {
     let placeholder = if t.is_dark { t.palette.gray(3) } else { t.palette.gray(12) };
     let mut preview = el()
@@ -387,7 +383,6 @@ pub fn page<S: HasIx>(
                     tx.instant();
                     if let Some(m) = get(s) {
                         m.player.seek(seek_t);
-                        wake_poll(tx);
                     }
                 })
                 .on_key(move |s: &mut S, e: &KeyEvent, tx| {
@@ -395,7 +390,6 @@ pub fn page<S: HasIx>(
                         tx.instant();
                         if let Some(m) = get(s) {
                             m.player.seek(seek_t);
-                            wake_poll(tx);
                         }
                         true
                     } else {
@@ -413,63 +407,59 @@ pub fn page<S: HasIx>(
     let transport = row()
         .gap(8.0)
         .center_y()
-        .child(button_tx(
+        .child(button(
             s,
             t,
             "sc_media_play",
             if playing { "Pause" } else { "Play" },
             ButtonKind::Default,
             true,
-            move |s: &mut S, tx| {
+            move |s: &mut S| {
                 if let Some(m) = get(s) {
                     if m.player.is_playing() {
                         m.player.pause();
                     } else {
                         m.player.play();
                     }
-                    wake_poll(tx);
                 }
             },
         ))
-        .child(button_tx(
+        .child(button(
             s,
             t,
             "sc_media_mute",
             if muted { "Unmute" } else { "Mute" },
             ButtonKind::Outlined,
             true,
-            move |s: &mut S, tx| {
+            move |s: &mut S| {
                 if let Some(m) = get(s) {
                     m.player.set_muted(!m.player.muted());
-                    wake_poll(tx);
                 }
             },
         ))
-        .child(button_tx(
+        .child(button(
             s,
             t,
             "sc_media_step_back",
             "-1f",
             ButtonKind::SlimOutlined,
             true,
-            move |s: &mut S, tx| {
+            move |s: &mut S| {
                 if let Some(m) = get(s) {
                     m.player.step(-1);
-                    wake_poll(tx);
                 }
             },
         ))
-        .child(button_tx(
+        .child(button(
             s,
             t,
             "sc_media_step_fwd",
             "+1f",
             ButtonKind::SlimOutlined,
             true,
-            move |s: &mut S, tx| {
+            move |s: &mut S| {
                 if let Some(m) = get(s) {
                     m.player.step(1);
-                    wake_poll(tx);
                 }
             },
         ))
@@ -490,10 +480,9 @@ pub fn page<S: HasIx>(
         ));
 
     let seeks = row().gap(8.0).center_y().children(SEEK_BUTTONS.into_iter().map(|(key, label, target)| {
-        button_tx(s, t, key, label, ButtonKind::SlimOutlined, true, move |s: &mut S, tx| {
+        button(s, t, key, label, ButtonKind::SlimOutlined, true, move |s: &mut S| {
             if let Some(m) = get(s) {
                 m.player.seek(target);
-                wake_poll(tx);
             }
         })
     }));

@@ -94,7 +94,8 @@ pub fn scroll_indicator<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, scale: f32, ke
     // A wheel over the indicator scrolls the content.
     let mut track = el().w_full().h_full().wheel_passes_below()
         .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(look.track).live_opacity(kept.track.smooth_with(tween(times.track))));
-    let thumb = || match axis { Axis::Vertical => el().absolute(0.0, 0.0).w_full().h(length), Axis::Horizontal => el().absolute(0.0, 0.0).h_full().w(length) }.live_offset(&kept.offset);
+    // It has its new length at once when the content grows, as in Jewel.
+    let thumb = || match axis { Axis::Vertical => el().absolute(0.0, 0.0).w_full().h(length), Axis::Horizontal => el().absolute(0.0, 0.0).h_full().w(length) }.motion(rune::Spring::NONE).live_offset(&kept.offset);
     let looks = thumb().children(look.thumb(axis, expanded, length, &kept.showing));
     // What takes the presses is clear while the thumb is hidden, also as it fades out, and Rune passes over it then.
     let mut handle = thumb().wheel_passes_below();
@@ -370,9 +371,9 @@ mod tests {
     use super::super::{Ix, Theme};
     use super::super::theme::VisibilityKind;
 
-    /// Content of 960 pt, or of 48, in a viewport of 120 by 96, in macOS's style at 2x. A press on the content counts in `presses`.
+    /// Content of 960 pt, or of 48, and `more`, in a viewport of 120 by 96, in macOS's style at 2x. A press on the content counts in `presses`.
     #[derive(Default)]
-    struct App { ix: Ix, scrolls: Scrolls, always: bool, off: bool, fits: bool, presses: u32 }
+    struct App { ix: Ix, scrolls: Scrolls, always: bool, off: bool, fits: bool, more: f32, presses: u32 }
     impl HasIx for App {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -384,7 +385,7 @@ mod tests {
             const KEYS: ScrollKeys = ScrollKeys { container: UiKey::lit("list"), content: UiKey::lit("list_viewport"), scrollbar: UiKey::lit("list_bar") };
             let kind = if s.always { VisibilityKind::AlwaysVisible } else { VisibilityKind::WhenScrolling };
             let style = Theme::light().scrollbar.style(ScrollbarPlatform::MacOs, kind, TrackClickBehavior::NextPage);
-            let content = col().key("content").w_full().h(if s.fits { 48.0 } else { 960.0 }).on_press(|s: &mut App| s.presses += 1);
+            let content = col().key("content").w_full().h(if s.fits { 48.0 } else { 960.0 } + s.more).on_press(|s: &mut App| s.presses += 1);
             col().items_start().child(scroll_indicator(s, cx, 2.0, KEYS, &style, IndicatorOptions { enabled: !s.off, ..Default::default() }, col().scroll(rune::ScrollSpec::default()), col().child(content)).w(120.0).h(96.0))
         }
         let mut rt = super::super::fonts::runtime(state, view, (200.0, 160.0), rune::Env::new(false, 2.0));
@@ -431,6 +432,21 @@ mod tests {
         run(&mut rt, 2000);
         assert_eq!(offset(&rt), 768.0, "the pointer moved on");
         rt.pointer_up(113.0, 80.0);
+    }
+
+    /// A thumb is as long as in a view that had the content from the start. Content over 368 pt has the shortest one.
+    #[test]
+    fn a_thumb_has_the_length_of_content_that_grew_or_shrank() {
+        let with = |more| app(App { always: true, more, ..Default::default() });
+        let drawn = |rt: &rune::Runtime<App>| crate::ruwel::layout_lint::window_instances(rt).iter().map(|q| q.rect).collect::<Vec<_>>();
+        for (before, after) in [(-768.0, -672.0), (-672.0, -768.0), (-768.0, -764.0)] {
+            let mut rt = with(before);
+            assert_ne!(drawn(&rt), drawn(&with(after)), "the two lengths differ");
+            rt.update(|s, _| s.more = after);
+            // Rune reports the new size with one frame, and the view shows it with the next.
+            run(&mut rt, 20);
+            assert_eq!(drawn(&rt), drawn(&with(after)), "from {before} to {after}");
+        }
     }
 
     /// The thumb stays for its linger time after a scroll, and each move over the content starts that again. A move over

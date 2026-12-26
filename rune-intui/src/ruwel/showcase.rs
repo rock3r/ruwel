@@ -630,7 +630,7 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
         .child(text(SECTIONS[i]).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
         .on_press(move |s: &mut App, tx: &mut rune::Tx| {
             tx.instant();
-            go_to(s, i, tx);
+            go_to(s, i);
         });
     if let Some(bg) = bg { r = r.fill(bg); }
     // The row's hover goes into Ix through `track_hover`, so an open popup takes it.
@@ -705,18 +705,16 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// Shows page `i`.
-fn go_to(s: &mut App, i: usize, tx: &mut rune::Tx) {
-    let was_media = s.section == MEDIA;
+fn go_to(s: &mut App, i: usize) {
     s.section = i;
-    if i == MEDIA || was_media { wake_poll(tx); }
 }
 
 /// The menu bar (#540): the theme, and the pages in a submenu, each with a check mark on what shows.
 fn menu_bar(s: &App) -> Vec<BarMenu<App>> {
     let mode = |key, title, mode: Mode| BarEntry::Item(BarItem::new(key, title, move |s: &mut App| s.mode = mode).checked(s.mode == mode));
     let pages = SECTIONS.iter().enumerate().map(|(i, title)| BarEntry::Item(
-        BarItem::with_tx(format!("menu_bar_page_{i}"), *title, move |s: &mut App, tx| go_to(s, i, tx)).checked(s.section == i))).collect();
-    let next = BarItem::with_tx("menu_bar_next", "Next Page", |s: &mut App, tx| go_to(s, s.section + 1, tx))
+        BarItem::new(format!("menu_bar_page_{i}"), *title, move |s: &mut App| go_to(s, i)).checked(s.section == i))).collect();
+    let next = BarItem::new("menu_bar_next", "Next Page", |s: &mut App| go_to(s, s.section + 1))
         .shortcut("mod+shift+n".parse().expect("a shortcut")).enabled(s.section + 1 < SECTIONS.len());
     vec![BarMenu::new("View", vec![
         mode("menu_bar_light", "Light", Mode::Light),
@@ -1384,9 +1382,8 @@ fn got_it_timed_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: 
             icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: Some(GOT_IT_TIMEOUT), image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     };
-    // The poll counts the timeout from the first poll that sees the tip open: ask for one.
-    let open = super::button::button_tx(s, t, "sc_got_it_timed_open", "Show timed tip", super::button::ButtonKind::Outlined, true,
-        |s: &mut App, tx| { s.got_it_timed_open = !s.got_it_timed_open; wake_poll(tx) });
+    let open = super::button::button(s, t, "sc_got_it_timed_open", "Show timed tip", super::button::ButtonKind::Outlined, true,
+        |s: &mut App| s.got_it_timed_open = !s.got_it_timed_open);
     super::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_timed_open, &tip, |s| s.got_it_timed_open = false, open)
 }
 
@@ -1763,12 +1760,6 @@ fn search_tree(s: &mut App, text: &str) {
 fn app_icons(waker: rune::Waker) -> Icons {
     Icons::with_app_sources(waker, vec![Box::new(crate::ruwel::icons::Bundle::new(icons::APP_ICONS))]).with_loader(icons::Ppm)
 }
-
-/// Asks for a poll on the next frame. Rune runs `poll` at the start of a frame, before the frame's
-/// input handlers. A handler that starts something `poll` drives (a tooltip that closes after a
-/// timeout) calls this. Without it, the window rests after the
-/// handler's frame, and nothing moves until other input wakes the window.
-fn wake_poll(tx: &mut rune::Tx) { tx.wake_after(std::time::Duration::ZERO) }
 
 /// The poll hook: animated and deferred icons move on the frame clock. A function of its own, so
 /// hot reload can patch it in place.
@@ -2187,8 +2178,8 @@ mod tests {
         assert_eq!(section(&rt), None, "the section closed by itself");
     }
 
-    /// The Got It page's timed tip closes after its timeout with no other input. Its button runs
-    /// after the frame's poll, so it must ask for the poll that starts the timeout.
+    /// The Got It page's timed tip closes after its timeout with no other input. Rune polls
+    /// again after the button's handler, and that poll starts the timeout.
     #[test]
     fn the_timed_got_it_tip_closes_by_itself() {
         let mut rt = crate::ruwel::fonts::runtime(App { section: GOT_IT, ..App::default() }, view, (720.0, 1000.0), Env::new(false, 2.0));
