@@ -110,10 +110,13 @@ pub struct MarkdownContents<'a> {
     pub selectable: bool,
     /// Whether the menu of [`markdown_with_menu`] also has Copy as Markdown. Off by default: Jewel has no such copy.
     pub copy_as_markdown: bool,
+    /// Whether text that arrives fades in, for a document that the app [appends](MarkdownDocument::append) to. The text
+    /// that is there stays as it is. Off by default: Jewel has no such mode. With reduced motion nothing fades.
+    pub fade_in: bool,
 }
 
 impl Default for MarkdownContents<'_> {
-    fn default() -> Self { MarkdownContents { images: &|_| None, code: &|_| None, selectable: false, copy_as_markdown: false } }
+    fn default() -> Self { MarkdownContents { images: &|_| None, code: &|_| None, selectable: false, copy_as_markdown: false, fade_in: false } }
 }
 
 /// [`markdown`] with what the app gives for its images and its code.
@@ -160,6 +163,9 @@ fn marker(list: &List, level: usize, i: usize) -> String {
 /// A text without links and images.
 fn plain(key: &str, content: &str) -> selection::Text { selection::Text { key: key.into(), content: content.into(), links: Vec::new(), images: Vec::new(), replaced: Vec::new() } }
 
+/// How long a word that arrives takes to show, in seconds, as in Rune's own Markdown.
+const FADE: f32 = 0.18;
+
 /// What is the same for every block of a document.
 struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f32, enabled: bool, scrollbar: &'a ScrollbarStyle, on_url_click: F, contents: MarkdownContents<'a>, menu: bool, texts: RefCell<Vec<selection::Text>> }
 
@@ -169,8 +175,10 @@ struct Page<'a, S: 'static, F> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, scale: f
 struct Around { width: f32, color: Color, level: usize, align: Align }
 
 impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F> {
-    /// `el`, which draws `text`: people can select it if the app lets them.
-    fn selectable(&self, el: El, text: impl FnOnce() -> selection::Text) -> El {
+    /// `el`, which draws `text`: people can select it, and what arrives fades in, if the app asks for that.
+    fn readable(&self, el: El, text: impl FnOnce() -> selection::Text) -> El {
+        // With reduced motion Rune only makes the fade shorter.
+        let el = if self.contents.fade_in && !self.cx.is_reduced_motion() { el.reveal(FADE) } else { el };
         if !self.contents.selectable { return el }
         self.texts.borrow_mut().push(text());
         // The text takes the right press, so Rune selects no word on the release and its own menus stay shut.
@@ -224,7 +232,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
     fn alert(&self, key: &str, alert: Alert, blocks: &[Block], around: Around) -> El {
         let (color, title, title_key) = (alert_color(self.t, alert), alert.title(), format!("{key}.title"));
         let style = alert_title(self.t);
-        let text = self.selectable(wrapping_text(&style, self.scale, title).color(color), || plain(&title_key, title));
+        let text = self.readable(wrapping_text(&style, self.scale, title).color(color), || plain(&title_key, title));
         self.beside_line(ALERT_LINE, color)
             .child(row().h(style.line_height).items_center().gap(ALERT_ICON.1).child(fixed_icon(alert_icon(alert), ALERT_ICON.0, self.scale, color)).child(col().key(title_key).label(title).child(text)))
             .children(self.blocks(key, blocks, Around { width: (around.width - 2.0 * QUOTE_PADDING.0).max(0.0), ..around }))
@@ -247,7 +255,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             let marker_width = self.width(&style, &label).max(MARKER.0);
             let align = if list.marker == Marker::Bullet { Align::Center } else { Align::End };
             let marker_key = format!("{key}.marker");
-            let marker = self.selectable(wrapping_text(&style, self.scale, label.clone()).color(around.color).align(align).w_full(), || plain(&marker_key, &label));
+            let marker = self.readable(wrapping_text(&style, self.scale, label.clone()).color(around.color).align(align).w_full(), || plain(&marker_key, &label));
             let marker = col().key(marker_key).label(label).w(marker_width).child(marker);
             let width = (around.width - LIST_INDENT - marker_width - MARKER.1).max(0.0);
             row().items_start().gap(MARKER.1).child(marker)
@@ -354,7 +362,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             span
         }).collect();
         let text = wrapping(&self.t.editor_text_style, self.scale, rune::rich(code, spans)).span_features(0..code.len(), CODE_LIGATURES).color(around.color).align(around.align);
-        let text = col().key(key).label(code).child(self.selectable(text, || plain(key, code)));
+        let text = col().key(key).label(code).child(self.readable(text, || plain(key, code)));
         let keys = ScrollKeys { container: format!("{key}.scroll").into(), content: format!("{key}.content").into(), scrollbar: format!("{key}.scrollbar").into() };
         let scroll = horizontal_scroll_around(self.s, self.cx, self.t, self.scale, keys, self.scrollbar, el().padding(CODE_PADDING).child(text));
         let scroll = scroll.role("presentation");
@@ -478,7 +486,7 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         }
         let text = match &placed { Some(p) => wrapping_on_bottom(&style.text, self.scale, text, p), None => wrapping(&style.text, self.scale, text) }.wrap_anywhere().align(align);
         let links = || if self.enabled { inlines.links.iter().enumerate().filter(|(_, l)| !l.range.is_empty()).map(|(n, l)| (link_key(n, l), l.range.clone())).collect() } else { Vec::new() };
-        let text = self.selectable(text, || selection::Text { key: key.clone(), content: inlines.text.clone(), links: links(), images: sources, replaced });
+        let text = self.readable(text, || selection::Text { key: key.clone(), content: inlines.text.clone(), links: links(), images: sources, replaced });
         let block = col().items_start().key(key).label(name).pt(above).pb(below);
         if count > inlines.text.matches('\n').count() + 1 { block.w(width).child(text.w(width)) } else { block.child(text) }
     }

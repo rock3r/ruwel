@@ -54,10 +54,11 @@ pub struct LazyMarkdownContents<S> {
     pub code: Rc<dyn Fn(&S, MarkdownCode) -> Option<Arc<HighlightedCode>>>,
     pub selectable: bool,
     pub copy_as_markdown: bool,
+    pub fade_in: bool,
 }
 
 impl<S> Default for LazyMarkdownContents<S> {
-    fn default() -> Self { LazyMarkdownContents { images: Rc::new(|_, _| None), code: Rc::new(|_, _| None), selectable: false, copy_as_markdown: false } }
+    fn default() -> Self { LazyMarkdownContents { images: Rc::new(|_, _| None), code: Rc::new(|_, _| None), selectable: false, copy_as_markdown: false, fade_in: false } }
 }
 
 /// [`markdown_with`](super::markdown_with) for a long document: only the blocks in view are built, as in Jewel's
@@ -89,7 +90,7 @@ fn document<S: HasIx + HasScrolls>(cx: &Cx<S>, t: &Theme, key: &UiKey, doc: &Mar
     let scale = cx.env().scale;
     let build = move |s: &S, i: usize| {
         let (images, code) = (|image: MarkdownImage| (contents.images)(s, image), |code: MarkdownCode| (contents.code)(s, code));
-        let contents = MarkdownContents { images: &images, code: &code, selectable, copy_as_markdown: false };
+        let contents = MarkdownContents { images: &images, code: &code, selectable, copy_as_markdown: false, fade_in: contents.fade_in };
         let page = Page { s, cx: &cx, t: &t, scale: cx.env().scale, enabled, scrollbar: &scrollbar, on_url_click: on_url_click.clone(), contents, menu, texts: RefCell::default() };
         let around = Around { width, color: t.global_colors.text.normal, level: 0, align: Align::Start };
         let block = page.block(format!("{}_{}", rows.key, rows.ids[i]), &rows.blocks[i], around);
@@ -118,8 +119,10 @@ mod tests {
     use crate::ruwel::{Icons, Ix, Scrolls};
     use rune::{Key, KeyEvent, Mods, PointerButton, Runtime, ScrollSpec, el};
 
+    const EXTENSIONS: [crate::ruwel::MarkdownExtension; 3] = [crate::ruwel::MarkdownExtension::Alerts, crate::ruwel::MarkdownExtension::Tables, crate::ruwel::MarkdownExtension::FrontMatter];
+
     #[derive(Default)]
-    struct Pane { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Pane>, whole: bool, width: f32, opened: Vec<String> }
+    struct Pane { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Pane>, whole: bool, fade_in: bool, width: f32, opened: Vec<String> }
     impl HasIx for Pane {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -139,14 +142,14 @@ mod tests {
             let bar = t.scrollbar.system_style(cx);
             let open = |s: &mut Pane, url: &str| s.opened.push(url.to_owned());
             let doc = if s.whole {
-                markdown_with(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, MarkdownContents { selectable: true, ..Default::default() })
+                markdown_with(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, MarkdownContents { selectable: true, fade_in: s.fade_in, ..Default::default() })
             } else {
-                lazy_markdown_with_menu(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, LazyMarkdownContents { images: Rc::new(|_, _| Some(MarkdownImageContent::new((8.0, 8.0), el()))), selectable: true, copy_as_markdown: true, ..Default::default() })
+                lazy_markdown_with_menu(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, LazyMarkdownContents { images: Rc::new(|_, _| Some(MarkdownImageContent::new((8.0, 8.0), el()))), selectable: true, copy_as_markdown: true, fade_in: s.fade_in, ..Default::default() })
             };
             let none = Icons::with_sources(Arc::new(|| {}), vec![]);
             el().w_full().h_full().child(col().key("viewport").w_full().h_full().items_start().scroll(ScrollSpec { stick_bottom: false }).child(doc)).children(text_context_menu(cx, s, &t, &none))
         };
-        let mut rt = crate::ruwel::fonts::runtime(Pane { doc: MarkdownDocument::parse_with(source, &[crate::ruwel::MarkdownExtension::Alerts, crate::ruwel::MarkdownExtension::Tables, crate::ruwel::MarkdownExtension::FrontMatter]), whole, width, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(Pane { doc: MarkdownDocument::parse_with(source, &EXTENSIONS), whole, width, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
         for _ in 0..3 { rt.frame(0.1); }
         let clipboard = rune::clipboard::memory();
         rt.use_clipboard(&clipboard);
@@ -155,6 +158,86 @@ mod tests {
 
     fn long(parts: usize) -> String {
         (0..parts).map(|n| format!("## Part {n}\n\nA paragraph with *emphasis*, `code` and [a link](u) that wraps onto a second line.\n\n1. One\n   - Nested {n}\n2. Two\n\n> Quoted\n\n```\nlet a = {n};\n```\n\n---\n\n> [!TIP]\n> Noted\n\n| Name | What it does |\n|---|---|\n| Long | A cell with words that wrap onto a second line |\n\n")).collect()
+    }
+
+    /// The place of each letter that is drawn, and how opaque it is. The last frame of a fade is a bit less than opaque.
+    fn letters(rt: &Runtime<Pane>) -> Vec<([f32; 4], f32)> {
+        crate::ruwel::layout_lint::window_instances(rt).iter().filter(|q| q.kind() == Some(rune::render::Kind::Glyph) && q.fill[3] > 0.0).map(|q| (q.rect, if q.fill[3] > 0.995 { 1.0 } else { q.fill[3] })).collect()
+    }
+
+    /// Two views of an empty document, the second one with a fade.
+    fn streaming(whole: bool) -> [Runtime<Pane>; 2] {
+        [false, true].map(|fade_in| {
+            let mut rt = show("", whole).0;
+            rt.update(|s, _| s.fade_in = fade_in);
+            rt
+        })
+    }
+
+    fn append(views: &mut [Runtime<Pane>; 2], text: &str) {
+        for rt in views { rt.update(|s, _| s.doc.append(text)); rt.frame(0.02); }
+    }
+
+    #[test]
+    fn text_that_arrives_fades_in_and_the_text_before_it_stays() {
+        for whole in [true, false] {
+            let mut views = streaming(whole);
+            for (n, chunk) in ["Some *text", " that* is ", "here.\n\n- An `it", "em` more\n- Two", "\n\n```\nlet a", " = 1;\nlet b", " = 2;\n```\n\n| A | B |\n|---|---|\n| c", " c | d |\n", "\n> [!NOTE]\n> And ", "more"].iter().enumerate() {
+                let before = letters(&views[0]);
+                append(&mut views, chunk);
+                let [plain, fading] = [letters(&views[0]), letters(&views[1])];
+                for (place, _) in &fading { assert!(plain.iter().any(|(p, _)| p == place), "{whole} {n}: a letter is in another place") }
+                assert!(plain.iter().all(|(_, alpha)| *alpha == 1.0));
+                for (place, _) in before.iter().filter(|(place, _)| plain.iter().any(|(p, _)| p == place)) {
+                    assert!(fading.contains(&(*place, 1.0)), "{whole} {n}: a letter that was there fades: {place:?}");
+                }
+                assert!(fading.iter().filter(|(_, alpha)| *alpha == 1.0).count() < plain.len(), "{whole} {n}: nothing fades");
+                for rt in &mut views { for _ in 0..60 { rt.frame(0.02); } }
+                assert_eq!(letters(&views[1]), letters(&views[0]), "{whole} {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn text_that_showed_stays_when_the_end_of_the_document_changes_it() {
+        for whole in [true, false] {
+            for (text, last) in [("Some **text that was never closed", ""), ("Some `code that was never closed", ""), ("- A [link", ""), ("- One\n- Two\n", "\n-"), ("> Quoted\n", "\n---\n")] {
+                let mut rt = streaming(whole).into_iter().nth(1).unwrap();
+                rt.update(|s, _| s.doc.append(text));
+                for _ in 0..60 { rt.frame(0.02); }
+                rt.update(|s, _| { s.doc.append(last); s.doc.finish() });
+                rt.frame(0.02);
+                assert_eq!(rt.state.doc, MarkdownDocument::parse_with(&format!("{text}{last}"), &EXTENSIONS));
+                let faded = letters(&rt).iter().filter(|(_, alpha)| *alpha < 1.0).count();
+                assert!(faded <= 2, "{whole} {text:?}: {faded} letters fade, and at most two markers are new");
+            }
+        }
+    }
+
+    #[test]
+    fn text_does_not_fade_with_reduced_motion() {
+        for whole in [true, false] {
+            let mut views = streaming(whole);
+            for rt in &mut views { rt.set_system_reduced_motion(true); }
+            for chunk in ["Some", " text\n\n```\nlet a", " = 1;"] {
+                append(&mut views, chunk);
+                assert_eq!(letters(&views[1]), letters(&views[0]), "{whole} after {chunk:?}");
+            }
+        }
+    }
+
+    /// Only what arrives fades, not what comes into view.
+    #[test]
+    fn text_that_scrolls_into_view_does_not_fade() {
+        let mut rt = show(&long(30), false).0;
+        rt.update(|s, _| s.fade_in = true);
+        for by in [-3000.0, 3000.0] {
+            rt.wheel_xy(100.0, 100.0, 0.0, by);
+            for _ in 0..10 {
+                rt.frame(0.02);
+                assert!(letters(&rt).iter().all(|(_, alpha)| *alpha == 1.0));
+            }
+        }
     }
 
     /// The heights of the blocks that were never in view are guesses. With the end between two device pixels, the text

@@ -239,10 +239,26 @@ middle of a marker or a line break.
 
 Some of this can't be known. A text with a single `*` before a word is in italics up to the end of its paragraph, until
 the paragraph ends. A line with `===` or `---` under it is a paragraph until then, front matter shows as text until its
-last line, and a `[text]` is a link once its definition comes.
+last line, and a `[text]` is a link once its definition comes. In a source whose lines end with only `\r`, text can show
+late.
 
 **`finish` gives the document of the whole source**, the one that `parse_with` gives, also when a `**` or a fence was never
 closed. Without it, the end stays a guess. `edit` also takes its source as it is.
+
+![An answer that arrives a few words at a time. The last words are lighter than the ones before them, and get their full colour while the next ones come](img/markdown-streaming.gif)
+
+**New text can fade in**, word by word, with `fade_in` in `MarkdownContents` or `LazyMarkdownContents`:
+
+```rust
+let contents = LazyMarkdownContents { fade_in: s.answer_is_arriving, ..Default::default() };
+```
+
+This is Ruwel's own too, and off by default. Only what arrives fades, in code as well: what was there, and what scrolls into
+view, shows at once, and all is where it would be without the fade. Words that are still fading when it is turned off go on
+to their end, so it can go off with `finish`. When the end of the document changes a text that showed, such as one with a
+`**` that was never closed, it shows at once. Only a line that becomes a heading, with `===` under it, fades in again.
+Another document that takes the place of this one while it is on fades in as a whole. With the system's reduced motion
+setting nothing fades.
 
 ## Markdown: editor preview
 
@@ -736,5 +752,5 @@ Another test there does the same with the 662 different sources in Jewel's own p
 of the CommonMark specification. `./gradlew dumpMarkdownSpec` writes `parity/jewel_markdown_spec/blocks.json`.
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection
-copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one, those in `parse.rs` check the
+copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one and that only new text fades in, those in `parse.rs` check the
 parser, those in `scroll_sync.rs` that each pane goes where the other one is, those in `edit.rs` that a document after thousands of random edits is the one that its source gives, those in `streaming.rs` that a finished one is too and that what shows before that stays, and those in `style.rs` check how items are numbered.
