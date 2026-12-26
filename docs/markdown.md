@@ -97,7 +97,7 @@ longer than the quote at each end, as Jewel draws it with square caps.
 
 A code block has the editor's font at its own size, on a background of its own, with 16 points around the
 text. In the light theme that background is almost the panel's colour, as in Jewel. Fenced and indented code look the same, and the language after a fence is not shown. The code is
-in the colour of the text around it, unless the app [highlights it](#markdown-highlighted-code). Its lines do not wrap, and a block wider than the
+in the colour of the text around it, unless the app [highlights it](#markdown-highlighted-code). Its lines run from left to right, whatever they start with, and do not wrap. A block wider than the
 document scrolls sideways with the wheel or its scrollbar. A disabled document's code is half
 transparent.
 
@@ -733,8 +733,8 @@ also doing other work: each `append`,
 
 An append costs what the last block does, as that is read up to three times: to find what is open, to close it, and as
 the document. The blocks before keep their layout too. A frame at the bottom of a `lazy_markdown`, after each chunk, takes 1.1 (1.8)
-in the answer of 14,375 lines. Code is one text, laid out again with each chunk, and that takes much longer:
-[MARKDOWN_STREAM_BENCH.md](MARKDOWN_STREAM_BENCH.md) has the numbers.
+in the answer of 14,375 lines. Code is laid out line by line, so a chunk
+costs only the lines it touches: [MARKDOWN_STREAM_BENCH.md](MARKDOWN_STREAM_BENCH.md) has the numbers.
 
 A pair of an editor and a `lazy_markdown` of 200 by 200 points each, with and without `sync_markdown_scrolling`, measured
 in the same way on a Mac with an M1 Max and 32 GB: the frame after a key near the start, and the first frame of a scroll

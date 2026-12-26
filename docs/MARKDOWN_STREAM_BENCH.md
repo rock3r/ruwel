@@ -45,19 +45,41 @@ On 26 December 2026, with a release build on an Apple M1 Max under macOS 27.3 th
 |---|--:|--:|--:|--:|--:|--:|
 | `mixed` | 0.04 ms | 1.5 ms | 1.9 ms | 0.6 s | 13 MB | 2.8 ms |
 | `paragraph` | 0.52 ms | 3.8 ms | 6.8 ms | 0.6 s | 6 MB | 0.44 ms |
-| `code_500_lines` | 0.04 ms | 52.8 ms | 98.7 ms | 6.1 s | 10 MB | 0.04 ms |
-| `code_2000_lines` | 0.18 ms | 421 ms | 465 ms | 7.0 s | 43 MB | 0.12 ms |
+| `code_500_lines` | 0.03 ms | 1.0 ms | 2.2 ms | 0.15 s | 7 MB | 0.04 ms |
+| `code_2000_lines` | 0.17 ms | 2.2 ms | 3.3 ms | 0.05 s | 6 MB | 0.12 ms |
 
-Two runs in a row gave the same heap sizes. Their frame times were within 4% for code, and within 20% for the other two.
+Code was measured again on the same day, after its lines got their own layouts, with the machine much busier. In that
+run the median frames of `mixed` and `paragraph` took 17% longer than in the table, though nothing changed for them.
 
-Code is slow because a block is one text: when a piece arrives, Rune shapes all of its lines again. In a profile of the
-2,000-line block 94% of the time went into that. So a frame costs about 0.2 ms for each line of the block, and misses a
-60 Hz refresh from some 80 lines on.
+### Code
 
-Most of it comes from the code font's ligatures. The end of 2,000 lines took 401 ms a frame with them and 26 ms without.
-Colours and the fade made no difference. One `//` or `->` is enough: 2,000 lines of plain words took 12 ms, and 229 ms
-with a single `->` among them, as Rune then takes the whole text through the font's rules. An earlier version of
-[markdown.md](markdown.md) said 29 ms for up to 10,000 lines. That test repeated a line without any ligature.
+A code block is one text, laid out line by line (`El::by_line` in Rune): when a piece arrives, only the lines it touches
+are shaped again. Before, all of them were, and long code couldn't keep up:
 
-A document that doesn't change pays this once, in its first frame: 398 ms with 2,000 lines of code and 92 ms with 500.
-Scrolling, hovering and a new width then take under 1 ms.
+| Document | Frame, median | Frame, 95% | Total | Heap, finished |
+|---|--:|--:|--:|--:|
+| `code_500_lines` | 52.8 ms | 98.7 ms | 6.1 s | 10 MB |
+| `code_2000_lines` | 421 ms | 465 ms | 7.0 s | 43 MB |
+
+Shaping is slow because of the code font's ligatures. The end of 2,000 lines took 401 ms a frame with them and 26 ms
+without. One `//` or `->` was enough: 2,000 lines of plain words took 12 ms, and 229 ms with a single `->` among them, as
+Rune takes a whole text through the font's rules when it has one. An earlier version of [markdown.md](markdown.md) said
+29 ms for up to 10,000 lines. That test repeated a line without any ligature.
+
+A block's first frame still shapes all of its lines: 162 ms with 2,000 lines of code and 40 ms with 500, where one layout
+for the whole block took 398 and 92 ms. Scrolling, hovering and a new width then take under 1 ms.
+
+### Memory after a document is gone
+
+Rune keeps the layouts of texts that no longer show, in case they come back: up to 16 MB on a desktop, 384 KB on iOS,
+Android and the web. It has smaller caches for glyphs and widths. So memory stays in use for as long as the window is open,
+but it has a limit. This is what the heap had more than with an empty document, on macOS, with long documents one after
+another in the same window:
+
+| Documents | After the first | After the last | Then, over 600 more frames |
+|---|--:|--:|--:|
+| 10 with 2,000 lines of code | 5.8 MB | 6.5 MB | 6.5 MB |
+| 10 with one long paragraph | 4.7 MB | 7.7 MB | 5.2 MB |
+| 400 with mixed blocks | 1.9 MB | 23.5 MB | 23.5 MB |
+
+The mixed documents add about 0.1 MB each at first, and nothing after some 350. Closing the window frees all but 2 MB.

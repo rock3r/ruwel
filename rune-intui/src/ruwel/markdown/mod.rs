@@ -361,7 +361,13 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
             if style.italic { span = span.italic() }
             span
         }).collect();
-        let text = wrapping(&self.t.editor_text_style, self.scale, rune::rich(code, spans)).span_features(0..code.len(), CODE_LIGATURES).color(around.color).align(around.align);
+        // By line, a change shapes only the lines it touches. One line stays whole, as Rune gives a single
+        // line's height (`El::one_line_height`) only to such a text.
+        let text = rune::rich(code, spans);
+        let text = if code.contains('\n') { text.by_line() } else { text };
+        // Jewel runs all code from left to right, where Rune would look at the text.
+        let text = text.dir(rune::Direction::Ltr);
+        let text = wrapping(&self.t.editor_text_style, self.scale, text).span_features(0..code.len(), CODE_LIGATURES).color(around.color).align(around.align);
         let text = col().key(key).label(code).child(self.readable(text, || plain(key, code)));
         let keys = ScrollKeys { container: format!("{key}.scroll").into(), content: format!("{key}.content").into(), scrollbar: format!("{key}.scrollbar").into() };
         let scroll = horizontal_scroll_around(self.s, self.cx, self.t, self.scale, keys, self.scrollbar, el().padding(CODE_PADDING).child(text));
@@ -646,7 +652,8 @@ mod tests {
 
     /// Blocks have the sizes Jewel gives them at 2x (measured with the headless oracle): code makes a
     /// paragraph's first line half a point taller and its last line no taller, a hard break leaves a
-    /// text as wide as its longest line, and a text that wraps takes the document's width.
+    /// text as wide as its longest line, a text that wraps takes the document's width, and one line of code is
+    /// 17 points high between its paddings.
     #[test]
     fn blocks_are_sized_as_jewel_sizes_them() {
         for (source, size) in [
@@ -660,6 +667,9 @@ mod tests {
             let [x0, y0, x1, y1] = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0")).unwrap().rect;
             assert_eq!([x1 - x0, y1 - y0], size, "{source}");
         }
+        let rt = show("```\nlet a = 1;\n```", true);
+        let [_, top, _, bottom] = rt.elements().iter().find(|e| e.key.as_deref() == Some("doc_0.scroll")).unwrap().rect;
+        assert_eq!(bottom - top, 49.0, "one line of code with its padding");
     }
 
     /// The title is in another font than Jewel's (docs/JEWEL_FINDINGS.md), but what is under it is on Jewel's rows, from
@@ -1169,6 +1179,18 @@ mod tests {
     fn code_draws_ligatures() {
         let glyphs = |source| crate::ruwel::layout_lint::window_instances(&show(source, true)).iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).count();
         assert_eq!(["`-`", "`->`", "    -", "    ->"].map(glyphs), [1, 1, 1, 1]);
+    }
+
+    /// Each line of code runs from left to right, as Jewel's does, also when it starts with Hebrew: the
+    /// `y` at its end, the tallest glyph here, stays on the right.
+    #[test]
+    fn code_runs_from_left_to_right() {
+        for source in ["    x\n    שלוםy", "    שלוםy\n    x"] {
+            let rt = show(source, true);
+            let glyphs: Vec<_> = crate::ruwel::layout_lint::window_instances(&rt).into_iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).map(|i| i.rect).collect();
+            let y = glyphs.iter().max_by(|a, b| a[3].total_cmp(&b[3])).expect("the code is drawn");
+            assert!(glyphs.iter().all(|g| g[0] <= y[0]), "{source:?} draws its last letter at {y:?}, left of another in {glyphs:?}");
+        }
     }
 
     /// A click on a link opens its own destination, also in a heading, and a disabled document's
