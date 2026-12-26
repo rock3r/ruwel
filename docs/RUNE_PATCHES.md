@@ -41,6 +41,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
 | `rune-mono-features.patch` | `El::font_features` and a style's features can turn ligatures on in `Family::Mono` (anomalyco/rune#12216, #428) |
 | `rune-mono-ligature-lines.patch` | Lines with ligatures wait until they come into view, when the font's ligatures keep every character's width (anomalyco/rune#12217, #428) |
+| `rune-styled-lines.patch` | Lines with bold or italic text wait too, when the bold or italic font keeps the size of the line (#428) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -82,6 +83,7 @@ Which patches share files, in the order they go on:
   changes lines of most of them, and `rune-popup-corners.patch` after that.
 - `rune-mono-ligature-lines.patch` goes on after `rune-mono-features.patch`: both change
   `rune-text/src/layout/tabular/tests.rs`.
+- `rune-styled-lines.patch` goes on after `rune-mono-ligature-lines.patch`, whose check of the font it uses.
 
 A text's record, `TextSpec`, keeps only the fields most texts set. The rest wait behind
 `TextSpec::cold`, a `TextCold` that is made on the first write, and Rune asserts that `TextSpec` is
@@ -1873,3 +1875,23 @@ at the left, so a centred or right-aligned block doesn't set it, and all of its 
 [rune-requests/MONO_LIGATURE_LINES.md](rune-requests/MONO_LIGATURE_LINES.md). The one about merged
 characters is [anomalyco/rune#12278](https://github.com/anomalyco/rune/issues/12278), with its draft in
 [rune-requests/MERGED_CELLS.md](rune-requests/MERGED_CELLS.md).
+
+## rune-styled-lines.patch
+
+A line with a bold or an italic span never waited (`El::by_line`), so the frame that first showed the colours of
+a long code block shaped almost every line of it: keywords are bold and comments italic, as in Jewel. With
+the patch such a line waits when the span's font and the line's own have the same cells: as wide for each
+character, as high, and with no substitution that changes a width in either. JetBrains Mono's bold and italic do.
+
+- `TextSystem::measure_restyles` (`rune-text/src/paragraphs/lazy.rs`) compares the two fonts once for each
+  weight and slant, and the line's `AsciiLine` keeps the last 16 answers until the fonts change.
+- `AsciiLine::keeps_size_under` (`paragraphs/lazy/ascii.rs`) gives the answer for a span, where lines are keyed
+  (`paragraphs/keying.rs`) and where they are evicted (`paragraphs/lazy/evict.rs`).
+- A line from right to left, or with a span that has a size, a background or an underline, is shaped at once, as
+  before. So is every line that wraps or has a tab, in a text with any of those spans or a bold or italic one, and
+  every line with a bold or italic span, when two spans that change the layout overlap in the text.
+
+`code_below_the_view_waits_when_its_colours_come` (`rune-intui/src/ruwel/markdown/lazy.rs`) fails without the
+patch. In Rune, `crates/rune-text/src/paragraphs/restyled_tests.rs` has a test for each case, and one test in
+`paragraphs/tests.rs` has a span that is now underlined too, as an italic one alone waits. The draft of the request
+is in [rune-requests/STYLED_LINES.md](rune-requests/STYLED_LINES.md), not filed.

@@ -114,6 +114,7 @@ fn document<S: HasIx + HasScrolls>(cx: &Cx<S>, t: &Theme, key: &UiKey, doc: &Mar
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::code::{CodeHighlighter, SimpleCodeHighlighter, SyntaxHighlightColors};
     use crate::ruwel::text_context_menu::{TextMenuState, text_context_menu};
     use crate::ruwel::markdown::markdown_with;
     use crate::ruwel::scrollable_container::{ScrollKeys, bottom_following_container, vertically_scrollable_container};
@@ -123,7 +124,7 @@ mod tests {
     const EXTENSIONS: [crate::ruwel::MarkdownExtension; 3] = [crate::ruwel::MarkdownExtension::Alerts, crate::ruwel::MarkdownExtension::Tables, crate::ruwel::MarkdownExtension::FrontMatter];
 
     #[derive(Default)]
-    struct Pane { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Pane>, whole: bool, follows: bool, fade_in: bool, width: f32, opened: Vec<String> }
+    struct Pane { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Pane>, whole: bool, follows: bool, fade_in: bool, coloured: bool, width: f32, opened: Vec<String> }
     impl HasIx for Pane {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -142,10 +143,11 @@ mod tests {
             let t = Theme::light();
             let bar = t.scrollbar.system_style(cx);
             let open = |s: &mut Pane, url: &str| s.opened.push(url.to_owned());
+            let colours = |s: &Pane, c: MarkdownCode| s.coloured.then(|| Arc::new(SimpleCodeHighlighter::new(SyntaxHighlightColors::light()).highlight(c.code, c.language, None)));
             let doc = if s.whole {
-                markdown_with(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, MarkdownContents { selectable: true, fade_in: s.fade_in, ..Default::default() })
+                markdown_with(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, MarkdownContents { code: &|c| colours(s, c), selectable: true, fade_in: s.fade_in, ..Default::default() })
             } else {
-                lazy_markdown_with_menu(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, LazyMarkdownContents { images: Rc::new(|_, _| Some(MarkdownImageContent::new((8.0, 8.0), el()))), selectable: true, copy_as_markdown: true, fade_in: s.fade_in, ..Default::default() })
+                lazy_markdown_with_menu(s, cx, &t, "docs/doc", &s.doc, s.width, true, &bar, open, LazyMarkdownContents { images: Rc::new(|_, _| Some(MarkdownImageContent::new((8.0, 8.0), el()))), code: Rc::new(colours), selectable: true, copy_as_markdown: true, fade_in: s.fade_in })
             };
             let none = Icons::with_sources(Arc::new(|| {}), vec![]);
             el().w_full().h_full().child(col().key("viewport").w_full().h_full().items_start().scroll(ScrollSpec { stick_bottom: false }).child(doc)).children(text_context_menu(cx, s, &t, &none))
@@ -560,6 +562,44 @@ mod tests {
             rt.stats.shaped
         };
         for whole in [false, true] { assert_eq!(laid_out(2_000, whole), laid_out(200, whole), "whole: {whole}"); }
+    }
+
+    /// The colours of a long code block, with bold keywords and italic comments, leave the lines below the view waiting.
+    #[test]
+    fn code_below_the_view_waits_when_its_colours_come() {
+        let _families = rune::text::with_families(crate::ruwel::fonts::FAMILIES.0, crate::ruwel::fonts::FAMILIES.1);
+        let laid_out = |lines: usize, whole: bool| {
+            let code: String = (0..lines).map(|n| format!("let a = {n}; // line {n}\n")).collect();
+            let (mut rt, _) = show(&format!("```javascript\n{code}```\n"), whole);
+            rt.update(|s, _| s.coloured = true);
+            rt.frame(0.1);
+            rt.stats.shaped
+        };
+        for whole in [false, true] { assert_eq!(laid_out(2_000, whole), laid_out(200, whole), "whole: {whole}"); }
+    }
+
+    /// Lines that waited are drawn, once they scroll into view, as lines that were shaped at once: bold and italic.
+    #[test]
+    fn code_that_waited_comes_into_view_bold_and_italic() {
+        let _families = rune::text::with_families(crate::ruwel::fonts::FAMILIES.0, crate::ruwel::fonts::FAMILIES.1);
+        let glyphs = |lines: std::ops::Range<usize>, scrolled: usize, coloured: bool| {
+            let code: String = lines.map(|n| format!("let a = {n}; // line {n}\n")).collect();
+            let (mut rt, _) = show(&format!("```javascript\n{code}```\n"), false);
+            rt.update(|s, _| s.coloured = coloured);
+            rt.frame(0.1);
+            let line = Theme::light().editor_text_style.line_height;
+            rt.wheel_xy(100.0, 100.0, 0.0, -(scrolled as f32 * line));
+            for _ in 0..5 { rt.frame(0.1); }
+            // Four of the lines in view, in device pixels.
+            let rows = 2.0 * line..10.0 * line;
+            let mut at: Vec<[f32; 4]> = letters(&rt).into_iter().map(|(place, _)| place).filter(|r| rows.contains(&r[1])).collect();
+            at.sort_by(|a, b| a[1].total_cmp(&b[1]).then(a[0].total_cmp(&b[0])));
+            at
+        };
+        // None of so few lines waits.
+        let at_once = glyphs(1_000..1_007, 0, true);
+        assert_ne!(at_once, glyphs(1_000..1_007, 0, false), "without colours");
+        assert_eq!(glyphs(0..2_000, 1_000, true), at_once);
     }
 
     #[test]

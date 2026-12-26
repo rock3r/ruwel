@@ -74,8 +74,9 @@ In a block's first frame, only the lines in view are shaped, and the others wait
 9 ms of CPU time with 2,000 lines of code and 8 ms with 500, where shaping all of them took 167 and 43 ms. Two patches to
 Rune let lines with ligatures wait (see [RUNE_PATCHES.md](RUNE_PATCHES.md#rune-mono-ligature-linespatch)), and the text is
 one that doesn't wrap, as Rune shapes every line that might. The colours come later, from another thread, and the frame
-that first shows them takes another 91 or 24 ms. Scrolling, hovering and a new
-width then take under 1 ms without colours.
+that first shows them takes another 8 or 7 ms. It took 89 or 24 ms before lines with bold keywords and italic comments could
+wait as well ([a third patch](RUNE_PATCHES.md#rune-styled-linespatch)). Scrolling, hovering and a new width then take under
+1 ms without colours.
 
 ### Colours
 

@@ -1,0 +1,662 @@
+diff --git a/crates/rune-text/src/paragraphs/keying.rs b/crates/rune-text/src/paragraphs/keying.rs
+--- a/crates/rune-text/src/paragraphs/keying.rs
++++ b/crates/rune-text/src/paragraphs/keying.rs
+@@ -229,15 +229,18 @@
+         if let Some(r) = runs.as_ref() {
+             // A measure of the narrowest width is never shown: none of its lines needs shaping.
+             let near = r.edit && !(!spec.wrap_anywhere && r.ascii.narrow(r.max_width)) && (j < r.eager.0 || j + r.eager.1 >= lines);
+-            let has_span = if layout_spans.is_empty() {
+-                false
++            // Whether a span is on the line, and whether one may change its size.
++            let (has_span, resized) = if layout_spans.is_empty() {
++                (false, false)
+             } else if disjoint_spans {
+                 while span_cursor < layout_spans.len() && (layout_spans[span_cursor].end as usize) <= a {
+                     span_cursor += 1;
+                 }
+-                layout_spans.get(span_cursor).is_some_and(|s| (s.start as usize) < b && a < s.end as usize)
++                let mut on = layout_spans[span_cursor..].iter().take_while(|s| (s.start as usize) < b).peekable();
++                (on.peek().is_some(), on.any(|s| !r.ascii.keeps_size_under(s)))
+             } else {
+-                layout_spans.iter().any(|s| (s.start as usize) < b && a < s.end as usize)
++                let on = layout_spans.iter().any(|s| (s.start as usize) < b && a < s.end as usize);
++                (on, on)
+             };
+             let floor = run.filter(|g| !g.7).map_or(0.0, |g| g.3[0]);
+             let printable = known.map(|f| f & PRINTABLE != 0);
+@@ -258,7 +261,7 @@
+             let mut row_cached = cached_row.is_some();
+             let mut groups_failed = false;
+             let active_pairs = if allow_pairs { r.pairs } else { None };
+-            let fits = if near || has_span || words.is_empty() || (spec.by_line && flow == Flow::Rtl) {
++            let fits = if near || resized || words.is_empty() || ((spec.by_line || has_span) && flow == Flow::Rtl) {
+                 None
+             } else if let Some((vlines, widths, _)) = cached_row {
+                 Some(grouped_row_fits(r.ascii, words.len(), floor, r.max_width, vlines, widths, line_h))
+diff --git a/crates/rune-text/src/paragraphs/layout.rs b/crates/rune-text/src/paragraphs/layout.rs
+--- a/crates/rune-text/src/paragraphs/layout.rs
++++ b/crates/rune-text/src/paragraphs/layout.rs
+@@ -377,10 +377,7 @@
+         let measuring = source.prev().is_some_and(|p| p.waiting()) && max_width == Some(0.0) && !spec.wrap_anywhere;
+         let mut ascii: Option<Option<Rc<AsciiLine>>> = None;
+         if can_defer && (measuring || edited > LAZY_MIN && count_newlines(&bytes[at..at + edited]) >= LAZY_MIN) {
+-            ascii = Some(
+-                self.ascii_line_with(style, scale, spec.wrap_anywhere, spec.element_features)
+-                    .filter(|a| !spec.by_line || a.fixed_pitch),
+-            );
++            ascii = Some(self.ascii_line_for(spec, scale, &layout_spans));
+         }
+         // Read-only `by_line` blocks keep only the final line eager (for streaming `stream_height_lag`),
+         // deferring all earlier eligible ASCII lines until `fill_visible_by_line` shapes visible rows;
+@@ -413,7 +410,7 @@
+                     source.old_slice().len() - cand_tail_start
+                 } else {
+                     let tail_ascii = if can_defer && (measuring || content.len().saturating_sub(t) > LAZY_MIN && count_newlines(&bytes[t..]) >= LAZY_MIN) {
+-                        ascii.get_or_insert_with(|| self.ascii_line_with(style, scale, spec.wrap_anywhere, spec.element_features).filter(|a| !spec.by_line || a.fixed_pitch)).as_deref()
++                        ascii.get_or_insert_with(|| self.ascii_line_for(spec, scale, &layout_spans)).as_deref()
+                     } else { None };
+                     let tail_runs = if let Some(m) = tail_ascii {
+                         let fw = fw_cfg(m);
+diff --git a/crates/rune-text/src/paragraphs/layout/defer_rebreak.rs b/crates/rune-text/src/paragraphs/layout/defer_rebreak.rs
+--- a/crates/rune-text/src/paragraphs/layout/defer_rebreak.rs
++++ b/crates/rune-text/src/paragraphs/layout/defer_rebreak.rs
+@@ -584,8 +584,7 @@
+         let m = if can_defer {
+             ascii
+                 .get_or_insert_with(|| {
+-                    ts.ascii_line_with(style, scale, spec.wrap_anywhere, spec.element_features)
+-                        .filter(|a| !spec.by_line || a.fixed_pitch)
++                    ts.ascii_line_for(spec, scale, layout_spans)
+                 })
+                 .as_deref()
+         } else {
+diff --git a/crates/rune-text/src/paragraphs/lazy.rs b/crates/rune-text/src/paragraphs/lazy.rs
+--- a/crates/rune-text/src/paragraphs/lazy.rs
++++ b/crates/rune-text/src/paragraphs/lazy.rs
+@@ -22,7 +22,7 @@
+ mod wrap_cache_tests;
+ pub use ascii::AsciiLine;
+ pub(crate) use ascii::{AsciiFastBreak, scan_printable_or_tab, scan_printable_or_tab_mask};
+-use ascii::{AsciiKern, AsciiShapePlan};
++use ascii::{AsciiKern, AsciiShapePlan, Restyles};
+ pub(super) use ascii::{AsciiPairCache, advance_paragraph_y, advance_waiting_y, printable, printable_or_tab, tab_advance};
+ pub(super) use row_bound::{AsciiRowBound, ROW_BOUND_MIN_SCAN_BYTES};
+ #[cfg(test)]
+@@ -416,6 +416,8 @@
+                     all_positive: narrowest > 0.0,
+                     has_letter_spacing: l.shaped.span_metrics.first().is_some_and(|sm| sm.letter_spacing != 0.0),
+                     empty,
++                    extents: [run.metrics().ascent, run.metrics().descent],
++                    restyles: std::cell::RefCell::default(),
+                 })
+             })
+         })();
+@@ -436,6 +438,29 @@
+         measured
+     }
+ 
++    /// What tells a waiting line's size in `spec`'s style, with `spans` on its lines.
++    pub(super) fn ascii_line_for(&mut self, spec: &TextInput<'_>, scale: f32, spans: &[Span]) -> Option<Rc<AsciiLine>> {
++        let ascii = self
++            .ascii_line_with(spec.style, scale, spec.wrap_anywhere, spec.element_features)
++            .filter(|a| !spec.by_line || a.fixed_pitch)?;
++        self.measure_restyles(&ascii, spec.style, scale, spec.wrap_anywhere, spec.element_features, spans);
++        Some(ascii)
++    }
++
++    /// Measures the faces `spans` give `ascii`'s style, for [`AsciiLine::keeps_size_under`].
++    pub(super) fn measure_restyles(&mut self, ascii: &AsciiLine, style: TextStyle, scale: f32, wrap_anywhere: bool, element_features: &[([u8; 4], u16)], spans: &[Span]) {
++        if spans.is_empty() || !ascii.fixed_pitch { return; }
++        if ascii.restyles.borrow().epoch != self.shaped_epoch {
++            *ascii.restyles.borrow_mut() = Restyles { epoch: self.shaped_epoch, faces: Vec::new() };
++        }
++        for face in spans.iter().filter_map(ascii::restyle_of) {
++            if ascii.restyles.borrow().faces.iter().any(|(f, _)| *f == face) { continue; }
++            let styled = TextStyle { weight: face.0.map_or(style.weight, f32::from_bits), italic: style.italic || face.1, ..style };
++            let keeps = self.ascii_line_with(styled, scale, wrap_anywhere, element_features).is_some_and(|f| ascii.has_cells_of(&f));
++            ascii.restyles.borrow_mut().keep(face, keeps);
++        }
++    }
++
+     /// Shapes waiting paragraphs of `laid` for up to `budget`, those meeting device rows `rows`
+     /// first, then the nearest, none further than `reach` from them: the layout with them shaped
+     /// (cached in its place), and whether a height moved (it shouldn't: a waiting height is
+diff --git a/crates/rune-text/src/paragraphs/lazy/ascii.rs b/crates/rune-text/src/paragraphs/lazy/ascii.rs
+--- a/crates/rune-text/src/paragraphs/lazy/ascii.rs
++++ b/crates/rune-text/src/paragraphs/lazy/ascii.rs
+@@ -2,7 +2,7 @@
+ 
+ #![forbid(unsafe_code)]
+ 
+-use std::cell::{Cell, OnceCell};
++use std::cell::{Cell, OnceCell, RefCell};
+ use std::sync::Arc;
+ 
+ use crate::engine::ascii_table::{AsciiShapeTable, UNBOUNDED_ADVANCE};
+@@ -412,8 +412,36 @@
+     /// True when the style's shaped span metrics carry non-zero `letter_spacing`.
+     pub(in crate::paragraphs) has_letter_spacing: bool,
+     pub(in crate::paragraphs) empty: Rc<BrokenParagraph>,
++    /// The face's ascent and descent, not rounded: a selection's boxes and line ends come from them.
++    pub(in crate::paragraphs) extents: [f32; 2],
++    /// The bold and italic faces its spans have asked for (`TextSystem::measure_restyles`).
++    pub(in crate::paragraphs) restyles: RefCell<Restyles>,
+ }
+ 
++/// Whether each face a span of only weight or italic took, at the fonts of `epoch`, keeps the size
++/// of a line it is on.
++#[derive(Default)]
++pub(crate) struct Restyles {
++    pub(super) epoch: u64,
++    pub(in crate::paragraphs) faces: Vec<((Option<u32>, bool), bool)>,
++}
++
++impl Restyles {
++    /// The most faces kept. A weight that animates asks for a new one each frame.
++    const MAX: usize = 16;
++
++    pub(super) fn keep(&mut self, face: (Option<u32>, bool), keeps_size: bool) {
++        if self.faces.len() == Self::MAX { self.faces.remove(0); }
++        self.faces.push((face, keeps_size));
++    }
++}
++
++/// The face `span` asks for, when that is all it changes in a layout.
++pub(super) fn restyle_of(span: &Span) -> Option<(Option<u32>, bool)> {
++    let only_face = !span.mono && span.size.is_none() && span.bg.is_none() && span.underline.is_none();
++    only_face.then(|| (span.weight.map(f32::to_bits), span.italic))
++}
++
+ /// Whether every byte of `s` is printable ASCII (`0x20..0x7f`), eight at a time.
+ pub(in crate::paragraphs) fn printable(s: &[u8]) -> bool {
+     let (chunks, rem) = s.as_chunks::<8>();
+@@ -629,6 +657,27 @@
+             || self.shape_table().is_none_or(|t| printable_ascii_mask(words.as_bytes()).is_some_and(|m| t.can_shape(words.as_bytes(), m, true, true)))
+     }
+ 
++    /// Whether a left-to-right line is as wide and as high with `span` on it as without: a face
++    /// that keeps every character's cell. False for a span not measured.
++    pub(in crate::paragraphs) fn keeps_size_under(&self, span: &Span) -> bool {
++        restyle_of(span).is_some_and(|r| self.restyles.borrow().faces.contains(&(r, true)))
++    }
++
++    /// Whether `face`, on part of a line, leaves that line's size as it is. The span also cuts what
++    /// this face's own substitutions see, so neither may change an advance.
++    pub(super) fn has_cells_of(&self, face: &AsciiLine) -> bool {
++        let one_cell_each = |a: &AsciiLine| {
++            a.fixed_pitch && a.kern.is_none() && !a.has_letter_spacing
++                && (a.substitutions_keep_advances || matches!(a.fast_break, AsciiFastBreak::Unconditional))
++        };
++        let bits = |a: &AsciiLine| {
++            [a.height, a.line_height, a.over, a.box_bounds[0], a.box_bounds[1], a.caret_bounds[0], a.caret_bounds[1], a.extents[0], a.extents[1]].map(f32::to_bits)
++        };
++        one_cell_each(self) && one_cell_each(face)
++            && bits(self) == bits(face)
++            && self.advance.iter().zip(&face.advance).all(|(a, b)| a.to_bits() == b.to_bits())
++    }
++
+     /// Whether each character of `bytes`, printable ASCII or `\t` on a fixed-pitch face, takes a cell
+     /// of its own. A face can merge two into one, or swap in a glyph of another width.
+     pub(super) fn cells_hold(&self, bytes: &[u8]) -> bool {
+diff --git a/crates/rune-text/src/paragraphs/lazy/ascii_tests.rs b/crates/rune-text/src/paragraphs/lazy/ascii_tests.rs
+--- a/crates/rune-text/src/paragraphs/lazy/ascii_tests.rs
++++ b/crates/rune-text/src/paragraphs/lazy/ascii_tests.rs
+@@ -181,6 +181,8 @@
+             all_positive: false,
+             has_letter_spacing: base_ascii.has_letter_spacing,
+             empty: Rc::clone(&base_ascii.empty),
++            extents: [0.0; 2],
++            restyles: std::cell::RefCell::default(),
+         };
+         let cache = warm_pair_cache(PAIR_TABLE_MIN_BYTES);
+         for b1 in 0x20u8..0x7f {
+@@ -701,6 +703,8 @@
+             all_positive: true,
+             has_letter_spacing: false,
+             empty: Rc::clone(&base_rc.empty),
++            extents: [0.0; 2],
++            restyles: std::cell::RefCell::default(),
+         };
+         assert!(synth.one_line("a->b", Some(1_000.0), 500.0, true).is_none(), "unbounded !can_shape must fail closed even under floor shortcut");
+         if let Some(fw_synth) = super::FixedWrapCfg::from_ascii(&synth, style.family, scale, Some(400.0), std::num::NonZeroU8::new(4).unwrap(), false) {
+@@ -860,6 +864,8 @@
+         all_positive: true,
+         has_letter_spacing: false,
+         empty: Rc::clone(&base.empty),
++        extents: [0.0; 2],
++        restyles: std::cell::RefCell::default(),
+     };
+     assert!(no_table.one_line("hello", Some(1_000.0), 0.0, false).is_none());
+     assert!(no_table.one_line("hello", Some(1_000.0), 500.0, true).is_none());
+diff --git a/crates/rune-text/src/paragraphs/lazy/evict.rs b/crates/rune-text/src/paragraphs/lazy/evict.rs
+--- a/crates/rune-text/src/paragraphs/lazy/evict.rs
++++ b/crates/rune-text/src/paragraphs/lazy/evict.rs
+@@ -152,8 +152,11 @@
+     if !p.is_shaped() || p.is_blank() || p.extra.is_some() || !is_outside(qy, p.height, ctx.keep_rows) || overlaps_pinned(ps, pe, ctx.pinned) || (ctx.by_line && p.flow() == Flow::Rtl) {
+         return None;
+     }
+-    if !ctx.layout_spans.is_empty() && spans_in(ctx.layout_spans, ps, pe, &[], ctx.disjoint_spans).next().is_some() {
+-        return None;
++    if !ctx.layout_spans.is_empty() {
++        let mut on = spans_in(ctx.layout_spans, ps, pe, &[], ctx.disjoint_spans).peekable();
++        if on.peek().is_some() && (!ctx.disjoint_spans || p.flow() == Flow::Rtl || on.any(|s| !ctx.ascii.keeps_size_under(&s))) {
++            return None;
++        }
+     }
+     let words = ctx.content.get(ps..pe)?;
+     if p.visual_lines() == 1 && p.y_frac == 0.0
+@@ -455,6 +458,7 @@
+         };
+         let (has_no_spans, narrow_floor) = {
+             let k = laid.keyed.as_ref().expect("checked Some");
++            self.measure_restyles(&ascii, meta.style, laid.scale, meta.wrap_anywhere, &meta.element_features, k.spans.as_deref().unwrap_or(&[]));
+             let nf = bounded
+                 .then(|| k.recent_narrow_width.get())
+                 .flatten()
+diff --git a/crates/rune-text/src/paragraphs/lazy/wrap_cache/groups_tests.rs b/crates/rune-text/src/paragraphs/lazy/wrap_cache/groups_tests.rs
+--- a/crates/rune-text/src/paragraphs/lazy/wrap_cache/groups_tests.rs
++++ b/crates/rune-text/src/paragraphs/lazy/wrap_cache/groups_tests.rs
+@@ -708,7 +708,7 @@
+         shape_plan: Some(AsciiShapePlan { table, px_scale: sp.px_scale, letter_spacing: 0.0, word_spacing: 0.0, has_kern, face: None, latin1: std::cell::OnceCell::new() }),
+         fast_break: AsciiFastBreak::Ineligible, fixed_pitch: base.fixed_pitch, substitutions_keep_advances: false,
+         all_positive: base.all_positive, has_letter_spacing: base.has_letter_spacing,
+-        empty: Rc::clone(&base.empty),
++        empty: Rc::clone(&base.empty), extents: base.extents, restyles: std::cell::RefCell::default(),
+     }
+ }
+ 
+diff --git a/crates/rune-text/src/paragraphs/mod.rs b/crates/rune-text/src/paragraphs/mod.rs
+--- a/crates/rune-text/src/paragraphs/mod.rs
++++ b/crates/rune-text/src/paragraphs/mod.rs
+@@ -87,6 +87,8 @@
+ mod two_splice_tests;
+ #[cfg(test)]
+ mod waiting_flow_tests;
++#[cfg(test)]
++mod restyled_tests;
+ 
+ use keying::{EditHint, Found, Keyed, ReuseBounds, Runs, count_newlines, flow_of, key_paragraphs, lookup_edit_hint, next_line_start, with_isolates};
+ #[cfg(test)]
+diff --git a/crates/rune-text/src/paragraphs/restyled_tests.rs b/crates/rune-text/src/paragraphs/restyled_tests.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/rune-text/src/paragraphs/restyled_tests.rs
+@@ -0,0 +1,341 @@
++//! Lines with bold or italic characters wait to be shaped as plain ones do, while the face each
++//! span takes keeps every character's cell.
++
++use super::waiting_flow_tests::gsub_table;
++use super::*;
++use crate::layout::tabular::tests::{build_single_ligature_gsub, gid_of, patch_sfnt_table};
++use rune_text_types::Span;
++
++const INTER: &[u8] = include_bytes!("../../../rune/assets/Inter-Regular.ttf");
++const PLEX: &[u8] = include_bytes!("../../../rune/assets/IBMPlexMono-Regular.ttf");
++const LINES: usize = 1_500;
++
++fn mono(size: f32) -> TextStyle {
++    TextStyle { family: Family::Named("IBM Plex Mono"), ..TextStyle::new(size, 400.0) }
++}
++
++/// [`LINES`] lines of `line`, each with `spans` on its own bytes.
++fn doc(line: &str, spans: &[Span]) -> (String, Vec<Span>) {
++    let text = vec![line; LINES].join("\n");
++    let all = (0..LINES)
++        .flat_map(|i| {
++            let at = (i * (line.len() + 1)) as u32;
++            spans.iter().map(move |s| Span { start: s.start + at, end: s.end + at, ..s.clone() })
++        })
++        .collect();
++    (text, all)
++}
++
++struct Laid {
++    waits: bool,
++    waiting: (f32, f32),
++    filled: (f32, f32),
++}
++
++fn lay_out(ts: &mut TextSystem, input: &TextInput<'_>, scale: f32, max_width: Option<f32>) -> Laid {
++    let TextLayout::Paragraphs(mut pl) = ts.layout_text_owned(input, true, scale, max_width, Alignment::Start, None) else {
++        panic!("a text of many lines lays out as paragraphs");
++    };
++    let (waits, waiting) = (pl.waiting(), (pl.width, pl.height));
++    if waits {
++        let _ = ts.fill_paragraphs_in_place(&mut pl, std::time::Duration::MAX, (0.0, f32::INFINITY), f32::INFINITY);
++        assert!(!pl.waiting());
++    }
++    Laid { waits, waiting, filled: (pl.width, pl.height) }
++}
++
++/// The first layout of `input`, and the same with every line shaped.
++fn first_and_filled(ts: &mut TextSystem, input: &TextInput<'_>) -> (Rc<ParagraphLayout>, Rc<ParagraphLayout>) {
++    let TextLayout::Paragraphs(first) = ts.layout_text_owned(input, true, 1.0, Some(480.0), Alignment::Start, None) else {
++        panic!("a text of many lines lays out as paragraphs");
++    };
++    let mut filled = Rc::clone(&first);
++    let _ = ts.fill_paragraphs_in_place(&mut filled, std::time::Duration::MAX, (0.0, f32::INFINITY), f32::INFINITY);
++    (first, filled)
++}
++
++fn input<'a>(text: &'a str, spans: &'a [Span], style: TextStyle) -> TextInput<'a> {
++    TextInput { by_paragraph: true, dir: TextDir::Plaintext(Some(Flow::Ltr)), ..TextInput::plain(text, spans, style) }
++}
++
++/// The family has neither a bold nor an italic file: both are drawn from the regular one, in the
++/// regular one's cells.
++#[test]
++fn bold_and_italic_lines_wait_at_the_size_they_are_drawn_at() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
++    let (text, spans) = doc("let x = 1; // one", &[Span::new(0, 3).weight(700.0), Span::new(11, 17).italic()]);
++    for (size, scale) in [(13.0, 1.0), (13.0, 2.0), (12.5, 1.25), (15.0, 1.5)] {
++        let laid = lay_out(&mut ts, &input(&text, &spans, mono(size)), scale, Some(900.0));
++        assert!(laid.waits, "size {size} at {scale}");
++        assert_eq!(laid.waiting, laid.filled, "size {size} at {scale}");
++    }
++}
++
++/// One span over many lines, as a comment has. The lines around it are plain, so it alone decides
++/// whether its own lines wait.
++#[test]
++fn an_italic_span_over_many_lines_leaves_them_waiting() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
++    let (text, _) = doc("let x = 1; // one", &[]);
++    let line = |n: usize| n * 18;
++    let spans = [Span::new(line(280) + 2, line(282) + 15).italic()];
++    let input = input(&text, &spans, mono(13.0));
++    let TextLayout::Paragraphs(pl) = ts.layout_text(&input, true, 2.0, Some(900.0), Alignment::Start, None) else { panic!("paragraphs") };
++    for n in 280..=282 {
++        assert!(pl.resolved_paragraphs().any(|p| !p.is_shaped() && p.start_byte() <= line(n) && line(n) + 17 <= p.end_byte()), "line {n}");
++    }
++    let laid = lay_out(&mut ts, &input, 2.0, Some(900.0));
++    assert_eq!(laid.waiting, laid.filled);
++}
++
++/// `PLEX` as a file of the same family at weight 700, with `tables` in place of its own.
++fn bold_file(tables: &[([u8; 4], Vec<u8>)]) -> &'static [u8] {
++    let mut os2 = sfnt_table(PLEX, *b"OS/2").to_vec();
++    os2[4..6].copy_from_slice(&700u16.to_be_bytes());
++    let mut font = patch_sfnt_table(PLEX, *b"OS/2", &os2);
++    for (tag, table) in tables {
++        font = patch_sfnt_table(font, *tag, table);
++    }
++    font
++}
++
++fn sfnt_table(font: &[u8], tag: [u8; 4]) -> &[u8] {
++    let int = |at: usize| u32::from_be_bytes(font[at..at + 4].try_into().unwrap()) as usize;
++    let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
++    let entry = (0..count).map(|i| 12 + 16 * i).find(|&e| font[e..e + 4] == tag).unwrap();
++    &font[int(entry + 8)..][..int(entry + 12)]
++}
++
++/// `hmtx` with every advance `by` units wider.
++fn wider(by: u16) -> Vec<u8> {
++    let hhea = sfnt_table(PLEX, *b"hhea");
++    let count = usize::from(u16::from_be_bytes([hhea[34], hhea[35]]));
++    let mut hmtx = sfnt_table(PLEX, *b"hmtx").to_vec();
++    for m in hmtx[..count * 4].chunks_exact_mut(4) {
++        let advance = u16::from_be_bytes([m[0], m[1]]) + by;
++        m[..2].copy_from_slice(&advance.to_be_bytes());
++    }
++    hmtx
++}
++
++/// `hhea` with the ascent `by` units higher.
++fn taller(by: i16) -> Vec<u8> {
++    let mut hhea = sfnt_table(PLEX, *b"hhea").to_vec();
++    let ascent = i16::from_be_bytes([hhea[4], hhea[5]]) + by;
++    hhea[4..6].copy_from_slice(&ascent.to_be_bytes());
++    hhea
++}
++
++/// `==` drawn as one character.
++fn merging() -> Vec<u8> {
++    let gid = |c| gid_of(PLEX, c);
++    build_single_ligature_gsub(&[gid('='), gid('=')], gid('X'))
++}
++
++/// A line waits only at the size it is then drawn at, whatever file a bold span takes.
++#[test]
++fn a_line_waits_on_its_bold_file_only_when_that_keeps_the_cells() {
++    for (name, file, waits) in [
++        ("the same cells", bold_file(&[]), true),
++        ("wider cells", bold_file(&[(*b"hmtx", wider(60))]), false),
++        ("a taller line", bold_file(&[(*b"hhea", taller(400))]), false),
++        ("merged characters", bold_file(&[(*b"GSUB", merging())]), false),
++    ] {
++        let mut ts = TextSystem::new_local(&[INTER, PLEX, file], ("Inter", "IBM Plex Mono"));
++        let (text, spans) = doc("if a ==== b", &[Span::new(5, 9).weight(700.0)]);
++        let laid = lay_out(&mut ts, &input(&text, &spans, mono(14.0)), 1.0, Some(480.0));
++        assert_eq!(laid.waits, waits, "{name}");
++        assert_eq!(laid.waiting, laid.filled, "{name}");
++    }
++}
++
++/// The same when the regular file is the one that merges characters: the bold span leaves its
++/// line shaped, whatever it is measured for.
++#[test]
++fn a_line_with_a_bold_span_does_not_wait_on_a_regular_file_that_merges_characters() {
++    let mut empty_trak = vec![0, 1, 0, 0];
++    empty_trak.resize(12, 0);
++    let merges = patch_sfnt_table(PLEX, *b"GSUB", &merging());
++    let spaced = patch_sfnt_table(merges, *b"trak", &empty_trak);
++    for (name, regular, max_width) in [("narrowest", merges, 0.0), ("widest", merges, 480.0), ("with a trak table", spaced, 480.0)] {
++        let mut ts = TextSystem::new_local(&[INTER, regular, bold_file(&[])], ("Inter", "IBM Plex Mono"));
++        let (text, spans) = doc("a==== b", &[Span::new(0, 1).weight(700.0)]);
++        let laid = lay_out(&mut ts, &input(&text, &spans, mono(14.0)), 1.0, Some(max_width));
++        assert_eq!(laid.waiting.0, laid.filled.0, "{name}");
++    }
++}
++
++/// The part of a selection that stands for a line's end is as wide as the font of its last
++/// character has it, also when that font's lines are as high.
++#[test]
++fn a_selected_line_end_after_a_bold_character_does_not_move() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX, bold_file(&[(*b"hhea", taller(5))])], ("Inter", "IBM Plex Mono"));
++    let (text, spans) = doc("if a = b", &[Span::new(7, 8).weight(700.0)]);
++    let (first, filled) = first_and_filled(&mut ts, &input(&text, &spans, mono(14.0)));
++    let line = 700 * 9;
++    let selected = |pl: &ParagraphLayout| TextFlow::Paragraphs(pl).range_boxes_with_lines(line + 7, line + 9, false)[0].0.x1;
++    assert_eq!(selected(&first), selected(&filled));
++}
++
++/// The boxes of a bold word whose characters reach a bit higher and less low, on lines that are as
++/// high, don't move when its line is shaped.
++#[test]
++fn the_boxes_of_a_bold_word_do_not_move_when_its_line_is_shaped() {
++    let mut hhea = taller(1);
++    let descent = i16::from_be_bytes([hhea[6], hhea[7]]) + 1;
++    hhea[6..8].copy_from_slice(&descent.to_be_bytes());
++    let mut ts = TextSystem::new_local(&[INTER, PLEX, bold_file(&[(*b"hhea", hhea)])], ("Inter", "IBM Plex Mono"));
++    let (text, spans) = doc("if a = b", &[Span::new(3, 8).weight(700.0)]);
++    let (first, filled) = first_and_filled(&mut ts, &input(&text, &spans, mono(14.0)));
++    let line = 700 * 9;
++    let boxes = |pl: &ParagraphLayout| TextFlow::Paragraphs(pl).inline_range_boxes(line + 3, line + 8).iter().map(|b| (b.y0, b.y1)).collect::<Vec<_>>();
++    assert_eq!(boxes(&first), boxes(&filled));
++}
++
++/// A bold file that arrives while lines wait on the regular one: the next layout has its size.
++#[test]
++fn a_bold_file_that_arrives_later_is_measured() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
++    let (text, spans) = doc("if a = b", &[Span::new(0, 2).weight(700.0)]);
++    let before = ts.layout_text_owned(&input(&text, &spans, mono(14.0)), true, 1.0, Some(480.0), Alignment::Start, None);
++    ts.add_font_bytes(bold_file(&[(*b"hmtx", wider(60))]).to_vec());
++    let edited = format!("{text}!");
++    let TextLayout::Paragraphs(mut pl) = ts.layout_text_owned(&input(&edited, &spans, mono(14.0)), true, 1.0, Some(480.0), Alignment::Start, Some(before)) else {
++        panic!("paragraphs");
++    };
++    let width = pl.width;
++    let _ = ts.fill_paragraphs_in_place(&mut pl, std::time::Duration::MAX, (0.0, f32::INFINITY), f32::INFINITY);
++    assert!(!pl.waiting());
++    assert_eq!(width, pl.width);
++}
++
++/// A weight that animates asks for a new face each frame, and the layout keeps only the last ones.
++#[test]
++fn an_animated_weight_does_not_pile_up_faces() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
++    let mut laid = None;
++    for step in 0..200 {
++        let (text, spans) = doc("if a = b", &[Span::new(0, 2).weight(400.0 + step as f32)]);
++        laid = Some(ts.layout_text_owned(&input(&text, &spans, mono(14.0)), true, 1.0, Some(480.0), Alignment::Start, laid));
++    }
++    let Some(TextLayout::Paragraphs(pl)) = laid else { panic!("paragraphs") };
++    assert!(pl.waiting());
++    let kept = pl.lazy.as_ref().unwrap().ascii.restyles.borrow().faces.len();
++    assert!(kept <= 16, "{kept} faces");
++}
++
++/// A colour over a whole line, with a bold word in it, leaves the line waiting.
++#[test]
++fn a_colour_around_a_bold_word_waits() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
++    let (text, spans) = doc("if a = b", &[Span::new(0, 8).color(Color::BLACK), Span::new(0, 2).weight(700.0)]);
++    let laid = lay_out(&mut ts, &input(&text, &spans, mono(14.0)), 1.0, Some(480.0));
++    assert!(laid.waits);
++    assert_eq!(laid.waiting, laid.filled);
++}
++
++/// A ligature drawn cell by cell, as code fonts have, that the edge of a span cuts: the line waits
++/// and stays as wide, whether the font still joins the two characters or not.
++#[test]
++fn a_cell_by_cell_ligature_across_the_edge_of_a_span_waits() {
++    let gid = |c| gid_of(PLEX, c);
++    let single = vec![1, 0, 1, 8, 2, 8, 1, gid('X'), 1, 1, gid('=')];
++    let before_itself = vec![6, 0, 1, 8, 3, 0, 1, 18, 1, 18, 1, 0, 0, 1, 1, gid('=')];
++    let font = patch_sfnt_table(PLEX, *b"GSUB", &gsub_table(&[(*b"calt", 1)], &[single, before_itself]));
++    let mut ts = TextSystem::new_local(&[INTER, font], ("Inter", "IBM Plex Mono"));
++    let style = TextStyle { family: Family::Mono, ..TextStyle::new(14.0, 400.0) }.features("'calt' 1");
++    let (text, spans) = doc("a == b", &[Span::new(3, 4).weight(700.0)]);
++    let laid = lay_out(&mut ts, &input(&text, &spans, style), 1.0, Some(480.0));
++    assert!(laid.waits);
++    assert_eq!(laid.waiting, laid.filled);
++}
++
++/// The other lines a bold span is on are shaped, at once and at their size: with tabs, wrapping,
++/// right to left (where the bold file merges characters it doesn't left to right), and with
++/// letters spaced out.
++#[test]
++fn other_lines_with_a_bold_span_are_shaped() {
++    let mut rtla = merging();
++    let tag = rtla.windows(4).position(|t| t == b"liga").unwrap();
++    rtla[tag..tag + 4].copy_from_slice(b"rtla");
++    let mut ts = TextSystem::new_local(&[INTER, PLEX, bold_file(&[(*b"GSUB", rtla)])], ("Inter", "IBM Plex Mono"));
++    let spaced = TextStyle { tracking: 1.5, ..mono(14.0) };
++    let ltr = TextDir::Plaintext(Some(Flow::Ltr));
++    let rtl = TextDir::Fixed(Flow::Rtl);
++    for (name, line, style, max_width, dir) in [
++        ("tab", "\tif a\tb", mono(14.0), Some(480.0), ltr),
++        ("wraps", "if aaaa bbbb cccc dddd eeee", mono(14.0), Some(100.0), ltr),
++        ("right to left", "====", mono(14.0), Some(480.0), rtl),
++        ("spaced letters", "if a = b", spaced, Some(480.0), ltr),
++    ] {
++        let (text, spans) = doc(line, &[Span::new(1, 4).weight(700.0)]);
++        let laid = lay_out(&mut ts, &TextInput { dir, ..input(&text, &spans, style) }, 1.0, max_width);
++        assert_eq!(laid.waiting, laid.filled, "{name}");
++        assert!(!laid.waits, "{name}");
++    }
++    // A layout at no width is asked for its width alone.
++    let (text, spans) = doc("if aaaa bbbb cccc", &[Span::new(1, 9).weight(700.0)]);
++    let laid = lay_out(&mut ts, &input(&text, &spans, mono(14.0)), 1.0, Some(0.0));
++    assert_eq!(laid.waiting.0, laid.filled.0, "narrowest");
++}
++
++/// A span that changes more than the face is shaped as before.
++#[test]
++fn a_span_that_changes_the_size_is_shaped() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
++    for span in [Span::new(0, 2).size(20.0), Span::new(0, 2).weight(700.0).size(20.0)] {
++        let (text, spans) = doc("if a = b", &[span]);
++        let laid = lay_out(&mut ts, &input(&text, &spans, mono(14.0)), 1.0, Some(480.0));
++        assert!(!laid.waits, "{:?}", spans[0]);
++    }
++}
++
++/// Colours that arrive on a text already waiting leave it waiting, as high and as wide.
++#[test]
++fn colours_arriving_on_a_waiting_text_do_not_move_it() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
++    let (text, spans) = doc("let x = 1; // one", &[Span::new(0, 3).weight(700.0), Span::new(11, 17).italic()]);
++    let plain = ts.layout_text_owned(&input(&text, &[], mono(13.0)), true, 1.0, Some(900.0), Alignment::Start, None);
++    let TextLayout::Paragraphs(before) = &plain else { panic!("paragraphs") };
++    let size = (before.width, before.height);
++    let coloured = ts.layout_text_owned(&input(&text, &spans, mono(13.0)), true, 1.0, Some(900.0), Alignment::Start, Some(plain));
++    let TextLayout::Paragraphs(after) = coloured else { panic!("paragraphs") };
++    assert!(after.waiting());
++    assert_eq!((after.width, after.height), size);
++}
++
++/// A shaped line that leaves the view waits again, at the size it had.
++#[test]
++fn a_bold_line_out_of_view_waits_again() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
++    let (text, spans) = doc("let x = 1; // one", &[Span::new(0, 3).weight(700.0), Span::new(11, 17).italic()]);
++    let TextLayout::Paragraphs(mut pl) = ts.layout_text_owned(&input(&text, &spans, mono(13.0)), true, 1.0, Some(900.0), Alignment::Start, None) else {
++        panic!("paragraphs");
++    };
++    let _ = ts.fill_paragraphs_in_place(&mut pl, std::time::Duration::MAX, (0.0, f32::INFINITY), f32::INFINITY);
++    let size = (pl.width, pl.height);
++    assert!(!pl.waiting());
++    // What the first layout measured is dropped when memory is short.
++    ts.ascii.clear();
++    assert!(ts.evict_offscreen_paragraphs_in_place(&mut pl, &text, (0.0, 200.0), &[], std::time::Duration::MAX));
++    assert!(pl.waiting());
++    assert_eq!((pl.width, pl.height), size);
++}
++
++/// Lines pasted into a shaped text, in a face it didn't have yet, wait like the rest.
++#[test]
++fn pasted_bold_lines_wait() {
++    let mut ts = TextSystem::new_local(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
++    let (text, _) = doc("let x = 1;", &[]);
++    let TextLayout::Paragraphs(mut pl) = ts.layout_text_owned(&input(&text, &[], mono(13.0)), true, 1.0, Some(900.0), Alignment::Start, None) else {
++        panic!("paragraphs");
++    };
++    let _ = ts.fill_paragraphs_in_place(&mut pl, std::time::Duration::MAX, (0.0, f32::INFINITY), f32::INFINITY);
++    assert!(!pl.waiting());
++    let at = 100 * 11;
++    let pasted = format!("{}{}{}", &text[..at], "let y = 2;\n".repeat(60), &text[at..]);
++    let spans: Vec<Span> = (0..60).map(|i| Span::new(at + i * 11, at + i * 11 + 3).weight(700.0)).collect();
++    let after = ts.layout_text_owned(&input(&pasted, &spans, mono(13.0)), true, 1.0, Some(900.0), Alignment::Start, Some(TextLayout::Paragraphs(pl)));
++    let TextLayout::Paragraphs(after) = after else { panic!("paragraphs") };
++    assert!(after.waiting());
++}
+diff --git a/crates/rune-text/src/paragraphs/splice.rs b/crates/rune-text/src/paragraphs/splice.rs
+--- a/crates/rune-text/src/paragraphs/splice.rs
++++ b/crates/rune-text/src/paragraphs/splice.rs
+@@ -186,6 +186,9 @@
+         } else {
+             None
+         };
++        if let Some(a) = &probe_ascii {
++            self.measure_restyles(a, style, scale, spec.wrap_anywhere, spec.element_features, layout_spans);
++        }
+         let mut wrap_stage = lazy::WrapStage::for_existing(
+             prev_ref.lazy.as_deref().filter(|_| prev_ref.shaped_epoch.get() == epoch_start).and_then(|lz| lz.wrap_cache.as_ref()),
+             None,
+diff --git a/crates/rune-text/src/paragraphs/tests.rs b/crates/rune-text/src/paragraphs/tests.rs
+--- a/crates/rune-text/src/paragraphs/tests.rs
++++ b/crates/rune-text/src/paragraphs/tests.rs
+@@ -254,7 +254,7 @@
+         Span::new(starts[160].0, starts[160].1).color(Color::WHITE),
+         Span::new(starts[170].1, starts[170].1 + 1).underline(Color::BLACK),
+         Span::new(starts[200].0, starts[200].1).bold().size(22.0),
+-        Span::new(starts[280].0 + 2, starts[282].1 - 2).italic(),
++        Span::new(starts[280].0 + 2, starts[282].1 - 2).italic().underline(Color::BLACK),
+     ];
+     let mut ts = mono_text_system();
+     let tl = ts.layout_text(&rich_input(&content, &disjoint, style, true, TextDir::Auto), false, scale, max_w, Alignment::Start, None);
+diff --git a/crates/rune-text/src/paragraphs/waiting_flow_tests.rs b/crates/rune-text/src/paragraphs/waiting_flow_tests.rs
+--- a/crates/rune-text/src/paragraphs/waiting_flow_tests.rs
++++ b/crates/rune-text/src/paragraphs/waiting_flow_tests.rs
+@@ -397,7 +397,7 @@
+ }
+ 
+ /// A `GSUB` table: `features` by tag, each with the index of its one lookup in `lookups`.
+-fn gsub_table(features: &[([u8; 4], u16)], lookups: &[Vec<u16>]) -> Vec<u8> {
++pub(super) fn gsub_table(features: &[([u8; 4], u16)], lookups: &[Vec<u16>]) -> Vec<u8> {
+     let (n, tag) = (features.len() as u16, |t: [u8; 4]| [u16::from_be_bytes([t[0], t[1]]), u16::from_be_bytes([t[2], t[3]])]);
+     // The header, then the default script, whose one language system has every feature.
+     let feature_list = 10 + 8 + 4 + 6 + 2 * n;
