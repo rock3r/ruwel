@@ -260,6 +260,18 @@ to their end, so it can go off with `finish`. When the end of the document chang
 Another document that takes the place of this one while it is on fades in as a whole. With the system's reduced motion
 setting nothing fades.
 
+**The view can stay at the bottom** while the document grows. `bottom_following_container` is a
+`vertically_scrollable_container` that does, for `markdown` and `lazy_markdown` alike:
+
+```rust
+let answer = lazy_markdown(cx, t, "answer", &s.answer, width, true, bar, open, contents);
+bottom_following_container(s, cx, t, scale, keys, bar, answer).w(480.0).h(240.0)
+```
+
+It opens at the bottom. When the user scrolls up, with the wheel or the scrollbar, it stays at the text they went to, and
+follows again once they are back at the bottom. Jewel has no such container. The showcase's Markdown page streams an answer
+into one.
+
 ## Markdown: editor preview
 
 ![A light and a dark pane, each with a text area over the preview of the Markdown in it. In the light one, both are scrolled to the end of the first part](img/markdown-editor-preview.png)
@@ -752,5 +764,5 @@ Another test there does the same with the 662 different sources in Jewel's own p
 of the CommonMark specification. `./gradlew dumpMarkdownSpec` writes `parity/jewel_markdown_spec/blocks.json`.
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection
-copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one and that only new text fades in, those in `parse.rs` check the
+copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one that only new text fades in and that a view at the bottom stays there, those in `parse.rs` check the
 parser, those in `scroll_sync.rs` that each pane goes where the other one is, those in `edit.rs` that a document after thousands of random edits is the one that its source gives, those in `streaming.rs` that a finished one is too and that what shows before that stays, and those in `style.rs` check how items are numbered.

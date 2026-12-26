@@ -116,13 +116,14 @@ mod tests {
     use super::*;
     use crate::ruwel::text_context_menu::{TextMenuState, text_context_menu};
     use crate::ruwel::markdown::markdown_with;
+    use crate::ruwel::scrollable_container::{ScrollKeys, bottom_following_container, vertically_scrollable_container};
     use crate::ruwel::{Icons, Ix, Scrolls};
     use rune::{Key, KeyEvent, Mods, PointerButton, Runtime, ScrollSpec, el};
 
     const EXTENSIONS: [crate::ruwel::MarkdownExtension; 3] = [crate::ruwel::MarkdownExtension::Alerts, crate::ruwel::MarkdownExtension::Tables, crate::ruwel::MarkdownExtension::FrontMatter];
 
     #[derive(Default)]
-    struct Pane { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Pane>, whole: bool, fade_in: bool, width: f32, opened: Vec<String> }
+    struct Pane { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Pane>, whole: bool, follows: bool, fade_in: bool, width: f32, opened: Vec<String> }
     impl HasIx for Pane {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -222,6 +223,109 @@ mod tests {
             for chunk in ["Some", " text\n\n```\nlet a", " = 1;"] {
                 append(&mut views, chunk);
                 assert_eq!(letters(&views[1]), letters(&views[0]), "{whole} after {chunk:?}");
+            }
+        }
+    }
+
+    /// A document of 30 paragraphs in a view of 320 by 400 that follows its bottom.
+    fn following(whole: bool) -> Runtime<Pane> { thirty(whole, true) }
+
+    /// The same, in a view that follows its bottom or doesn't.
+    fn thirty(whole: bool, follows: bool) -> Runtime<Pane> {
+        let view = |s: &Pane, cx: &mut Cx<Pane>| {
+            let t = Theme::light();
+            let bar = t.scrollbar.system_style(cx);
+            let open = |_: &mut Pane, _: &str| {};
+            let doc = if s.whole { markdown_with(s, cx, &t, "doc", &s.doc, 280.0, true, &bar, open, MarkdownContents::default()) } else { lazy_markdown(cx, &t, "doc", &s.doc, 280.0, true, &bar, open, LazyMarkdownContents::default()) };
+            let keys = ScrollKeys { container: "view".into(), content: "content".into(), scrollbar: "bar".into() };
+            let scale = cx.env().scale;
+            if s.follows { bottom_following_container(s, cx, &t, scale, keys, &bar, doc) } else { vertically_scrollable_container(s, cx, &t, scale, keys, &bar, doc) }.w(320.0).h(400.0)
+        };
+        let mut rt = crate::ruwel::fonts::runtime(Pane { whole, follows, ..Default::default() }, view, (320.0, 400.0), rune::Env::new(false, 2.0));
+        for n in 0..30 { arrive(&mut rt, &format!("Paragraph {n} with words that wrap onto a second line of the document.\n\n")); }
+        rt
+    }
+
+    fn arrive(rt: &mut Runtime<Pane>, text: &str) {
+        rt.update(|s, _| s.doc.append(text));
+        for _ in 0..30 { rt.frame(0.02); }
+    }
+
+    /// The top and the bottom of the block `n` in the window, if it is drawn.
+    fn block(rt: &Runtime<Pane>, n: usize) -> Option<(f32, f32)> {
+        let key = format!("doc_{n}");
+        rt.elements().iter().find(|e| e.key.as_deref() == Some(&*key)).map(|e| (e.rect[1], e.rect[1] + e.rect[3]))
+    }
+
+    #[test]
+    fn a_view_stays_at_the_bottom_while_text_arrives() {
+        for whole in [true, false] {
+            let mut rt = following(whole);
+            assert_eq!(block(&rt, 29).unwrap().1, 400.0, "{whole}");
+            for (text, last) in [("Another", 30), (" one that grows until it wraps onto a second line", 30), ("\n\n```\none\ntwo\n", 31), ("three\nfour\n```\n\n", 31), ("Done", 32)] {
+                arrive(&mut rt, text);
+                let bottom = block(&rt, last).unwrap().1;
+                // The code's own padding is around its text.
+                assert!((380.0..=400.0).contains(&bottom), "{whole} after {text:?}: {bottom}");
+            }
+        }
+    }
+
+    /// Only where it goes differs: everything it draws, with the scrollbar, is as in the container that doesn't follow.
+    #[test]
+    fn a_view_that_follows_looks_like_one_that_does_not() {
+        for whole in [true, false] {
+            let mut views = [true, false].map(|follows| thirty(whole, follows));
+            let wait = |views: &mut [Runtime<Pane>; 2], frames: usize| for rt in views { for _ in 0..frames { rt.frame(0.02); } };
+            // Rune also keeps some of what is outside the view, and how much depends on the way there.
+            let seen = |q: &rune::render::Instance| q.rect[1] < q.clip[3] && q.rect[1] + q.rect[3] > q.clip[1];
+            let drawn = |views: &[Runtime<Pane>; 2]| {
+                // A glyph's `uv` is its place in the atlas, which has the glyphs in the order they were first drawn.
+                let [follows, stays] = [0, 1].map(|i| crate::ruwel::layout_lint::window_instances(&views[i]).iter().filter(|q| seen(q)).map(|q| {
+                    let uv = if q.kind() == Some(rune::render::Kind::Glyph) { [0.0; 4] } else { q.uv };
+                    ([q.rect, q.radii, q.fill, q.border, q.params, uv, q.clip], q.fade)
+                }).collect::<Vec<_>>());
+                assert_eq!(follows, stays, "{whole}");
+                follows
+            };
+            // The other one opens at the top.
+            for _ in 0..5 { views[1].wheel_xy(100.0, 100.0, 0.0, -2000.0); wait(&mut views, 30); }
+            wait(&mut views, 200);
+            let bottom = drawn(&views);
+            for rt in &mut views { rt.wheel_xy(100.0, 100.0, 0.0, 200.0); }
+            wait(&mut views, 5);
+            let scrolling = drawn(&views);
+            wait(&mut views, 200);
+            let above = drawn(&views);
+            assert!(bottom != above && scrolling != above, "{whole}: neither the text nor the scrollbar moved");
+        }
+    }
+
+    #[test]
+    fn a_view_that_the_user_scrolled_up_follows_again_from_the_bottom() {
+        for whole in [true, false] {
+            for scrollbar in [false, true] {
+                let mut rt = following(whole);
+                if scrollbar {
+                    rt.pointer_move(315.0, 390.0);
+                    for _ in 0..10 { rt.frame(0.02); }
+                    rt.button_down(315.0, 390.0, PointerButton::Primary);
+                    rt.pointer_move(315.0, 330.0);
+                    rt.frame(0.02);
+                    rt.button_up(315.0, 330.0, PointerButton::Primary);
+                } else {
+                    rt.wheel_xy(100.0, 100.0, 0.0, 200.0);
+                }
+                for _ in 0..30 { rt.frame(0.02); }
+                let shown = (0..30).find(|n| block(&rt, *n).is_some_and(|(top, bottom)| top >= 0.0 && bottom <= 400.0)).unwrap();
+                assert!(shown < 29 && block(&rt, 29).is_none_or(|(_, bottom)| bottom > 400.0), "{whole} {scrollbar}: the view didn't scroll");
+                let place = block(&rt, shown);
+                arrive(&mut rt, "More\n\n");
+                arrive(&mut rt, "And more\n\n");
+                assert_eq!(block(&rt, shown), place, "{whole} {scrollbar}: the text moved");
+                for _ in 0..5 { rt.wheel_xy(100.0, 100.0, 0.0, -2000.0); for _ in 0..30 { rt.frame(0.02); } }
+                arrive(&mut rt, "The last one\n\n");
+                assert_eq!(block(&rt, 32).map(|b| b.1), Some(400.0), "{whole} {scrollbar}: the view doesn't follow again");
             }
         }
     }

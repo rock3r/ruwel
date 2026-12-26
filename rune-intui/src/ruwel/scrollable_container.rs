@@ -68,7 +68,16 @@ impl Axis {
 #[track_caller]
 pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                  style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, ([0.0; 4], 0.0))
+    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, ([0.0; 4], 0.0), false)
+}
+
+/// A [`vertically_scrollable_container`] for `content` that grows at its end, such as a
+/// [document that streams in](super::MarkdownDocument::append): it opens at the bottom and stays there while the content
+/// grows. When the user scrolls up it stays where they are, until they are back at the bottom. Jewel has no such container.
+#[track_caller]
+pub fn bottom_following_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+                                                         style: &ScrollbarStyle, content: El) -> El {
+    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, ([0.0; 4], 0.0), true)
 }
 
 /// Jewel's `TextAreaScrollableContainer`: [`vertically_scrollable_container`] whose scrollbar keeps
@@ -79,7 +88,7 @@ pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>,
 #[track_caller]
 pub(crate) fn text_area_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                          style: &ScrollbarStyle, edges: [f32; 4], content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, (edges, 1.0))
+    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, (edges, 1.0), false)
 }
 
 /// Jewel's `scrollbarContentSafePadding`: how much room content under `style`'s scrollbar keeps at
@@ -100,7 +109,7 @@ pub fn scrollbar_content_safe_padding(style: &ScrollbarStyle) -> f32 {
 #[track_caller]
 pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                    style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, false, ([0.0; 4], 0.0))
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, false, ([0.0; 4], 0.0), false)
 }
 
 /// A row that scrolls sideways with Jewel's `HorizontalScrollbar` over its top, as Jewel's
@@ -108,7 +117,7 @@ pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S
 #[track_caller]
 pub(crate) fn horizontal_scroll_with_top_bar<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                          style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, true, false, ([0.0; 4], 0.0))
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, true, false, ([0.0; 4], 0.0), false)
 }
 
 /// [`horizontally_scrollable_container`] as high as its content, and its scrollbar when that takes
@@ -116,13 +125,13 @@ pub(crate) fn horizontal_scroll_with_top_bar<S: HasIx + HasScrolls>(s: &S, cx: &
 #[track_caller]
 pub(crate) fn horizontal_scroll_around<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                   style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, true, ([0.0; 4], 0.0))
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, true, ([0.0; 4], 0.0), false)
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys, style: &ScrollbarStyle,
-                       content: El, axis: Axis, bar_at_start: bool, hugs: bool, (edges, inset): ([f32; 4], f32)) -> El {
+                       content: El, axis: Axis, bar_at_start: bool, hugs: bool, (edges, inset): ([f32; 4], f32), stick_bottom: bool) -> El {
     let i = axis.i();
     // Along the axis the viewport is as long as the container, less `edges` there: the scrollbar
     // takes room across, and runs the container's length less `inset` at each end.
@@ -157,7 +166,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     let viewport = match axis {
         Axis::Horizontal if hugs => row().w_full().min_w(0.0).scroll_x()
             .child(row().key(keys.content.as_str()).role("presentation").child(content)),
-        Axis::Vertical => col().h_full().grow(1.0).min_w(0.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false })
+        Axis::Vertical => col().h_full().grow(1.0).min_w(0.0).min_h(0.0).scroll(ScrollSpec { stick_bottom })
             .child(col().key(keys.content.as_str()).role("presentation").w_full().child(content)),
         Axis::Horizontal => row().w_full().grow(1.0).min_w(0.0).min_h(0.0).scroll_x()
             .child(row().key(keys.content.as_str()).role("presentation").h_full().child(content)),
@@ -170,10 +179,8 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     // build) never moves it twice.
     let (v, c) = (viewport_size.unwrap_or([0.0; 2]), content_size.unwrap_or([0.0; 2]));
     let view = v[i] - along;
-    let (offset, max) = match kept.pos.get() {
-        Some(at) => (at.offset[i], at.max[i]),
-        None => (0.0, (c[i] - view).max(0.0)),
-    };
+    // The last scroll report can be from before the content grew. The sizes are the ones of now.
+    let (offset, max) = (kept.pos.get().map_or(0.0, |at| at.offset[i]), (c[i] - view).max(0.0));
     let first = (0.0, span(offset, max, view, track_len(view + track_extra)).1);
     // A thumb that fills its track can't move, so Jewel draws neither, and they take no press.
     let thumb_shows = can_scroll && first.1 < track_len(view + track_extra) - 0.25;
@@ -345,7 +352,7 @@ pub fn two_way_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, sc
         let bar = Bar::new(style, s.ix().state(bar_key, true).hovered);
         let geometry = Geometry { axis, scale, min_len: bar.min_len, pad: bar.pad_along(axis), track_extra: taken[i] - corner };
         let view = size[i] - taken[i];
-        let (offset, max) = kept.pos.get().map_or((0.0, (full[i] - view).max(0.0)), |at| (at.offset[i], at.max[i]));
+        let (offset, max) = (kept.pos.get().map_or(0.0, |at| at.offset[i]), (full[i] - view).max(0.0));
         let track = (view + geometry.track_extra - geometry.pad).max(0.0);
         let length = thumb_span(track, view, view + max, offset, max, bar.min_len, scale).1;
         if shows[i] {
@@ -477,7 +484,8 @@ pub(super) const SCROLL_ENDS: Duration = Duration::from_millis(50);
 /// active over the resting, and `showing` fades between them without building the view again.
 fn thumb(bar: &Bar, span: (f32, f32), axis: Axis, showing: &Showing) -> El {
     let [x, y, w, h] = rect_of(axis, span, bar.thumb_thickness);
-    let at = el().absolute(x, y).w(w).h(h);
+    // It has its new length at once when the content grows, as in Jewel.
+    let at = el().absolute(x, y).w(w).h(h).motion(Spring::NONE);
     let over = |seconds: f32| if seconds > 0.0 { Spring::new(seconds, 0.0) } else { Spring::NONE };
     let fade = |live: &Live<f32>| live.smooth(over(bar.rise)).rest(over(bar.fade));
     at.child(thumb_box(bar, w, h, bar.resting).live_opacity(fade(&showing.resting)))
@@ -488,11 +496,11 @@ fn thumb(bar: &Bar, span: (f32, f32), axis: Axis, showing: &Showing) -> El {
 /// as Jewel's `drawThumb`.
 fn thumb_box(bar: &Bar, w: f32, h: f32, (background, border): (Color, Color)) -> El {
     let radius = bar.corner.resolve(w, h);
-    let t = el().absolute(0.0, 0.0).w(w).h(h).radius(radius);
+    let t = el().absolute(0.0, 0.0).w(w).h(h).radius(radius).motion(Spring::NONE);
     if differ(background, border) {
         // The background inset by the border, so a translucent border does not draw over it.
         t.border(1.0, border)
-            .child(el().pin(Some(1.0), Some(1.0), Some(1.0), Some(1.0)).radius((radius - 2.0).max(0.0)).fill(background))
+            .child(el().pin(Some(1.0), Some(1.0), Some(1.0), Some(1.0)).radius((radius - 2.0).max(0.0)).fill(background).motion(Spring::NONE))
     } else {
         t.fill(background)
     }
@@ -1002,6 +1010,40 @@ mod tests {
         assert_eq!(bars((300.0, 100.0)), [Some(110.0), None], "and above a horizontal one");
         assert_eq!(bars((101.0, 300.0)), [Some(96.0); 2], "the vertical scrollbar leaves too little width");
         assert_eq!(bars((300.0, 101.0)), [Some(96.0); 2], "the horizontal one leaves too little height");
+    }
+
+    /// A thumb is as long as in a view that had the content from the start.
+    #[test]
+    fn a_thumb_has_the_length_of_content_that_grew_or_shrank() {
+        #[derive(Default)]
+        struct Sized { held: Held, length: f32 }
+        impl HasIx for Sized {
+            fn ix(&self) -> &super::super::Ix { &self.held.ix }
+            fn ix_mut(&mut self) -> &mut super::super::Ix { &mut self.held.ix }
+        }
+        impl HasScrolls for Sized { fn scrolls(&self) -> &Scrolls { &self.held.scrolls } }
+        fn view(s: &Sized, cx: &mut Cx<Sized>) -> El {
+            use super::super::theme::{ScrollbarPlatform, VisibilityKind};
+            let t = Theme::light();
+            let style = &t.scrollbar.style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+            let keys = |container: &'static str, content: &'static str, scrollbar: &'static str| ScrollKeys { container: container.into(), content: content.into(), scrollbar: scrollbar.into() };
+            const BOTH: TwoWayScrollKeys = TwoWayScrollKeys { container: UiKey::lit("two"), content: UiKey::lit("two_content"), vertical_scrollbar: UiKey::lit("two_down"), horizontal_scrollbar: UiKey::lit("two_across") };
+            col().child(vertically_scrollable_container(s, cx, &t, 2.0, keys("down", "down_content", "down_bar"), style, el().w(80.0).h(s.length)).w(120.0).h(120.0))
+                .child(horizontally_scrollable_container(s, cx, &t, 2.0, keys("across", "across_content", "across_bar"), style, el().w(s.length).h(80.0)).w(120.0).h(120.0))
+                .child(two_way_scrollable_container(s, cx, 2.0, BOTH, style, el().w(s.length).h(s.length)).w(120.0).h(120.0))
+        }
+        let show = |length| {
+            let mut rt = super::super::fonts::runtime(Sized { length, ..Default::default() }, view, (120.0, 360.0), rune::Env::new(false, 2.0));
+            for _ in 0..10 { rt.frame(0.01); }
+            rt
+        };
+        let drawn = |rt: &rune::Runtime<Sized>| crate::ruwel::layout_lint::window_instances(rt).iter().map(|q| q.rect).collect::<Vec<_>>();
+        for (before, after) in [(400.0, 800.0), (800.0, 400.0), (400.0, 410.0)] {
+            let mut rt = show(before);
+            rt.update(|s, _| s.length = after);
+            rt.frame(0.01);
+            assert_eq!(drawn(&rt), drawn(&show(after)), "from {before} to {after}");
+        }
     }
 
     #[test]

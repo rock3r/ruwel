@@ -1811,7 +1811,7 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
         return s.images.poll() || icons;
     }
     if s.section == MARKDOWN {
-        return s.markdown.poll(s.mode == Mode::Dark) || icons;
+        return s.markdown.poll(s.mode == Mode::Dark, clock, tx) || icons;
     }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
@@ -2120,6 +2120,27 @@ mod tests {
         assert!(rt.clock - clock >= 0.29, "the window keeps drawing: {clock} s, then {} s", rt.clock);
         assert_ne!(drawn_turns(&rt), turns, "the spinners turn");
         assert_ne!(bar(&rt), strip, "the bar moves");
+    }
+
+    /// Enter on the Markdown page's button streams the whole answer with no other input.
+    #[test]
+    fn the_answer_streams_to_its_end_by_itself() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: MARKDOWN, ..App::default() }, view, (720.0, 5000.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..60 { rt.frame(1.0 / 60.0); }
+        rt.focus_by_role("button", "Stream the answer");
+        for _ in 0..60 { rt.frame(1.0 / 60.0); }
+        let end = "guide to lazy lists";
+        let shows = |rt: &Runtime<App>| rt.accessibility_value().to_string().contains(end);
+        assert!(shows(&rt));
+        let enter = rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() };
+        rt.key(enter.clone());
+        rt.key_up(enter);
+        let moving = rt.frame(1.0 / 60.0);
+        run_as_window(&mut rt, 0.5, moving);
+        assert!(!shows(&rt), "the answer starts again");
+        run_as_window(&mut rt, 20.0, false);
+        assert!(shows(&rt), "the answer stopped before its end");
     }
 
     /// The Layout page's custom title bar (#607): its bar takes the custom style's fill, and its

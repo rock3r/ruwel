@@ -1,13 +1,13 @@
 //! The showcase's Markdown page (#422): documents with text, links, every heading level, lists,
-//! quotes, code and a rule, code in colours, HTML and the source of an image, HTML that is read, images, images that load, struck text, alerts, tables, front matter, links made of addresses, a long document that builds only what is in view, and the text disabled.
+//! quotes, code and a rule, code in colours, HTML and the source of an image, HTML that is read, images, images that load, struck text, alerts, tables, front matter, links made of addresses, a long document that builds only what is in view, an answer that streams in, and the text disabled.
 use super::image_loading::gradient;
 use crate::ruwel::image::{ComponentRegistry, DataSource, DefaultImageSourceResolver, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, LoadError, MarkdownImages, Options};
 use crate::ruwel::code::{SimpleCodeHighlighter, SyntaxHighlightColors};
 use crate::ruwel::scrollable_container::scrollbar_content_safe_padding;
 use crate::ruwel::text_context_menu::HasTextMenu;
-use crate::ruwel::{ButtonKind, HasScrolls, LazyMarkdownContents, MarkdownContents, MarkdownDocument, MarkdownExtension, MarkdownHighlighting, MarkdownImage, MarkdownImageContent, MarkdownPanes, ScrollKeys, Theme, button, group_header, lazy_markdown, lazy_markdown_with_menu, markdown, markdown_with, markdown_with_images, markdown_with_menu, sync_markdown_scrolling, vertically_scrollable_container};
+use crate::ruwel::{ButtonKind, HasScrolls, LazyMarkdownContents, MarkdownContents, MarkdownDocument, MarkdownExtension, MarkdownHighlighting, MarkdownImage, MarkdownImageContent, MarkdownPanes, ScrollKeys, Theme, bottom_following_container, button, group_header, lazy_markdown, lazy_markdown_with_menu, markdown, markdown_with, markdown_with_images, markdown_with_menu, sync_markdown_scrolling, vertically_scrollable_container};
 use crate::ruwel::text_field::TextArea;
-use rune::{Cx, El, ImageCache, TextEdit, Waker, col, el, row, text};
+use rune::{Cx, El, ImageCache, TextEdit, Tx, Waker, col, el, row, text};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -75,6 +75,38 @@ impl Fetcher for DemoLoad {
     }
 }
 
+/// The answer that streams in, a few words at a time.
+const ANSWER: &str = "## Why the list stutters\n\nThe list builds **every row** on each frame, also those that are *not in view*. With 5,000 rows that takes longer than a frame.\n\n\
+    1. Build only the rows in view, with `lazy_column`\n2. Give each row a key, so that it keeps its state\n3. Measure again\n\n\
+    ```rust\nlazy_column(cx, \"rows\", rows.len(), move |i| {\n    row(&rows[i])\n})\n```\n\n\
+    > The scrollbar needs the height of all rows. A guess is enough until they are measured.\n\n\
+    With that, only about *twenty rows* are built. The [guide to lazy lists](https://github.com/rock3r/ruwel) has more.\n";
+/// How long the next words of the answer take, in seconds.
+const NEXT_WORDS: f64 = 0.06;
+
+/// An answer that streams in. It starts as a finished one.
+struct Answer { document: MarkdownDocument, sent: usize, next: Option<f64> }
+
+impl Answer {
+    fn start(&mut self) { *self = Answer { document: MarkdownDocument::default(), sent: 0, next: Some(0.0) } }
+
+    /// Adds the next words when it is time for them, and says when that is again. True when it did.
+    fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let Some(next) = self.next else { return false };
+        let due = clock >= next;
+        if due {
+            let rest = &ANSWER[self.sent..];
+            let words = rest.split_inclusive(' ').take(2).map(str::len).sum::<usize>();
+            self.document.append(&rest[..words]);
+            self.sent += words;
+            self.next = (self.sent < ANSWER.len()).then_some(clock + NEXT_WORDS);
+            if self.next.is_none() { self.document.finish() }
+        }
+        if let Some(at) = self.next { tx.wake_at(at) }
+        due
+    }
+}
+
 /// The page's documents, parsed once, the images of the one that loads, and the last link that a click or
 /// Enter opened.
 pub struct MarkdownPage {
@@ -83,6 +115,7 @@ pub struct MarkdownPage {
     failed: MarkdownDocument, loading: MarkdownDocument,
     /// A source that can be edited, and its preview.
     source_text: TextEdit, preview: MarkdownDocument,
+    answer: Answer,
     loads: MarkdownImages,
     colored: MarkdownDocument,
     /// Its colours, and whether they are the dark theme's. Without them until the page shows.
@@ -111,7 +144,7 @@ impl Default for MarkdownPage {
         let part = |n| format!("## Part {n}\n\nScroll the source or the preview, and the other one follows. A line of the source that wraps counts with all of its height.\n\n- Type here\n- See it there\n\n```\nlet part = {n};\n```\n\n");
         let source_text = (1..=40).map(part).collect::<String>();
         let preview = MarkdownDocument::parse(&source_text);
-        MarkdownPage { source_text: TextEdit::new(source_text), preview, text, headings, lists, quotes, code, html, embedded, selectable: MarkdownDocument::parse(SELECTABLE), long, images, struck, alerts, tables, front_matter, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
+        MarkdownPage { answer: Answer { document: MarkdownDocument::parse(ANSWER), sent: ANSWER.len(), next: None }, source_text: TextEdit::new(source_text), preview, text, headings, lists, quotes, code, html, embedded, selectable: MarkdownDocument::parse(SELECTABLE), long, images, struck, alerts, tables, front_matter, autolinks, opened: None, failed, loading, loads, source: None, seen: (0, 0),
                        colored: MarkdownDocument::parse(COLORED), colors: MarkdownHighlighting::new(highlighter(false)), dark: None }
     }
 }
@@ -127,15 +160,15 @@ impl MarkdownPage {
     }
 
     /// The poll hook: starts the loads when the page first shows, asks for the colours of the theme, and is
-    /// true when an image or the code changed.
-    pub fn poll(&mut self, dark: bool) -> bool {
+    /// true when an image, the code or the answer changed.
+    pub fn poll(&mut self, dark: bool, clock: f64, tx: &mut Tx) -> bool {
         if self.source.is_none() { self.load(0) }
         if self.dark.replace(dark) != Some(dark) {
             self.colors.set_highlighter(highlighter(dark));
             self.colors.set(&self.colored);
         }
         let revision = (self.loads.revision(), self.colors.revision());
-        std::mem::replace(&mut self.seen, revision) != revision
+        self.answer.poll(clock, tx) | (std::mem::replace(&mut self.seen, revision) != revision)
     }
 
     fn load(&mut self, source: usize) {
@@ -170,6 +203,8 @@ pub fn page<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage
         .on_change(move |s: &mut S, text, _| page(s).preview.edit(text))
         .view(s, cx, t, &state.source_text);
     let preview = lazy_markdown(cx, t, "md_preview", &state.preview, half - scrollbar_content_safe_padding(bar) - 16.0, true, bar, open, LazyMarkdownContents::default());
+    let answer_keys = keys("md_answer_view", "md_answer_content", "md_answer_scrollbar");
+    let answer = lazy_markdown(cx, t, "md_answer", &state.answer.document, WIDTH - scrollbar_content_safe_padding(bar) - 16.0, true, bar, open, LazyMarkdownContents { fade_in: true, ..Default::default() });
     col().gap(12.0).items_start()
         .child(group_header(t, "Markdown text", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_text", &state.text, WIDTH, true, bar, open))
@@ -196,6 +231,10 @@ pub fn page<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage
             .child(source.w(half).min_w(half).h(240.0))
             .child(vertically_scrollable_container(s, cx, t, scale, preview_keys, bar, preview).w(half).h(240.0)))
         .child(caption("The preview takes over each edit, and the two scroll together".into()))
+        .child(group_header(t, "Markdown: streaming text", true, None, None).w(WIDTH))
+        .child(bottom_following_container(s, cx, t, scale, answer_keys, bar, answer).w(WIDTH).h(240.0))
+        .child(act("md_stream", "Stream the answer", |p| p.answer.start()))
+        .child(caption("The view stays at the bottom while text arrives, until you scroll up".into()))
         .child(group_header(t, "Markdown HTML and images", true, None, None).w(WIDTH))
         .child(markdown(s, cx, t, "md_html", &state.html, WIDTH, true, bar, open))
         .child(group_header(t, "Markdown: embedded HTML", true, None, None).w(WIDTH))
