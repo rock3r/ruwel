@@ -1,0 +1,307 @@
+diff --git a/crates/rune-text/src/layout/tabular.rs b/crates/rune-text/src/layout/tabular.rs
+--- a/crates/rune-text/src/layout/tabular.rs
++++ b/crates/rune-text/src/layout/tabular.rs
+@@ -33,7 +33,7 @@
+ mod probe;
+ mod tables;
+ #[cfg(test)]
+-mod tests;
++pub(crate) mod tests;
+ 
+ use probe::*;
+ 
+diff --git a/crates/rune-text/src/layout/tabular/tests.rs b/crates/rune-text/src/layout/tabular/tests.rs
+--- a/crates/rune-text/src/layout/tabular/tests.rs
++++ b/crates/rune-text/src/layout/tabular/tests.rs
+@@ -420,7 +420,7 @@
+ 
+ /// Builds an in-memory modified copy of a TrueType font with one table replaced or added,
+ /// recalculating table offsets and checksums so `skrifa` and `harfrust` load it cleanly.
+-fn patch_sfnt_table(base: &[u8], tag: [u8; 4], payload: &[u8]) -> &'static [u8] {
++pub(crate) fn patch_sfnt_table(base: &[u8], tag: [u8; 4], payload: &[u8]) -> &'static [u8] {
+     let u16_be = |b: &[u8], o: usize| u16::from_be_bytes([b[o], b[o + 1]]);
+     let u32_be = |b: &[u8], o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+     let sfnt_ver = u32_be(base, 0);
+@@ -482,7 +482,7 @@
+     Box::leak(out.into_boxed_slice())
+ }
+ 
+-fn gid_of(font_bytes: &[u8], ch: char) -> u16 {
++pub(crate) fn gid_of(font_bytes: &[u8], ch: char) -> u16 {
+     rune_font::FontRef::from_data(font_bytes)
+         .unwrap()
+         .cmap()
+@@ -495,7 +495,7 @@
+ 
+ /// Builds a minimal GSUB v1.0 table with one `liga` feature (Type 4 LigatureSubst) turning
+ /// `seq[0] + seq[1..]` into `target`.
+-fn build_single_ligature_gsub(seq: &[u16], target: u16) -> Vec<u8> {
++pub(crate) fn build_single_ligature_gsub(seq: &[u16], target: u16) -> Vec<u8> {
+     let mut b = Vec::new();
+     let push_u16 = |b: &mut Vec<u8>, v: u16| b.extend_from_slice(&v.to_be_bytes());
+     // Header (10 bytes): version 1.0, scriptList=10, featureList=30, lookupList=44
+diff --git a/crates/rune-text/src/paragraphs/keying.rs b/crates/rune-text/src/paragraphs/keying.rs
+--- a/crates/rune-text/src/paragraphs/keying.rs
++++ b/crates/rune-text/src/paragraphs/keying.rs
+@@ -305,7 +305,7 @@
+             {
+                 if let (Some(m), Some(ws)) = (staged, wrap_stage.as_deref_mut()) { ws.push_row(a, words.len(), m, letter(), words.len() < raw_len); }
+                 Some(res)
+-            } else if printable != Some(false) && let Some((h, w)) = if require_exact_width { r.ascii.one_line_with_pairs_exact(words, r.max_width, floor, printable == Some(true), active_pairs) } else { r.ascii.one_line_with_pairs(words, r.max_width, floor, printable == Some(true), active_pairs) } {
++            } else if printable != Some(false) && r.ascii.width_holds_in(words, flow) && let Some((h, w)) = if require_exact_width { r.ascii.one_line_with_pairs_exact(words, r.max_width, floor, printable == Some(true), active_pairs) } else { r.ascii.one_line_with_pairs(words, r.max_width, floor, printable == Some(true), active_pairs) } {
+                 if !groups_failed && flow == Flow::Ltr && words.len() >= lazy::GROUP_MIN_BYTES
+                     && let Some(fw) = r.fixed_wrap
+                     && !fw.wrap_anywhere
+diff --git a/crates/rune-text/src/paragraphs/lazy.rs b/crates/rune-text/src/paragraphs/lazy.rs
+--- a/crates/rune-text/src/paragraphs/lazy.rs
++++ b/crates/rune-text/src/paragraphs/lazy.rs
+@@ -395,6 +395,9 @@
+                 } else {
+                     AsciiFastBreak::Ineligible
+                 };
++                let substitutions_keep_advances = fixed_pitch
++                    && matches!(fast_break, AsciiFastBreak::Guarded(_))
++                    && plan.as_ref().is_some_and(AsciiShapePlan::substitutions_keep_advances);
+                 let shape_plan = plan.filter(|p| (!fixed_pitch || kern.is_some()) && p.all_advances_positive());
+                 Rc::new(AsciiLine {
+                     advance,
+@@ -409,6 +412,7 @@
+                     shape_plan,
+                     fast_break,
+                     fixed_pitch,
++                    substitutions_keep_advances,
+                     all_positive: narrowest > 0.0,
+                     has_letter_spacing: l.shaped.span_metrics.first().is_some_and(|sm| sm.letter_spacing != 0.0),
+                     empty,
+diff --git a/crates/rune-text/src/paragraphs/lazy/ascii.rs b/crates/rune-text/src/paragraphs/lazy/ascii.rs
+--- a/crates/rune-text/src/paragraphs/lazy/ascii.rs
++++ b/crates/rune-text/src/paragraphs/lazy/ascii.rs
+@@ -292,6 +292,21 @@
+             x_adv += self.table.pair_delta(b, nb);
+         }
+         (x_adv as f32) * self.px_scale + self.extra_for(b)
++    }
++
++    /// Whether no active substitution can change an advance: each printable ASCII byte's narrowest
++    /// and widest reachable glyphs are both as wide as its own, and no ligature merges two of them.
++    pub(super) fn substitutions_keep_advances(&self) -> bool {
++        self.letter_spacing == 0.0
++            && !self.has_kern
++            && self.advance_bounds().is_some_and(|b| {
++                b.ligature_mask == 0
++                    && !b.has_pair_value2
++                    && (0..95u8).all(|s| {
++                        let (i, own) = (usize::from(s), self.table.base_x_advance(0x20 + s));
++                        b.min[i] == own && b.max[i] == own
++                    })
++            })
+     }
+ 
+     /// Verifies that all `95` tail advances (`next == None`) and all `95 x 95` pair advances
+@@ -388,6 +403,10 @@
+     pub(crate) fast_break: AsciiFastBreak,
+     /// True when every printable ASCII character has the same advance (a fixed-pitch face).
+     pub fixed_pitch: bool,
++    /// True for a fixed-pitch face whose substitutions keep every printable ASCII character's own
++    /// advance (contextual ligatures drawn cell by cell), so a line's width is known without
++    /// shaping it.
++    pub(in crate::paragraphs) substitutions_keep_advances: bool,
+     /// True when every printable ASCII character has a finite, strictly positive advance.
+     pub(in crate::paragraphs) all_positive: bool,
+     /// True when the style's shaped span metrics carry non-zero `letter_spacing`.
+@@ -599,8 +618,25 @@
+         printable_known: bool,
+     ) -> Option<(f32, f32)> {
+         self.one_line_with_pairs(words, max_width, floor, printable_known, None)
++    }
++
++    /// Whether [`Self::one_line`]'s width holds for `words` in `flow`. `substitutions_keep_advances`
++    /// covers what the font does left to right, so a line it substitutes in, in the other
++    /// direction, must be shaped.
++    pub(in crate::paragraphs) fn width_holds_in(&self, words: &str, flow: Flow) -> bool {
++        flow == Flow::Ltr
++            || !self.substitutions_keep_advances
++            || self.shape_table().is_none_or(|t| printable_ascii_mask(words.as_bytes()).is_some_and(|m| t.can_shape(words.as_bytes(), m, true, true)))
+     }
+ 
++    /// Whether each character of `bytes`, printable ASCII or `\t` on a fixed-pitch face, takes a cell
++    /// of its own. A face can merge two into one, or swap in a glyph of another width.
++    pub(super) fn cells_hold(&self, bytes: &[u8]) -> bool {
++        let AsciiFastBreak::Guarded(table) = &self.fast_break else { return true };
++        self.substitutions_keep_advances
++            || scan_printable_or_tab_mask(bytes).is_some_and(|(_, mask)| table.can_shape(bytes, mask, true, true))
++    }
++
+     #[inline]
+     fn shape_table(&self) -> Option<&AsciiShapeTable> {
+         if let Some(p) = self.shape_plan.as_ref() { Some(&p.table) }
+@@ -687,7 +723,7 @@
+         if bound <= floor && Self::fits_one_line(bound, max_width) {
+             if let Some(table) = table {
+                 let mask = printable_ascii_mask(bytes)?;
+-                if table.can_shape(bytes, mask, true, true) { return Some((self.height, floor)); }
++                if self.substitutions_keep_advances || table.can_shape(bytes, mask, true, true) { return Some((self.height, floor)); }
+                 if require_exact_width { return None; }
+                 let w = self.fallback_one_line_width(bytes)?;
+                 return Self::fits_one_line(w, max_width).then_some((self.height, w));
+@@ -757,7 +793,7 @@
+                 w += self.advance[s];
+             }
+         }
+-        if let Some(table) = table && !table.can_shape(bytes, mask, true, true) {
++        if let Some(table) = table && !self.substitutions_keep_advances && !table.can_shape(bytes, mask, true, true) {
+             if require_exact_width { return None; }
+             w = self.fallback_one_line_width(bytes)?;
+         }
+diff --git a/crates/rune-text/src/paragraphs/lazy/ascii_tests.rs b/crates/rune-text/src/paragraphs/lazy/ascii_tests.rs
+--- a/crates/rune-text/src/paragraphs/lazy/ascii_tests.rs
++++ b/crates/rune-text/src/paragraphs/lazy/ascii_tests.rs
+@@ -177,6 +177,7 @@
+             shape_plan: None,
+             fast_break: AsciiFastBreak::Ineligible,
+             fixed_pitch: false,
++            substitutions_keep_advances: false,
+             all_positive: false,
+             has_letter_spacing: base_ascii.has_letter_spacing,
+             empty: Rc::clone(&base_ascii.empty),
+@@ -696,6 +697,7 @@
+             ).expect("plan")),
+             fast_break: AsciiFastBreak::Ineligible,
+             fixed_pitch: false,
++            substitutions_keep_advances: false,
+             all_positive: true,
+             has_letter_spacing: false,
+             empty: Rc::clone(&base_rc.empty),
+@@ -854,6 +856,7 @@
+         shape_plan: None,
+         fast_break: AsciiFastBreak::Ineligible,
+         fixed_pitch: false,
++        substitutions_keep_advances: false,
+         all_positive: true,
+         has_letter_spacing: false,
+         empty: Rc::clone(&base.empty),
+diff --git a/crates/rune-text/src/paragraphs/lazy/evict.rs b/crates/rune-text/src/paragraphs/lazy/evict.rs
+--- a/crates/rune-text/src/paragraphs/lazy/evict.rs
++++ b/crates/rune-text/src/paragraphs/lazy/evict.rs
+@@ -157,6 +157,7 @@
+     }
+     let words = ctx.content.get(ps..pe)?;
+     if p.visual_lines() == 1 && p.y_frac == 0.0
++        && ctx.ascii.width_holds_in(words, p.flow())
+         && let Some((wh, ww)) = ctx.ascii.one_line(words, ctx.max_width, 0.0, false)
+         && wh == p.height
+     {
+diff --git a/crates/rune-text/src/paragraphs/lazy/fixed_wrap.rs b/crates/rune-text/src/paragraphs/lazy/fixed_wrap.rs
+--- a/crates/rune-text/src/paragraphs/lazy/fixed_wrap.rs
++++ b/crates/rune-text/src/paragraphs/lazy/fixed_wrap.rs
+@@ -234,7 +234,7 @@
+     #[inline]
+     pub(in crate::paragraphs) fn can_defer_printable(self, ascii: &AsciiLine, bytes: &[u8]) -> bool {
+         if !self.proportional {
+-            return true;
++            return ascii.cells_hold(bytes);
+         }
+         if bytes.len() > PROP_WRAP_MAX_BYTES {
+             return false;
+@@ -295,7 +295,7 @@
+             }
+             false
+         } else {
+-            if !eligible_known && !printable_or_tab(bytes) {
++            if (!eligible_known && !printable_or_tab(bytes)) || !ascii.cells_hold(bytes) {
+                 return None;
+             }
+             bytes.contains(&b'\t')
+diff --git a/crates/rune-text/src/paragraphs/lazy/wrap_cache/groups_tests.rs b/crates/rune-text/src/paragraphs/lazy/wrap_cache/groups_tests.rs
+--- a/crates/rune-text/src/paragraphs/lazy/wrap_cache/groups_tests.rs
++++ b/crates/rune-text/src/paragraphs/lazy/wrap_cache/groups_tests.rs
+@@ -706,7 +706,7 @@
+         line_height: base.line_height, over: base.over, empty_line_height: base.empty_line_height,
+         box_bounds: base.box_bounds, caret_bounds: base.caret_bounds, kern: None,
+         shape_plan: Some(AsciiShapePlan { table, px_scale: sp.px_scale, letter_spacing: 0.0, word_spacing: 0.0, has_kern, face: None, latin1: std::cell::OnceCell::new() }),
+-        fast_break: AsciiFastBreak::Ineligible, fixed_pitch: base.fixed_pitch,
++        fast_break: AsciiFastBreak::Ineligible, fixed_pitch: base.fixed_pitch, substitutions_keep_advances: false,
+         all_positive: base.all_positive, has_letter_spacing: base.has_letter_spacing,
+         empty: Rc::clone(&base.empty),
+     }
+diff --git a/crates/rune-text/src/paragraphs/waiting_flow_tests.rs b/crates/rune-text/src/paragraphs/waiting_flow_tests.rs
+--- a/crates/rune-text/src/paragraphs/waiting_flow_tests.rs
++++ b/crates/rune-text/src/paragraphs/waiting_flow_tests.rs
+@@ -393,5 +393,77 @@
+         let ws = w.line_span(a, b, 22.0 * scale).unwrap();
+         let ds = d.line_span(a, b, 22.0 * scale).unwrap();
+         assert!((ws.0 - ds.0).abs() <= 1e-3 && (ws.1 - ds.1).abs() <= 1e-3, "{label}: line_span {ws:?} vs {ds:?}");
++    }
++}
++
++/// A `GSUB` table: `features` by tag, each with the index of its one lookup in `lookups`.
++fn gsub_table(features: &[([u8; 4], u16)], lookups: &[Vec<u16>]) -> Vec<u8> {
++    let (n, tag) = (features.len() as u16, |t: [u8; 4]| [u16::from_be_bytes([t[0], t[1]]), u16::from_be_bytes([t[2], t[3]])]);
++    // The header, then the default script, whose one language system has every feature.
++    let feature_list = 10 + 8 + 4 + 6 + 2 * n;
++    let mut b = vec![1, 0, 10, feature_list, feature_list + 2 + 12 * n, 1];
++    b.extend(tag(*b"DFLT"));
++    b.extend([8, 4, 0, 0, 0xffff, n]);
++    b.extend(0..n);
++    b.push(n);
++    for (i, &(t, _)) in (0..n).zip(features) {
++        b.extend(tag(t));
++        b.push(2 + 6 * n + 6 * i);
++    }
++    features.iter().for_each(|&(_, lookup)| b.extend([0, 1, lookup]));
++    b.push(lookups.len() as u16);
++    let mut at = 2 + 2 * lookups.len() as u16;
++    for l in lookups {
++        b.push(at);
++        at += 2 * l.len() as u16;
++    }
++    b.extend(lookups.iter().flatten());
++    b.iter().flat_map(|v| v.to_be_bytes()).collect()
++}
++
++/// The check that lets lines wait although the font substitutes glyphs covers what the font does
++/// to left-to-right text. A line of punctuation in right-to-left text has other substitutions.
++#[test]
++fn a_right_to_left_line_does_not_wait_on_the_left_to_right_widths() {
++    let gid = |c: char| crate::layout::tabular::tests::gid_of(PLEX, c);
++    // A combining accent, which has no advance.
++    let narrow = gid('\u{301}');
++    let single = |from, to| vec![1, 0, 1, 8, 2, 8, 1, to, 1, 1, from];
++    // `=` becomes `X` before another `=`, as code fonts draw a ligature cell by cell.
++    let before_itself = |glyph, lookup| vec![6, 0, 1, 8, 3, 0, 1, 18, 1, 18, 1, 0, lookup, 1, 1, glyph];
++    let gsub = gsub_table(&[(*b"calt", 1), (*b"rtla", 2)], &[single(gid('='), gid('X')), before_itself(gid('='), 0), single(gid('!'), narrow)]);
++    let font = crate::layout::tabular::tests::patch_sfnt_table(PLEX, *b"GSUB", &gsub);
++    let style = TextStyle { family: Family::Mono, ..TextStyle::new(14.0, 400.0) }.features("'calt' 1");
++    let (doc, _) = build_doc(1_500, "\n", |_| "===!".into());
++    let lay_out = |flow| {
++        let mut ts = TextSystem::new_local(&[INTER, font], ("Inter", "IBM Plex Mono"));
++        let input = TextInput { dir: TextDir::Plaintext(Some(flow)), ..editor_input(&doc, style) };
++        let first = expect_pl(ts.layout_text_owned(&input, true, 1.0, Some(480.0), Alignment::Start, None), "first");
++        let waits = first.waiting();
++        let filled = finish_fill(&mut ts, Rc::clone(&first));
++        (waits, first.width, filled.width)
++    };
++    let (waits, first, filled) = lay_out(Flow::Ltr);
++    assert!(waits, "left-to-right lines wait");
++    assert_eq!(first, filled, "left to right");
++    let (_, first, filled) = lay_out(Flow::Rtl);
++    assert_eq!(first, filled, "right to left");
++}
++
++/// A fixed pitch says nothing about a font that merges characters into one cell: the lines it does
++/// that in are shorter than their characters, and wrap later.
++#[test]
++fn lines_whose_characters_merge_into_one_cell_do_not_wait_on_their_count() {
++    use crate::layout::tabular::tests::{build_single_ligature_gsub, gid_of, patch_sfnt_table};
++    let gid = |c: char| gid_of(PLEX, c);
++    let font = patch_sfnt_table(PLEX, *b"GSUB", &build_single_ligature_gsub(&[gid('='), gid('=')], gid('X')));
++    let style = TextStyle { family: Family::Named("IBM Plex Mono"), ..TextStyle::new(14.0, 400.0) };
++    for (line, max_width) in [("====", 480.0), ("==== ==== ==== ==== ====", 100.0), ("\t==== ==== ==== ====", 100.0)] {
++        let (doc, _) = build_doc(1_500, "\n", |_| line.into());
++        let mut ts = TextSystem::new_local(&[INTER, font], ("Inter", "IBM Plex Mono"));
++        let first = expect_pl(ts.layout_text_owned(&editor_input(&doc, style), true, 1.0, Some(max_width), Alignment::Start, None), line);
++        let (width, height) = (first.width, first.height);
++        let filled = finish_fill(&mut ts, first);
++        assert_eq!((width, height), (filled.width, filled.height), "{line:?}");
+     }
+ }

@@ -1,0 +1,69 @@
+diff --git a/crates/rune-text/src/layout/tabular.rs b/crates/rune-text/src/layout/tabular.rs
+--- a/crates/rune-text/src/layout/tabular.rs
++++ b/crates/rune-text/src/layout/tabular.rs
+@@ -33,7 +33,7 @@
+ mod probe;
+ mod tables;
+ #[cfg(test)]
+-mod tests;
++pub(crate) mod tests;
+ 
+ use probe::*;
+ 
+diff --git a/crates/rune-text/src/layout/tabular/tests.rs b/crates/rune-text/src/layout/tabular/tests.rs
+--- a/crates/rune-text/src/layout/tabular/tests.rs
++++ b/crates/rune-text/src/layout/tabular/tests.rs
+@@ -420,7 +420,7 @@
+ 
+ /// Builds an in-memory modified copy of a TrueType font with one table replaced or added,
+ /// recalculating table offsets and checksums so `skrifa` and `harfrust` load it cleanly.
+-fn patch_sfnt_table(base: &[u8], tag: [u8; 4], payload: &[u8]) -> &'static [u8] {
++pub(crate) fn patch_sfnt_table(base: &[u8], tag: [u8; 4], payload: &[u8]) -> &'static [u8] {
+     let u16_be = |b: &[u8], o: usize| u16::from_be_bytes([b[o], b[o + 1]]);
+     let u32_be = |b: &[u8], o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+     let sfnt_ver = u32_be(base, 0);
+@@ -482,7 +482,7 @@
+     Box::leak(out.into_boxed_slice())
+ }
+ 
+-fn gid_of(font_bytes: &[u8], ch: char) -> u16 {
++pub(crate) fn gid_of(font_bytes: &[u8], ch: char) -> u16 {
+     rune_font::FontRef::from_data(font_bytes)
+         .unwrap()
+         .cmap()
+@@ -495,7 +495,7 @@
+ 
+ /// Builds a minimal GSUB v1.0 table with one `liga` feature (Type 4 LigatureSubst) turning
+ /// `seq[0] + seq[1..]` into `target`.
+-fn build_single_ligature_gsub(seq: &[u16], target: u16) -> Vec<u8> {
++pub(crate) fn build_single_ligature_gsub(seq: &[u16], target: u16) -> Vec<u8> {
+     let mut b = Vec::new();
+     let push_u16 = |b: &mut Vec<u8>, v: u16| b.extend_from_slice(&v.to_be_bytes());
+     // Header (10 bytes): version 1.0, scriptList=10, featureList=30, lookupList=44
+diff --git a/crates/rune-text/src/paragraphs/waiting_flow_tests.rs b/crates/rune-text/src/paragraphs/waiting_flow_tests.rs
+--- a/crates/rune-text/src/paragraphs/waiting_flow_tests.rs
++++ b/crates/rune-text/src/paragraphs/waiting_flow_tests.rs
+@@ -393,5 +393,23 @@
+         let ws = w.line_span(a, b, 22.0 * scale).unwrap();
+         let ds = d.line_span(a, b, 22.0 * scale).unwrap();
+         assert!((ws.0 - ds.0).abs() <= 1e-3 && (ws.1 - ds.1).abs() <= 1e-3, "{label}: line_span {ws:?} vs {ds:?}");
++    }
++}
++
++/// A fixed pitch says nothing about a font that merges characters into one cell: the lines it does
++/// that in are shorter than their characters, and wrap later.
++#[test]
++fn lines_whose_characters_merge_into_one_cell_do_not_wait_on_their_count() {
++    use crate::layout::tabular::tests::{build_single_ligature_gsub, gid_of, patch_sfnt_table};
++    let gid = |c: char| gid_of(PLEX, c);
++    let font = patch_sfnt_table(PLEX, *b"GSUB", &build_single_ligature_gsub(&[gid('='), gid('=')], gid('X')));
++    let style = TextStyle { family: Family::Named("IBM Plex Mono"), ..TextStyle::new(14.0, 400.0) };
++    for (line, max_width) in [("====", 480.0), ("==== ==== ==== ==== ====", 100.0), ("\t==== ==== ==== ====", 100.0)] {
++        let (doc, _) = build_doc(1_500, "\n", |_| line.into());
++        let mut ts = TextSystem::new_local(&[INTER, font], ("Inter", "IBM Plex Mono"));
++        let first = expect_pl(ts.layout_text_owned(&editor_input(&doc, style), true, 1.0, Some(max_width), Alignment::Start, None), line);
++        let (width, height) = (first.width, first.height);
++        let filled = finish_fill(&mut ts, first);
++        assert_eq!((width, height), (filled.width, filled.height), "{line:?}");
+     }
+ }

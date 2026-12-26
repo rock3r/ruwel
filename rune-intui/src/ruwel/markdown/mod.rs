@@ -367,7 +367,10 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         let text = if code.contains('\n') { text.by_line() } else { text };
         // Jewel runs all code from left to right, where Rune would look at the text.
         let text = text.dir(rune::Direction::Ltr);
-        let text = wrapping(&self.t.editor_text_style, self.scale, text).span_features(0..code.len(), CODE_LIGATURES).color(around.color).align(around.align);
+        let text = wrapping(&self.t.editor_text_style, self.scale, text).font_features(CODE_LIGATURES).color(around.color).align(around.align);
+        // The block scrolls sideways, so its lines never wrap. Rune has to know: it shapes every line that might, also
+        // those out of view. But it places the lines of a text that can't wrap at the left.
+        let text = if around.align == Align::Start { text.nowrap() } else { text };
         let text = col().key(key).label(code).child(self.readable(text, || plain(key, code)));
         let keys = ScrollKeys { container: format!("{key}.scroll").into(), content: format!("{key}.content").into(), scrollbar: format!("{key}.scrollbar").into() };
         let scroll = horizontal_scroll_around(self.s, self.cx, self.t, self.scale, keys, self.scrollbar, el().padding(CODE_PADDING).child(text));
@@ -1065,6 +1068,21 @@ mod tests {
         let (left, right) = ends("center");
         assert!((left - (296.0 - right)).abs() < 2.0, "{left} before the lines and {} after them", 296.0 - right);
         assert!(ends("right").1 > 294.0, "the lines end at {}", ends("right").1);
+    }
+
+    /// The shorter line of a code block with `align` is placed under the longer one, as in Jewel.
+    #[test]
+    fn aligned_lines_of_code_are_placed_under_the_longest() {
+        let ends = |align: &str| {
+            let rt = show_document(MarkdownDocument::parse_with(&format!("<pre align=\"{align}\">MMMMMMMM\nMM</pre>"), &[MarkdownExtension::Html]), true);
+            let glyphs: Vec<_> = crate::ruwel::layout_lint::window_instances(&rt).iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).map(|i| (i.rect[0] / 2.0, (i.rect[0] + i.rect[2]) / 2.0)).collect();
+            assert_eq!(glyphs.len(), 10);
+            [(glyphs[0].0, glyphs[7].1), (glyphs[8].0, glyphs[9].1)]
+        };
+        let [long, short] = ends("right");
+        assert!((long.1 - short.1).abs() < 0.6, "right: the lines end at {} and {}", long.1, short.1);
+        let [long, short] = ends("center");
+        assert!((long.0 + long.1 - short.0 - short.1).abs() < 1.2, "center: {long:?} and {short:?}");
     }
 
     /// A strike ends with the last word of a line and not with the space after it, as in Compose.

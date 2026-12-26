@@ -548,6 +548,20 @@ mod tests {
         }
     }
 
+    /// A long code block shows at once: the lines below the view, also those with ligatures, wait for a scroll.
+    #[test]
+    fn code_below_the_view_waits() {
+        let _families = rune::text::with_families(crate::ruwel::fonts::FAMILIES.0, crate::ruwel::fonts::FAMILIES.1);
+        let laid_out = |lines: usize, whole: bool| {
+            let mut source = "Code:\n".to_owned();
+            let (mut rt, _) = show(&source, whole);
+            let code: String = (0..lines).map(|n| format!("if a != {n} {{ b -> {n} }}\n")).collect();
+            edit(&mut rt, &mut source, "Code:\n", &format!("Code:\n\n```\n{code}```\n"));
+            rt.stats.shaped
+        };
+        for whole in [false, true] { assert_eq!(laid_out(2_000, whole), laid_out(200, whole), "whole: {whole}"); }
+    }
+
     #[test]
     fn an_edit_leaves_the_blocks_in_view_where_they_are() {
         let mut source = long(300);

@@ -39,6 +39,8 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-unicode-line-breaks.patch` | `rune::text::set_unicode_line_breaks`: lines break by Unicode's rules alone, as in Compose, without Chromium's table for ASCII (#792) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
 | `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
+| `rune-mono-features.patch` | `El::font_features` and a style's features can turn ligatures on in `Family::Mono` (anomalyco/rune#12216, #428) |
+| `rune-mono-ligature-lines.patch` | Lines with ligatures wait until they come into view, when the font's ligatures keep every character's width (anomalyco/rune#12217, #428) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -78,6 +80,8 @@ Which patches share files, in the order they go on:
   patches, in that order, and change files that earlier patches change too, in lines of their own;
   their sections say which. `rune-popup-images.patch` goes on after every other popup patch, as it
   changes lines of most of them, and `rune-popup-corners.patch` after that.
+- `rune-mono-ligature-lines.patch` goes on after `rune-mono-features.patch`: both change
+  `rune-text/src/layout/tabular/tests.rs`.
 
 A text's record, `TextSpec`, keeps only the fields most texts set. The rest wait behind
 `TextSpec::cold`, a `TextCold` that is made on the first write, and Rune asserts that `TextSpec` is
@@ -1818,3 +1822,51 @@ Ruwel sets 0 for its text fields (#831) and for the text of a Markdown document.
 In Rune, `a_selection_style_sets_how_round_the_highlight_is_in_text_and_in_a_field`
 (`crates/rune/src/runtime/selection/overlap_tests.rs`) fails without the patch. The draft of the request is
 in [rune-requests/SELECTION_RADIUS.md](rune-requests/SELECTION_RADIUS.md), not filed.
+
+## rune-mono-features.patch
+
+Rune turns `liga`, `clig`, `calt` and `dlig` off in `Family::Mono`, after the features that a style or an
+element sets. So `El::font_features` could not turn them on, and only `El::span_features` could. The patch
+turns off only the ones that neither sets. A text that sets none of the four draws as before.
+
+- `with_ligatures_off` (`rune-text/src/layout/span.rs`) adds the four that are not set. The two shapers
+  (`rune-text/src/layout/shape/cold.rs` and `cold_ascii.rs`) use it, and `merge_family_features`
+  (`rune-text-fonts/src/fonts/family_features.rs`) has the same rule.
+- `active_feature_tags` (`rune-text/src/layout/tabular/tables/mod.rs`) takes the four away before it reads
+  the style's, so digits that a ligature can merge are not swapped in place.
+- An element's value goes on the last entry with its tag, which is the one the shaper uses.
+
+A Markdown code block sets its ligatures this way (`CODE_LIGATURES` in `rune-intui/src/ruwel/fonts.rs`).
+
+In Rune, `a_mono_style_with_ligatures_on_is_not_tabular_across_them`
+(`crates/rune-text/src/layout/tabular/tests.rs`) and `an_element_feature_overrides_a_tag_the_style_repeats`
+(`crates/rune-text/src/layout/shaper_tests.rs`) fail without the patch. The request is
+[anomalyco/rune#12216](https://github.com/anomalyco/rune/issues/12216), and its draft is in
+[rune-requests/MONO_FEATURES.md](rune-requests/MONO_FEATURES.md).
+
+## rune-mono-ligature-lines.patch
+
+`El::by_line` leaves the lines out of view for later, with a width worked out from their characters. A line
+in which the font substitutes a glyph never waited, so the first frame of a long code block shaped every line
+with a `->` or a `//`. With the patch such a line waits when none of the font's substitutions can change an
+advance, as in JetBrains Mono.
+
+- `AsciiShapePlan::substitutions_keep_advances` (`rune-text/src/paragraphs/lazy/ascii.rs`) checks the font
+  once for each style, and `one_line_with_pairs_inner` then takes the sum of the advances.
+- The check covers left-to-right text. A line from right to left still goes through `can_shape`, where lines
+  are keyed (`paragraphs/keying.rs`) and where they are evicted (`paragraphs/lazy/evict.rs`).
+- `AsciiLine::cells_hold` fixes an error that Rune has without the patch too: a line that wraps in a
+  fixed-pitch font took one cell for each character, also when a ligature merges two into one
+  (`paragraphs/lazy/fixed_wrap.rs`).
+
+A line waits only while Rune knows that it doesn't wrap at the box's edge, or how. A Markdown code block
+scrolls sideways, so it also sets `El::nowrap`. Without that its row asks for the text's narrowest width, which
+shapes every line, and the longest lines, as wide as the box, are shaped as well.
+
+`code_below_the_view_waits` (`rune-intui/src/ruwel/markdown/lazy.rs`) fails without the patch. In Rune,
+`a_right_to_left_line_does_not_wait_on_the_left_to_right_widths` and
+`lines_whose_characters_merge_into_one_cell_do_not_wait_on_their_count`
+(`crates/rune-text/src/paragraphs/waiting_flow_tests.rs`) cover the two cases above. The request is
+[anomalyco/rune#12217](https://github.com/anomalyco/rune/issues/12217), its draft is in
+[rune-requests/MONO_LIGATURE_LINES.md](rune-requests/MONO_LIGATURE_LINES.md), and the draft about merged
+characters is in [rune-requests/MERGED_CELLS.md](rune-requests/MERGED_CELLS.md), not filed.

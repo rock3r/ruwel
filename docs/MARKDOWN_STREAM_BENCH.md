@@ -46,11 +46,11 @@ On 26 December 2026, with a release build on an Apple M1 Max under macOS 27.3 th
 
 | Document | Append, median | Frame, median | Frame, 95% | Total | Heap, finished | Whole parse |
 |---|--:|--:|--:|--:|--:|--:|
-| `mixed` | 0.05 ms | 1.3 ms | 1.8 ms | 0.6 s | 3 MB | 3.0 ms |
-| `paragraph` | 0.57 ms | 4.3 ms | 7.5 ms | 0.6 s | 3 MB | 0.42 ms |
-| `code_500_lines` | 0.03 ms | 1.5 ms | 2.4 ms | 0.19 s | 4 MB | 0.04 ms |
-| `code_2000_lines` | 0.17 ms | 3.4 ms | 3.7 ms | 0.07 s | 10 MB | 0.11 ms |
-| `code_2000_lines_plain` | 0.16 ms | 2.2 ms | 2.5 ms | 0.05 s | 6 MB | 0.12 ms |
+| `mixed` | 0.06 ms | 1.5 ms | 2.1 ms | 0.6 s | 3.5 MB | 3.0 ms |
+| `paragraph` | 0.55 ms | 4.4 ms | 7.7 ms | 0.7 s | 2.7 MB | 0.43 ms |
+| `code_500_lines` | 0.03 ms | 1.1 ms | 1.4 ms | 0.13 s | 3.9 MB | 0.04 ms |
+| `code_2000_lines` | 0.17 ms | 2.1 ms | 2.6 ms | 0.04 s | 10.7 MB | 0.12 ms |
+| `code_2000_lines_plain` | 0.16 ms | 0.9 ms | 1.2 ms | 0.02 s | 2.6 MB | 0.12 ms |
 
 Until 26 December 2026 all of the benchmark's code was Rust, so its earlier numbers are for code without colours.
 
@@ -70,8 +70,11 @@ Shaping is slow because of the code font's ligatures. Without colours, the end o
 and 26 ms without. One `//` or `->` was enough: 2,000 lines of plain words took 12 ms, and 229 ms with a single `->` among
 them, as Rune takes a whole text through the font's rules when it has one.
 
-A block's first frame still shapes all of its lines: 164 ms with 2,000 lines of code and 41 ms with 500. The colours come
-later, from another thread, and the frame that first shows them takes another 96 or 25 ms. Scrolling, hovering and a new
+In a block's first frame, only the lines in view are shaped, and the others wait until they come into view. That takes
+9 ms of CPU time with 2,000 lines of code and 8 ms with 500, where shaping all of them took 167 and 43 ms. Two patches to
+Rune let lines with ligatures wait (see [RUNE_PATCHES.md](RUNE_PATCHES.md#rune-mono-ligature-linespatch)), and the text is
+one that doesn't wrap, as Rune shapes every line that might. The colours come later, from another thread, and the frame
+that first shows them takes another 91 or 24 ms. Scrolling, hovering and a new
 width then take under 1 ms without colours.
 
 ### Colours
@@ -80,7 +83,7 @@ width then take under 1 ms without colours.
 of JavaScript, which have 14,000 coloured parts, a piece takes 0.09 ms, where all of them from the start take 4.6 ms. That
 is on another thread. `MarkdownHighlighting::set` takes 0.17 ms on the UI thread.
 
-The rest of what colours cost is in the frame, which takes 3.4 ms with them and 2.2 ms without. A profile shows that Rune
+The rest of what colours cost is in the frame, which takes 2.1 ms with them and 0.9 ms without. A profile shows that Rune
 reads every line and every coloured part of the block again for each piece, to find what changed.
 
 ### One layout for each frame
@@ -89,7 +92,7 @@ A view that reads a size with `Cx::layout_size` is built and laid out again when
 document that streams in does with each piece. So the scroll containers read only what they need of it, with
 `Cx::layout_with`: whether the content scrolls, and how long the thumb is. With a long document the thumb has its shortest
 length and the frame has one layout. An app that reads the size of a streaming document itself brings the second one back.
-In the same minutes, a frame took 5.5 ms with two layouts and 3.1 ms with one for `code_2000_lines`, and 1.6 and 1.3 ms
+Before lines with ligatures could wait, a frame took 5.5 ms with two layouts and 3.1 ms with one for `code_2000_lines`, and 1.6 and 1.3 ms
 for `mixed`. `code_500_lines` stayed at 1.5 ms.
 
 ### Memory
