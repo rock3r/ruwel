@@ -12,6 +12,7 @@ mod html;
 mod parse;
 mod scroll_sync;
 mod selection;
+mod streaming;
 mod style;
 mod tables;
 mod write;

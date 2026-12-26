@@ -26,11 +26,13 @@ static VERSIONS: AtomicU64 = AtomicU64::new(1);
 /// What a document keeps for the next edit.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Edited {
-    text: String,
-    extensions: Vec<MarkdownExtension>,
+    pub text: String,
+    /// What has arrived of a source that is still arriving. `text` differs from it at the end.
+    pub arrived: Option<String>,
+    pub extensions: Vec<MarkdownExtension>,
     /// Where the text after the front matter starts. The places below are from there on, and count no front matter.
-    body: usize,
-    starts: Vec<Start>,
+    pub body: usize,
+    pub starts: Vec<Start>,
     /// In the order of the text.
     definitions: Vec<Definition>,
     /// How many images and fenced code blocks each of the document's blocks has.
@@ -63,6 +65,11 @@ impl MarkdownDocument {
     ///
     /// The view keeps the layout of the other blocks, as their keys stay the same.
     pub fn edit(&mut self, source: &str) {
+        self.source.arrived = None;
+        self.change(source);
+    }
+
+    pub(super) fn change(&mut self, source: &str) {
         let (_, body) = self.source.split(source);
         if self.source.text == source { return }
         if body != self.source.body || self.source.text.as_bytes()[..body] != source.as_bytes()[..body] { return self.read_whole(source) }

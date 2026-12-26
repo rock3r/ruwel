@@ -216,6 +216,34 @@ s.preview.edit(&s.editor_text);
 - **An edit of a link's definition** parses the whole source, as links anywhere can go to it. So does one in front matter.
 - The extensions are the ones that the document was parsed with.
 
+### A source that streams in
+
+An answer that arrives in chunks is added at the end, without parsing it all again:
+
+```rust
+s.answer = MarkdownDocument::parse_with("", &extensions);
+s.answer.append(&chunk); // for each chunk
+s.answer.finish();       // after the last one
+```
+
+Jewel has no such mode, and only a document that an app appends to is different. A chunk can end anywhere, also in the
+middle of a marker or a line break.
+
+**Until `finish`, the end of the source shows as what it probably becomes**, so that markers don't show and then go away:
+
+- Bold, italic, struck and code texts that are still open have their look from the first letter: `**bo` is **bo**. So
+  does the text of a link, which goes nowhere until its address is there. An image comes with its whole source.
+- What says nothing yet is left out until more comes: markers at the end, a line of only `-` or `12.`, a fence until its
+  line ends, a line that can be a link's definition, a tag until its `>`, and the first row of a table until the next line.
+- Code shows as it arrives. Only a line that can be its closing fence waits.
+
+Some of this can't be known. A text with a single `*` before a word is in italics up to the end of its paragraph, until
+the paragraph ends. A line with `===` or `---` under it is a paragraph until then, front matter shows as text until its
+last line, and a `[text]` is a link once its definition comes.
+
+**`finish` gives the document of the whole source**, the one that `parse_with` gives, also when a `**` or a fence was never
+closed. Without it, the end stays a guess. `edit` also takes its source as it is.
+
 ## Markdown: editor preview
 
 ![A light and a dark pane, each with a text area over the preview of the Markdown in it. In the light one, both are scrolled to the end of the first part](img/markdown-editor-preview.png)
@@ -581,6 +609,8 @@ The code is in `rune-intui/src/ruwel/markdown/`:
   makes blocks and styled text of that tree.
 - `edit.rs` finds what an edit changed and parses that part again. It starts a block before the edit and stops after a
   block that is still what it was, or else reads on. Links there can go to definitions elsewhere, so those are read with it.
+- `streaming.rs` adds text at the end, through `edit.rs`. Until the document is finished, it changes the end of the source
+  that is parsed: it closes spans, and leaves out what says nothing yet. `Edited::arrived` has the source as it came.
 - `scroll_sync.rs` finds the line that each block starts on, and where that line is in the editor from a layout of its
   text of its own. When a pane scrolls, it asks Rune which blocks are in view and moves the other pane, in the same or
   the next frame and without running the view. A pane that it moved says so a frame later, which must not move the first
@@ -620,14 +650,13 @@ look can't be made Jewel's from outside:
   states of Jewel's `InlinesStyling`;
 - it would bring the rest of `rune-kit` into every app that uses Ruwel.
 
-Ruwel's own renderer is small, and it shares the parser. It does without three things that `rune-kit`
-has, which later issues need:
+Ruwel's own renderer is small, and it shares the parser. It does these things that `rune-kit` has in its own way:
 
-| `rune-kit` has | Ruwel's plan |
+| `rune-kit` has | Ruwel's way |
 | --- | --- |
 | A parse cache: a source drawn in the last two commits is not parsed again | None needed. The app keeps the `MarkdownDocument`, so nothing is parsed while drawing |
 | Selection across blocks | [#425](https://github.com/rock3r/ruwel/issues/425): Rune's own `El::selectable` and `El::selection_group` on the blocks, which `rune-kit` uses too. Copying as Markdown writes the parsed blocks back (`markdown/write.rs`), so it also works for a part of a block and for interpreted HTML, which have no range of their own in the source |
-| Parsing a growing source from its last block, and drawing unfinished syntax as what it will become (`markdown/stream.rs`) | [#426](https://github.com/rock3r/ruwel/issues/426): `MarkdownDocument` gets an append that keeps the finished blocks and parses again from the start of the last one. Block keys are positions, so finished blocks keep theirs. The rules for unfinished syntax can follow `stream.rs`, which works on the source and not on the look |
+| Parsing a growing source from its last block, and drawing unfinished syntax as what it will become (`markdown/stream.rs`) | `MarkdownDocument::append`, whose rules follow those of `stream.rs` (`markdown/streaming.rs`) |
 
 ### Long documents
 
@@ -662,6 +691,23 @@ also doing other work. `edit` is new here, and `parse` is `MarkdownDocument::par
 
 `markdown` builds the whole document for each frame that runs the view, so a long preview needs `lazy_markdown`.
 
+An answer that arrives in chunks of 256 bytes, measured in the same way on a Mac with an M1 Max and 32 GB that was
+also doing other work: each `append`,
+`parse_with` on all that has arrived, all the chunks of the answer, and the memory of the document before and after `finish`:
+
+| The answer | `append` | `parse_with` | All with `append` | All with `parse_with` | Memory, KB |
+|---|---|---|---|---|---|
+| 1,426 lines, 16 KB | 0.01 (0.03), 0.01 (0.01) | 0.15 (0.30), 0.15 (0.27) | 1.4, 0.8 | 10.0, 9.9 | 317, 285 |
+| 14,375 lines, 172 KB | 0.02 (0.03), 0.02 (0.03) | 1.49 (2.86), 1.53 (3.27) | 15.1, 15.1 | 1003, 1101 | 3295, 3032 |
+| A paragraph of 30 KB | 0.65 (1.18), 0.47 (0.88) | 0.25 (1.02), 0.21 (0.38) | 75.1, 56.8 | 36.2, 24.2 | 146, 113 |
+| 1,000 lines of code, 42 KB | 0.04 (0.07), 0.04 (0.07) | 0.02 (0.04), 0.02 (0.04) | 6.4, 6.2 | 3.3, 3.4 | 151, 85 |
+| 10,000 lines of code, 420 KB | 0.33 (0.65), 0.34 (0.64) | 0.18 (0.35), 0.19 (0.35) | 560, 558 | 302, 304 | 1377, 853 |
+
+An append costs what the last block does, as that is read up to three times: to find what is open, to close it, and as
+the document. The blocks before keep their layout too. A frame at the bottom of a `lazy_markdown`, after each chunk, takes 1.1 (1.8)
+in the answer of 14,375 lines. Code is one text, laid out again with each chunk: that frame takes 3.1 (5.7) with up to 1,000
+lines of code in one block, and 29 (56) with up to 10,000.
+
 A pair of an editor and a `lazy_markdown` of 200 by 200 points each, with and without `sync_markdown_scrolling`, measured
 in the same way on a Mac with an M1 Max and 32 GB: the frame after a key near the start, and the first frame of a scroll
 of the editor, 40 times each. After a key, only the lines that it changed are laid out again to find where they are.
@@ -691,4 +737,4 @@ of the CommonMark specification. `./gradlew dumpMarkdownSpec` writes `parity/jew
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection
 copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one, those in `parse.rs` check the
-parser, those in `scroll_sync.rs` that each pane goes where the other one is, those in `edit.rs` that a document after thousands of random edits is the one that its source gives, and those in `style.rs` check how items are numbered.
+parser, those in `scroll_sync.rs` that each pane goes where the other one is, those in `edit.rs` that a document after thousands of random edits is the one that its source gives, those in `streaming.rs` that a finished one is too and that what shows before that stays, and those in `style.rs` check how items are numbered.
