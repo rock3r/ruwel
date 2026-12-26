@@ -332,9 +332,23 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         if let (Some(change), Some(access)) = (change.clone(), edit_access) {
             input = input.on_input_change(move |s: &mut S, tx| changed(s, &access, &change, tx));
         }
-        if key_preview.is_some() || area_return.is_some() {
+        if key_preview.is_some() || slot_access.is_some() {
+            let access = slot_access.clone();
             input = input.on_input_key(move |s: &mut S, k: &KeyEvent, tx| {
                 if key_preview.as_ref().is_some_and(|f| f(s, k, tx)) { return true }
+                if let (rune::Key::Home | rune::Key::End, Some(access)) = (&k.key, &access) {
+                    // On macOS, Compose's go to the ends of the line, or with Shift of the text, and it
+                    // has no such keys with Ctrl or Alt. They leave a selection from its start or its end.
+                    if rune::KeyPlatform::current() == rune::KeyPlatform::Mac && (k.mods.ctrl || k.mods.alt) { return true }
+                    let edit = access(s);
+                    edit.set_line_home_end(!k.mods.shift);
+                    if !k.mods.shift {
+                        let (start, end) = edit.range();
+                        let from = if k.key == rune::Key::Home { start } else { end };
+                        edit.set_selection(from, from);
+                    }
+                    return false
+                }
                 let Some(access) = &area_return else { return false };
                 let plain = !(k.mods.shift || k.mods.alt || k.mods.cmd || k.mods.ctrl);
                 // As Compose's multi-line field, Tab types a tab; Shift+Tab still moves the focus.
@@ -799,6 +813,53 @@ mod tests {
             rt.update(|s, _| s.edit.replace_text("the app's"));
             rt.frame(1.0 / 60.0);
             assert_eq!(rt.state.seen, none, "the app's change");
+        }
+    }
+
+    /// Home and End go to the ends of the caret's line, also where the text wraps, and with Shift or
+    /// Command to the ends of the text on macOS, where Ctrl and Alt stop them. Measured in Jewel's text area with the same text and width.
+    #[test]
+    fn home_and_end_in_an_area_go_where_jewels_do() {
+        fn area<const READ_ONLY: bool>(s: &Area, cx: &mut Cx<Area>) -> El {
+            col().child(TextArea::new(NOTES).read_only(READ_ONLY).on_edit(|s: &mut Area| &mut s.edit).view(s, cx, &Theme::light(), &s.edit).w(104.0).min_w(104.0).h(200.0))
+        }
+        let (home, end) = (Key::Home, Key::End);
+        let (none, shift, cmd) = (Mods::default(), Mods { shift: true, ..Mods::default() }, Mods { cmd: true, ..Mods::default() });
+        let line = |mac, other| if cfg!(target_os = "macos") { mac } else { other };
+        for view in [area::<false>, area::<true>] {
+            // The second line wraps after "Second has " and after "many words ".
+            let s = Area { edit: TextEdit::new("First\nSecond has many words that wrap\nThird"), ..Area::default() };
+            let mut rt = crate::ruwel::fonts::runtime(s, view, (200.0, 220.0), Env::new(false, 2.0));
+            rt.frame(0.0);
+            rt.key(KeyEvent { key: Key::Tab, mods: none });
+            let mut go = |(from, key, mods): ((usize, usize), &Key, Mods)| {
+                rt.update(move |s, _| (s.edit.anchor, s.edit.focus) = from);
+                rt.frame(1.0 / 60.0);
+                rt.key(KeyEvent { key: key.clone(), mods });
+                rt.frame(1.0 / 60.0);
+                (rt.state.edit.anchor, rt.state.edit.focus)
+            };
+            assert_eq!(go(((15, 15), &home, none)), (6, 6));
+            assert_eq!(go(((20, 20), &home, none)), (17, 17));
+            assert_eq!(go(((30, 30), &end, none)), (37, 37));
+            // From the start or the end of a selection, whichever way it was made.
+            assert_eq!(go(((20, 33), &home, none)), (17, 17));
+            assert_eq!(go(((33, 20), &end, none)), (37, 37));
+            assert_eq!(go(((15, 15), &home, shift)), (15, line(0, 6)));
+            assert_eq!(go(((30, 30), &end, shift)), (30, line(43, 37)));
+            // The key before doesn't matter.
+            assert_eq!(go(((15, 15), &home, none)), (6, 6));
+            if cfg!(target_os = "macos") {
+                assert_eq!(go(((15, 15), &home, cmd)), (0, 0));
+                assert_eq!(go(((15, 15), &end, cmd)), (43, 43));
+                for ignored in [Mods { ctrl: true, ..none }, Mods { alt: true, ..none }, Mods { ctrl: true, ..shift }, Mods { alt: true, ..shift }] {
+                    assert_eq!(go(((15, 15), &home, ignored)), (15, 15), "{ignored:?}");
+                    assert_eq!(go(((15, 15), &end, ignored)), (15, 15), "{ignored:?}");
+                }
+            } else {
+                assert_eq!(go(((15, 15), &home, Mods { ctrl: true, ..none })), (0, 0));
+                assert_eq!(go(((15, 15), &end, Mods { ctrl: true, ..none })), (43, 43));
+            }
         }
     }
 

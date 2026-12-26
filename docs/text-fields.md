@@ -163,8 +163,14 @@ hook. Its lines are spaced as Compose spaces wrapped text (`ruwel::wrapping`), a
 gives: Rune spaces every line by one line height, while Skia rounds each line on its own. As in
 Jewel, Return and Shift+Return break the line, and Tab types a tab, while Shift+Tab moves the focus
 on. Rune's own multi-line field would submit on Return, so the area takes Return and Tab itself,
-after the app's key preview. Give the area a height: its text starts at the top, inside the border
-and the padding.
+after the app's key preview.
+
+Home and End go to the ends of the caret's line, also where the text wraps, and leave a selection from
+its start or its end. On macOS, with ⌘ or Shift they go to the ends of the whole text, and Shift selects
+up to there, and with Ctrl or Alt they do nothing, as in Jewel. Where a line wraps at a space, Ruwel's
+End goes after the space, and Jewel's before it (#869).
+
+Give the area a height: its text starts at the top, inside the border and the padding.
 
 Text taller than the area scrolls, as in Jewel's `TextAreaScrollableContainer`. The area is a
 scrollable container (`ruwel::scrollable_container`): the app keeps its offset in its `Scrolls`
@@ -185,7 +191,8 @@ one with a placeholder and one with the error outline, in both themes, and a lig
 lines, more than fit, under macOS's always visible scrollbar. Its `edit` scenario breaks a line
 with Return and with Shift+Return, types a tab, and leaves the area with Shift+Tab. Its `scroll`
 scenario scrolls the long area with the wheel, moves the caret past its bottom with Down, and adds
-a line with Return at the end.
+a line with Return at the end. Its `home_end` scenario presses Home and End on a line that isn't the
+last one, with and without Shift, and in the word that wraps.
 
 ### What the outlines draw
 

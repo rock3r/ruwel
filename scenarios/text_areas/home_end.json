@@ -1,0 +1,23 @@
+{
+  "name": "home_end",
+  "doc": "Home and End go to the ends of the caret's line, which isn't the text's last one here: Return breaks the first line at its end, and then adds an empty line before it. With Shift they select up to the ends of the text, as Jewel's do on macOS: Backspace then leaves the first letter only, and Shift+Home selects that one. In a word that is broken where the line ends, End goes to the end of the row. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "click", "key": "area_text"},
+    {"op": "key", "name": "Up"},
+    {"op": "key", "name": "End", "snap": "area_text_end"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "key", "name": "Home", "snap": "area_text_home"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "End", "mods": ["shift"]},
+    {"op": "key", "name": "Backspace", "snap": "area_text_shift_end"},
+    {"op": "key", "name": "Home", "mods": ["shift"], "snap": "area_text_shift_home"},
+    {"op": "click", "key": "area_word"},
+    {"op": "key", "name": "Up"},
+    {"op": "key", "name": "Home"},
+    {"op": "key", "name": "End", "snap": "area_word_end"},
+    {"op": "key", "name": "Enter", "snap": "area_word_return"}
+  ]
+}
