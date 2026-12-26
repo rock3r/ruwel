@@ -8,7 +8,8 @@ cd rune-intui && cargo run --release --bin markdown_stream_bench > stream.json
 ```
 
 `--rounds <n>` sets how many times it measures each document, 3 by default. It has no limits to pass: the times depend on
-the machine and on what else runs there, so compare two builds on the same one.
+the machine and on what else runs there, so compare two builds on the same one. The nightly run measures `main` and shows
+the numbers in its summary (see [CI.md](CI.md)).
 
 ## The documents
 

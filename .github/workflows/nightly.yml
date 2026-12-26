@@ -179,6 +179,16 @@ jobs:
           python3 tools/hot_smoke.py --log out-hot-smoke-hotsh.log 2>&1 | tee out-hot-smoke.log; s=${PIPESTATUS[0]}
           echo "step=hot-smoke status=$s" >> nightly-status.txt
 
+      # What a frame costs while a Markdown document streams in (docs/MARKDOWN_STREAM_BENCH.md). It opens no window and
+      # has no limits to pass: only a crash fails this step. It runs last, so that nothing else runs at the same time.
+      - name: Markdown stream benchmark
+        run: |
+          set +e
+          mkdir -p out
+          (cd rune-intui && cargo run --release --bin markdown_stream_bench) 2> out-stream-bench.log > out/stream.json; s=$?
+          tail -5 out-stream-bench.log
+          echo "step=stream-bench status=$s" >> nightly-status.txt
+
       # The golden instability part splits this run's unstable fixtures into often unstable ones
       # and new failures, and lists how often each fixture was unstable in the last 30 days.
       - name: Summary
@@ -205,6 +215,8 @@ jobs:
             out-jsvg.log
             out/jsvg/
             out/report.json
+            out/stream.json
+            out-stream-bench.log
             out/parity.log
             out/capture_*.log
             out/front_app.jsonl

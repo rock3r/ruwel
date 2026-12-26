@@ -3,7 +3,8 @@
 
 Usage: nightly_summary.py OUT_DIR [STATUS_FILE ...]
 
-OUT_DIR is the harness output directory (it holds report.json). Each STATUS_FILE has lines of the
+OUT_DIR is the harness output directory (it holds report.json, and stream.json from the Markdown
+stream benchmark). Each STATUS_FILE has lines of the
 form "step=<name> status=<exit code>", written by the nightly job for every step it runs. The
 summary goes to stdout; the workflow appends it to $GITHUB_STEP_SUMMARY.
 """
@@ -98,6 +99,20 @@ def provenance_line(report):
     return f"Provenance: {jewel_part} vs {rune_part}."
 
 
+def stream_bench(path):
+    """The table of the Markdown stream benchmark (docs/MARKDOWN_STREAM_BENCH.md), if it wrote its numbers."""
+    try:
+        documents = json.loads(path.read_text())["documents"]
+        rows = [(d["name"], d["frame_ms"]["p50"]["median"], d["frame_ms"]["p95"]["median"], d["total_ms"]["median"],
+                 d["heap_bytes"]["finished"]["median"] / 1e6) for d in documents]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return (["", "Markdown that streams in (medians, for information only):", "",
+             "| Document | Frame | Frame, 95% | Total | Heap |", "| --- | --: | --: | --: | --: |"]
+            + [f"| `{name}` | {frame:.1f} ms | {slow:.1f} ms | {total / 1e3:.1f} s | {heap:.0f} MB |"
+               for name, frame, slow, total, heap in rows])
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -124,6 +139,7 @@ def main():
                 lines.append(f"- ... and {len(fails) - 40} more (see report.json in the artefacts)")
     else:
         lines.append("Parity: no report.json (the harness did not get as far as the comparison).")
+    lines += stream_bench(out_dir / "stream.json")
     print("\n".join(lines))
     return 0
 

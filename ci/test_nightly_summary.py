@@ -53,6 +53,18 @@ class NightlySummaryTest(unittest.TestCase):
             " text ink delta 23 (Jewel [134, 138, 145], Rune [111, 115, 122]), glyph mean delta 1.25",
             run(self.dir))
 
+    def test_shows_the_markdown_stream_benchmark(self):
+        one = lambda v: {"median": v, "min": v, "max": v}
+        (self.dir / "stream.json").write_text(json.dumps({"documents": [{
+            "name": "code_500_lines", "frame_ms": {"p50": one(52.84), "p95": one(98.71)}, "total_ms": one(6120.5),
+            "heap_bytes": {"finished": one(9600000), "gone": one(9400000)}}]}))
+        self.assertIn("| `code_500_lines` | 52.8 ms | 98.7 ms | 6.1 s | 10 MB |", run(self.dir))
+
+    def test_a_benchmark_that_stopped_early_does_not_stop_the_summary(self):
+        for text in ("", "{}", '{"documents": [{"name": "mixed"}]}'):
+            (self.dir / "stream.json").write_text(text)
+            self.assertNotIn("streams in", run(self.dir))
+
     def test_reports_failed_steps(self):
         st = self.dir / "status.txt"
         st.write_text("step=build status=0\nstep=parity-harness status=1\n")
