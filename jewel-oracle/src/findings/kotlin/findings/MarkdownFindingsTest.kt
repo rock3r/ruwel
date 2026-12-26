@@ -3,7 +3,8 @@
 // the keyboard cannot reach a link in a heading, a struck link loses its strike under the pointer, and
 // the text of a paragraph has the source of the images drawn in it, edited code shows its old text, a
 // hard line break can make a later one hard, the keyboard doesn't change a
-// selection, and copying next to a drawn image cuts the text short.
+// selection, copying next to a drawn image cuts the text short, the standalone styling leaves out its
+// Markdown mode, and two blocks on one source line send an editor in step with its preview far away.
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.test.ExperimentalTestApi::class, org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
 
 package findings
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -77,9 +79,11 @@ import org.jetbrains.jewel.intui.markdown.standalone.styling.extensions.github.a
 import org.jetbrains.jewel.intui.markdown.standalone.styling.light
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.markdown.InlineMarkdown
+import org.jetbrains.jewel.markdown.LazyMarkdown
 import org.jetbrains.jewel.markdown.Markdown
 import org.jetbrains.jewel.markdown.MarkdownBlock
 import org.jetbrains.jewel.markdown.MarkdownMode
+import org.jetbrains.jewel.markdown.WithMarkdownMode
 import org.jetbrains.jewel.markdown.extensions.ImageRenderResult
 import org.jetbrains.jewel.markdown.extensions.ImageRendererExtension
 import org.jetbrains.jewel.markdown.extensions.MarkdownRendererExtension
@@ -91,11 +95,16 @@ import org.jetbrains.jewel.markdown.extensions.github.alerts.GitHubAlertRenderer
 import org.jetbrains.jewel.markdown.extensions.github.tables.GitHubTableProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughProcessorExtension
 import org.jetbrains.jewel.markdown.extensions.github.strikethrough.GitHubStrikethroughRendererExtension
+import org.jetbrains.jewel.markdown.extensions.markdownMode
 import org.jetbrains.jewel.markdown.extensions.markdownProcessor
 import org.jetbrains.jewel.markdown.extensions.markdownStyling
 import org.jetbrains.jewel.markdown.processing.MarkdownProcessor
 import org.jetbrains.jewel.markdown.rendering.MarkdownBlockRenderer
+import org.jetbrains.jewel.markdown.rendering.InlineMarkdownRenderer
 import org.jetbrains.jewel.markdown.rendering.MarkdownStyling
+import org.jetbrains.jewel.markdown.rendering.create
+import org.jetbrains.jewel.markdown.scrolling.ScrollSyncMarkdownBlockRenderer
+import org.jetbrains.jewel.markdown.scrolling.ScrollingSynchronizer
 import org.jetbrains.jewel.ui.component.Text
 
 class MarkdownFindingsTest {
@@ -571,5 +580,76 @@ class MarkdownFindingsTest {
         assertEquals("'one (to a)', 'two'" to "'one (to b)', 'two'", link)
         line()
         line("Result: the blocks around the edit are the old ones, also where the edit changes them. Reproduced.")
+    }
+
+    @Test
+    fun provideMarkdownStylingLeavesItsModeOut() = evidence("57-markdown-mode.txt",
+        "Finding: the standalone ProvideMarkdownStyling does not provide the MarkdownMode that it is given") {
+        val preview = MarkdownMode.EditorPreview(null)
+        fun name(mode: MarkdownMode) = if (mode === preview) "the given EditorPreview" else mode::class.simpleName!!
+        var styled: MarkdownMode? = null
+        var wrapped: MarkdownMode? = null
+        runSkikoComposeUiTest(size = Size(100f, 100f)) {
+            setContent {
+                IntUiTheme(isDark = false) {
+                    ProvideMarkdownStyling(markdownMode = preview) {
+                        styled = JewelTheme.markdownMode
+                        WithMarkdownMode(preview) { wrapped = JewelTheme.markdownMode }
+                    }
+                }
+            }
+        }
+        line("JewelTheme.markdownMode in ProvideMarkdownStyling(markdownMode = preview): ${name(styled!!)}")
+        line("The same in WithMarkdownMode(preview): ${name(wrapped!!)}")
+        assertEquals<MarkdownMode?>(MarkdownMode.Standalone, styled)
+        assertEquals<MarkdownMode?>(preview, wrapped)
+        line()
+        line("Result: LazyMarkdown takes its scrolling synchronizer from this mode, so the panes don't scroll together. Reproduced.")
+    }
+
+    @Test
+    fun blocksOnOneLineSendTheEditorAway() = evidence("58-blocks-on-one-line.txt",
+        "Finding: with two blocks on one source line, a scroll of the preview moves its editor far away and back") {
+        // Every source line is 20 pixels high in the editor.
+        fun offsets(first: String): List<Pair<String, Int>> {
+            val found = mutableListOf<Pair<String, Int>>()
+            runSkikoComposeUiTest(size = Size(300f, 200f)) {
+                val state = LazyListState()
+                val synchronizer = ScrollingSynchronizer.createContinuous(state)!!
+                val mode = MarkdownMode.EditorPreview(synchronizer)
+                val processor = MarkdownProcessor(emptyList(), mode, parseEmbeddedHtml = true)
+                val styling = MarkdownStyling.light()
+                val renderer = ScrollSyncMarkdownBlockRenderer(styling, emptyList(), InlineMarkdownRenderer.create(emptyList()))
+                val source = first + "\n\n" + (1..50).joinToString("\n\n") { "Paragraph $it" }
+                val blocks = processor.processMarkdownDocument(source)
+                setContent {
+                    IntUiTheme(isDark = false) {
+                        ProvideMarkdownStyling(markdownStyling = styling, markdownBlockRenderer = renderer, markdownMode = mode, markdownProcessor = processor) {
+                            WithMarkdownMode(mode) { LazyMarkdown(blocks, Modifier.size(300.dp, 200.dp), state = state, selectable = true) }
+                        }
+                    }
+                }
+                waitForIdle()
+                repeat(16) {
+                    runOnIdle {
+                        found += "${state.firstVisibleItemIndex}+${state.firstVisibleItemScrollOffset}" to
+                            synchronizer.editorOffsetAtPreview(1900) { it * 20 }
+                        state.dispatchRawDelta(5f)
+                    }
+                    waitForIdle()
+                }
+            }
+            return found
+        }
+        for (first in listOf("<p>a</p><p>b</p>", "<p>a</p>\n<p>b</p>")) {
+            line("The preview of '${first.replace("\n", "\\n")}' and 50 paragraphs, 5 pixels at a time: the block at its top, how far that one is scrolled, and the editor's offset")
+            val found = offsets(first)
+            line(found.joinToString { (at, editor) -> "$at: $editor" })
+            // The editor can scroll 1900 pixels, and the two blocks are at its start.
+            assertEquals(1583, found.single { it.first == "0+20" }.second)
+            assertEquals(true, found.single { it.first == "1+1" }.second < 5)
+        }
+        line()
+        line("Result: in the first of the two blocks the editor goes through its whole text, and in the second one it is back. Reproduced.")
     }
 }

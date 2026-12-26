@@ -1,0 +1,14 @@
+{
+  "name": "type",
+  "doc": "Return on an empty line of the editor, three times, and Backspace: the lines below move, the preview stays, and the editor goes to where the preview is.",
+  "steps": [
+    {"op": "wheel", "at": [100, 90], "dy": 12},
+    {"op": "click", "at": [60, 60]},
+    {"op": "key", "name": "Enter", "snap": "typed"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Enter", "snap": "typed_more"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "key", "name": "Backspace", "snap": "typed_back"}
+  ]
+}

@@ -86,6 +86,7 @@ fn document<S: HasIx + HasScrolls>(cx: &Cx<S>, t: &Theme, key: &UiKey, doc: &Mar
     let (theme, blocks, ids) = (t.clone(), texts.blocks.clone(), texts.ids.clone());
     let row_key = format!("{}_", texts.key);
     let last = texts.blocks.len().saturating_sub(1);
+    let scale = cx.env().scale;
     let build = move |s: &S, i: usize| {
         let (images, code) = (|image: MarkdownImage| (contents.images)(s, image), |code: MarkdownCode| (contents.code)(s, code));
         let contents = MarkdownContents { images: &images, code: &code, selectable, copy_as_markdown: false };
@@ -101,7 +102,9 @@ fn document<S: HasIx + HasScrolls>(cx: &Cx<S>, t: &Theme, key: &UiKey, doc: &Mar
     let version = doc.source.version;
     let body = col().key(key.as_str()).w(width).instant_changes().growth(GrowthSpec::default())
         .virtual_rows(texts.blocks.len(), BLOCK_SPACING, move |_: &S, i| format!("{row_key}{}{ROW}", ids[i]).into(), build).virtual_rows_version(version)
-        .virtual_row_estimates(move |_: &S, i| estimated_height(&theme, &blocks[i], width) + BLOCK_SPACING).virtual_row_estimates_version((version, width.to_bits()));
+        // At whole device pixels, as the blocks that are drawn.
+        .virtual_row_estimates(move |_: &S, i| ((estimated_height(&theme, &blocks[i], width) + BLOCK_SPACING) * scale).round() / scale)
+        .virtual_row_estimates_version((version, width.to_bits(), scale.to_bits()));
     if !selectable { return (body, texts) }
     let copy = texts.clone();
     (body.selection_group(true).virtual_document_copy(version, move |range| copy.copied(range)).selection_copy_html(|_| None), texts)
@@ -152,6 +155,17 @@ mod tests {
 
     fn long(parts: usize) -> String {
         (0..parts).map(|n| format!("## Part {n}\n\nA paragraph with *emphasis*, `code` and [a link](u) that wraps onto a second line.\n\n1. One\n   - Nested {n}\n2. Two\n\n> Quoted\n\n```\nlet a = {n};\n```\n\n---\n\n> [!TIP]\n> Noted\n\n| Name | What it does |\n|---|---|\n| Long | A cell with words that wrap onto a second line |\n\n")).collect()
+    }
+
+    /// The heights of the blocks that were never in view are guesses. With the end between two device pixels, the text
+    /// there was drawn a pixel from its place.
+    #[test]
+    fn the_end_of_a_document_is_on_a_device_pixel() {
+        for parts in 5..15 {
+            let (rt, _) = show(&long(parts), false);
+            let end = rt.scroll_max_f64("viewport").unwrap().1;
+            assert_eq!((end * 2.0).fract(), 0.0, "{end}");
+        }
     }
 
     fn command(rt: &mut Runtime<Pane>, key: &str) {

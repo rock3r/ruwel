@@ -216,6 +216,36 @@ s.preview.edit(&s.editor_text);
 - **An edit of a link's definition** parses the whole source, as links anywhere can go to it. So does one in front matter.
 - The extensions are the ones that the document was parsed with.
 
+## Markdown: editor preview
+
+![A light and a dark pane, each with a text area over the preview of the Markdown in it. In the light one, both are scrolled to the end of the first part](img/markdown-editor-preview.png)
+
+An editor and the preview of its Markdown can scroll together, as with Jewel's `ContinuousScrollingSynchronizer`. The
+editor is a `TextArea`, and the preview a `lazy_markdown` in a `vertically_scrollable_container`. Call
+`sync_markdown_scrolling` in the view, before the two are built:
+
+```rust
+sync_markdown_scrolling(s, cx, t, MarkdownPanes { editor: &editor_keys, text: &s.editor.text, preview: &preview_keys, key: "preview", document: &s.preview });
+let editor = TextArea::new(editor_keys)
+    .on_edit(|s: &mut App| &mut s.editor)
+    .on_change(|s: &mut App, text, _| s.preview.edit(text))
+    .view(s, cx, t, &s.editor);
+let preview = lazy_markdown(cx, t, "preview", &s.preview, 420.0, true, &bar, on_url_click, LazyMarkdownContents::default());
+let preview = vertically_scrollable_container(s, cx, t, scale, preview_keys, &bar, preview);
+```
+
+- **The pane that scrolls leads**, whether the user or the app scrolls it, and the other one goes to the same place in the
+  document. A block's top is where its first line is, and in between the two go at their own speeds. A line that wraps
+  counts with all of its height.
+- **At the end of one pane**, the other one is at its end too.
+- **Two blocks from one line**, as an HTML block can give, keep the editor at that line until the preview is through the
+  first one. Jewel's editor goes [far away and back](JEWEL_FINDINGS.md#two-blocks-on-one-source-line-send-a-markdown-editor-far-away).
+- **An edit** leaves the preview where it is. When it moves the lines, the editor goes to where the preview is.
+- **A pane that is up to two device pixels off** stays where it is, as in Jewel.
+
+Give the document to `sync_markdown_scrolling` with the text it was made from. If the preview is late, the panes can be
+at different places until it has the new text.
+
 ## Markdown HTML and images
 
 ![Two panes, light and dark, with HTML tags in grey in a paragraph and in a heading, an image and a linked image shown as their Markdown source, a link with a tag in grey, and a disabled document](img/markdown-html.png)
@@ -551,6 +581,10 @@ The code is in `rune-intui/src/ruwel/markdown/`:
   makes blocks and styled text of that tree.
 - `edit.rs` finds what an edit changed and parses that part again. It starts a block before the edit and stops after a
   block that is still what it was, or else reads on. Links there can go to definitions elsewhere, so those are read with it.
+- `scroll_sync.rs` finds the line that each block starts on, and where that line is in the editor from a layout of its
+  text of its own. When a pane scrolls, it asks Rune which blocks are in view and moves the other pane, in the same or
+  the next frame and without running the view. A pane that it moved says so a frame later, which must not move the first
+  pane back: `Synced::asked` has which pane was asked, and when.
 - `blanks.rs` tells which blank lines make a list loose, by commonmark-java's rules.
 - `parse.rs` finds alerts by itself too. The parser's own option takes some that Jewel doesn't, such as `>[!NOTE]`, and
   reads the line after the kind as more of the same text. So `Reading::alerts` looks at the first line of each quote,
@@ -628,6 +662,16 @@ also doing other work. `edit` is new here, and `parse` is `MarkdownDocument::par
 
 `markdown` builds the whole document for each frame that runs the view, so a long preview needs `lazy_markdown`.
 
+A pair of an editor and a `lazy_markdown` of 200 by 200 points each, with and without `sync_markdown_scrolling`, measured
+in the same way on a Mac with an M1 Max and 32 GB: the frame after a key near the start, and the first frame of a scroll
+of the editor, 40 times each. After a key, only the lines that it changed are laid out again to find where they are.
+
+| Lines | A key, without | A key, with | A scroll, without | A scroll, with |
+|---|---|---|---|---|
+| 990 | 2.62 (3.03), 2.52 (2.96) | 2.86 (3.69), 2.98 (3.67) | 0.09 (0.20), 0.08 (0.13) | 0.08 (0.18), 0.09 (0.16) |
+| 9,900 | 5.13 (5.69), 5.25 (5.65) | 6.02 (7.26), 5.89 (6.56) | 0.03 (0.17), 0.03 (0.19) | 0.09 (0.26), 0.09 (0.16) |
+| 99,000 | 37.9 (42.4), 38.0 (41.5) | 41.6 (46.0), 41.3 (43.2) | 0.55 (0.72), 0.54 (0.71) | 0.65 (0.77), 0.62 (0.69) |
+
 ### Fonts
 
 Strong emphasis and code in headings use three more of the faces that Jewel ships, which Ruwel now
@@ -636,7 +680,7 @@ embeds: Inter SemiBold Italic, Inter Bold Italic and JetBrains Mono SemiBold, 1.
 ### Tests
 
 The `markdown_text`, `markdown_headings`, `markdown_lists`, `markdown_quotes`, `markdown_code`, `markdown_highlighted_code`,
-`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_alerts`, `markdown_tables`, `markdown_front_matter`, `markdown_autolinks`, `markdown_embedded_html`, `markdown_selection` and `markdown_lazy` fixtures compare the two panes with Jewel's, also with
+`markdown_html`, `markdown_images`, `markdown_failed_images`, `markdown_strikethrough`, `markdown_alerts`, `markdown_tables`, `markdown_front_matter`, `markdown_autolinks`, `markdown_embedded_html`, `markdown_selection`, `markdown_lazy` and `markdown_editor_preview` fixtures compare the two panes with Jewel's, also with
 the pointer and the keyboard on the links and the wheel on a code block (`scenarios/<fixture>/`).
 The `markdown_loading` fixture loads images on the scenario's clock, through Jewel's own extension on the other
 side. `image/occurrences_tests.rs` checks the same rules without a window, and what a moved image keeps.
@@ -647,4 +691,4 @@ of the CommonMark specification. `./gradlew dumpMarkdownSpec` writes `parity/jew
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection
 copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one, those in `parse.rs` check the
-parser, those in `edit.rs` that a document after thousands of random edits is the one that its source gives, and those in `style.rs` check how items are numbered.
+parser, those in `scroll_sync.rs` that each pane goes where the other one is, those in `edit.rs` that a document after thousands of random edits is the one that its source gives, and those in `style.rs` check how items are numbered.

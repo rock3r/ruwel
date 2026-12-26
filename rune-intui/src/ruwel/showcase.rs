@@ -2938,7 +2938,7 @@ mod tests {
     #[test]
     fn every_showcase_page_exposes_clean_accessibility_roles() {
         /// The text areas on the pages, keyed: their input is multi-line on purpose.
-        const TEXT_AREAS: [&str; 1] = ["tf_notes"];
+        const TEXT_AREAS: [&str; 2] = ["tf_notes", "md_source"];
         fn check_node(case: &str, node: &serde_json::Value, bad: &mut Vec<String>) { check_in(case, node, None, bad) }
         fn check_in(case: &str, node: &serde_json::Value, parent: Option<&str>, bad: &mut Vec<String>) {
             if let Some(role) = node.get("role").and_then(|v| v.as_str()) {

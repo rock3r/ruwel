@@ -145,6 +145,20 @@ impl MarkdownDocument {
         self.replace(old_blocks, part.blocks);
     }
 
+    /// The line of the source that each block starts on, from 0.
+    pub(super) fn lines(&self) -> Vec<usize> {
+        let mut starts = super::scroll_sync::line_starts(&self.source.text).enumerate().peekable();
+        let mut line = 0;
+        // The front matter starts on the first line.
+        let mut lines = vec![0; self.blocks.len()];
+        for i in 0..self.source.starts.len() {
+            let at = self.source.body + self.source.starts[i].at;
+            while let Some((n, _)) = starts.next_if(|(_, start)| *start <= at) { line = n }
+            lines[self.segments(i..i + 1)].fill(line);
+        }
+        lines
+    }
+
     /// How many blocks the front matter has: one or none.
     fn front(&self) -> usize { usize::from(self.blocks.first().is_some_and(|b| matches!(**b, Block::FrontMatter(_)))) }
 

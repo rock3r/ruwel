@@ -10,6 +10,7 @@ mod front_matter;
 mod highlighting;
 mod html;
 mod parse;
+mod scroll_sync;
 mod selection;
 mod style;
 mod tables;
@@ -19,6 +20,8 @@ mod lazy;
 pub use lazy::{LazyMarkdownContents, lazy_markdown, lazy_markdown_with_menu};
 
 pub use highlighting::MarkdownHighlighting;
+pub(crate) use scroll_sync::Synced;
+pub use scroll_sync::{MarkdownPanes, sync_markdown_scrolling};
 pub use parse::{MarkdownDocument, MarkdownExtension};
 use parse::{Alert, BROKEN_IMAGE, Block, Code, Fence, Inlines, LinkRun, List, Marker, Table};
 use style::{ALERT_ICON, ALERT_LINE, BLOCK_SPACING, CELL_PADDING, CODE_PADDING, DISABLED_CODE_ALPHA, HEADING_PADDING, HeadingStyle, ITEM_BLOCK_SPACING, InlineStyle, LIST_INDENT, MARKER, QUOTE_LINE, QUOTE_PADDING, TABLE_BORDER, alert_color, alert_icon, alert_title, bullet, code_background, item_spacing, number, quote_colors, rule_look, table_colors};

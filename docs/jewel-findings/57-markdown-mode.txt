@@ -1,0 +1,8 @@
+# Finding: the standalone ProvideMarkdownStyling does not provide the MarkdownMode that it is given
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+JewelTheme.markdownMode in ProvideMarkdownStyling(markdownMode = preview): Standalone
+The same in WithMarkdownMode(preview): the given EditorPreview
+
+Result: LazyMarkdown takes its scrolling synchronizer from this mode, so the panes don't scroll together. Reproduced.

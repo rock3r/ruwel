@@ -66,6 +66,51 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Two blocks on one source line send a Markdown editor far away
+
+- **Status:** open
+- **Found:** 2026-12-26, while working on [#864](https://github.com/rock3r/ruwel/issues/864)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `markdown/core/src/main/kotlin/org/jetbrains/jewel/markdown/scrolling/ScrollingSynchronizer.kt`, `nextItemTop`
+- **Certainty:** measured with a headless Compose test
+
+**What happens.** With `parseEmbeddedHtml`, `<p>a</p><p>b</p>` gives two blocks with the same first line. While the
+preview scrolls through the first one, `ContinuousScrollingSynchronizer` moves the editor through its whole text, and
+back when the second one gets to the top: 0, 396, 792, 1188, 1583 and then 1, in steps of 5 pixels. `nextItemTop` takes
+the next block only if it starts further down, and without a next block the first one goes on to the end of the editor.
+It is the same with the two paragraphs on lines of their own in one HTML block.
+
+**What should happen.** The editor stays at the line until the preview is through the first block.
+
+**How we found it.** A review of `sync_markdown_scrolling`, which did the same.
+
+**Minimal repro.** `MarkdownFindingsTest.blocksOnOneLineSendTheEditorAway` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/58-blocks-on-one-line.txt`.
+
+**Effect on Ruwel.** A difference: Ruwel's editor stays at the line.
+
+### The standalone `ProvideMarkdownStyling` leaves out its Markdown mode
+
+- **Status:** open
+- **Found:** 2026-12-26, while working on [#864](https://github.com/rock3r/ruwel/issues/864)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `markdown/int-ui-standalone-styling/src/main/kotlin/org/jetbrains/jewel/intui/markdown/standalone/IntUiProvideMarkdownStyling.kt`
+- **Certainty:** measured with a headless Compose test
+
+**What happens.** `ProvideMarkdownStyling(markdownMode = …)` gives the mode to its Markdown processor only, and
+`JewelTheme.markdownMode` stays `Standalone`. `LazyMarkdown` takes its scrolling synchronizer from there, so an editor
+and its preview don't scroll together, and nothing says why.
+
+**What should happen.** It provides the mode, as the same function for the IDE does (`BridgeProvideMarkdownStyling.kt`).
+
+**How we found it.** The preview of the first `markdown_editor_preview` page didn't move.
+
+**Minimal repro.** `MarkdownFindingsTest.provideMarkdownStylingLeavesItsModeOut` (`./gradlew findingsTest` in
+`jewel-oracle/`), output `docs/jewel-findings/57-markdown-mode.txt`.
+
+**Effect on Ruwel.** None: `sync_markdown_scrolling` is a call of its own. The oracle's page has a `WithMarkdownMode`
+around the preview, as Jewel's sample does.
+
 ### An editor's Markdown preview shows other blocks than its text has
 
 - **Status:** open

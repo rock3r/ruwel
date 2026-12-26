@@ -213,6 +213,7 @@ registry! {
     markdown_code,
     markdown_selection,
     markdown_lazy,
+    markdown_editor_preview,
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }

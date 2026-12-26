@@ -26,6 +26,7 @@
 //! assistive technology.
 use super::theme::{ScrollbarStyle, TrackClickBehavior, Visibility};
 use super::{HasIx, Theme, UiKey};
+use super::markdown::Synced;
 use rune::{Color, Cx, El, Live, ScrollPos, ScrollSource, ScrollSpec, Spring, col, el, row};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -189,9 +190,13 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         live.set(geometry.thumb_offset(at));
     });
 
-    // Nor does Rune build the view again when it knows them.
-    let viewport = if unread {
-        viewport.on_scroll_offset_state(move |_: &mut S, at, tx| if reported == Some((at.viewport, at.max)) { tx.live_only() })
+    // Nor does Rune build the view again when it knows them. A pane that follows this one is only for this view.
+    let on_scroll = kept.on_scroll.take();
+    let viewport = if unread || on_scroll.is_some() {
+        viewport.on_scroll_offset_state(move |_: &mut S, at, tx| {
+            if !unread || reported == Some((at.viewport, at.max)) { tx.live_only() }
+            if let Some(f) = &on_scroll { f(at, tx) }
+        })
     } else { viewport };
 
     let track = scrollbar::<S>(style, &bar, geometry, thumb_shows.then_some(first), &kept,
@@ -589,7 +594,12 @@ impl Bar {
 /// `unscrolledDragDistance`), in pixels, whether the thumb is active, and for a tab strip
 /// the tab it last scrolled into view, with where that tab was in its row.
 #[derive(Clone)]
-struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>>, showing: Rc<Showing>, revealed: Rc<RefCell<Option<Revealed>>> }
+struct Kept {
+    pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>>, showing: Rc<Showing>, revealed: Rc<RefCell<Option<Revealed>>>,
+    on_scroll: Rc<RefCell<Option<OnScroll>>>, synced: Rc<Synced>,
+}
+/// What another pane does when this one scrolls ([`sync_markdown_scrolling`](super::sync_markdown_scrolling)).
+pub(crate) type OnScroll = Rc<dyn Fn(ScrollPos, &mut rune::Tx)>;
 /// A tab strip's last revealed tab: its key, and its start and width in the strip's row then.
 type Revealed = (UiKey, (f32, f32));
 
@@ -632,7 +642,7 @@ pub struct Scrolls(RefCell<HashMap<UiKey, Kept>>, pub(super) super::scroll_indic
 impl Scrolls {
     fn kept(&self, key: &UiKey) -> Kept {
         if let Some(k) = self.0.borrow().get(key) { return k.clone() }
-        self.0.borrow_mut().entry(key.clone()).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]), unscrolled: Default::default(), showing: Default::default(), revealed: Default::default() }).clone()
+        self.0.borrow_mut().entry(key.clone()).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]), unscrolled: Default::default(), showing: Default::default(), revealed: Default::default(), on_scroll: Default::default(), synced: Default::default() }).clone()
     }
     /// The scroll offset in points of the container keyed `container`, along its axis, as Rune
     /// last reported it: 0 before it scrolls.
@@ -644,6 +654,11 @@ impl Scrolls {
     pub fn offsets(&self, container: impl Into<UiKey>) -> [f32; 2] {
         self.kept(&container.into()).pos.get().map_or([0.0; 2], |at| at.offset)
     }
+    /// Calls `f` when the container keyed `container` scrolls, if the view builds it after this.
+    pub(crate) fn follow(&self, container: &UiKey, f: OnScroll) { *self.kept(container).on_scroll.borrow_mut() = Some(f) }
+    /// Where the container keyed `container` is scrolled to, also after this view.
+    pub(crate) fn position(&self, container: &UiKey) -> Rc<Cell<Option<ScrollPos>>> { self.kept(container).pos }
+    pub(crate) fn synced(&self, container: &UiKey) -> Rc<Synced> { self.kept(container).synced }
     /// The tab the tab strip scrolling in `container` last scrolled into view, by key, with its
     /// start and width in the strip's row then.
     pub(crate) fn revealed(&self, container: &UiKey) -> Option<Revealed> { self.kept(container).revealed.borrow().clone() }
