@@ -226,9 +226,13 @@ mod shadow {
             // outlines, and draws it from the glyph atlas when it paints it again, which only the pass
             // without memos does. The two differ by one level at the glyphs' edges.
             let far = |(a, b): &(&[u8], &[u8])| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 1);
-            let differ = memo_pixels.chunks(4).zip(fresh_pixels.chunks(4)).filter(far).count();
+            let count = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(far).count();
+            let differ = count(&memo_pixels, &fresh_pixels);
             if differ > 0 || memo_pixels.len() != fresh_pixels.len() {
-                issues.push(format!("{differ} pixels differ"));
+                // A picture of one colour is a failed drawing, not a stale memo.
+                let again = count(&memo_pixels, &self.pixels(rt));
+                issues.push(format!("{differ} of {} pixels differ; with memos: {}; without: {}; drawn again with memos, {again} differ from the first time",
+                    memo_pixels.len() / 4, colors(&memo_pixels), colors(&fresh_pixels)));
             }
             if issues.is_empty() { Ok(()) } else { Err(format!("a memoized subtree is stale: {}", issues.join("; "))) }
         }
@@ -254,6 +258,12 @@ mod shadow {
             renderer.submit(&self.gpu.queue, enc);
             target.read(device)
         }
+    }
+
+    /// How many colours an RGBA8 picture has, and the first one.
+    fn colors(pixels: &[u8]) -> String {
+        let all: std::collections::HashSet<&[u8]> = pixels.chunks(4).collect();
+        format!("{} colours from {:?}", all.len(), pixels.get(..4).unwrap_or_default())
     }
 
     /// Every element as text, in tree order.
@@ -348,7 +358,7 @@ mod tests {
         rt.update(|s, _| s.text = "two".into());
         rt.frame(1.0 / 60.0);
         let err = shadow.check(&mut rt).expect_err("the memo kept \"one\"");
-        assert!(err.contains("an element differs") && err.contains("pixels differ"), "{err}");
+        assert!(err.contains("an element differs") && err.contains("pixels differ") && err.contains("drawn again with memos, 0 differ"), "{err}");
     }
 
     #[test]
