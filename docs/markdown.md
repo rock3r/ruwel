@@ -733,8 +733,8 @@ also doing other work: each `append`,
 
 An append costs what the last block does, as that is read up to three times: to find what is open, to close it, and as
 the document. The blocks before keep their layout too. A frame at the bottom of a `lazy_markdown`, after each chunk, takes 1.1 (1.8)
-in the answer of 14,375 lines. Code is one text, laid out again with each chunk: that frame takes 3.1 (5.7) with up to 1,000
-lines of code in one block, and 29 (56) with up to 10,000.
+in the answer of 14,375 lines. Code is one text, laid out again with each chunk, and that takes much longer:
+[MARKDOWN_STREAM_BENCH.md](MARKDOWN_STREAM_BENCH.md) has the numbers.
 
 A pair of an editor and a `lazy_markdown` of 200 by 200 points each, with and without `sync_markdown_scrolling`, measured
 in the same way on a Mac with an M1 Max and 32 GB: the frame after a key near the start, and the first frame of a scroll
@@ -764,5 +764,5 @@ Another test there does the same with the 662 different sources in Jewel's own p
 of the CommonMark specification. `./gradlew dumpMarkdownSpec` writes `parity/jewel_markdown_spec/blocks.json`.
 The tests in `highlighting.rs` check that the UI thread doesn't wait and that an old result doesn't replace a newer one.
 The tests in `markdown/mod.rs` check the sizes of blocks against Jewel's, what a click opens and what a selection
-copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one that only new text fades in and that a view at the bottom stays there, those in `parse.rs` check the
+copies, those in `markdown/selection.rs` what a right-click selects and copies, those in `markdown/lazy.rs` that a lazy document looks and copies like a whole one, that only new text fades in and that a view at the bottom stays there, those in `parse.rs` check the
 parser, those in `scroll_sync.rs` that each pane goes where the other one is, those in `edit.rs` that a document after thousands of random edits is the one that its source gives, those in `streaming.rs` that a finished one is too and that what shows before that stays, and those in `style.rs` check how items are numbered.

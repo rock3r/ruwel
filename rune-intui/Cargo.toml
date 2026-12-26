@@ -60,6 +60,11 @@ path = "src/bin/parity.rs"
 name = "showcase"
 path = "src/bin/showcase.rs"
 
+# Measures a Markdown document that streams in (docs/MARKDOWN_STREAM_BENCH.md).
+[[bin]]
+name = "markdown_stream_bench"
+path = "src/bin/markdown_stream_bench.rs"
+
 # Measures the native popup host prototypes (rune-popup-macos.patch on macOS; the X11 and Wayland
 # hosts on Linux; rune-popup-windows.patch on Windows).
 [[bin]]
