@@ -1,7 +1,17 @@
 # Waiting lines of a fixed-pitch font count characters that the font merges
 
-Draft of an issue for Rune, for #428. Not filed. The text below is the issue. It was measured on Rune's
-unpatched `dev` branch on 2026-12-26. `rune-mono-ligature-lines.patch` has the fix.
+Filed as [anomalyco/rune#12278](https://github.com/anomalyco/rune/issues/12278) on 2026-12-26, for #428. The text
+below is the draft, measured on Rune's unpatched `dev` branch that day. `rune-mono-ligature-lines.patch` has the
+fix.
+
+The fix leaves three cases, which the filed issue has too. All need an unusual font. Measured on Linux with the
+fix:
+
+| Font | Line | Widest allowed | While the lines wait | Once shaped |
+| --- | --- | --- | --- | --- |
+| `liga` turns two spaces into one cell | `A`, two tabs, `B` | 480 | 33.6 wide | 25.2 wide |
+| The font of the first table below, with an empty `trak` table added | `====` | 480 | 33.6 wide | 16.8 wide |
+| `rtla` turns `!` into a glyph without an advance | `!!!!`, right to left | 480, or none | 33.6 wide | 0 wide |
 
 **Version:** `dev` at `fe9b5cfd`, macOS 27.3.
 

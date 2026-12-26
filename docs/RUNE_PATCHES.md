@@ -1857,16 +1857,19 @@ advance, as in JetBrains Mono.
   are keyed (`paragraphs/keying.rs`) and where they are evicted (`paragraphs/lazy/evict.rs`).
 - `AsciiLine::cells_hold` fixes an error that Rune has without the patch too: a line that wraps in a
   fixed-pitch font took one cell for each character, also when a ligature merges two into one
-  (`paragraphs/lazy/fixed_wrap.rs`).
+  (`paragraphs/lazy/fixed_wrap.rs`). Three cases that need an unusual font still get the wrong width; they
+  are in [rune-requests/MERGED_CELLS.md](rune-requests/MERGED_CELLS.md).
 
 A line waits only while Rune knows that it doesn't wrap at the box's edge, or how. A Markdown code block
 scrolls sideways, so it also sets `El::nowrap`. Without that its row asks for the text's narrowest width, which
-shapes every line, and the longest lines, as wide as the box, are shaped as well.
+shapes every line, and the longest lines, as wide as the box, are shaped as well. `El::nowrap` places the lines
+at the left, so a centred or right-aligned block doesn't set it, and all of its lines are shaped at once.
 
 `code_below_the_view_waits` (`rune-intui/src/ruwel/markdown/lazy.rs`) fails without the patch. In Rune,
 `a_right_to_left_line_does_not_wait_on_the_left_to_right_widths` and
 `lines_whose_characters_merge_into_one_cell_do_not_wait_on_their_count`
 (`crates/rune-text/src/paragraphs/waiting_flow_tests.rs`) cover the two cases above. The request is
 [anomalyco/rune#12217](https://github.com/anomalyco/rune/issues/12217), its draft is in
-[rune-requests/MONO_LIGATURE_LINES.md](rune-requests/MONO_LIGATURE_LINES.md), and the draft about merged
-characters is in [rune-requests/MERGED_CELLS.md](rune-requests/MERGED_CELLS.md), not filed.
+[rune-requests/MONO_LIGATURE_LINES.md](rune-requests/MONO_LIGATURE_LINES.md). The one about merged
+characters is [anomalyco/rune#12278](https://github.com/anomalyco/rune/issues/12278), with its draft in
+[rune-requests/MERGED_CELLS.md](rune-requests/MERGED_CELLS.md).
