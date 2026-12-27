@@ -916,6 +916,7 @@ letter and takes screenshots. It prints `PASS` or `FAIL` for each of these:
 - The title, the label and the typed text have the same pixels as after the dialog opens again. Its new
   surface draws all the letters in one frame, so a letter that was lost before shows up as a difference.
 - After another app had the keyboard, a click on the dialog gives it back to the text field.
+- The app quits with both popups open, and the compositor reports no error.
 
 It runs the app twice, the second time with `RUNE_WHOLE_FRAMES=1`. Rune then draws each frame whole and
 doesn't use the list of changed instances, so a crash in the first run doesn't hide lost letters.
@@ -927,6 +928,7 @@ Measured on 27 December 2026 with GNOME Shell 50.1:
 | A loop in a dialog | The app ends when the dialog opens: `index out of bounds: the len is 23 but the index is 34` | Lives through the whole run |
 | Letters typed into the dialog | 382 pixels of the field differ from the dialog opened again (734 dark pixels instead of 921) | 0 differ |
 | A click on the dialog after another app had the keyboard | The next key does not reach the field, 4 of 4 clicks | It does, 4 of 4 clicks |
+| The app quits with a popup open | `xdg_wm_base: error 2: destroyed popup not top most popup` on standard error, status 0 | No error, status 0 |
 
 #### The crash of GNOME Shell on a grab from a touch (#498)
 

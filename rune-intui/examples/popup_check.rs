@@ -5,7 +5,7 @@
 //! `cargo run --example popup_check` opens a 420x320 pt window with a pulsing square, and a dialog
 //! over it with a text field, whose caret blinks, and another square. Page Up closes the dialog and
 //! opens it again, with a new popup surface. Page Down opens and closes a second popup over the
-//! dialog, with a square of its own. The squares are `El::cycle` loops, which Rune steps without
+//! dialog, with a square of its own. Insert quits the app, with its popups open. The squares are `El::cycle` loops, which Rune steps without
 //! painting the window again, as it steps the caret. (Ruwel's spinners paint each frame.)
 //!
 //! It prints `RECT <name> x y w h` for each part when it moves, in window points, and `TEXT <the
@@ -40,6 +40,7 @@ fn on_key(s: &mut State, k: &KeyEvent, tx: &mut Tx) -> bool {
         Key::PageUp if s.dialog => { (s.dialog, s.over) = (false, false); closed(s, tx) }
         Key::PageUp => { s.dialog = true; opened(s, "dialog") }
         Key::PageDown => s.over = s.dialog && !s.over,
+        Key::Insert => tx.quit(),
         _ => return false,
     }
     true

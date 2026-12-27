@@ -13,6 +13,7 @@ keyboard and pointer (gtouch.py) and the popup_check example, whose dialog has a
    surface draws all its letters at once.
 5. After another app's window had the keyboard, a click on the dialog gives it back to the field,
    also when the pointer already rested on the dialog.
+6. The app quits with both popups open, without an error from the compositor.
 
 It does all that twice: as an app runs, and with RUNE_WHOLE_FRAMES=1, with which Rune draws each
 frame whole. A fault that ends the app in the first run then doesn't hide lost letters.
@@ -44,7 +45,7 @@ app = Gtk.Application(application_id="ruwel.popup.check.other")
 app.connect("activate", show)
 app.run([])
 '''
-PAGE_UP, PAGE_DOWN = 0xff55, 0xff56
+PAGE_UP, PAGE_DOWN, INSERT = 0xff55, 0xff56, 0xff63
 parser = argparse.ArgumentParser()
 parser.add_argument('--app', required=True, help='the popup_check binary')
 parser.add_argument('--logs', required=True, help='a directory for the logs and the screenshots')
@@ -246,8 +247,17 @@ def run(mode, extra):
         other.terminate()
         other.wait(10)
         send('point 780 580', 'sleep 300')
-    app.terminate()
-    app.wait(10)
+
+    send(f'key {PAGE_DOWN:#x}', 'sleep 500')
+    check(told('RECT over_pulse ') is not None and app.poll() is None, f'{mode}: the second popup opens again')
+    send(f'key {INSERT:#x}')
+    try:
+        code = app.wait(10)
+    except subprocess.TimeoutExpired:
+        code = 'none'
+        app.kill()
+    errors = [line for line in open(log(name + '.log')).read().splitlines() if ': error ' in line]
+    check(code == 0 and not errors, f'{mode}: the app quits with two popups open (status {code}{"".join(", " + e for e in errors)})')
 
 
 # GNOME Shell starts in the overview. Mutter makes its virtual keyboard at the first key (0xffe1 is

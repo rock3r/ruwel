@@ -183,6 +183,19 @@ index 236779050b8f6d317e80807a7e7f8b1e2e2196bf..28cdcbec740602844444de965c152bdb
      /// Notes live user input reaching this window so an opt-in `App::ambient_fps` or
      /// `App::unfocused_fps` cap lifts immediately on the next display refresh and active
      /// `FrameEncoded::input_to_frame` consumers track per-window dispatch latency.
+diff --git a/crates/rune-host/src/window/host/any_host.rs b/crates/rune-host/src/window/host/any_host.rs
+index 3eaf7018a24c1a44423d2672ae47c3cccccd364e..9feba8d86ccff03db327772ec3d0e424ed67c6d6 100644
+--- a/crates/rune-host/src/window/host/any_host.rs
++++ b/crates/rune-host/src/window/host/any_host.rs
+@@ -280,6 +280,8 @@ impl AnyHost for Host {
+             self.idle_inhibit.release(); self.release_shortcuts_inhibit();
+             self.flush_wayland_external_links(None);
+             self.frame_reports.clear_input();
++            // Before the window: a window destroyed under its open popup is a protocol error.
++            self.popups.close_all();
+             self.notify_window_released();
+             #[cfg(all(target_os = "linux", feature = "dbus"))]
+             {
 diff --git a/crates/rune-host/src/window/host/app.rs b/crates/rune-host/src/window/host/app.rs
 index b4aaf4d0f9008ad0893a4bdbbf543a6fd9afaaef..6f45a69b08e3a81798702d83fa54633a0491fac7 100644
 --- a/crates/rune-host/src/window/host/app.rs
