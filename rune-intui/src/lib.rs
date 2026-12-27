@@ -3,3 +3,5 @@
 
 pub mod ruwel;
 pub use ruwel::*;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

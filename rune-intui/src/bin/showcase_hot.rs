@@ -11,6 +11,8 @@ mod ruwel;
 #[allow(dead_code, unused_imports)]
 mod showcase;
 
+#[path = "../../showcase/src/about_missing.rs"]
+mod about;
 #[path = "../../showcase/src/log_viewer_missing.rs"]
 mod log_viewer;
 

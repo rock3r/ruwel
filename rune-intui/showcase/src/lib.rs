@@ -4,6 +4,8 @@
 // next to the library's own sources.
 extern crate ruwel;
 
+#[cfg_attr(target_arch = "wasm32", path = "about_missing.rs")]
+mod about;
 #[cfg_attr(target_arch = "wasm32", path = "log_viewer_missing.rs")]
 mod log_viewer;
 mod showcase;

@@ -16,6 +16,7 @@ use crate::ruwel::menu_bar::{BarEntry, BarItem, BarMenu, MenuBarState};
 use crate::ruwel::text_field::{Outline, TextArea, TextField};
 use crate::ruwel::search_text_field::{SearchKeys, SearchTextField};
 use crate::ruwel::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
+use crate::about::{self, AboutPage};
 use crate::log_viewer::{self, LogPage};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
@@ -29,7 +30,7 @@ pub mod media;
 pub mod media_web_check;
 pub mod typography;
 
-const SECTIONS: [&str; 36] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer"];
+const SECTIONS: [&str; 37] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -190,6 +191,7 @@ struct App {
     images: images::ImagesState,
     markdown: markdown::MarkdownPage,
     log_page: LogPage,
+    about: AboutPage,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: crate::ruwel::inspector::Inspector,
 }
@@ -222,6 +224,7 @@ impl Default for App {
               images: Default::default(),
               markdown: Default::default(),
               log_page: Default::default(),
+              about: Default::default(),
               inspector: crate::ruwel::inspector::Inspector::default() }
     }
 }
@@ -516,6 +519,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         IMAGES => body.child(images::page(s, &s.images, t, icons, scale, |s: &mut App| &mut s.images)),
         MARKDOWN => body.child(markdown::page(s, cx, &s.markdown, t, |s: &mut App| &mut s.markdown)),
         LOG_VIEWER => body.child(log_viewer::page(s, cx, t, icons, scale, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page)),
+        ABOUT => body.child(about::page(s, t, |s: &mut App| &mut s.about)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -610,7 +614,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -792,6 +796,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == COMBO_BOXES && s.fruit.open { return root.child(list_combo_box_popup(s, cx, t, FRUIT)) }
     // And the Log viewer page's list of levels.
     if s.section == LOG_VIEWER && let Some(levels) = log_viewer::popup(s, cx, t, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page) { return root.child(levels) }
+    // And the About page's dialog.
+    if s.section == ABOUT && let Some(icons) = &s.icons && let Some(dialog) = about::popup(s, cx, t, icons, |s: &App| &s.about, |s: &mut App| &mut s.about) { return root.child(dialog) }
     // And the Menus page's menu, with its open submenus.
     if let Some(menu) = edit_menu { return root.child(menu) }
     // And the Layout page's banner More menu.
@@ -1659,6 +1665,7 @@ const SCENES: &[Scene] = &[
     ("images", |s| { s.section = IMAGES; s.images.stage(false) }),
     ("markdown", |s| s.section = MARKDOWN), ("markdown-dark", |s| { s.section = MARKDOWN; s.mode = Mode::Dark }),
     ("log-viewer", |s| s.section = LOG_VIEWER), ("log-viewer-dark", |s| { s.section = LOG_VIEWER; s.mode = Mode::Dark }),
+    ("about", |s| { s.section = ABOUT; about::open(s, |s| &mut s.about) }), ("about-dark", |s| { s.section = ABOUT; s.mode = Mode::Dark; about::open(s, |s| &mut s.about) }),
     ("images-loading", |s| { s.section = IMAGES; s.images.stage(true) }),
     ("images-dark", |s| { s.section = IMAGES; s.mode = Mode::Dark; s.images.stage(false) }),
     #[cfg(not(target_arch = "wasm32"))]
@@ -1845,6 +1852,8 @@ const IMAGES: usize = 33;
 const MARKDOWN: usize = 34;
 /// The Log viewer page's section.
 const LOG_VIEWER: usize = 35;
+/// The About page's section.
+const ABOUT: usize = 36;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(
@@ -1891,7 +1900,7 @@ fn showcase_spec() -> AppSpec<App> {
 pub fn run() {
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
     // traffic lights inside our 40 dp bar, and only `.window_drag()` regions moving the window.
-    let app = crate::ruwel::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark);
+    let app = about::watch_gpu(crate::ruwel::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark));
     crate::ruwel::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
     app.chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
         .run();
@@ -2034,6 +2043,22 @@ mod tests {
         };
         for (key, record) in [("lv_error", "A record from the button ERROR"), ("lv_warn", "A record from the button WARN"), ("lv_info", "A record from the button INFO"),
                               ("lv_debug", "A record from the button DEBUG"), ("lv_trace", "A record from the button TRACE"), ("lv_fast", "Step ")] { press(key, record) }
+    }
+
+    /// The About page (#394): the button opens the dialog, and Escape gives the focus back to it.
+    #[test]
+    fn the_about_page_opens_its_dialog() {
+        let icons = app_icons(std::sync::Arc::new(|| {})).blocking();
+        let mut rt = crate::ruwel::fonts::runtime(App { section: ABOUT, icons: Some(icons), ..App::default() }, view, (900.0, 700.0), Env::new(false, 2.0));
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("ab_open").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|text| text.starts_with("Ruwel: ") && text.contains("\nOS: "))));
+        rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        assert!(rt.find("about").is_none());
+        assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key).as_deref(), Some("ab_open"));
     }
 
     /// The Runtime list page (#527): its rows come from a `Vec<Task>` keyed by task id, so a row

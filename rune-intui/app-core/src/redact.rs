@@ -1,4 +1,4 @@
-//! Takes the user's name and home folder out of text, before the app keeps or sends it. See `docs/logs.md`.
+//! Takes the user's name and home folder out of text, before the app keeps or sends it. See `docs/logs.md` and `docs/about.md`.
 use std::{borrow::Cow, env, path::Path};
 
 /// What to take out of text, and what to write instead.

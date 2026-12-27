@@ -2508,8 +2508,10 @@ dependencies = [
 name = "ruwel-app-core"
 version = "0.0.1"
 dependencies = [
+ "libc",
  "log",
  "rune",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

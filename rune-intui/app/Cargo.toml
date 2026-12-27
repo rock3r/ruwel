@@ -6,10 +6,11 @@ version = "0.0.1"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+build = "build.rs"
 
 [dependencies]
 ruwel = { package = "rune-intui", path = ".." }
-ruwel-app-core = { path = "../app-core", features = ["keys", "logs", "scope"] }
+ruwel-app-core = { path = "../app-core", features = ["keys", "logs", "scope", "system"] }
 rune = { workspace = true }
 
 [dev-dependencies]

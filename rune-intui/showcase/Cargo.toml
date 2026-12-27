@@ -25,11 +25,11 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 
-# The Log viewer page. The logs are only for the desktop.
+# The Log viewer page and the About page, which are only for the desktop.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 log = "0.4"
 ruwel-app = { path = "../app" }
-ruwel-app-core = { path = "../app-core", features = ["logs"] }
+ruwel-app-core = { path = "../app-core", features = ["logs", "system"] }
 
 [dev-dependencies]
 serde_json = "1"

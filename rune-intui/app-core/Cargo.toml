@@ -15,10 +15,18 @@ scope = ["dep:rune"]
 keys = ["dep:rune"]
 # What the app logs, in files and in memory (`logs`). It needs only the `log` crate.
 logs = ["dep:log"]
+# What a bug report must say about the app and the computer (`system`).
+system = ["dep:rune", "dep:libc", "dep:windows-sys"]
 
 [dependencies]
 log = { version = "0.4", optional = true, features = ["std"] }
 rune = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { version = "0.2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_SystemServices", "Win32_System_SystemInformation"] }
 
 [dev-dependencies]
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
@@ -35,3 +43,11 @@ required-features = ["keys", "scope"]
 [[test]]
 name = "logs"
 required-features = ["logs"]
+
+[[test]]
+name = "system"
+required-features = ["system"]
+
+[[example]]
+name = "system_info"
+required-features = ["system"]
