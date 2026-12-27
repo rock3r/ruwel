@@ -79,14 +79,22 @@ impl Folder {
         assert!(CHILDREN.iter().any(|(name, _)| *name == child));
         Command::new(env::current_exe().unwrap()).args(["--exact", "child", "--nocapture"]).env("CHILD", child).env("CHILD_DIR", &self.0).output().unwrap()
     }
-    fn crash(&self) { assert!(!self.run("main").status.success()) }
-    fn names(&self) -> Vec<String> {
+    /// The app waits for this report, so it leaves no unfinished file.
+    fn crash(&self) {
+        let before = self.unfinished();
+        assert!(!self.run("main").status.success());
+        assert!(self.unfinished().iter().all(|name| before.contains(name)), "{:?}", self.files());
+    }
+    fn files(&self) -> Vec<String> {
         let mut names: Vec<_> = fs::read_dir(&self.0).into_iter().flatten().map(|file| file.unwrap().file_name().into_string().unwrap()).collect();
         names.sort();
         names
     }
+    /// The reports. An app that ends while it adds a backtrace can also leave an unfinished file, which a later start removes.
+    fn names(&self) -> Vec<String> { self.files().into_iter().filter(|name| !name.starts_with('.')).collect() }
+    fn unfinished(&self) -> Vec<String> { self.files().into_iter().filter(|name| name.starts_with('.')).collect() }
     /// How many files have a name with this start.
-    fn count(&self, start: &str) -> usize { self.names().iter().filter(|name| name.starts_with(start)).count() }
+    fn count(&self, start: &str) -> usize { self.files().iter().filter(|name| name.starts_with(start)).count() }
     /// The only report.
     fn text(&self) -> String {
         let names = self.names();
@@ -252,7 +260,7 @@ fn a_file_that_was_not_finished_goes_when_it_is_old() {
         file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
     }
     folder.crash();
-    assert_eq!((folder.names().len(), folder.count(".crash-2-0.tmp"), folder.found().len()), (2, 1, 1));
+    assert_eq!((folder.files().len(), folder.count(".crash-2-0.tmp"), folder.found().len()), (2, 1, 1));
 }
 
 #[test]
