@@ -116,6 +116,8 @@ impl Keys {
         before.is_some()
     }
 
+    fn end_sequence(&self, tx: &Tx) { self.0.started.borrow_mut().remove(&tx.window_key().map(str::to_owned)); }
+
     /// Whether a shortcut can start here, or the text field keeps its first key.
     fn starts(&self, shortcut: &Shortcut, ev: &KeyEvent, context: &KeyContext) -> bool {
         // With Ctrl+Alt, only the event says whether the key types a character, as AltGr does.
@@ -154,10 +156,11 @@ impl UseKeys for El {
     fn use_keys<S: 'static>(self, keys: &Keys) -> Self {
         let (keys, pressed) = (keys.clone(), keys.clone());
         // An element has room for one observer, so this one leaves the root's own free.
-        let observer = el().pin(Some(0.0), Some(0.0), None, None).a11y_hidden().on_any_press_seen(move |_: &mut S, _, tx| {
-            pressed.0.started.borrow_mut().remove(&tx.window_key().map(str::to_owned));
-        });
-        self.on_key_preview(move |_: &mut S, ev, tx| keys.preview(ev, tx)).child(observer)
+        let observer = el().pin(Some(0.0), Some(0.0), None, None).a11y_hidden().on_any_press_seen(move |_: &mut S, _, tx| pressed.end_sequence(tx));
+        let left = keys.clone();
+        self.on_key_preview(move |_: &mut S, ev, tx| keys.preview(ev, tx))
+            .on_window_focus(move |_: &mut S, focused, tx| if !focused { left.end_sequence(tx) })
+            .child(observer)
     }
 }
 

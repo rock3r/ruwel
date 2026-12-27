@@ -174,8 +174,9 @@ list.claim_key("q".parse()?, |s: &mut App, _| s.close_preview());
 ```
 
 - **Sequences.** After the first stroke of `ctrl+k ctrl+c`, the next one has two seconds. A stroke that doesn't go on
-  with the sequence ends it and does nothing else. Escape and a press of the pointer end it too, and so does a
-  stroke that comes when the focus is on another element than after the last one.
+  with the sequence ends it and does nothing else. Escape, a press of the pointer and another window with the focus end
+  it too, and so does a stroke that comes when the focus is on another element than after the last one. A modifier alone
+  doesn't.
 - **A stroke starts a sequence, or goes on with it,** only towards an action that can run or that is `Blocking`.
   Where there is none, the first stroke goes to the focused element.
 - **A short shortcut that starts a longer one** runs at once, also when it is a sequence itself. The longer one works
@@ -220,8 +221,14 @@ several lines.
   Otherwise a shortcut of one stroke runs. A sequence that starts so can't be used in a field.
 - **On macOS, `ctrl+k`** deletes to the end of the line, so a sequence that starts with it can't be used in a field.
 - **A field that isn't Ruwel's** needs the key context itself: see `TEXT_FIELD` and the constants after it in `keys`.
-- **Not measured:** which events AltGr and dead keys send with a real keyboard, on any OS. That is part of
-  [#896](https://github.com/rock3r/ruwel/issues/896).
+- **AltGr and dead keys on Linux** were measured on GNOME 50.1 with Wayland, with a virtual keyboard and the German and
+  Polish layouts. AltGr+Q types `@` and AltGr+L types `ł`, and `ctrl+alt+q` and `ctrl+alt+l` don't run. With the left
+  Alt they run, and nothing is typed. A dead key and a letter type `é`, and the keymap doesn't see the dead key.
+- **Ctrl+AltGr** arrives without `alt`. In the Polish layout, Ctrl+AltGr+L is the same event as Ctrl+L, so it should run
+  a `ctrl+l` shortcut.
+- **Not measured:** input methods, X11, KDE, a physical keyboard, Windows and macOS. To see the keys on a system, run
+  `cargo run -p ruwel-app --example key_check -- ctrl+alt+q ctrl+alt+l` in `rune-intui`. It opens a text field, and
+  prints each key that arrives, the shortcut that runs and the text in the field.
 
 ## The text of a shortcut
 
