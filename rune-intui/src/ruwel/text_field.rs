@@ -40,6 +40,8 @@ pub(crate) type Change<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
 /// A key preview hook: sees each key of the focused field before the editor, and takes it by
 /// returning true.
 type KeyPreview<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
+/// A paste hook: sees what is pasted before the editor, and takes it by returning true.
+type Paste<S> = Rc<dyn Fn(&mut S, &rune::ClipboardContent, &mut Tx) -> bool>;
 
 /// A text field with Jewel's options. Build it, then draw it with [`TextField::view`]:
 ///
@@ -63,6 +65,8 @@ pub struct TextField<S> {
     change: Option<Change<S>>,
     submit: Option<Submit<S>>,
     key_preview: Option<KeyPreview<S>>,
+    paste: Option<Paste<S>>,
+    label: Option<String>,
     leading: Option<Slot>,
     trailing: Option<Slot>,
     /// A [`TextArea`]: several lines, in Jewel's text area style.
@@ -85,7 +89,7 @@ impl<S: HasIx + 'static> TextField<S> {
     /// A field with the key `key`, enabled, editable once it has [`TextField::on_edit`], with no
     /// placeholder and no outline.
     pub fn new(key: impl Into<String>) -> Self {
-        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, change: None, submit: None, key_preview: None,
+        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, change: None, submit: None, key_preview: None, paste: None, label: None,
                     leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
                     leading_width: None }
     }
@@ -146,6 +150,13 @@ impl<S: HasIx + 'static> TextField<S> {
         self.key_preview = Some(Rc::new(f));
         self
     }
+    /// The name that a screen reader says for the text when it gets the focus. Without it, the text has no name of its
+    /// own, as in Jewel, and only the box around it is named, by its placeholder.
+    pub fn label(mut self, label: impl Into<String>) -> Self { self.label = Some(label.into()); self }
+    /// Sees what the user pastes into the field first, such as an image or files, with any text that comes with them;
+    /// returns true to take it. When it returns false, the field pastes the text as usual. A read-only field takes no
+    /// paste. Jewel has no such parameter.
+    pub fn on_paste(mut self, f: impl Fn(&mut S, &rune::ClipboardContent, &mut Tx) -> bool + 'static) -> Self { self.paste = Some(Rc::new(f)); self }
     /// The field, drawn from `edit`, the same `TextEdit` that [`TextField::on_edit`] returns.
     #[track_caller]
     pub fn view(self, t: &Theme, edit: &TextEdit) -> El { field(t, self, edit, None, None) }
@@ -175,7 +186,7 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
 
 fn legacy<S: HasIx>(key: impl Into<super::UiKey>, placeholder: super::Label, enabled: bool, access: Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>) -> TextField<S> {
     TextField { key: key.into().into(), placeholder: placeholder.into_owned(), enabled, read_only: false, outline: Outline::None,
-                access: Some(access), change: None, submit: None, key_preview: None,
+                access: Some(access), change: None, submit: None, key_preview: None, paste: None, label: None,
                 leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
                 leading_width: None }
 }
@@ -236,7 +247,7 @@ pub(crate) fn focused(tx: &Tx) -> Option<String> { FOCUSED.with(|f| f.borrow().c
 fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>, scroll: Option<&dyn Fn(El) -> El>) -> El {
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
-    let TextField { key, placeholder, enabled, read_only, outline, access, change, submit, key_preview, leading, trailing, area, scale,
+    let TextField { key, placeholder, enabled, read_only, outline, access, change, submit, key_preview, paste, label, leading, trailing, area, scale,
                     undecorated, foreground, content_padding, leading_width } = f;
     // A field with no binding can't change its text: it is read-only.
     let read_only = read_only || access.is_none();
@@ -304,6 +315,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         // Compose's text field draws its selection without the focus too, as after a right press
         // on a field that doesn't take the focus (`ruwel::text_context_menu`).
         .input_selection_unfocused();
+    if let Some(label) = label { input = input.label(label) }
     // Rune's `disabled` is an accessibility state only: a disabled input with a binding still takes
     // the focus and the keys. So a disabled field has no binding at all, which keeps the focus and
     // every key away, as in Jewel.
@@ -346,6 +358,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     }
     // A disabled field takes no keys, so its hooks stay off.
     if enabled {
+        if let Some(f) = paste { input = input.on_input_paste(move |s: &mut S, content, tx| f(s, content, tx)); }
         if let Some(f) = submit { input = input.on_submit(move |s: &mut S, tx| f(s, tx)); }
         // Rune's multi-line field submits on a plain Return and breaks the line on Shift+Return;
         // Jewel's text area breaks the line on Return, and types a tab on Tab. So an editable area
@@ -525,6 +538,10 @@ impl<S: HasIx + 'static> TextArea<S> {
     pub fn on_change(self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self { TextArea(self.0.on_change(f), self.1, self.2) }
     /// As [`TextField::on_key_preview`]; it sees Return before the area breaks the line.
     pub fn on_key_preview(self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { TextArea(self.0.on_key_preview(f), self.1, self.2) }
+    /// As [`TextField::label`].
+    pub fn label(self, label: impl Into<String>) -> Self { TextArea(self.0.label(label), self.1, self.2) }
+    /// As [`TextField::on_paste`].
+    pub fn on_paste(self, f: impl Fn(&mut S, &rune::ClipboardContent, &mut Tx) -> bool + 'static) -> Self { TextArea(self.0.on_paste(f), self.1, self.2) }
     /// The area, drawn from `edit`. `s` keeps the scroll offset (`HasScrolls`), and `cx` gives the
     /// display's scale, which Compose's line spacing depends on, and the area's last layout.
     #[track_caller]
@@ -779,6 +796,71 @@ mod tests {
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
         rt.frame(4.0 / 60.0);
         assert_eq!((rt.state.escapes, rt.state.edit.text.as_str()), (1, ""));
+    }
+
+    /// A label names the text that gets the focus, also when there is text in it.
+    #[test]
+    fn a_label_names_the_text() {
+        fn labelled(s: &S, _: &mut Cx<S>) -> El { col().child(TextField::new("tf").placeholder("Ann").label("Your name").on_edit(|s: &mut S| &mut s.edit).view(&Theme::light(), &s.edit)) }
+        fn inputs(node: &serde_json::Value, found: &mut Vec<String>) {
+            let says = |k: &str| node.get(k).and_then(|v| v.as_str()).unwrap_or_default();
+            if says("role").ends_with("input") { found.push(says("name").to_owned()) }
+            for c in node.get("children").and_then(|v| v.as_array()).into_iter().flatten() { inputs(c, found) }
+        }
+        for text in ["", "Bo"] {
+            let mut rt = crate::ruwel::fonts::runtime(S { edit: TextEdit::new(text), ..S::default() }, labelled, (200.0, 60.0), Env::new(false, 2.0));
+            rt.frame(0.0);
+            let mut found = vec![];
+            inputs(&rt.accessibility_value(), &mut found);
+            assert_eq!(found, ["Your name"]);
+        }
+    }
+
+    /// `on_paste` gets images and files with the text that comes with them, and text that it leaves goes into the field.
+    /// A read-only or disabled field takes no paste.
+    #[test]
+    fn a_paste_hook_sees_images_and_files() {
+        #[derive(Default)]
+        struct Pastes { ix: Ix, scrolls: crate::ruwel::scrollable_container::Scrolls, edit: TextEdit, area: bool, locked: [bool; 2], seen: Vec<(usize, bool, String)> }
+        impl HasIx for Pastes {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        impl HasScrolls for Pastes { fn scrolls(&self) -> &crate::ruwel::scrollable_container::Scrolls { &self.scrolls } }
+        fn pastes_view(s: &Pastes, cx: &mut Cx<Pastes>) -> El {
+            let t = Theme::light();
+            fn edit(s: &mut Pastes) -> &mut TextEdit { &mut s.edit }
+            let [read_only, disabled] = s.locked;
+            let seen = |s: &mut Pastes, content: &rune::ClipboardContent, _: &mut Tx| {
+                s.seen.push((content.files().len(), content.image().is_some(), content.text().to_owned()));
+                !content.files().is_empty() || content.image().is_some()
+            };
+            let field = if s.area {
+                TextArea::new(NOTES).read_only(read_only).enabled(!disabled).on_edit(edit).on_paste(seen).view(s, cx, &t, &s.edit).h(64.0)
+            } else {
+                TextField::new("f").read_only(read_only).enabled(!disabled).on_edit(edit).on_paste(seen).view(&t, &s.edit)
+            };
+            col().padding(8.0).child(field.w(160.0))
+        }
+        for area in [false, true] {
+            for locked in [[false, false], [true, false], [false, true]] {
+                let mut rt = crate::ruwel::fonts::runtime(Pastes { area, locked, ..Pastes::default() }, pastes_view, (200.0, 100.0), Env::new(false, 2.0));
+                rt.frame(0.0);
+                rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+                rt.frame(1.0 / 60.0);
+                let image = rune::ClipboardImage::from_rgba(1, 1, &[255; 4]).unwrap();
+                rt.paste_content(rune::ClipboardContent::new("a.txt").with_files(vec!["/a.txt".into()]));
+                rt.paste_content(rune::ClipboardContent::new("").with_image(image));
+                rt.paste("text");
+                rt.frame(2.0 / 60.0);
+                if locked == [false, false] {
+                    assert_eq!(rt.state.seen, [(1, false, "a.txt".to_owned()), (0, true, String::new()), (0, false, "text".to_owned())]);
+                    assert_eq!(rt.state.edit.text, "text");
+                } else {
+                    assert!(rt.state.seen.is_empty() && rt.state.edit.text.is_empty(), "{locked:?} {:?}", rt.state.seen);
+                }
+            }
+        }
     }
 
     /// `on_change` runs once for each edit that changes the text, and for no other key (#444). The

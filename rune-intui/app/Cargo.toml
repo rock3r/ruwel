@@ -10,8 +10,15 @@ build = "build.rs"
 
 [dependencies]
 ruwel = { package = "rune-intui", path = ".." }
-ruwel-app-core = { path = "../app-core", features = ["keys", "logs", "scope", "system"] }
+ruwel-app-core = { path = "../app-core", features = ["keys", "logs", "report", "scope", "system"] }
 rune = { workspace = true }
+
+# The bug report opens the file dialogs of the OS. Without this feature, Rune only answers with an error.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+rune = { workspace = true, features = ["native-file-dialog"] }
 
 [dev-dependencies]
 log = { version = "0.4", features = ["std"] }
+# The tests of the bug report read the zip that it saves. The same version as in `ruwel-app-core`.
+zip = { version = "=9.3.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+serde_json = "1"

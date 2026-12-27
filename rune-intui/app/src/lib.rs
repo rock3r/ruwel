@@ -2,6 +2,8 @@
 #[cfg(not(target_family = "wasm"))]
 pub mod about;
 #[cfg(not(target_family = "wasm"))]
+pub mod bug_report;
+#[cfg(not(target_family = "wasm"))]
 pub mod log_viewer;
 pub mod menu;
 pub mod toolbar;

@@ -113,6 +113,7 @@ fn text_that_is_too_long_is_cut_between_characters() {
     assert_eq!(one(text("a", "ééééé").max_bytes(5)), ("éé".into(), "4 bytes. Cut: this is the start of 10 bytes.".into()));
     assert_eq!(one(text("a", "ééééé").max_bytes(5).keep_end()), ("éé".into(), "4 bytes. Cut: this is the end of 10 bytes.".into()));
     assert_eq!(one(text("a", "ééééé").max_bytes(10)), ("ééééé".into(), "10 bytes.".into()));
+    assert_eq!((one(text("a", "x")).1, one(text("a", "xyz").max_bytes(1)).1), ("1 byte.".into(), "1 byte. Cut: this is the start of 3 bytes.".into()));
     assert_eq!(one(text("a", "one\ntwo\nthree\n").max_bytes(12).keep_end()).0, "two\nthree\n", "from the start of a line");
     assert_eq!(one(text("a", "one\ntwo\nthree\n").max_bytes(10).keep_end()).0, "two\nthree\n", "a line that fits stays");
     assert_eq!(one(text("a", "one line\n").max_bytes(5).keep_end()).0, "line\n", "but the only line stays");

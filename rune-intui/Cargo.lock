@@ -2510,6 +2510,8 @@ dependencies = [
  "rune",
  "rune-intui",
  "ruwel-app-core",
+ "serde_json",
+ "zip",
 ]
 
 [[package]]

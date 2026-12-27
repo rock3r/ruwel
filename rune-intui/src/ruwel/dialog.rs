@@ -105,6 +105,7 @@ pub fn dialog<S: HasIx>(cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: imp
     let border = popup::native_border(t);
     let scale = cx.env().scale;
     let title_key = format!("{key}_title");
+    let handlers = PopupHandlers::dismiss(on_dismiss).label(title.clone());
     let content = move || {
         let title = col().key(title_key).label(title.clone())
             .child(super::wrapping::wrapping_text(&t.typography.h4_text_style, scale, title).color(t.content_color));
@@ -119,7 +120,7 @@ pub fn dialog<S: HasIx>(cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: imp
     // The anchor is the layer that fills the window under the popup (`popup::layer_key`): until it
     // is laid out, the dialog waits at the window's origin, and the view runs again in the same
     // commit once it is.
-    popup::popup_layer(cx, key.clone(), DIALOG, PopupHandlers::dismiss(on_dismiss),
+    popup::popup_layer(cx, key.clone(), DIALOG, handlers,
         PopupPlacement::Provider { anchor: popup::layer_key(&key).into(), provider: Rc::new(CentredInAnchor) }, content)
 }
 

@@ -3,6 +3,8 @@
 `ruwel_app_core::report` collects what a bug report needs: the logs, the system info and the app's own data. The app can
 show the exact bytes to the user, and then save them in a zip on this computer. Nothing is sent.
 
+An app with Ruwel can use the dialog in [bug-report.md](bug-report.md), which does all of this.
+
 It needs the crate's `report` feature, and neither Ruwel nor Rune. It works on macOS, Windows and Linux, not in a
 browser. With the `logs` and `system` features it also has the sources for the [logs](logs.md) and the
 [system info](about.md).
@@ -49,6 +51,7 @@ Source::new("sync.log", move || Ok(Content::file(sync_log)?)).keep_end().max_byt
 - **Use `Content::file` for a file.** It reads only the part that fits, so a huge file does not fill the memory.
 - **A source that fails, panics or gives nothing** does not stop the report. `report.txt` says what happened. An app
   that is built with `panic = "abort"` still stops at a panic.
+- **`Source::name`** gives the name back, so that the app can say what goes in before it collects.
 - **There is no time limit.** `collect` waits for each function, so a function that uses the network or a lock needs its
   own limit.
 

@@ -45,6 +45,11 @@ TextField::new(format!("email_{row}"))
   the window's `on_key` and a modal dialog's key handler. It returns true to take the key. Use it
   for keys a form needs inside a dialog, such as Escape to clear the field. Clear it with
   `TextEdit::clear`: a new `TextEdit` in its place loses the focus.
+- `on_paste(|s, content, tx| …)` sees what the user pastes before the field does, also images and
+  files, which the field itself cannot take. It returns true to take the paste. Return false for
+  text, so that the field pastes it as always.
+- `label` names the text for a screen reader. Without it, only the box around the text has a name,
+  from the placeholder.
 
 A disabled field calls none of these hooks.
 

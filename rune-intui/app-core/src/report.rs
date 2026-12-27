@@ -84,6 +84,9 @@ impl Source {
         Self::new("system.txt", move || Ok(text))
     }
 
+    /// The name that it got, such as `system.txt`, or `logs` for [`logs`](Self::logs).
+    pub fn name(&self) -> &str { &self.name }
+
     /// The most bytes of this source in the report. The default is 10 MB.
     pub fn max_bytes(mut self, bytes: usize) -> Self { self.max_bytes = bytes; self }
 
@@ -146,10 +149,10 @@ impl Collector {
                 };
                 let bytes = piece.data.len();
                 if piece.of == 0 { say(&name, EMPTY); continue }
-                if bytes == 0 { say(&name, &format!("left out, because there is no room for its {} bytes.", piece.of)); continue }
+                if bytes == 0 { say(&name, &format!("left out, because there is no room for its {}.", bytes_text(piece.of))); continue }
                 (room, left) = (room - bytes, left - bytes);
-                let mut text = format!("{bytes} bytes.");
-                if piece.of > bytes as u64 { text += &format!(" Cut: this is the {} of {} bytes.", if keep_end { "end" } else { "start" }, piece.of); }
+                let mut text = format!("{}.", bytes_text(bytes as u64));
+                if piece.of > bytes as u64 { text += &format!(" Cut: this is the {} of {}.", if keep_end { "end" } else { "start" }, bytes_text(piece.of)); }
                 if !redact {
                     text += " Not redacted, because the app asked for that.";
                 } else if !piece.is_text {
@@ -247,6 +250,8 @@ fn without_links(from: &Path, to: &Path) -> io::Result<()> {
     if fs::symlink_metadata(to).is_ok() { return Err(io::ErrorKind::AlreadyExists.into()) }
     fs::rename(from, to)
 }
+
+fn bytes_text(n: u64) -> String { if n == 1 { "1 byte".to_owned() } else { format!("{n} bytes") } }
 
 /// The part of a content that fits in `limit` bytes.
 struct Piece { data: Vec<u8>, is_text: bool, /** The bytes of all of it. */ of: u64 }

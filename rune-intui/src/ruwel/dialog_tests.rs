@@ -70,6 +70,22 @@ fn the_dialog_is_a_native_popup_centred_in_the_window() {
     assert_eq!(save[0] + save[2], d[0] + d[2] - PADDING, "the buttons end at the padding");
 }
 
+/// A screen reader says the title when the focus goes into the dialog.
+#[test]
+fn the_dialog_has_its_title_as_its_name() {
+    use crate::ruwel::AccessibilityValue;
+    fn dialogs(node: &serde_json::Value, found: &mut Vec<String>) {
+        let text = |field: &str| node.get(field).and_then(|value| value.as_str()).unwrap_or_default();
+        if text("role") == "dialog" { found.push(text("name").to_owned()) }
+        for child in node.get("children").and_then(|children| children.as_array()).into_iter().flatten() { dialogs(child, found) }
+    }
+    let mut rt = runtime();
+    click(&mut rt, "open");
+    let mut found = vec![];
+    dialogs(&rt.accessibility_value(), &mut found);
+    assert_eq!(found, ["Save changes?"]);
+}
+
 /// The dialog focuses its `autofocus` control when it opens, Tab and Shift+Tab move the focus among
 /// its controls and wrap at the ends, and nothing behind it takes the focus. The Open button keeps
 /// its focus look meanwhile.

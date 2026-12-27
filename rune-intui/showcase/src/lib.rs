@@ -7,6 +7,8 @@ extern crate ruwel;
 #[cfg_attr(target_arch = "wasm32", path = "about_missing.rs")]
 mod about;
 mod actions;
+#[cfg_attr(target_arch = "wasm32", path = "bug_report_missing.rs")]
+mod bug_report;
 #[cfg_attr(target_arch = "wasm32", path = "log_viewer_missing.rs")]
 mod log_viewer;
 mod showcase;

@@ -1,0 +1,19 @@
+//! The Bug report page where the dialog can't be, for the reasons in `log_viewer_missing.rs`.
+use rune::{Cx, El, Tx, text};
+use crate::ruwel::{Icons, Theme};
+
+#[derive(Default)]
+pub struct BugReportPage;
+
+impl BugReportPage {
+    pub fn set_waker(&mut self, _: rune::Waker) {}
+    pub fn poll(&mut self, _: &mut Tx) -> bool { false }
+}
+
+pub fn open<S>(_: &mut S, _: impl Fn(&mut S) -> &mut BugReportPage) {}
+
+pub fn page<S>(_: &S, t: &Theme, _: impl Fn(&mut S) -> &mut BugReportPage) -> El {
+    text("The bug report dialog is only in the desktop showcase. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
+}
+
+pub fn popup<S>(_: &S, _: &Cx<S>, _: &Theme, _: &Icons, _: impl Fn(&S) -> &BugReportPage, _: impl Fn(&mut S) -> &mut BugReportPage) -> Option<El> { None }

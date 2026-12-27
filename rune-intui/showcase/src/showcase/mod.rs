@@ -18,6 +18,7 @@ use crate::ruwel::search_text_field::{SearchKeys, SearchTextField};
 use crate::ruwel::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use crate::about::{self, AboutPage};
 use crate::actions::{self, ActionsPage, HasActionsPage};
+use crate::bug_report::{self, BugReportPage};
 use crate::log_viewer::{self, LogPage};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
@@ -31,7 +32,7 @@ pub mod media;
 pub mod media_web_check;
 pub mod typography;
 
-const SECTIONS: [&str; 38] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions"];
+const SECTIONS: [&str; 39] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -194,6 +195,7 @@ struct App {
     log_page: LogPage,
     about: AboutPage,
     actions_page: ActionsPage<App>,
+    bug_report: BugReportPage,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: crate::ruwel::inspector::Inspector,
 }
@@ -228,6 +230,7 @@ impl Default for App {
               log_page: Default::default(),
               about: Default::default(),
               actions_page: Default::default(),
+              bug_report: Default::default(),
               inspector: crate::ruwel::inspector::Inspector::default() }
     }
 }
@@ -528,6 +531,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         LOG_VIEWER => body.child(log_viewer::page(s, cx, t, icons, scale, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page)),
         ABOUT => body.child(about::page(s, t, |s: &mut App| &mut s.about)),
         ACTIONS => body.child(actions::page(s, cx, t, icons)),
+        BUG_REPORT => body.child(bug_report::page(s, t, |s: &mut App| &mut s.bug_report)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -622,7 +626,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -808,6 +812,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == ABOUT && let Some(icons) = &s.icons && let Some(dialog) = about::popup(s, cx, t, icons, |s: &App| &s.about, |s: &mut App| &mut s.about) { return root.child(dialog) }
     // And the Actions page's context menu.
     if s.section == ACTIONS && let Some(menu) = actions::popup(s, cx, t, icons) { return root.child(menu) }
+    // And the Bug report page's dialog.
+    if s.section == BUG_REPORT && let Some(icons) = &s.icons && let Some(dialog) = bug_report::popup(s, cx, t, icons, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report) { return root.child(dialog) }
     // And the Menus page's menu, with its open submenus.
     if let Some(menu) = edit_menu { return root.child(menu) }
     // And the Layout page's banner More menu.
@@ -1677,6 +1683,8 @@ const SCENES: &[Scene] = &[
     ("log-viewer", |s| s.section = LOG_VIEWER), ("log-viewer-dark", |s| { s.section = LOG_VIEWER; s.mode = Mode::Dark }),
     ("about", |s| { s.section = ABOUT; about::open(s, |s| &mut s.about) }), ("about-dark", |s| { s.section = ABOUT; s.mode = Mode::Dark; about::open(s, |s| &mut s.about) }),
     ("actions", |s| s.section = ACTIONS), ("actions-dark", |s| { s.section = ACTIONS; s.mode = Mode::Dark }),
+    ("bug-report", |s| { s.section = BUG_REPORT; bug_report::open(s, |s| &mut s.bug_report) }),
+    ("bug-report-dark", |s| { s.section = BUG_REPORT; s.mode = Mode::Dark; bug_report::open(s, |s| &mut s.bug_report) }),
     ("images-loading", |s| { s.section = IMAGES; s.images.stage(true) }),
     ("images-dark", |s| { s.section = IMAGES; s.mode = Mode::Dark; s.images.stage(false) }),
     #[cfg(not(target_arch = "wasm32"))]
@@ -1835,6 +1843,9 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     if s.section == ACTIONS {
         return s.actions_page.poll(&theme(s.mode), clock, s.ix.presses, tx) || icons;
     }
+    if s.section == BUG_REPORT {
+        return s.bug_report.poll(tx) || icons;
+    }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
             if let Some(waker) = s.waker.clone() {
@@ -1870,6 +1881,8 @@ const LOG_VIEWER: usize = 35;
 const ABOUT: usize = 36;
 /// The Actions page's section.
 const ACTIONS: usize = 37;
+/// The Bug report page's section.
+const BUG_REPORT: usize = 38;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(
@@ -1900,6 +1913,7 @@ fn showcase_spec() -> AppSpec<App> {
             s.images.register(waker.clone());
             s.markdown.set_waker(waker.clone());
             s.log_page.set_waker(waker.clone());
+            s.bug_report.set_waker(waker.clone());
             #[cfg(target_arch = "wasm32")]
             apply_url_scene(s);
             if s.section == MEDIA {
@@ -2121,6 +2135,40 @@ mod tests {
         assert!(shown(&rt, "Ran: Duplicate, in the right pane"));
         click(&mut rt, "ac_bar_0", PointerButton::Primary);
         assert!(shown(&rt, "F6") && !shown(&rt, "F7"));
+    }
+
+    /// The Bug report page (#403): the dialog collects the data of the page's app, shows it, and saves that in a zip.
+    #[test]
+    fn the_bug_report_page_collects_shows_and_saves() {
+        let icons = app_icons(std::sync::Arc::new(|| {})).blocking();
+        let mut rt = crate::ruwel::fonts::runtime(App { section: BUG_REPORT, icons: Some(icons), ..App::default() }, view, (900.0, 700.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        let click = |rt: &mut Runtime<App>, key: &str| {
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        };
+        let wait = |rt: &mut Runtime<App>, start: &str| {
+            let started = std::time::Instant::now();
+            while !rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|text| text.starts_with(start))) {
+                assert!(started.elapsed().as_secs() < 10, "no {start:?}");
+                rt.frame(1.0 / 60.0);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        click(&mut rt, "br_open");
+        rt.paste("It stops.");
+        click(&mut rt, "bug_report.next");
+        for file in ["report.txt", "description.txt", "system.txt", "settings.toml", "recent.log"] { wait(&mut rt, file) }
+        click(&mut rt, "bug_report.save");
+        let to = std::env::temp_dir().join(format!("ruwel-showcase-report-{}.zip", std::process::id()));
+        rt.resolve_file_dialog(Some(to.clone())).unwrap();
+        wait(&mut rt, "The report is saved in");
+        assert!(std::fs::metadata(&to).unwrap().len() > 100);
+        std::fs::remove_file(to).unwrap();
+        click(&mut rt, "bug_report.cancel");
+        assert!(rt.find("bug_report").is_none());
     }
 
     /// The Runtime list page (#527): its rows come from a `Vec<Task>` keyed by task id, so a row
@@ -3073,7 +3121,7 @@ mod tests {
     #[test]
     fn every_showcase_page_exposes_clean_accessibility_roles() {
         /// The text areas on the pages, keyed: their input is multi-line on purpose.
-        const TEXT_AREAS: [&str; 2] = ["tf_notes", "md_source"];
+        const TEXT_AREAS: [&str; 3] = ["tf_notes", "md_source", "bug_report.description"];
         fn check_node(case: &str, node: &serde_json::Value, bad: &mut Vec<String>) { check_in(case, node, None, bad) }
         fn check_in(case: &str, node: &serde_json::Value, parent: Option<&str>, bad: &mut Vec<String>) {
             if let Some(role) = node.get("role").and_then(|v| v.as_str()) {

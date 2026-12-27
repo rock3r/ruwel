@@ -35,7 +35,7 @@ windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_Syste
 [dev-dependencies]
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
-# No other package turns `report` on yet, and `cargo test` must run its tests.
+# `cargo test -p ruwel-app-core` must run the tests of `report`, also without the packages that turn it on.
 ruwel-app-core = { path = ".", features = ["report"] }
 
 [[test]]

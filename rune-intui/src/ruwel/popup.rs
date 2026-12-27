@@ -173,22 +173,25 @@ pub struct PopupHandlers<S> {
     /// The window rectangles of the popups open over this one, such as a menu's submenus: a press
     /// in one of them is theirs, not outside this popup.
     pub covered_by: Rc<Vec<[f32; 4]>>,
+    /// The name of a modal popup for accessibility, such as a dialog's title.
+    pub label: Option<String>,
 }
 impl<S> Clone for PopupHandlers<S> {
     fn clone(&self) -> Self {
         PopupHandlers { on_dismiss: self.on_dismiss.clone(), on_click: self.on_click.clone(), on_press: self.on_press.clone(),
-                        on_preview_key: self.on_preview_key.clone(), on_key: self.on_key.clone(), covered_by: self.covered_by.clone() }
+                        on_preview_key: self.on_preview_key.clone(), on_key: self.on_key.clone(), covered_by: self.covered_by.clone(), label: self.label.clone() }
     }
 }
 impl<S> PopupHandlers<S> {
     pub fn dismiss(f: impl Fn(&mut S, &mut Tx) + 'static) -> PopupHandlers<S> {
-        PopupHandlers { on_dismiss: Rc::new(f), on_click: None, on_press: None, on_preview_key: None, on_key: None, covered_by: Rc::new(Vec::new()) }
+        PopupHandlers { on_dismiss: Rc::new(f), on_click: None, on_press: None, on_preview_key: None, on_key: None, covered_by: Rc::new(Vec::new()), label: None }
     }
     pub fn click(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.on_click = Some(Rc::new(f)); self }
     pub fn press(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.on_press = Some(Rc::new(f)); self }
     pub fn preview_key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_preview_key = Some(Rc::new(f)); self }
     pub fn key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_key = Some(Rc::new(f)); self }
     pub fn covered_by(mut self, rects: Rc<Vec<[f32; 4]>>) -> Self { self.covered_by = rects; self }
+    pub fn label(mut self, label: impl Into<String>) -> Self { self.label = Some(label.into()); self }
 }
 
 /// Records that the native popup keyed `key` opened: the focused control keeps its focus look while
@@ -406,7 +409,8 @@ pub(crate) fn panel<S: HasIx>(key: &UiKey, props: PopupProperties, handlers: &Po
     // plain role of every popup's panel, as Jewel's popup has no role.
     let panel = if props.modal {
         let dismiss = handlers.on_dismiss.clone();
-        el().modal_tx(props.dismiss_on_click_outside, move |s: &mut S, tx| dismiss(s, tx)).child(panel)
+        let modal = el().modal_tx(props.dismiss_on_click_outside, move |s: &mut S, tx| dismiss(s, tx)).child(panel);
+        match &handlers.label { Some(label) => modal.label(label.clone()), None => modal }
     } else { panel };
     // A focusable popup takes the keys while it is open, wherever the focus is (#225); one that
     // isn't leaves them where they go.
