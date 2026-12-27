@@ -65,6 +65,7 @@ pub struct BarItem<S> {
     action: Action<S>,
     shortcut: Option<Shortcut>,
     hint: Option<String>,
+    window_shortcut: Option<Shortcut>,
     enabled: bool,
     checked: bool,
 }
@@ -76,7 +77,7 @@ impl<S> BarItem<S> {
     }
     /// [`BarItem::new`], with Rune's transaction, for example to copy text or to quit.
     pub fn with_tx(key: impl Into<UiKey>, title: impl Into<Label>, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        BarItem { key: key.into(), title: title.into(), action: Rc::new(on_click), shortcut: None, hint: None, enabled: true, checked: false }
+        BarItem { key: key.into(), title: title.into(), action: Rc::new(on_click), shortcut: None, hint: None, window_shortcut: None, enabled: true, checked: false }
     }
     /// The keys that pick the item from anywhere in the app: `"cmd+shift+d".parse()`. The menu
     /// shows them. `mod` is ⌘ on macOS and Ctrl elsewhere.
@@ -84,6 +85,10 @@ impl<S> BarItem<S> {
     /// The text of keys that something else handles, such as the window's keymap. Only [`window_bar`] shows it, and
     /// not next to a [`BarItem::shortcut`].
     pub fn shortcut_hint(self, hint: impl Into<String>) -> Self { BarItem { hint: Some(hint.into()), ..self } }
+    /// The keys of [`BarItem::shortcut_hint`] for the system's menu bar. The window gets them first, and the item runs
+    /// only if nothing there takes them. The menu shows them while the item is enabled: the system keeps the keys of a
+    /// disabled item from the window.
+    pub fn window_shortcut(self, shortcut: Shortcut) -> Self { BarItem { window_shortcut: Some(shortcut), ..self } }
     pub fn enabled(self, enabled: bool) -> Self { BarItem { enabled, ..self } }
     /// Whether the item has a check mark.
     pub fn checked(self, checked: bool) -> Self { BarItem { checked, ..self } }
@@ -92,7 +97,7 @@ impl<S> BarItem<S> {
 /// What the system shows of one entry: two bars that look the same need no update.
 #[derive(Clone, Debug, PartialEq)]
 enum Look {
-    Item { key: String, title: String, shortcut: Option<Shortcut>, enabled: bool, checked: bool },
+    Item { key: String, title: String, shortcut: Option<Shortcut>, window_shortcut: Option<Shortcut>, enabled: bool, checked: bool },
     Separator,
     Menu { title: String, enabled: bool, entries: Vec<Look> },
 }
@@ -155,7 +160,7 @@ fn menu_look<S>(menu: BarMenu<S>, actions: &mut HashMap<String, Action<S>>) -> L
         BarEntry::Item(i) => {
             let key = i.key.to_string();
             actions.insert(key.clone(), i.action);
-            Look::Item { key, title: i.title.into_owned(), shortcut: i.shortcut, enabled: i.enabled, checked: i.checked }
+            Look::Item { key, title: i.title.into_owned(), shortcut: i.shortcut, window_shortcut: i.window_shortcut, enabled: i.enabled, checked: i.checked }
         }
         BarEntry::Separator => Look::Separator,
         BarEntry::Submenu(m) => menu_look(m, actions),
@@ -169,12 +174,18 @@ fn native<S: 'static>(look: &Look, enabled_menu: bool, state: Access<S>) -> rune
         Look::Separator => rune::MenuItem::separator(),
         Look::Menu { title, enabled, entries } =>
             rune::MenuItem::submenu(title, entries.iter().map(|e| native(e, true, state))).enabled(*enabled && enabled_menu),
-        Look::Item { key, title, shortcut, enabled, checked } => {
+        Look::Item { key, title, shortcut, window_shortcut, enabled, checked } => {
+            let enabled = *enabled && enabled_menu;
             let id = key.clone();
             let item = rune::MenuItem::with_action(title, move |s: &mut S, tx| {
                 if let Some(f) = state(s).action(&id) { tx.instant(); f(s, tx) }
-            }).id(key).enabled(*enabled && enabled_menu).checked(*checked);
-            match shortcut { Some(k) => item.key_equivalent(k.clone()), None => item }
+            }).id(key).enabled(enabled).checked(*checked);
+            match (shortcut, window_shortcut) {
+                (Some(k), _) => item.key_equivalent(k.clone()),
+                // A disabled item would keep its keys from the window: https://github.com/anomalyco/rune/issues/12740.
+                (None, Some(k)) if enabled => item.key_equivalent(k.clone()).keys_first(),
+                _ => item,
+            }
         }
     }
 }
@@ -387,6 +398,24 @@ mod tests {
         let action = s.menu_bar.action("one").expect("the submenu's item");
         action(&mut s, &mut Tx::default());
         assert_eq!(s.picked, 2);
+    }
+
+    /// macOS gives a menu item's keys to the menu before the window, and keeps those of a disabled item from both.
+    #[test]
+    fn the_system_menu_leaves_the_windows_shortcuts_to_the_window() {
+        let entries = |disabled: bool| {
+            let item = |key| BarItem::new(key, key, |_: &mut St| {}).window_shortcut("mod+j".parse().unwrap());
+            vec![BarEntry::Item(item("one")), BarEntry::Item(item("off").enabled(!disabled)),
+                BarEntry::Item(BarItem::new("own", "own", |_: &mut St| {}).shortcut("mod+k".parse().unwrap()))]
+        };
+        let shown = |menu| match &looks(vec![menu]).0[0] {
+            Look::Menu { enabled, entries, .. } => entries.iter().map(|e| native(e, *enabled, |s: &St| &s.menu_bar))
+                .map(|i| (i.key_equivalent_shortcut().map(|k| k.to_string()), i.is_keys_first())).collect::<Vec<_>>(),
+            look => panic!("{look:?}"),
+        };
+        let (j, k) = ("mod+j".parse::<Shortcut>().unwrap().to_string(), "mod+k".parse::<Shortcut>().unwrap().to_string());
+        assert_eq!(shown(BarMenu::new("Edit", entries(true))), [(Some(j), true), (None, false), (Some(k.clone()), false)]);
+        assert_eq!(shown(BarMenu::new("Edit", entries(false)).enabled(false)), [(None, false), (None, false), (Some(k), false)]);
     }
 
     /// An app with a bar in its window: a text field, and File, View and a disabled Run menu.

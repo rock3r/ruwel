@@ -79,8 +79,10 @@ let entries = vec![MenuEntry::Item(items.item("edit.copy")), MenuEntry::Item(ite
   item is disabled.
 - **An item runs the action** as a shortcut does: the nearest enabled binding from the focus outward. A menu button
   takes the focus, so its menu shows the bindings around the button.
-- **The system's menu bar on macOS** doesn't show the shortcut yet, because there it would take the key before the
-  window. The shortcut works all the same.
+- **The system's menu bar on macOS** gives a shortcut to the window first, so claims, sequences and the nearest
+  binding work as without the menu. It doesn't show a sequence, or the shortcut of a disabled item. macOS keeps the
+  keys of a disabled item from the window ([rune#12740](https://github.com/anomalyco/rune/issues/12740)), so Ruwel
+  doesn't give them to it. These shortcuts work all the same.
 - **An id that isn't registered** panics as the menu is built.
 
 ## The keymap

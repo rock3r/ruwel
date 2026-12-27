@@ -52,7 +52,10 @@ impl<S: 'static> ActionItems<'_, S> {
     pub fn bar_item(&self, id: &str) -> BarItem<S> {
         let action = id.to_owned();
         let item = BarItem::with_tx(self.key(id), self.title(id), move |_, tx| tx.dispatch_action(action.as_str())).enabled(self.can_run(id));
-        match self.keymap.label(id) { Some(label) => item.shortcut_hint(label), None => item }
+        let Some(label) = self.keymap.label(id) else { return item };
+        let item = item.shortcut_hint(label);
+        // The system's menu bar has no room for a sequence, which can't be read as one shortcut.
+        match self.keymap.shortcuts(id).next().and_then(|s| s.as_str().parse().ok()) { Some(shortcut) => item.window_shortcut(shortcut), None => item }
     }
 
     fn key(&self, id: &str) -> String { format!("{}.{id}", self.menu.key) }

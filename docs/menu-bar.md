@@ -58,6 +58,8 @@ fn main() {
 - A shortcut works wherever the focus is. `mod` is ⌘ on macOS and Ctrl elsewhere. The system takes
   the keys before a text field does, and so does a bar in the window, so don't use the ones that
   edit text.
+- For keys that the window handles itself, use `BarItem::shortcut_hint` and `BarItem::window_shortcut`. The menu then
+  only shows them, and the window gets them first. [The menus of actions](actions.md#menus) do that.
 - The system's menus are built again only when what they show changes.
 
 On macOS the app menu, Edit and Window are already there. A menu with one of those two names adds
