@@ -1,5 +1,9 @@
 # Let lines with ligatures wait in a fixed-pitch font
 
+Not needed any more: Rune a0965e85 has this itself, its d4cf6faa5, for
+[anomalyco/rune#12217](https://github.com/anomalyco/rune/issues/12217). `rune-mono-ligature-lines.patch` was removed on
+2026-12-27.
+
 Filed as [anomalyco/rune#12217](https://github.com/anomalyco/rune/issues/12217), for #428. The patch is
 `rune-mono-ligature-lines.patch` ([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the draft, measured
 on Rune's unpatched `dev` branch on 2026-12-26. It needs the change in [MONO_FEATURES.md](MONO_FEATURES.md).

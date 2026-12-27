@@ -1,124 +1,9 @@
-diff --git a/crates/rune-media-av/src/video/linux/abi.rs b/crates/rune-media-av/src/video/linux/abi.rs
-index e8406cffc3a2bc8a33defdac5195b864c913b283..4377757bf5c318974fdb2e282060108ed8e068d1 100644
---- a/crates/rune-media-av/src/video/linux/abi.rs
-+++ b/crates/rune-media-av/src/video/linux/abi.rs
-@@ -184,6 +184,19 @@ pub(super) struct GstBuffer {
-     pub(super) offset_end: u64,
- }
- 
-+/// The public head of GStreamer 1.0's `GstSegment`.
-+#[repr(C)]
-+#[allow(dead_code)]
-+pub(super) struct GstSegment {
-+    pub(super) flags: c_int,
-+    pub(super) rate: f64,
-+    pub(super) applied_rate: f64,
-+    pub(super) format: c_int,
-+    pub(super) base: u64,
-+    pub(super) offset: u64,
-+    pub(super) start: u64,
-+}
-+
- #[repr(C)]
- #[allow(dead_code)]
- pub(super) struct GstMapInfo {
-@@ -338,6 +351,7 @@ pub(crate) struct GstApi {
-         unsafe extern "C" fn(*const c_void, *const c_char) -> *const c_char,
-     pub(super) gst_sample_get_buffer: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-     pub(super) gst_sample_get_caps: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-+    pub(super) gst_sample_get_segment: unsafe extern "C" fn(*mut c_void) -> *const GstSegment,
-     pub(super) gst_buffer_new_allocate:
-         unsafe extern "C" fn(*mut c_void, usize, *mut c_void) -> *mut c_void,
-     pub(super) gst_buffer_fill:
-@@ -560,6 +574,7 @@ fn load_and_init_api() -> Result<GstApi, String> {
-             gst_structure_get_string: dlsym_fn(gst, c"gst_structure_get_string")?,
-             gst_sample_get_buffer: dlsym_fn(gst, c"gst_sample_get_buffer")?,
-             gst_sample_get_caps: dlsym_fn(gst, c"gst_sample_get_caps")?,
-+            gst_sample_get_segment: dlsym_fn(gst, c"gst_sample_get_segment")?,
-             gst_buffer_new_allocate: dlsym_fn(gst, c"gst_buffer_new_allocate")?,
-             gst_buffer_fill: dlsym_fn(gst, c"gst_buffer_fill")?,
-             gst_buffer_map: dlsym_fn(gst, c"gst_buffer_map")?,
-diff --git a/crates/rune-media-av/src/video/linux/caps.rs b/crates/rune-media-av/src/video/linux/caps.rs
-index f78e0fd6757bea6b35ab4d66507157f92bdd0524..2814c4ae9b478d0424122e4909fec3cfc7b0618e 100644
---- a/crates/rune-media-av/src/video/linux/caps.rs
-+++ b/crates/rune-media-av/src/video/linux/caps.rs
-@@ -460,6 +460,19 @@ pub(super) fn default_plane_layouts(
-     }
- }
- 
-+/// When a frame starts, in seconds, given its buffer's `pts` and `duration`.
-+///
-+/// An exact seek starts the segment inside a frame. Decoders that clip to the segment (`avdec_h264`,
-+/// `openh264dec`) move that frame's `pts` to the segment's start and shorten its duration, so the
-+/// frame would report the seek's target as its time. Its end is still right, so the start is one
-+/// `frame` before it.
-+pub(super) fn unclipped_start(pts: f64, duration: Option<f64>, segment_start: Option<f64>, frame: Option<f64>) -> f64 {
-+    match (duration, segment_start, frame) {
-+        (Some(duration), Some(start), Some(frame)) if (pts - start).abs() < 1e-6 && duration < frame - 1e-3 => (pts + duration - frame).max(0.0),
-+        _ => pts,
-+    }
-+}
-+
- /// Unpacks a mapped GStreamer video buffer into a tightly packed [`ByteFrame`] ready for
- /// [`NativeSurface::push_bytes`](crate::native_surface::NativeSurface::push_bytes).
- ///
-diff --git a/crates/rune-media-av/src/video/linux/ffi.rs b/crates/rune-media-av/src/video/linux/ffi.rs
-index 4068959b355426c10a76d2a1aa22ff96a4f9afbb..5d2e982e0c051c2978707a0c1bbf3101e2e04830 100644
---- a/crates/rune-media-av/src/video/linux/ffi.rs
-+++ b/crates/rune-media-av/src/video/linux/ffi.rs
-@@ -19,7 +19,7 @@ use super::abi::{
- use super::caps::{
-     DmabufFallbackAction, DrmFormatCaps, GstPixelFormat, NegotiatedCaps, PlaneLayout,
-     classify_dmabuf_fallback, default_plane_layouts, parse_colorimetry, parse_drm_format_caps,
--    parse_framerate, unpack_video_frame, unpack_video_frame_pooled,
-+    parse_framerate, unclipped_start, unpack_video_frame, unpack_video_frame_pooled,
- };
- use super::lifecycle::DmabufLifecycle;
- use crate::frame::plane_pool::{PlaneBufferPool, PooledByteFrame};
-@@ -255,8 +255,7 @@ impl GstSampleRef {
-         else {
-             return Ok(SampleUnpack::DowngradeDmabufAndSkip);
-         };
--        // SAFETY: `buf_ptr` is a live `GstBuffer*` matching GStreamer 1.0's public struct layout.
--        let pts = gst_ns_to_secs(unsafe { (*buf_ptr.cast::<GstBuffer>()).pts });
-+        let pts = self.frame_start(buf_ptr, &caps);
- 
-         if let Some(drm) = drm
-             && !allowed_formats.is_empty()
-@@ -286,12 +285,25 @@ impl GstSampleRef {
-         let ParsedSampleCaps::Ready { caps, .. } = parse_caps(self.api, caps_ptr)? else {
-             return Err("unexpected DMA_DRM caps on headless CPU decoder".into());
-         };
--        // SAFETY: `buf_ptr` is a live `GstBuffer*` matching GStreamer 1.0's public struct layout.
--        let pts = gst_ns_to_secs(unsafe { (*buf_ptr.cast::<GstBuffer>()).pts });
-+        let pts = self.frame_start(buf_ptr, &caps);
-         let frame = unpack_mapped_bytes(self.api, buf_ptr, &caps)?;
-         Ok((frame, caps, pts))
-     }
- 
-+    /// When the sample's frame starts, in seconds.
-+    fn frame_start(&self, buf_ptr: *mut c_void, caps: &NegotiatedCaps) -> Option<f64> {
-+        // SAFETY: `buf_ptr` is a live `GstBuffer*` matching GStreamer 1.0's public struct layout.
-+        let (pts, duration) = unsafe {
-+            let buf = buf_ptr.cast::<GstBuffer>();
-+            ((*buf).pts, (*buf).duration)
-+        };
-+        // SAFETY: `self.ptr` is a live `GstSample*`; the segment is borrowed (transfer-none) and,
-+        // when not null, matches the head of GStreamer 1.0's public struct layout.
-+        let segment_start = unsafe { (self.api.gst_sample_get_segment)(self.ptr).as_ref() }.map(|s| s.start);
-+        let pts = gst_ns_to_secs(pts)?;
-+        Some(unclipped_start(pts, gst_ns_to_secs(duration), segment_start.and_then(gst_ns_to_secs), caps.frame_duration))
-+    }
-+
-     fn caps_and_buffer(&self) -> Result<(*const c_void, *mut c_void), String> {
-         // SAFETY: `self.ptr` is a live `GstSample*`; caps and buffer are borrowed (transfer-none).
-         let (caps_ptr, buf_ptr) = unsafe {
 diff --git a/crates/rune-media-av/src/video/linux/mod.rs b/crates/rune-media-av/src/video/linux/mod.rs
-index e6e44431da09126e8d8bc756463d1313ef3b1014..3099c1f0cb186af4d6cf0af8c9c3b67c3ce6ca19 100644
+index f6169effc0477e834d2b6015b7aac4f157fd97a3..299c6e2ed6387ccc12afc1cb28d9f5e4f20a7afd 100644
 --- a/crates/rune-media-av/src/video/linux/mod.rs
 +++ b/crates/rune-media-av/src/video/linux/mod.rs
-@@ -50,7 +50,7 @@ mod pipeline;
- mod pool_tests;
+@@ -55,7 +55,7 @@ mod pool_tests;
+ mod preroll_tests;
  pub(crate) mod state;
  #[cfg(target_os = "linux")]
 -mod still;
@@ -127,10 +12,10 @@ index e6e44431da09126e8d8bc756463d1313ef3b1014..3099c1f0cb186af4d6cf0af8c9c3b67c
  mod tests;
  
 diff --git a/crates/rune-media-av/src/video/linux/pipeline.rs b/crates/rune-media-av/src/video/linux/pipeline.rs
-index 9879b4cbc5fea59d7d1e7390eeff4935eff53fe1..1040bff594dc8bdc2620da7a9708312f447d9d0c 100644
+index 365a40d01c849a7ef185cc7b71ac1376f725e520..c180f4d07d7fa49c6e84c9d438113f72a647157d 100644
 --- a/crates/rune-media-av/src/video/linux/pipeline.rs
 +++ b/crates/rune-media-av/src/video/linux/pipeline.rs
-@@ -232,6 +232,15 @@ impl GstPipeline {
+@@ -263,6 +263,15 @@ impl GstPipeline {
          if let Some(gpu) = gpu {
              playbin.connect_gpu_decoder_sort(gpu);
          }
@@ -147,36 +32,39 @@ index 9879b4cbc5fea59d7d1e7390eeff4935eff53fe1..1040bff594dc8bdc2620da7a9708312f
              playbin.connect_skip_audio_autoplug();
          }
 diff --git a/crates/rune-media-av/src/video/linux/still.rs b/crates/rune-media-av/src/video/linux/still.rs
-index f61023a5a6d061170615e5dac221c51056d8fa32..058fab70cda70cd2e6f67f3943784ad7bbbd562f 100644
+index c14d61abe437e08aada7c25f84b1745a116636e5..f8a3d0c2e351a90cb1852ec0517f1212ebff9388 100644
 --- a/crates/rune-media-av/src/video/linux/still.rs
 +++ b/crates/rune-media-av/src/video/linux/still.rs
-@@ -1,14 +1,15 @@
+@@ -1,9 +1,10 @@
  //! Synchronous, silent GStreamer still-frame decoder for Linux headless (`Clock::Virtual`)
 -//! `probe` and `decode`.
 +//! `probe` and `decode`, and for off-main-thread video thumbnails (`Thumbnails`).
+ 
+ use std::time::Duration;
  
 -use super::super::{Kind, MediaSource, Meta};
 +use super::super::thumbnails::{DecodedFrame, ThumbnailPrecision};
 +use super::super::{DEFAULT_FRAME, Kind, MediaSource, Meta, nv12};
  use super::abi::{GstState, GstStateChange, gst_api};
  use super::ffi::BusEvent;
- use super::pipeline::{GstPipeline, POLL_NS};
+ use super::lifecycle::{
+@@ -13,7 +14,7 @@ use super::pipeline::{GstPipeline, POLL_NS};
  use super::state::{
      GST_SECOND, normalize_duration_ns, resolve_source_for_open, sanitize_time, secs_to_gst_ns,
  };
 -use crate::native_surface::ByteFrame;
 +use crate::native_surface::{ByteFrame, Orient};
- use std::time::Duration;
  
- /// Maximum time headless `probe` / `decode` waits for GStreamer preroll or seek completion.
-@@ -127,6 +128,27 @@ impl StillDecoder {
+ /// Maximum frames scanned forward in headless `decode_at` before stopping.
+ const MAX_STILL_SCAN: usize = 512;
+@@ -167,6 +168,27 @@ impl StillDecoder {
              .ok_or_else(|| "no video frame at that time".to_owned())
      }
  
 +    /// The first picture at or after the keyframe nearest to `at`, and its presentation time.
 +    fn decode_nearest_keyframe(&mut self, at: f64) -> Result<(ByteFrame, f64), String> {
 +        let at = sanitize_time(at);
-+        if !self.pipe.playbin().seek(1.0, secs_to_gst_ns(at), false) {
++        if !self.pipe.seek(1.0, secs_to_gst_ns(at), false) {
 +            return Err("GStreamer seek failed".into());
 +        }
 +        self.wait_async_done()?;
@@ -190,14 +78,14 @@ index f61023a5a6d061170615e5dac221c51056d8fa32..058fab70cda70cd2e6f67f3943784ad7
 +        let sample = sink
 +            .appsink_try_pull_preroll(GST_SECOND)
 +            .ok_or_else(|| "no video frame at that time".to_owned())?;
-+        let (frame, _, pts) = sample.unpack()?;
++        let (frame, _, pts) = sample.unpack(None)?;
 +        Ok((frame, sanitize_time(pts.unwrap_or(at))))
 +    }
 +
      fn wait_async_done(&self) -> Result<(), String> {
          let start = rune_core::time::now();
          loop {
-@@ -181,4 +203,103 @@ fn clone_byte_frame(f: &ByteFrame) -> ByteFrame {
+@@ -221,4 +243,103 @@ fn clone_byte_frame(f: &ByteFrame) -> ByteFrame {
          color: f.color,
          planes: f.planes.clone(),
      }
@@ -303,34 +191,11 @@ index f61023a5a6d061170615e5dac221c51056d8fa32..058fab70cda70cd2e6f67f3943784ad7
 +        }
 +    }
 +}
-diff --git a/crates/rune-media-av/src/video/linux/tests.rs b/crates/rune-media-av/src/video/linux/tests.rs
-index 370c260e8ab995fc87af880cf52305ef90af605e..7cfa7cf1b880d1d76eef188450992bd30ada7ef3 100644
---- a/crates/rune-media-av/src/video/linux/tests.rs
-+++ b/crates/rune-media-av/src/video/linux/tests.rs
-@@ -986,3 +986,18 @@ fn linux_pts0_frame_preserved_across_initial_start_and_loop_restart() {
-     assert!(host.submit_frame(2), "GPU submit of frame 2 releases loop-restart pts == 0 hold");
-     assert_eq!(host.hold.poll(false, t3 + Duration::from_millis(20)), FirstFrameHold::Inactive);
- }
-+
-+#[test]
-+fn a_frame_clipped_to_the_segment_keeps_its_own_start() {
-+    let start = |pts, duration, segment, frame| super::caps::unclipped_start(pts, duration, segment, frame);
-+    // A seek to the middle of the frame at 0.50 s of a 4 fps clip.
-+    assert_eq!(start(0.625, Some(0.125), Some(0.625), Some(0.25)), 0.5);
-+    // Not clipped: a decoder that keeps the time, the next frame, a seek to a frame's start.
-+    assert_eq!(start(0.5, Some(0.25), Some(0.625), Some(0.25)), 0.5);
-+    assert_eq!(start(0.75, Some(0.25), Some(0.625), Some(0.25)), 0.75);
-+    assert_eq!(start(0.5, Some(0.25), Some(0.5), Some(0.25)), 0.5);
-+    // A short first frame does not start before the clip, and what is not known changes nothing.
-+    assert_eq!(start(0.0, Some(0.1), Some(0.0), Some(0.25)), 0.0);
-+    assert_eq!(start(0.625, None, Some(0.625), Some(0.25)), 0.625);
-+    assert_eq!(start(0.625, Some(0.125), Some(0.625), None), 0.625);
-+}
 diff --git a/crates/rune-media-av/src/video/mod.rs b/crates/rune-media-av/src/video/mod.rs
-index 9e413c3218eb1fb046231102cdba025269941de9..4780f4845f842f27efdc0bec2fe1b392cfa4220a 100644
+index bb611b2a5fc95e07110c585beaca599bfd3dbc66..689236fd675d9b634c8dbfcf02d24ef41afcb12c 100644
 --- a/crates/rune-media-av/src/video/mod.rs
 +++ b/crates/rune-media-av/src/video/mod.rs
-@@ -59,7 +59,7 @@ use self::linux as backend;
+@@ -73,7 +73,7 @@ use self::linux as backend;
  mod macos;
  #[cfg(any(all(target_os = "macos", feature = "macos-media"), all(target_os = "ios", feature = "ios-media")))]
  use macos as backend;

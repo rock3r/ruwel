@@ -42,10 +42,10 @@ index bb7d0c0def93447491aca1261c8e2ae30852bc43..d170e136d4a11968c0b2715e1d19f7ee
                  .map(|mut res| {
                      if let (Ok(decoded), Some(intrinsic)) = (&mut res, intrinsic_override)
 diff --git a/crates/rune-image/src/cache/load.rs b/crates/rune-image/src/cache/load.rs
-index 56428ee9bad0543738f42b3fb4a581563d2aedf4..2a79be2958ebabcc1f6818bfe0def2e3654aad09 100644
+index a861f28c0dafa1f8bd8b99d01437aa175ed9ec76..05c957c9b5dd254d84ee00b1a38e243462d9cd93 100644
 --- a/crates/rune-image/src/cache/load.rs
 +++ b/crates/rune-image/src/cache/load.rs
-@@ -303,6 +303,64 @@ impl ImageCache {
+@@ -349,6 +349,64 @@ impl ImageCache {
          self.request(*hash.finalize().as_bytes(), svg_fonts, Input::EncodedScaledLimited(bytes, max_px, Box::new(limits)))
      }
  
@@ -111,10 +111,10 @@ index 56428ee9bad0543738f42b3fb4a581563d2aedf4..2a79be2958ebabcc1f6818bfe0def2e3
      /// (`[width_pt, height_pt]`) at `scale` device pixels per point using `fit`
      /// ([`SurfaceFit::Fit`], [`SurfaceFit::Fill`], or [`SurfaceFit::Stretch`]), decoding directly
 diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
-index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c0870c865cd 100644
+index b24e9c8dccd80f51eaa27c689b5ae7bfff6678a5..3f61fb771796e1c7e0c1d774bda1926f14d79a17 100644
 --- a/crates/rune-image/src/decode.rs
 +++ b/crates/rune-image/src/decode.rs
-@@ -442,6 +442,7 @@ pub(crate) async fn decode_encoded_in_browser(
+@@ -445,6 +445,7 @@ pub(crate) async fn decode_encoded_in_browser(
      limits: ImageLimits,
      max_raster_px: Option<u32>,
      allow_animation: bool,
@@ -122,7 +122,7 @@ index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c08
      keep_going: &dyn Fn() -> bool,
  ) -> Option<Result<Decoded, ImageError>> {
      #[cfg(not(feature = "svg"))]
-@@ -463,7 +464,7 @@ pub(crate) async fn decode_encoded_in_browser(
+@@ -466,7 +467,7 @@ pub(crate) async fn decode_encoded_in_browser(
      } else {
          bytes
      };
@@ -131,7 +131,7 @@ index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c08
  }
  
  /// Whether anything still holds the image (a handle or its drawn `Pixels`).
-@@ -600,11 +601,30 @@ fn may_be_animated(bytes: &[u8]) -> bool {
+@@ -603,11 +604,30 @@ fn may_be_animated(bytes: &[u8]) -> bool {
  #[cfg(test)]
  #[allow(dead_code)]
  pub(crate) fn decode_scaled(bytes: &[u8], max_px: u32) -> Result<Decoded, ImageError> {
@@ -164,7 +164,7 @@ index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c08
  }
  
  fn finish_rgba_decoded_alive(
-@@ -614,6 +634,7 @@ fn finish_rgba_decoded_alive(
+@@ -617,6 +637,7 @@ fn finish_rgba_decoded_alive(
      gamut: ColorGamut,
      resize: Option<ResizeTarget>,
      limits: ImageLimits,
@@ -172,7 +172,7 @@ index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c08
      alive: &dyn Fn() -> bool,
  ) -> Option<Result<Decoded, ImageError>> {
      if !alive() {
-@@ -631,8 +652,10 @@ fn finish_rgba_decoded_alive(
+@@ -634,8 +655,10 @@ fn finish_rgba_decoded_alive(
              Err(e) => return Some(Err(e)),
          };
          let intrinsic = target.preserve_intrinsic.then_some([w as f32, h as f32]);
@@ -183,7 +183,7 @@ index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c08
          mip_chain_from_owned_alive(w, h, rgba, None, gamut, limits.mips(), alive)
      }
  }
-@@ -642,11 +665,15 @@ pub(crate) fn decode_alive(
+@@ -645,11 +668,15 @@ pub(crate) fn decode_alive(
      resize: Option<ResizeTarget>,
      limits: ImageLimits,
      svg_fonts: &crate::cache::SvgFontSnapshot,
@@ -199,7 +199,7 @@ index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c08
          let mut res = crate::ktx2::decode_bytes_with_limits(&bytes, max_px, limits, alive)?;
          if resize.is_some_and(|r| r.preserve_intrinsic)
              && let Ok(ref mut decoded) = res
-@@ -662,6 +689,15 @@ pub(crate) fn decode_alive(
+@@ -665,6 +692,15 @@ pub(crate) fn decode_alive(
          return Some(res);
      }
      if is_svg(&bytes) {
@@ -215,7 +215,7 @@ index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c08
          if let Some(target) = resize {
              return crate::scaled::decode_svg_resized_alive(&bytes, target, limits, svg_fonts, alive);
          }
-@@ -679,21 +715,21 @@ pub(crate) fn decode_alive(
+@@ -682,21 +718,21 @@ pub(crate) fn decode_alive(
              Ok((w, h, rgba)) => (w, h, rgba, ColorGamut::Srgb),
              Err(e) => return Some(Err(e)),
          };
@@ -240,7 +240,7 @@ index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c08
      }
      let raster = {
          let mut bytes = if bytes.starts_with(b"icns") {
-@@ -715,13 +751,15 @@ pub(crate) fn decode_alive(
+@@ -718,13 +754,15 @@ pub(crate) fn decode_alive(
          {
              match animated::decode_first_frame_rgba(&bytes, src_limits) {
                  animated::AnimatedFirstFrame::Done(Ok((w, h, rgba, gamut))) => {
@@ -258,7 +258,7 @@ index 82ce8ecc5ae414b903259f66e6ad94cf66f491f1..6a231584bcc125b159b3128365084c08
              && (limits.first_frame_only() || resize.is_none() || limits.stream_animations_over().is_some())
              && may_be_animated(&bytes)
          {
-@@ -759,15 +797,9 @@ pub(crate) fn decode_alive(
+@@ -762,15 +800,9 @@ pub(crate) fn decode_alive(
          }
      };
      if !alive() { return None; }
@@ -354,10 +354,10 @@ index 4e995715e4e7c656c6f48e45bbef38e2fb1f9fc4..140af929caf8503e36c16614d1c81978
      }
  }
 diff --git a/crates/rune-image/src/image.rs b/crates/rune-image/src/image.rs
-index d935f27c30ba61a138d062da7e2f42315af1ae4f..e1abdf192167637297f42ecace50e8868a8d9709 100644
+index e23c69103164ddede7164532438a4a3ae7a24315..9d53d17a7e1ceff363cf47cf4861944d3e9a3ea2 100644
 --- a/crates/rune-image/src/image.rs
 +++ b/crates/rune-image/src/image.rs
-@@ -450,6 +450,8 @@ pub(crate) enum Input {
+@@ -458,6 +458,8 @@ pub(crate) enum Input {
      EncodedScaled(Arc<[u8]>, u32),
      EncodedScaledLimited(Arc<[u8]>, u32, Box<ImageLimits>),
      EncodedResized(Box<(Arc<[u8]>, ResizeTarget, ImageLimits)>),
@@ -366,7 +366,7 @@ index d935f27c30ba61a138d062da7e2f42315af1ae4f..e1abdf192167637297f42ecace50e886
      Rgba(u32, u32, Arc<[u8]>),
      Blocks(Box<crate::Blocks>),
      Icon(
-@@ -529,13 +531,17 @@ impl Input {
+@@ -537,13 +539,17 @@ impl Input {
          };
          if !alive() { return None; }
          match self {
@@ -389,7 +389,7 @@ index d935f27c30ba61a138d062da7e2f42315af1ae4f..e1abdf192167637297f42ecace50e886
              }
              Input::Rgba(w, h, bytes) => mip_chain_with_options_alive(w, h, &bytes, None, ColorGamut::Srgb, true, alive).map(|r| r.map_err(DecodeFailure::from)),
              Input::Blocks(blocks) => Some(crate::blocks::BlockMipChain::from_blocks(*blocks, ImageLimits::new()).map_err(DecodeFailure::from)),
-@@ -567,13 +573,17 @@ impl Input {
+@@ -575,13 +581,17 @@ impl Input {
          }
          let wrap = |r: Result<Decoded, ImageError>| DecodeOutcome::Decoded(r.map_err(DecodeFailure::from));
          match self {
@@ -412,32 +412,32 @@ index d935f27c30ba61a138d062da7e2f42315af1ae4f..e1abdf192167637297f42ecace50e886
              }
              Input::Rgba(w, h, bytes) => mip_chain_with_options_alive(w, h, &bytes, None, ColorGamut::Srgb, true, alive).map(wrap),
              Input::Blocks(blocks) => Some(wrap(crate::blocks::BlockMipChain::from_blocks(*blocks, ImageLimits::new()))),
-@@ -621,7 +631,7 @@ impl Input {
+@@ -629,7 +639,7 @@ impl Input {
                  if has_svg_extension(&path) || is_svg(&bytes) {
                      crate::scaled::decode_svg_resized_alive(&bytes, target, limits, fonts, alive).map(wrap)
                  } else {
--                    decode_alive(EncodedBytes::Owned(bytes), Some(target), limits, fonts, alive).map(wrap)
-+                    decode_alive(EncodedBytes::Owned(bytes), Some(target), limits, fonts, None, alive).map(wrap)
+-                    decode_alive(bytes, Some(target), limits, fonts, alive).map(wrap)
++                    decode_alive(bytes, Some(target), limits, fonts, None, alive).map(wrap)
                  }
              }
              Input::Url(url, px) => {
-@@ -707,9 +717,9 @@ fn decode_file_with_limits(
+@@ -715,9 +725,9 @@ fn decode_file_with_limits(
      let res = if has_svg_extension(path) || is_svg(&bytes) {
          svg_fonts::mip_chain_alive(&bytes, svg_px, limits, fonts, alive)?
      } else if let Some(max_px) = scaled_px {
--        decode_alive(EncodedBytes::Owned(bytes), Some(ResizeTarget::max_square(max_px)), limits, fonts, alive)?
-+        decode_alive(EncodedBytes::Owned(bytes), Some(ResizeTarget::max_square(max_px)), limits, fonts, None, alive)?
+-        decode_alive(bytes, Some(ResizeTarget::max_square(max_px)), limits, fonts, alive)?
++        decode_alive(bytes, Some(ResizeTarget::max_square(max_px)), limits, fonts, None, alive)?
      } else {
--        decode_alive(EncodedBytes::Owned(bytes), None, limits, fonts, alive)?
-+        decode_alive(EncodedBytes::Owned(bytes), None, limits, fonts, None, alive)?
+-        decode_alive(bytes, None, limits, fonts, alive)?
++        decode_alive(bytes, None, limits, fonts, None, alive)?
      };
      Some(DecodeOutcome::Decoded(res.map_err(DecodeFailure::from)))
  }
 diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
-index 8272db408c6699fb9ec2e02a1bfa28b11a4608b7..cc6aafbbe1efe5d9f3bcb7674b694d1317415bc7 100644
+index 718a713df74472a425abede1d3d4223f2c4de286..45e4203abaca54ca6b9e03b155334132aa774afb 100644
 --- a/crates/rune-image/src/lib.rs
 +++ b/crates/rune-image/src/lib.rs
-@@ -315,6 +315,8 @@ mod svg {
+@@ -313,6 +313,8 @@ mod svg {
  #[cfg(all(test, feature = "png", feature = "jpeg", feature = "gif", feature = "webp"))]
  mod tests;
  mod transform;
@@ -446,7 +446,7 @@ index 8272db408c6699fb9ec2e02a1bfa28b11a4608b7..cc6aafbbe1efe5d9f3bcb7674b694d13
  #[cfg(feature = "webp")]
  mod webp;
  #[cfg(not(feature = "webp"))]
-@@ -480,6 +482,10 @@ pub(crate) const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+@@ -486,6 +488,10 @@ pub(crate) const MAX_ALLOC: u64 = 256 * 1024 * 1024;
  
  pub type ImageId = [u8; 32];
  
@@ -563,10 +563,10 @@ index 0000000000000000000000000000000000000000..3d7d3908f7eca1dc0931125d0bbae708
 +    assert!(first.iter().zip(&want.mips[0].pixels[..4]).all(|(a, b)| a.abs_diff(*b) <= 2), "swapped: {first:?}");
 +}
 diff --git a/crates/rune-image/src/runtime_stub/cache.rs b/crates/rune-image/src/runtime_stub/cache.rs
-index cbf090933feae74c261ca989309574315f058caf..102ac72a31ef71aa0d5246ff25f481bdcecb942b 100644
+index 2717e42c35933b6b7860ea7a741cff3516c0b887..0d32effa693926b5b78f76c85cdf8fd130f27db8 100644
 --- a/crates/rune-image/src/runtime_stub/cache.rs
 +++ b/crates/rune-image/src/runtime_stub/cache.rs
-@@ -288,6 +288,31 @@ impl ImageCache {
+@@ -299,6 +299,31 @@ impl ImageCache {
          Image::disabled()
      }
  

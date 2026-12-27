@@ -59,10 +59,10 @@ index b55920442237736f3ad11cae6c4b65358c9dfa14..e791a44bc7f021b66bd03b6bdfd9b36e
          /// `tablist` (ARIA `aria-multiselectable`).
          ///
 diff --git a/crates/rune-runtime/src/runtime/input/focus/query.rs b/crates/rune-runtime/src/runtime/input/focus/query.rs
-index 92c0d576dd32c4a5b11fcdd122e1cd1dd0257b13..3eb654981725623c2b480411a1dc1fd6b795e38f 100644
+index 230b304f046db2713d8cc749df514dc4433e4f99..e33db8fff0d39667ee9560076018475978b9b911 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/query.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/query.rs
-@@ -351,11 +351,15 @@ impl RuntimeCore {
+@@ -434,11 +434,15 @@ impl RuntimeCore {
      /// Whether press activation is disabled on node `i`: true when `i` or an ancestor is
      /// hard-disabled (`El::disabled`) or marked `El::aria_disabled(true)` without opting into
      /// `El::aria_disabled_pressable(true)`.
@@ -82,7 +82,7 @@ index 92c0d576dd32c4a5b11fcdd122e1cd1dd0257b13..3eb654981725623c2b480411a1dc1fd6
  
      /// `El::focusable`, or under `Cx::web_focus` a pressable control that didn't opt out.
 diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
-index 896a0b165f89b8d8f1f21bed307c83a7dfdf82f4..f61b65c3e47d7679d251dbdc5d334cd9279ffa93 100644
+index 8d9fd70e0d10511e25e78c2fa2ea52cb906d18e7..c9986130823479c93898d1821d8621a0cbced6a1 100644
 --- a/crates/rune-runtime/src/runtime/input/secondary.rs
 +++ b/crates/rune-runtime/src/runtime/input/secondary.rs
 @@ -73,10 +73,16 @@ impl capture::PointerState {

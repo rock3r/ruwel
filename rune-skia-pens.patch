@@ -18,10 +18,10 @@ index 9cb5890aef751c624191b228726ef3df403f79aa..d89f1fcd47e79b8044c5200f6f968a36
      /// `On` by default on macOS and in a Mac's browser, `WindfoilChromium` elsewhere.
      /// `OverlaySpec::font_smoothing` overrides it per overlay, and
 diff --git a/crates/rune-host/src/window/spec.rs b/crates/rune-host/src/window/spec.rs
-index aa265d83ad6c78c479295452de469954c6c66725..91ea5f8fed237a2b1981595f62db27223bbc737c 100644
+index ea4a485f2be8ad89d660b91f52835126004e7112..bf606e0ffcf7ac0d6830df0b64ee2feb0ab2dbfd 100644
 --- a/crates/rune-host/src/window/spec.rs
 +++ b/crates/rune-host/src/window/spec.rs
-@@ -144,6 +144,8 @@ impl<S: 'static> WindowSpec<S> {
+@@ -146,6 +146,8 @@ impl<S: 'static> WindowSpec<S> {
          /// Mount this window onto an existing `<canvas id="…">` on web, like [`App::canvas_id`].
          /// Ignored on native.
          canvas_id(id: impl Into<String>);
@@ -52,10 +52,10 @@ index 5facea20912d08861d4bb0e203c720ee31c1060a..826e850165c8a58cf426b3979e4bb252
          scene_setup: None,
          recover_panics: false,
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 81ad1d6fb63499aa76a8833aacc98ef2529fb6c3..b5e19342ef54d58f017213b424080092e69b40ad 100644
+index 2dafb566163e6dd6c24998eb8d6b5ec35c6b0951..355b52112f1bc28ca8a9ee02408b3219a38caa44 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -133,6 +133,7 @@ impl RuntimeCore {
+@@ -132,6 +132,7 @@ impl RuntimeCore {
              wheel_line,
              trackpad_momentum,
              test_id_attribute,
@@ -63,7 +63,7 @@ index 81ad1d6fb63499aa76a8833aacc98ef2529fb6c3..b5e19342ef54d58f017213b424080092
              dev_stats,
              scene_setup,
              recover_panics,
-@@ -152,6 +153,7 @@ impl RuntimeCore {
+@@ -151,6 +152,7 @@ impl RuntimeCore {
          self.set_srgb_blend(srgb_blend);
          self.set_respect_user_font_smoothing(respect_user_font_smoothing);
          self.set_font_smoothing(font_smoothing);
@@ -72,7 +72,7 @@ index 81ad1d6fb63499aa76a8833aacc98ef2529fb6c3..b5e19342ef54d58f017213b424080092
              self.set_emoji_family(Some(&emoji));
          }
 diff --git a/crates/rune-runtime/src/runtime/paint/blend.rs b/crates/rune-runtime/src/runtime/paint/blend.rs
-index 94e11fc845ed4d2d066b0e3c15b53108070ba385..9f39c9bf98190f441c2941acfc4cea7734925659 100644
+index 7addcb8a5bee472ac108fe50284be89275106726..48f2a571aa0c26fd5af9bca8b094101efb9f4a91 100644
 --- a/crates/rune-runtime/src/runtime/paint/blend.rs
 +++ b/crates/rune-runtime/src/runtime/paint/blend.rs
 @@ -135,6 +135,19 @@ impl RuntimeCore {
@@ -96,7 +96,7 @@ index 94e11fc845ed4d2d066b0e3c15b53108070ba385..9f39c9bf98190f441c2941acfc4cea77
          self.text.font_smoothing()
      }
 diff --git a/crates/rune-text-raster/src/atlas/place.rs b/crates/rune-text-raster/src/atlas/place.rs
-index b0dab41cadec7334a448af8acd7d464232252b92..a9eee76d727287b1457cccbe1cc4c2ffc92465bd 100644
+index ff333f12c1f16a5c5391acc9caab258a0261b301..55d626a752bd783faaeb1b8d724efccaab847744 100644
 --- a/crates/rune-text-raster/src/atlas/place.rs
 +++ b/crates/rune-text-raster/src/atlas/place.rs
 @@ -27,6 +27,7 @@ pub struct ResolvedAtlasRun {
@@ -128,7 +128,7 @@ index b0dab41cadec7334a448af8acd7d464232252b92..a9eee76d727287b1457cccbe1cc4c2ff
          }
      }
  
-@@ -516,6 +517,15 @@ impl crate::raster::RasterState {
+@@ -525,6 +526,15 @@ impl crate::raster::RasterState {
      pub fn set_glide(&mut self, glide: [f32; 2]) {
          self.glide = glide;
      }
@@ -166,7 +166,7 @@ index e4e420878bd389135c3dcc4630be45cc44cec924..e208381abe6a31ecc97e6852c4adb7d3
              outline_gliding: true,
              glyph_effect: None,
 diff --git a/crates/rune-text-raster/src/raster/windfoil.rs b/crates/rune-text-raster/src/raster/windfoil.rs
-index 8dbd72ab39df047cb4c99fae411b226c90ef9480..d70a7daa295e0fd34a718ea40a232df52be4f7c6 100644
+index 8bd3f00fe513af31183022a90c8d88cd9caffe99..3da64cce247c1c9b094adf6b0e2839d7f06ebbc7 100644
 --- a/crates/rune-text-raster/src/raster/windfoil.rs
 +++ b/crates/rune-text-raster/src/raster/windfoil.rs
 @@ -90,7 +90,7 @@ impl RasterState {
@@ -179,26 +179,26 @@ index 8dbd72ab39df047cb4c99fae411b226c90ef9480..d70a7daa295e0fd34a718ea40a232df5
  
      /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
 diff --git a/crates/rune-text/src/lite_api/system.rs b/crates/rune-text/src/lite_api/system.rs
-index 6126a4a3c80e8d0513aec3e023a20f2e7609fe04..e3b6b62d0885408864104367a1f0880a976635dc 100644
+index cfcd33b645b5807e318f0b2af0fdf0a7c51bc066..ce6e2501c1e59386bef20f9bf19ac8de2bbd320e 100644
 --- a/crates/rune-text/src/lite_api/system.rs
 +++ b/crates/rune-text/src/lite_api/system.rs
-@@ -119,6 +119,7 @@ pub struct TextSystem {
+@@ -120,6 +120,7 @@ pub struct TextSystem {
      subpixel: SubpixelOrder,
      apple_pipeline: ApplePipeline,
      outline_gliding: bool,
 +    skia_pens: bool,
      respect_user_smoothing: bool,
+     per_glyph_letter_spacing: bool,
      emit: Emit,
-     isolated: bool,
-@@ -155,6 +156,7 @@ impl TextSystem {
+@@ -158,6 +159,7 @@ impl TextSystem {
              subpixel: SubpixelOrder::Flat,
              apple_pipeline: ApplePipeline::UNSMOOTHED,
              outline_gliding: false,
 +            skia_pens: false,
              respect_user_smoothing: false,
+             per_glyph_letter_spacing: false,
              emit: Emit::Atlas,
-             isolated: false,
-@@ -418,6 +420,8 @@ impl TextSystem {
+@@ -436,6 +438,8 @@ impl TextSystem {
      pub fn apple_pipeline(&self) -> ApplePipeline { self.apple_pipeline }
      pub fn set_apple_pipeline(&mut self, pipeline: ApplePipeline) { self.apple_pipeline = pipeline; }
      pub fn set_glide(&mut self, _glide: [f32; 2]) {}

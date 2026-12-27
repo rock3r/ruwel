@@ -148,7 +148,7 @@ index fa66a5f76fd4b9c841700304852ba68fbea32a11..cf87aa6b6e05efc62f94c275a2eef4a3
          if host.app.popup_turn()
              && let Some(l) = host.win.as_ref()
 diff --git a/crates/rune-host/src/window/native_popup.rs b/crates/rune-host/src/window/native_popup.rs
-index 6d5b41bb9e1ef63d372dcde391ddf570a2f1680f..f06cfc12efbd205dd153d0864d1f746826951147 100644
+index 85c9d53c72841125b9dae24dd4c0c61c72fdd0aa..f89fe72ee75c5a2cb45d18c6816ccca609ec4a2a 100644
 --- a/crates/rune-host/src/window/native_popup.rs
 +++ b/crates/rune-host/src/window/native_popup.rs
 @@ -129,7 +129,7 @@ pub use fallback::PopupHost;
@@ -231,7 +231,7 @@ index f19518f6fc02954d35b7909da1d443bdb0402ddc..c4df6730156cad7282a5537c57d1f071
              panel.popup.submit(&gpu.queue, enc);
              gpu.queue.present(texture);
 diff --git a/crates/rune-host/src/window/native_popup/wayland.rs b/crates/rune-host/src/window/native_popup/wayland.rs
-index d9467a4cd997fe673a9c35740238c782121e8b41..879d20d60af6e0f118bd15c433020f43006e40bf 100644
+index 9370bd8c73a4254405517bb04a35300c1dc866c0..8bad056a833dec892ba292b371278baf30363cbd 100644
 --- a/crates/rune-host/src/window/native_popup/wayland.rs
 +++ b/crates/rune-host/src/window/native_popup/wayland.rs
 @@ -66,7 +66,7 @@
@@ -243,7 +243,7 @@ index d9467a4cd997fe673a9c35740238c782121e8b41..879d20d60af6e0f118bd15c433020f43
  use crate::runtime::popup_api::{Adjust, AskedPopup, DismissReason, Edge, Placement, PopupInput, ScreenGeometry};
  use crate::runtime::popup_surface::{PopupPaint, Split, surface_pixels};
  use std::os::fd::AsRawFd;
-@@ -692,7 +692,7 @@ impl PopupHost {
+@@ -714,7 +714,7 @@ impl PopupHost {
          std::mem::take(&mut self.queue)
      }
  
@@ -252,7 +252,7 @@ index d9467a4cd997fe673a9c35740238c782121e8b41..879d20d60af6e0f118bd15c433020f43
          if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
          let Some(wl) = self.wl.as_mut() else { return };
          self.owner = Arc::downgrade(owner);
-@@ -712,6 +712,7 @@ impl PopupHost {
+@@ -734,6 +734,7 @@ impl PopupHost {
              (p.name.clone(), preferred.unwrap_or(scale))
          }).collect();
          rt.paint_popups_at(&wants);
@@ -260,7 +260,7 @@ index d9467a4cd997fe673a9c35740238c782121e8b41..879d20d60af6e0f118bd15c433020f43
          let rt = &*rt;
          let mut popups: Vec<&PopupPaint> = rt.popup_runs.popups().iter().filter(|p| !p.exiting).collect();
          // Close what left. xdg-shell lets a client destroy only its topmost popup (else the
-@@ -825,8 +826,8 @@ impl PopupHost {
+@@ -847,8 +848,8 @@ impl PopupHost {
              let view = texture.texture.create_view(&rune_gpu::TextureViewDescriptor { format: (target != p.config.format).then_some(target), ..Default::default() });
              let mut enc = gpu.device.create_command_encoder(&Default::default());
              match scaled {
@@ -272,7 +272,7 @@ index d9467a4cd997fe673a9c35740238c782121e8b41..879d20d60af6e0f118bd15c433020f43
              p.renderer.submit(&gpu.queue, enc);
              gpu.queue.present(texture);
 diff --git a/crates/rune-host/src/window/native_popup/windows.rs b/crates/rune-host/src/window/native_popup/windows.rs
-index e00ce2e44135dcaee03a06d63f8d9ea2ec83e7ee..099ccaf442ec086b1963a8ce3402b943fd47d8a5 100644
+index 1f2da5fabc9232ebfef52d3eaf55fae51ac4916e..3eb1c5b5a23a5fca29ff3ef4fa91edd6505d6ab9 100644
 --- a/crates/rune-host/src/window/native_popup/windows.rs
 +++ b/crates/rune-host/src/window/native_popup/windows.rs
 @@ -36,7 +36,7 @@
@@ -313,7 +313,7 @@ index e00ce2e44135dcaee03a06d63f8d9ea2ec83e7ee..099ccaf442ec086b1963a8ce3402b943
              p.popup.submit(&gpu.queue, enc);
              gpu.queue.present(texture);
 diff --git a/crates/rune-host/src/window/native_popup/x11.rs b/crates/rune-host/src/window/native_popup/x11.rs
-index 30c97c119c6bd808868f2f364e733ff1bb4ecf64..ebed808ae339fa7c803bcdd03ca4c8d988714fd6 100644
+index cce573fc1df6b42a58fb5aa9daae1ed534f97c5b..d66a419b1a794583637d52476fc1bb7691dff846 100644
 --- a/crates/rune-host/src/window/native_popup/x11.rs
 +++ b/crates/rune-host/src/window/native_popup/x11.rs
 @@ -49,7 +49,7 @@
@@ -458,7 +458,7 @@ index dc62b57e46422c03f5d714a7555f316348706b68..77b1b124eeddb2837b06ae44148ec193
      fn upload_images_inner(&mut self, device: &rune_gpu::Device, queue: &rune_gpu::Queue, images: &mut ImageAtlas, retain_cpu: bool) {
          super::hooks::upload_images_dispatch(self, device, queue, images, retain_cpu);
 diff --git a/crates/rune-runtime/src/runtime/popup_surface.rs b/crates/rune-runtime/src/runtime/popup_surface.rs
-index d08ff5c387dd82440adbf0915f45977d41e5ca88..0d1c2d3c52dcff17813e850ee30413d2d4b61c7b 100644
+index 646b5c53741ff856d6d960aa2210b1438f0bfc63..2c6975b19588e0fa13967372b63d9fd033818ba5 100644
 --- a/crates/rune-runtime/src/runtime/popup_surface.rs
 +++ b/crates/rune-runtime/src/runtime/popup_surface.rs
 @@ -18,14 +18,14 @@

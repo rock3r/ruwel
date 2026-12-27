@@ -637,8 +637,8 @@ impl AsyncImage {
         self
     }
 
-    /// The element. It uses `on_layout`, so an app that needs its own puts it on an element around
-    /// this one.
+    /// The element. It uses `on_layout_bounds`, so an app that needs its own puts it on an element
+    /// around this one.
     pub fn build(self) -> El {
         let mut e = el().center();
         if let Some(text) = self.description {
@@ -646,22 +646,16 @@ impl AsyncImage {
         }
         if self.measures {
             let presentation = self.presentation.clone();
-            e = e.on_layout_any(move |[_, _, w, h], tx| {
-                let px = |points: f32| (points * tx.scale()).round() as u32;
-                let (w, h) = (px(w), px(h));
+            e = e.on_layout_bounds_any(move |_, bounds, tx| {
                 // Coil loads an axis as Compose's constraints bound it (`ConstraintsSizeResolver`):
-                // an unbounded one at the source's size, a bounded one at its size, and with a
-                // size of 0 it waits. Rune's `layout_bounds` says how Compose would bound each
-                // axis. A bounded axis laid out 0 wide, with no size of its own in a row, loads at
-                // the source's size: Coil gives it the width left in the row, which Rune's layout
-                // doesn't know.
-                let [bw, bh] = tx.layout_bounds();
-                let side = |v: u32, other: u32, bound: LayoutBound| match bound {
+                // a fixed one at its size, one sized by its content at the room it has, as in a
+                // row after another element, and an unbounded one at the source's size. With a size
+                // of 0 it waits.
+                let side = |bound: LayoutBound| match bound {
+                    LayoutBound::Fixed(points) | LayoutBound::AtMost(points) => Dimension::Pixels((points * tx.scale()).round() as u32),
                     LayoutBound::Unbounded => Dimension::Undefined,
-                    LayoutBound::Bounded if v == 0 && other > 0 => Dimension::Undefined,
-                    _ => Dimension::Pixels(v),
                 };
-                let size = Size { width: side(w, h, bw), height: side(h, w, bh) };
+                let size = Size { width: side(bounds.width), height: side(bounds.height) };
                 let waits = size.width == Dimension::Pixels(0) || size.height == Dimension::Pixels(0);
                 match presentation.upgrade() {
                     Some(p) if !waits => p.measure(size, tx),

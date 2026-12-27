@@ -1,8 +1,8 @@
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index 91a748e6bfd4bd7e2f91dc49d271a31cc994cf30..8e9be7b1ef0b596210c8a9bb19b24f5ad05a96c2 100644
+index dc08dee9c0c1e185fd8c139e31ac98400f835a5c..52e97d23fc26052b51e4c11f15fe569200a22bb8 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -252,6 +252,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line, content_bottom, con
+@@ -257,6 +257,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line, content_bottom, con
  pub use crate::layout::line_metrics::stream_height_lag;
  #[doc(hidden)]
  pub use crate::layout::line_metrics::text_width;
@@ -30,10 +30,10 @@ index 5bca18230c92f82c962b7e27cd7a6d9751a9550f..e3fcd9d57579a792317d21585a36e98d
  
  /// Whether `l` carries text bytes or inline boxes rather than Parley's synthetic empty-string
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index 3f1a3d7bcf54e10f2206fe63260f46861f54d7d6..bd4ea03a4bbe9adb5f3a6395d52f446792a4b0c7 100644
+index 7f6d5af25ea05f1eb6e1d34e0fb9bfa43c395907..88d898c7c7a607e43e7561736f52d2fa17642065 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
-@@ -75,6 +75,9 @@ mod system;
+@@ -77,6 +77,9 @@ mod system;
  pub mod system_text;
  #[cfg(feature = "text-full")]
  mod whitespace;
@@ -44,10 +44,10 @@ index 3f1a3d7bcf54e10f2206fe63260f46861f54d7d6..bd4ea03a4bbe9adb5f3a6395d52f4467
  #[cfg(feature = "text-full")]
  pub use exports::*;
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index ace39f6f387f23b6884ad1f1450fc304fb06c6f4..59a8d679fba9b23fa70a5dc8b337bd1ea68dee89 100644
+index 78726ba1ead0e48c0ad02f62559be4fc974b370c..ebc0b0cd20ba2b4bdd6d52292bdf32269985d632 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
-@@ -189,6 +189,7 @@ pub use fonts::{
+@@ -190,6 +190,7 @@ pub use fonts::{
      normalize_feature_list, parse_script_families, register_lazy_pua_fonts, resolved_family_of,
      set_all_family_features, set_family_features, set_language, set_script_fonts,
  };
@@ -57,7 +57,7 @@ index ace39f6f387f23b6884ad1f1450fc304fb06c6f4..59a8d679fba9b23fa70a5dc8b337bd1e
      CaretLine, caret_line, content_bottom, content_top, flow_trim, last_line_fill, layout_height, layout_height_with_mode, line_trim, mix_element_features,
 diff --git a/crates/rune-text/src/whole_pixel_widths.rs b/crates/rune-text/src/whole_pixel_widths.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..3aeabc8da1c812f1e3fd07661d07bf7557b794e8
+index 0000000000000000000000000000000000000000..68fdd1fbb2eef79cdfbf0e4ce6f67200022ad22e
 --- /dev/null
 +++ b/crates/rune-text/src/whole_pixel_widths.rs
 @@ -0,0 +1,38 @@

@@ -13,34 +13,19 @@
 //! moves by itself too, with no clock or poll from the app: it is a strip of the eight frames side
 //! by side, clipped to the spinner's square, that a Rune loop (`El::looping`) slides one frame to the
 //! left every `frame_time`. The slide is `LoopSpec::slide` on an eight-step curve, so Rune steps it on
-//! its own animation clock: the virtual clock headless, so a run is deterministic. The curve is an
-//! `Easing::Piecewise` with flat segments, not `Easing::Steps(8)`: Rune sleeps through a flat segment
-//! and wakes at its end, so the window draws 8 frames a second for it, as Jewel's (#434). On
-//! `Easing::Steps` it draws on every refresh.
+//! its own animation clock: the virtual clock headless, so a run is deterministic. Rune sleeps
+//! through a step and wakes at its end, so the window draws 8 frames a second for it, as Jewel's
+//! (#434).
 //! Rune sleeps the loop while the spinner is off screen, while the window is hidden and while
 //! frozen by `El::time_scale(0.0)` or `Cx::time_scale(0.0)`; under Reduce Motion it holds frame 4.
 //! [`circular_progress_indicator_at`] draws one given moment instead, for tests and the parity
 //! fixture. Like Jewel's, the spinner has no semantics.
 use super::Theme;
 use super::theme::CircularProgressStyle;
-use rune::{Easing, El, LoopSpec, el, row};
+use rune::{Easing, El, LoopSpec, StepPosition, el, row};
 
 /// The opacity of each segment, from the leading one back (`spinnerSegmentOpacities`).
 pub const SEGMENT_OPACITIES: [f32; 8] = [1.0, 0.93, 0.78, 0.69, 0.62, 0.48, 0.38, 0.0];
-
-/// The curve of a turn: frame `i` holds the value `i/8` from `i/8` of the turn to `(i + 1)/8`.
-const TURN: [[f32; 2]; 2 * SEGMENT_OPACITIES.len()] = {
-    let n = SEGMENT_OPACITIES.len();
-    let mut stops = [[0.0; 2]; 2 * SEGMENT_OPACITIES.len()];
-    let mut i = 0;
-    while i < n {
-        let at = i as f32 / n as f32;
-        stops[2 * i] = [at, at];
-        stops[2 * i + 1] = [(i + 1) as f32 / n as f32, at];
-        i += 1;
-    }
-    stops
-};
 
 /// The frame a spinner shows `elapsed_ms` after it appeared: one more every `frame_time` ms, back to
 /// 0 after eight. A frame time of 0 or less keeps frame 0, as Jewel's static spinner.
@@ -76,7 +61,7 @@ fn frame_el(style: &CircularProgressStyle, size: f32, frame: usize) -> El {
 pub fn spinner_loop(style: &CircularProgressStyle) -> Option<LoopSpec> {
     let n = SEGMENT_OPACITIES.len();
     (style.frame_time > 0).then(|| LoopSpec::slide(n as f64 * style.frame_time as f64 / 1000.0, [0.0, 0.0], [-1.0, 0.0])
-        .easing(Easing::Piecewise(&TURN)))
+        .easing(Easing::Steps(n as u16, StepPosition::End)))
 }
 
 /// A spinner in `style`, `size` points square, that turns by itself from the moment it appears.

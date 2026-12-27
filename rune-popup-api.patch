@@ -1,8 +1,8 @@
 diff --git a/crates/rune-host/src/lib.rs b/crates/rune-host/src/lib.rs
-index c41c7b944fc091283fdd89b4efdd07ac82eedf40..372322388615d78d829453114b3ff998184f24e4 100644
+index 62818c36dd7e0a6202f51e28f78272eb148fa9ff..821e6f914f8b2b3cab014ab8c2fa341714255c01 100644
 --- a/crates/rune-host/src/lib.rs
 +++ b/crates/rune-host/src/lib.rs
-@@ -68,6 +68,8 @@ pub mod haptics;
+@@ -74,6 +74,8 @@ pub mod haptics;
  pub mod input;
  pub mod overlay;
  pub mod platform;
@@ -138,10 +138,10 @@ index 0000000000000000000000000000000000000000..5fa1e70f68b49999313410520cc391db
 +    (target.read(&gpu.device), size)
 +}
 diff --git a/crates/rune-host/src/window/host.rs b/crates/rune-host/src/window/host.rs
-index dd3d7eaeec9923d9eb3d30cd619614d4d195e14b..e1a12050e04daac3558213144a570f0ce640b1ce 100644
+index 236779050b8f6d317e80807a7e7f8b1e2e2196bf..28cdcbec740602844444de965c152bdb98ebeacf 100644
 --- a/crates/rune-host/src/window/host.rs
 +++ b/crates/rune-host/src/window/host.rs
-@@ -220,6 +220,14 @@ use init::{HostInit, HostWaker};
+@@ -224,6 +224,14 @@ use init::{HostInit, HostWaker};
      #[doc(hidden)] pub meter: SurfaceMeter,
      /// Before `win`: drops and releases the platform hold (including Wayland `zwp_idle_inhibitor_v1`) before `Win` drops.
      #[doc(hidden)] pub idle_inhibit: crate::platform::idle_inhibit::IdleInhibit,
@@ -156,7 +156,7 @@ index dd3d7eaeec9923d9eb3d30cd619614d4d195e14b..e1a12050e04daac3558213144a570f0c
      /// Before `win`: drops and releases any active shortcut grab, hook, tap, or Wayland inhibitor before `Win` drops.
      #[doc(hidden)] pub shortcuts_inhibit: crate::platform::shortcuts_inhibit::ShortcutsInhibit,
      #[doc(hidden)] pub win: Option<Win>,
-@@ -289,6 +297,26 @@ use init::{HostInit, HostWaker};
+@@ -293,6 +301,26 @@ use init::{HostInit, HostWaker};
  }
  
  impl Host {
@@ -345,12 +345,12 @@ index a610319fb9d71190d871d191e40395ce7e719564..e76b06d91534bf839f37dcee3f97e8b0
          #[cfg(target_os = "macos")]
          {
 diff --git a/crates/rune-host/src/window/host/events/window/keys.rs b/crates/rune-host/src/window/host/events/window/keys.rs
-index 62928cf28cbcde8f6b2e459733e5f30a391f4d6d..019c078ddda1b7084a762a9a42c435bf3035ebb9 100644
+index c6194007d3bb3922a796d817e34399811babf866..dbe1268a46282f5fbe82e7547c0bdb4442863139 100644
 --- a/crates/rune-host/src/window/host/events/window/keys.rs
 +++ b/crates/rune-host/src/window/host/events/window/keys.rs
-@@ -215,6 +215,13 @@ impl Host {
-         }
+@@ -243,6 +243,13 @@ impl Host {
          self.secure_input.set(focused && self.life.uncovered() && rt.has_secure_focus());
+         rune_el::hooks::set_focus_claims_menu_keys(focused && rt.focus_claims_menu_keys());
          sync_chrome_core(rt, l, chrome, titlebar);
 +        if !focused && rt.popup_dismissed(None, crate::runtime::popup_api::DismissReason::ParentDeactivated) { app.deliver_popup_events(); }
 +        // Losing focus ends the pointer's hover (`Runtime::window_focus`). Focus that comes
@@ -515,7 +515,7 @@ index 135b56692493724f0fb67e770a36f0276c17b32e..a0f516355079e21b50471fd4c6d6cf4f
 +    }
 +}
 diff --git a/crates/rune-host/src/window/host/events/window/pointer.rs b/crates/rune-host/src/window/host/events/window/pointer.rs
-index 96c5389faf3e8ae631b1a8eeced85d02bf0c4ffb..510e611987d2343d9e58001b01cee7dfdcf181cb 100644
+index 0645d9efec37757b4377dec0cab26cbc688c2ae1..1554ec1535edbf5d1c689bcdd93d277cf6292868 100644
 --- a/crates/rune-host/src/window/host/events/window/pointer.rs
 +++ b/crates/rune-host/src/window/host/events/window/pointer.rs
 @@ -132,6 +132,8 @@ impl Host {
@@ -527,18 +527,24 @@ index 96c5389faf3e8ae631b1a8eeced85d02bf0c4ffb..510e611987d2343d9e58001b01cee7df
          #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
          if self.wayland {
              crate::platform::wayland::pointer::note_window_motion(&l.window, position.x, position.y);
-@@ -190,8 +192,10 @@ impl Host {
-         super::super::clear_suppressed_scroll_hover(self.app.rt().residency_window_id());
+@@ -191,6 +193,7 @@ impl Host {
+         let shown = self.life.shown();
          let Some(l) = self.win.as_mut() else { return };
          drain_wayland_serial(self.wayland, &l.window);
 +        self.cursor_in = None;
+         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+         let skip_leave = self.wayland
+             && crate::app_drag::is_globally_active()
+@@ -199,7 +202,8 @@ impl Host {
+         let skip_leave = false;
          let app = &mut *self.app;
--        app.rt_mut().pointer_leave();
-+        // A late leave must not end the hover of a popup the pointer moved onto.
-+        app.rt_mut().parent_pointer_left();
-         let focused = l.window.has_focus();
-         l.apply_cursor_core(app.rt(), focused);
-         l.request_redraw();
+         if !skip_leave {
+-            app.rt_mut().pointer_leave();
++            // A late leave must not end the hover of a popup the pointer moved onto.
++            app.rt_mut().parent_pointer_left();
+         }
+         // A hidden macOS panel briefly ordered in/out at alpha zero for `Panel::prewarm` still
+         // receives `CursorLeft` from its tracking rect when the pointer rests inside its frame;
 diff --git a/crates/rune-host/src/window/host/gpu_loss.rs b/crates/rune-host/src/window/host/gpu_loss.rs
 index 76d324b6ac47b0601a136449088b55d60c3d4cfd..8480fdbd18858f940785077de88f1a17b1d2a0d3 100644
 --- a/crates/rune-host/src/window/host/gpu_loss.rs
@@ -554,10 +560,10 @@ index 76d324b6ac47b0601a136449088b55d60c3d4cfd..8480fdbd18858f940785077de88f1a17
          self.clear_gpu_residency(lost_epoch);
          self.gpu = None;
 diff --git a/crates/rune-host/src/window/host/init.rs b/crates/rune-host/src/window/host/init.rs
-index 7a85abbeeeebcd883f58a36ab855cd0c109078a0..a5f96b6bfe77d60d8e8306cff6e4eb8108e0b813 100644
+index bd17933769b52ff5e7a93c34ca50cbf9f1b308a5..3acb597dc455d0b03a78e45758bc3e35f16c73f1 100644
 --- a/crates/rune-host/src/window/host/init.rs
 +++ b/crates/rune-host/src/window/host/init.rs
-@@ -718,6 +718,10 @@ impl Host {
+@@ -725,6 +725,10 @@ impl Host {
              inspect: super::inspect_state::HostInspectState::new(inspect_background_lock),
              meter,
              idle_inhibit,
@@ -569,7 +575,7 @@ index 7a85abbeeeebcd883f58a36ab855cd0c109078a0..a5f96b6bfe77d60d8e8306cff6e4eb81
              #[cfg(target_os = "macos")]
              present_log,
 diff --git a/crates/rune-host/src/window/host/lifecycle/close.rs b/crates/rune-host/src/window/host/lifecycle/close.rs
-index 70f8849e055499656bb73ee59b33065782e52670..34068d204198d4f1f91fe4744c8e66d8378ccced 100644
+index cbc8b429a612ff99e63bce74e5cffff48de789e9..9373833aa86933619f9e7d73f40d9a3419bafa9b 100644
 --- a/crates/rune-host/src/window/host/lifecycle/close.rs
 +++ b/crates/rune-host/src/window/host/lifecycle/close.rs
 @@ -609,6 +609,11 @@ impl Host {
@@ -600,7 +606,7 @@ index 8eade797b0023e3416d6a55b5f85d708830e5d5a..73da339b67215fe79f3089f3b25eeb95
  #[cfg(target_os = "linux")]
 diff --git a/crates/rune-host/src/window/native_popup.rs b/crates/rune-host/src/window/native_popup.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..070f2b3012cd7077fbf8f99ab423d1d72ded84a3
+index 0000000000000000000000000000000000000000..287de978a0e7ff8c123bc82cf9595134689227fc
 --- /dev/null
 +++ b/crates/rune-host/src/window/native_popup.rs
 @@ -0,0 +1,129 @@
@@ -1028,7 +1034,7 @@ index b216cc01df5779f822a0cee26165adbfbfbc2509..bf1c8366a3ecf6af6d8b1f4e4d149325
              rt.set_renderer_kind(crate::RendererKind::Cpu);
              rt.reset_shader_statuses();
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index c35eeb237c510411b5c78a859dade739eb502574..9457bf4798c8fb4764b6115dfab558b5f588f879 100644
+index 6c83feb597959f0a10a463f72ae9b7e2440e278d..1aaa198e3d0bcfa388405b72cede676085edfed8 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -123,6 +123,8 @@ pub use paint::{CaretKind, FrameSnapshot, PaintCluster, PaintCommand, PaintTextR
@@ -1050,10 +1056,10 @@ index c35eeb237c510411b5c78a859dade739eb502574..9457bf4798c8fb4764b6115dfab558b5
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune-runtime/src/runtime/commit.rs b/crates/rune-runtime/src/runtime/commit.rs
-index 1e2a1861f981d9223352f0187472316529d8cfd5..4089317017cfd92bb973cca154d3bb730310d883 100644
+index 6817bfbe1f80a7061e2724bd12cde609f7c9c1fd..c22aa31db2dbcf3fd5ea431fab677dd71e49cc56 100644
 --- a/crates/rune-runtime/src/runtime/commit.rs
 +++ b/crates/rune-runtime/src/runtime/commit.rs
-@@ -599,6 +599,7 @@ impl RuntimeCore {
+@@ -607,6 +607,7 @@ impl RuntimeCore {
          let budget = crate::runtime::tooling_hooks::BudgetCommit::start();
          self.apply_playground(app);
          let _history = crate::memo::snapshot::enter();
@@ -1062,7 +1068,7 @@ index 1e2a1861f981d9223352f0187472316529d8cfd5..4089317017cfd92bb973cca154d3bb73
          COMMITS.set(global_commit);
          self.host.companion.note_commit(global_commit);
 diff --git a/crates/rune-runtime/src/runtime/frame/drain.rs b/crates/rune-runtime/src/runtime/frame/drain.rs
-index 21d41e2d3aef9e7df80b438fcfc2aa8964a8d8ba..e898616ace0fa02287f738801c7074801ec613bf 100644
+index 92d2dc197b20c7921d5e2ed0d6f7cede3e46a645..5b879c38df4ebff3280e2307409a78e21c5b8483 100644
 --- a/crates/rune-runtime/src/runtime/frame/drain.rs
 +++ b/crates/rune-runtime/src/runtime/frame/drain.rs
 @@ -319,6 +319,9 @@ impl RuntimeCore {
@@ -1075,7 +1081,7 @@ index 21d41e2d3aef9e7df80b438fcfc2aa8964a8d8ba..e898616ace0fa02287f738801c707480
                  if matches!(action, Action::Physical(crate::PhysicalInput::Modifiers(_), _, _)) {
                      self.defer_modifier_releases_cold(&mut pending_actions);
                  }
-@@ -466,6 +469,7 @@ impl RuntimeCore {
+@@ -472,6 +475,7 @@ impl RuntimeCore {
                      self.count_layout_echo(true, false);
                  }
              }
@@ -1084,7 +1090,7 @@ index 21d41e2d3aef9e7df80b438fcfc2aa8964a8d8ba..e898616ace0fa02287f738801c707480
              if snapped_scroll_tell {
                  (ctx.tx.commit, ctx.tx.preserve_scroll_slack) = saved_scroll_tell_tx;
 diff --git a/crates/rune-runtime/src/runtime/frame/motion.rs b/crates/rune-runtime/src/runtime/frame/motion.rs
-index a4fdd833bf39fb6d9cb545754805d3d08769c6e7..d74cff04abd10451da42932d13efea619902667a 100644
+index d537dbbef7a68f182bf805efa6ff2102e13a56b1..b64c125c405dc2a1467ce342492e30503f5d2695 100644
 --- a/crates/rune-runtime/src/runtime/frame/motion.rs
 +++ b/crates/rune-runtime/src/runtime/frame/motion.rs
 @@ -486,6 +486,8 @@ impl RuntimeCore {
@@ -1097,10 +1103,10 @@ index a4fdd833bf39fb6d9cb545754805d3d08769c6e7..d74cff04abd10451da42932d13efea61
          self.step_placeholder_clearance();
          let mut post_anim = build_anim | self.paint.drawn_rect_wrote | pre_obs_dirty | scroll_tell_followup | read_followup;
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 02342747cc9f6ff2572adeb411db15cd4356e89c..81ad1d6fb63499aa76a8833aacc98ef2529fb6c3 100644
+index 1b522eb96c410ff55b831a6a53c9bbf252081b74..2dafb566163e6dd6c24998eb8d6b5ec35c6b0951 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -92,6 +92,7 @@ impl RuntimeCore {
+@@ -91,6 +91,7 @@ impl RuntimeCore {
              observed_presses: Vec::new(),
              press_observer_hits: Vec::new(),
              popup_runs: Default::default(),
@@ -1110,7 +1116,7 @@ index 02342747cc9f6ff2572adeb411db15cd4356e89c..81ad1d6fb63499aa76a8833aacc98ef2
      }
 diff --git a/crates/rune-runtime/src/runtime/popup_api.rs b/crates/rune-runtime/src/runtime/popup_api.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..216bdb8b52666e8445a80acfd725077776b1d7fc
+index 0000000000000000000000000000000000000000..8b5946fe14679e15cc23e32191ca2ddeb32c3a56
 --- /dev/null
 +++ b/crates/rune-runtime/src/runtime/popup_api.rs
 @@ -0,0 +1,650 @@
@@ -3095,7 +3101,7 @@ index 9c6330587364afc53b5a491f155a567a5ccbb821..f39d93eec93f9e30e3863768b143eda2
 +#[allow(unused_imports, ambiguous_glob_reexports)]
 +pub use rune_host::popup_surface::*;
 diff --git a/crates/rune/src/window/host/events/window/pointer_tests.rs b/crates/rune/src/window/host/events/window/pointer_tests.rs
-index 967da53c147def62f02914bcf1d409ecb4e72759..86e345d2415ba5952ee149a78d785f12bbb2d9b4 100644
+index 8218e6f2507d393fd6dcddd51d1065e8eef9e269..64e3c6a43051018a37db56f34ca9980606fc8e06 100644
 --- a/crates/rune/src/window/host/events/window/pointer_tests.rs
 +++ b/crates/rune/src/window/host/events/window/pointer_tests.rs
 @@ -67,7 +67,8 @@ fn cursor_moved_and_left_sync_cursor_before_requesting_redraw() {
@@ -3105,9 +3111,9 @@ index 967da53c147def62f02914bcf1d409ecb4e72759..86e345d2415ba5952ee149a78d785f12
 -    let leave_pos = left_body.find("pointer_leave()").expect("find pointer_leave");
 +    // `parent_pointer_left` is `pointer_leave` unless the pointer moved onto a popup of the window.
 +    let leave_pos = left_body.find("parent_pointer_left()").expect("find parent_pointer_left");
+     let shown_guard = left_body.find("if !shown {").expect("find hidden-window guard");
      let apply_pos = left_body.find("apply_cursor_core(").expect("find apply_cursor_core");
      let redraw_pos = left_body.find("request_redraw()").expect("find request_redraw");
-     assert!(leave_pos < apply_pos && apply_pos < redraw_pos);
 diff --git a/crates/rune/tests/popups.rs b/crates/rune/tests/popups.rs
 index 7c41af3fc7cdcae99bf99efc5ef24944fc474df9..a79736f0c540cdbe23debc26fd755da2eb117771 100644
 --- a/crates/rune/tests/popups.rs

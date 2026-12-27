@@ -19,10 +19,10 @@ index adbbdaaa893164a2198e3fa2bd36a336d40011f8..04ef39a7cc988f2c86ce7fc69a4ec43c
              no_drag_selection: *no_drag_selection,
              lang: *lang,
 diff --git a/crates/rune-el/src/el/text.rs b/crates/rune-el/src/el/text.rs
-index 8d0d702e02d58d6fb47c98901fd90adb0e586685..f8947c2bce01a97d0b54cbe37a51960304ffbbd3 100644
+index d8a8c6b5d2bc48f47f77b34437116b0cdc500e56..8ccde1e485cfab45ba5df5420cf89a2ee4385733 100644
 --- a/crates/rune-el/src/el/text.rs
 +++ b/crates/rune-el/src/el/text.rs
-@@ -471,6 +471,14 @@ impl El {
+@@ -495,6 +495,14 @@ impl El {
          /// ([`El::exact_lines`]), as Rune laid out every text before: a box sized by one text keeps
          /// its edges on the pixel grid at any scale.
          [text(t)] rounded_lines() => t.exact_lines = false;
@@ -38,7 +38,7 @@ index 8d0d702e02d58d6fb47c98901fd90adb0e586685..f8947c2bce01a97d0b54cbe37a519603
          /// `textCase`: `text("Text channels").text_case(TextCase::Uppercase)` draws "TEXT CHANNELS".
          /// The dev tree, tools and link labels keep the authored text, and [`Span`] and [`Link`]
 diff --git a/crates/rune-el/src/el/text_spec/storage.rs b/crates/rune-el/src/el/text_spec/storage.rs
-index cbb8ddaaef4a93e5bd381ea1d996592f35360d97..f82e7c8653af57164bf89de2dc47d4bc2af92576 100644
+index 85ece5864ad63674c7e120604bee91553964ac60..0fd366eb6d4d3579dbb1693b22f6ee2e59e22b4c 100644
 --- a/crates/rune-el/src/el/text_spec/storage.rs
 +++ b/crates/rune-el/src/el/text_spec/storage.rs
 @@ -45,6 +45,9 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
@@ -51,7 +51,7 @@ index cbb8ddaaef4a93e5bd381ea1d996592f35360d97..f82e7c8653af57164bf89de2dc47d4bc
      /// Set exclusively by [`TextSpec::conceal`] once `content` has been wiped and replaced with
      /// Rune's static bullet mask; cleared on any content replacement.
      #[doc(hidden)] pub secure_concealed: bool,
-@@ -170,6 +173,7 @@ impl Clone for TextCold {
+@@ -172,6 +175,7 @@ impl Clone for TextCold {
              align_y: self.align_y,
              mono_tab_columns: self.mono_tab_columns,
              secure_revealed: self.secure_revealed,
@@ -59,7 +59,7 @@ index cbb8ddaaef4a93e5bd381ea1d996592f35360d97..f82e7c8653af57164bf89de2dc47d4bc
              secure_concealed: self.secure_concealed,
              no_drag_selection: self.no_drag_selection,
              lang: self.lang,
-@@ -295,6 +299,7 @@ impl Empty for TextCold {
+@@ -299,6 +303,7 @@ impl Empty for TextCold {
          align_y: Align::Start,
          mono_tab_columns: crate::text::DEFAULT_MONO_TAB_COLUMNS,
          secure_revealed: false,
@@ -68,7 +68,7 @@ index cbb8ddaaef4a93e5bd381ea1d996592f35360d97..f82e7c8653af57164bf89de2dc47d4bc
          no_drag_selection: false,
          lang: None,
 diff --git a/crates/rune-el/src/memo/verify/diff.rs b/crates/rune-el/src/memo/verify/diff.rs
-index 5d3723427f7c2960997c27e2678815a2139b5db9..21e289690ad18cf4d0ed864861958139aa85cfe3 100644
+index 7a2078b550afd95bb214ca950e6d54d71172f7bc..1491fa06f237b5e9598298623d4ec89962a6bade 100644
 --- a/crates/rune-el/src/memo/verify/diff.rs
 +++ b/crates/rune-el/src/memo/verify/diff.rs
 @@ -414,6 +414,7 @@ fn same_text_cold(ta: &TextSpec, tb: &TextSpec) -> bool {
@@ -187,7 +187,7 @@ index 99c49f8abe9f28f57dce5c10befb21609b50bc44..fbe9e886dc32470afafb1e7c7d4f3fff
          let mut min_x = (r[0].min(r_exact[0]) + ins[0]).min(ox_lo);
          let mut max_x = (r[2].max(r_exact[2]) - ins[2]).max(ox_hi + w);
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
-index bd995e25993da8f423f749b2e85e045d232c0b55..9eadfd275014df0170943948fcbc0b113e1b1c2c 100644
+index e032b75ebf8483221ef5cabdb980363d05978ab5..25b6c338a2caa4c4e6737ebeff2ce2c801f961d3 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
 @@ -375,7 +375,7 @@ impl PaintContentTextFieldCoreExt for RuntimeCore {
@@ -217,10 +217,10 @@ index bd995e25993da8f423f749b2e85e045d232c0b55..9eadfd275014df0170943948fcbc0b11
                  b,
                  base_origin,
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/text/mod.rs b/crates/rune-runtime-paint/src/runtime/paint/content/text/mod.rs
-index e2c68d95d05a87725107bd93473c4f235ef04c3d..7a4865bf517d09c586a906796a24808461fca540 100644
+index d0cdc9e7acfa576d4cca6997c5a252d683835e5f..6ab11c39cc67c00f5ba67b8ec80f92b793f0bf7b 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/text/mod.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/text/mod.rs
-@@ -153,12 +153,12 @@ impl PaintLeafTextInner for RuntimeCore {
+@@ -154,12 +154,12 @@ impl PaintLeafTextInner for RuntimeCore {
                  let right = if opening.is_some() { left + nw * s * k } else { right };
                  text_x_flow(spec, left, right, text_width(flow.full_width() * k), flow, k) + dx * k
              };
@@ -236,7 +236,7 @@ index e2c68d95d05a87725107bd93473c4f235ef04c3d..7a4865bf517d09c586a906796a248084
              (ins, x0, x1, y0, y1, origin, still_origin)
          };
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/helpers.rs b/crates/rune-runtime-paint/src/runtime/paint/helpers.rs
-index d8111942a02082401ebfa0c06e6148e6d7cf37e8..fe8c9d0e261cc9d22cfa6f4b8f4b6010b24e22f7 100644
+index 311fe359eebd8559d1fe44f1d46ab6036f7303db..7f661c3aff933fe0a88447d1da5bf7bdbece247a 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/helpers.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/helpers.rs
 @@ -31,12 +31,12 @@ use super::*;
@@ -268,10 +268,10 @@ index ca0bf1f3814ad70567257f4ffef09411f177d5ef..4637cced85e24e259e3b8c5dec3220ec
              - if gliding && cover.is_none() && still {
                  r[1] - r[1].round()
 diff --git a/crates/rune-runtime/src/lib.rs b/crates/rune-runtime/src/lib.rs
-index cb5b63a5d3c9a4aa39b169fa5a683fdf68ff745a..77f9326508cfaebb0266771e6ccfda61cda1fd27 100644
+index e2efcc76049764834417d03eff1a811edd5ea9f0..383e412b1568104bef5487e8e707f6f0d728fb1c 100644
 --- a/crates/rune-runtime/src/lib.rs
 +++ b/crates/rune-runtime/src/lib.rs
-@@ -7,6 +7,7 @@
+@@ -13,6 +13,7 @@ macro_rules! eprintln {
  
  #[doc(hidden)]
  pub mod a11y;
@@ -279,7 +279,7 @@ index cb5b63a5d3c9a4aa39b169fa5a683fdf68ff745a..77f9326508cfaebb0266771e6ccfda61
  pub mod runtime;
  
  #[doc(hidden)]
-@@ -259,6 +260,7 @@ pub mod system_material {
+@@ -265,6 +266,7 @@ pub mod system_material {
  #[doc(hidden)]
  #[allow(unused_imports)]
  pub mod text {
@@ -364,10 +364,10 @@ index 0000000000000000000000000000000000000000..88c7a03e58defb020d673196af5f97ab
 +    rounded(content_bottom(line).max(m.block_min_coord) - line_trim(l).0, spec.exact_lines)
 +}
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-index a5ba08bd42f9427dc0c710408224d17fd8842980..a51b1e6c0e81bd3d87b27566fde56ddaf0f6b5a0 100644
+index e31133d6c721b7597ed4d4f906467b632c203a2c..3974e190f0856f1b13a275ce1fab5eed0e76cde9 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-@@ -192,7 +192,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -194,7 +194,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
      }
      let crate::el::TextCold {
          rare, selection, copy_prefix, span_radius, text_indent, fade_em,
@@ -376,7 +376,7 @@ index a5ba08bd42f9427dc0c710408224d17fd8842980..a51b1e6c0e81bd3d87b27566fde56dda
          no_drag_selection, lang, isolates,
      } = &**b;
      a.selection == *selection
-@@ -204,6 +204,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -206,6 +206,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
          && a.align_y == *align_y
          && a.mono_tab_columns == *mono_tab_columns
          && a.secure_revealed == *secure_revealed
@@ -407,7 +407,7 @@ index fa54948cf3ddd8b9e640eeb4d9fbb2790f3c0772..f4d87c75e8628734899ae4eb155b9701
  
      let mut scratch = take_inline_scratch();
 diff --git a/crates/rune-runtime/src/runtime/commit/text_layout.rs b/crates/rune-runtime/src/runtime/commit/text_layout.rs
-index c3c6b00d61528dcb6b21ef0239131a681da38b0e..79f42265982ccd174959d7ef91334f73982a1344 100644
+index 79e93d9051bf05c838052c58c5fa668a110e6754..a1baf87412f4af1cad1f80d63e62f827b25df73f 100644
 --- a/crates/rune-runtime/src/runtime/commit/text_layout.rs
 +++ b/crates/rune-runtime/src/runtime/commit/text_layout.rs
 @@ -125,7 +125,7 @@ impl CeilTo for f32 {
@@ -428,7 +428,7 @@ index c3c6b00d61528dcb6b21ef0239131a681da38b0e..79f42265982ccd174959d7ef91334f73
      }
  }
  
-@@ -753,9 +753,9 @@ fn measures_placeholder(inp: &crate::el::InputSpec) -> bool {
+@@ -756,9 +756,9 @@ fn measures_placeholder(inp: &crate::el::InputSpec) -> bool {
  }
  
  fn clamped_style_height(l: &BrokenParagraph, style: crate::TextStyle, spec: &TextSpec, scale: f32) -> f32 {
@@ -441,7 +441,7 @@ index c3c6b00d61528dcb6b21ef0239131a681da38b0e..79f42265982ccd174959d7ef91334f73
      }
  }
 diff --git a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
-index e9e7f91e69ccc5608d72eceab3611dfa19be8a45..dce7e185bc6e3a73d9b967d4b5d0d97ad5dbf690 100644
+index bd5e019258fa8439f2d1a26b5308ae102674eec0..9c46cf830949eeb2423e1086857f3eb478dbcb01 100644
 --- a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
 +++ b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
 @@ -345,9 +345,9 @@ fn compute_layout_inner(
@@ -466,7 +466,7 @@ index e9e7f91e69ccc5608d72eceab3611dfa19be8a45..dce7e185bc6e3a73d9b967d4b5d0d97a
              if want_baseline {
                  leaf_baseline = measured_baseline;
 diff --git a/crates/rune-runtime/src/runtime/elements.rs b/crates/rune-runtime/src/runtime/elements.rs
-index 954c873972a20502e0a820018955b6aaa64c6a49..2873d16381da4137f1600fd00f6382f532d0f56c 100644
+index 7c4ef0fd4249a99fb33880e599178c9bc1a05c03..9028868c0a17118ba32c8f0c384dcaa86cb3e018 100644
 --- a/crates/rune-runtime/src/runtime/elements.rs
 +++ b/crates/rune-runtime/src/runtime/elements.rs
 @@ -305,7 +305,7 @@ impl RuntimeCore {
@@ -497,7 +497,7 @@ index 954c873972a20502e0a820018955b6aaa64c6a49..2873d16381da4137f1600fd00f6382f5
                      b.is_finite().then_some(b)
                  })?;
 diff --git a/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs b/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs
-index 1b306be3cbc4967249cee62c811ae2d5a2162c0c..ca42f3594c55c9feeedb60aec100548c6bda42e5 100644
+index 793177f4f1dbd74af6519b15005ebca4b9ba1f80..42a130ed133f1d71e20c8e3bafe750098f61c919 100644
 --- a/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs
 +++ b/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs
 @@ -123,7 +123,7 @@ pub(super) fn save_live_placeholder(tn: &types::NodeText, elided_none: bool, sca
@@ -510,10 +510,10 @@ index 1b306be3cbc4967249cee62c811ae2d5a2162c0c..ca42f3594c55c9feeedb60aec100548c
          .flatten()
          .unwrap_or((None, None));
 diff --git a/crates/rune-runtime/src/runtime/selection/caret.rs b/crates/rune-runtime/src/runtime/selection/caret.rs
-index f812269d8080f861e0e1f96be0b00fc4e175534c..a007636a319dc811f19f074c52cc94e2c4cc0e76 100644
+index bb3de808d52eeba9cc62888ec02e0ba3491b3617..ef40e425a1f85bcba00026aa0a0dd46f4c1b954c 100644
 --- a/crates/rune-runtime/src/runtime/selection/caret.rs
 +++ b/crates/rune-runtime/src/runtime/selection/caret.rs
-@@ -562,7 +562,7 @@ impl RuntimeCore {
+@@ -566,7 +566,7 @@ impl RuntimeCore {
              let redacted = spec.redacted || nodes.map_or_else(|| self.tree.node_is_secure(i), |ns| types::TreeState::node_is_secure_in(ns, i));
              x -= single_line_offset(prev, inp, spec.display_str(Some(inp)), laid, redacted, &self.text, &self.edit, s, (x1 - x0) * s) / s;
          }
@@ -523,7 +523,7 @@ index f812269d8080f861e0e1f96be0b00fc4e175534c..a007636a319dc811f19f074c52cc94e2
  
      /// [`Self::caret_rect`] on the committed `TreeState`.
 diff --git a/crates/rune-runtime/src/runtime/selection/caret/reflow.rs b/crates/rune-runtime/src/runtime/selection/caret/reflow.rs
-index 0bdd7e236d7040215f9549d0f4faccb48c6222e8..65dcb9b1dd33b343fd1e51ae6b3355f09571f2d1 100644
+index e4e3da8e81269adbb59077e0224c0313ee3f967e..0659a3b7fd71ccdcf0ec14199d389db1a3a9edce 100644
 --- a/crates/rune-runtime/src/runtime/selection/caret/reflow.rs
 +++ b/crates/rune-runtime/src/runtime/selection/caret/reflow.rs
 @@ -412,7 +412,7 @@ impl RuntimeCore {
@@ -546,10 +546,10 @@ index 0bdd7e236d7040215f9549d0f4faccb48c6222e8..65dcb9b1dd33b343fd1e51ae6b3355f0
      }
  
 diff --git a/crates/rune-runtime/src/runtime/selection/caret_browse/mod.rs b/crates/rune-runtime/src/runtime/selection/caret_browse/mod.rs
-index 0b762c3f2f03c895ba23dda308e913e103c78eee..ac48ab5004f913e6e6c649e9eee37944c2e3881c 100644
+index 337ce8d2eeda6e715b31e6d75a080021e085b2f2..ac612565a1b6f4c9a7f1f6cc50b3ce8e80f71dbb 100644
 --- a/crates/rune-runtime/src/runtime/selection/caret_browse/mod.rs
 +++ b/crates/rune-runtime/src/runtime/selection/caret_browse/mod.rs
-@@ -342,7 +342,7 @@ impl RuntimeCore {
+@@ -362,7 +362,7 @@ impl RuntimeCore {
          let (x0, x1) = (t[0] + ins[0], t[2] - ins[2]);
          let (y0, y1) = (y + ins[1], y + (t[3] - t[1]) - ins[3]);
          let ox = text_x_flow(spec, x0, x1, text_width(flow.full_width()) / s, flow, 1.0 / s);
@@ -558,7 +558,7 @@ index 0b762c3f2f03c895ba23dda308e913e103c78eee..ac48ab5004f913e6e6c649e9eee37944
          let drawn_byte = n.elided.map_or(byte, |e| e.range(byte, byte).0);
          let bb = flow.caret(drawn_byte, affinity, width_pt * s);
          let h = if bb.y1 > bb.y0 { (bb.y1 - bb.y0) / s } else { spec.style.line_px() };
-@@ -361,7 +361,7 @@ impl RuntimeCore {
+@@ -381,7 +381,7 @@ impl RuntimeCore {
          let (x0, x1) = (nt[0] + ins[0], nt[2] - ins[2]);
          let (y0, y1) = (nt[1] + ins[1], nt[3] - ins[3]);
          let ox = text_x_flow(spec, x0, x1, text_width(flow.full_width()) / s, flow, 1.0 / s);
@@ -568,7 +568,7 @@ index 0b762c3f2f03c895ba23dda308e913e103c78eee..ac48ab5004f913e6e6c649e9eee37944
      }
  
 diff --git a/crates/rune-runtime/src/runtime/selection/field_lines.rs b/crates/rune-runtime/src/runtime/selection/field_lines.rs
-index bdf1ccfbcae304578b20e775d6e91092fa26e7d0..2fa4b97907f1f90a9c22f5361acf15a4c9ab0499 100644
+index 863fabb3667db852b67584415c81f3b215eac739..0520493310c60850b6122fac19420d84ff71c1d1 100644
 --- a/crates/rune-runtime/src/runtime/selection/field_lines.rs
 +++ b/crates/rune-runtime/src/runtime/selection/field_lines.rs
 @@ -113,7 +113,7 @@ impl RuntimeCore {
@@ -656,10 +656,10 @@ index c0d059ac157cfcf4c505aeaddd601308e8ae5d3b..b6aa61ba59a37938bd4dc3edc772e708
          if !super::super::visibility::rect_in_clip(rect, clip) { continue; }
          clamp_vertical_overlap(out, sel_rects, &mut rect, fill, clip);
 diff --git a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
-index 761fb3b4d6b2aafef7d325e30ec3377563b0311b..ecc43c0307ec82b2816a3fc3a4e9098bd000fbed 100644
+index e8404d674561c0b2f5097ecf4668f868029dc91d..8c2b7acc9633b3d41d0ae7c6dd7a92dd35c13027 100644
 --- a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
 +++ b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
-@@ -733,7 +733,7 @@ impl RuntimeCore {
+@@ -740,7 +740,7 @@ impl RuntimeCore {
          #[inline] #[doc(hidden)] pub fn range_in(self, i: usize) -> Option<(usize, usize)> { range_in_sorted(self.0, i) }
      }
      stub_voids! {
@@ -670,10 +670,10 @@ index 761fb3b4d6b2aafef7d325e30ec3377563b0311b..ecc43c0307ec82b2816a3fc3a4e9098b
      }
  }
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index e7b91f7137eca5079dec8dc641adad180a582da4..95ee497bdc84bae84ebf9427047d8e302a670747 100644
+index 2c35f99ce1aff0dba629c0e229ed2280e9713b6b..d3bbf2d2a762da439db9e6525e56bad7ae330c0e 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -247,6 +247,8 @@ pub use crate::layout::line_metrics::layout_height_with_mode;
+@@ -252,6 +252,8 @@ pub use crate::layout::line_metrics::layout_height_with_mode;
  pub use crate::layout::line_metrics::spec_height;
  #[doc(hidden)]
  pub use crate::layout::line_metrics::spec_height_with_mode;
@@ -766,7 +766,7 @@ index 32c9d8046258f63d112824377bb4db9aeda388bf..f760fae15e40d3fc024adffcff4be7c4
  /// Width and the layout use device pixels. No shaping or allocation occurs here.
  pub fn last_line_fill(l: &BrokenParagraph, width: f32) -> f32 {
 diff --git a/crates/rune-text/src/lite_api/hash.rs b/crates/rune-text/src/lite_api/hash.rs
-index e031eac54e8e6d31ef7c18b620f1362f404fe8a6..4702a268b853bf9fa67db9a17679386c6e43ee62 100644
+index 716a8b4e534a2c43a3294feb88de8d169fe1a936..46947c136e28badf45493606a190e134cf4f61eb 100644
 --- a/crates/rune-text/src/lite_api/hash.rs
 +++ b/crates/rune-text/src/lite_api/hash.rs
 @@ -3,6 +3,8 @@
@@ -820,17 +820,17 @@ index e031eac54e8e6d31ef7c18b620f1362f404fe8a6..4702a268b853bf9fa67db9a17679386c
 +    line.metrics().content_block_max_coord
 +}
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index 37bdd5539d7cd4387005a585422b449230c953dc..d5725ceaa39ca72b7dc1396ce41d0f00b65b26b6 100644
+index d45a427f32c35adfe0f5699a1878b34b74127f2b..63603e14e2e840b2ad28d9e677854594e197fe86 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
-@@ -191,7 +191,7 @@ pub use fonts::{
+@@ -192,7 +192,7 @@ pub use fonts::{
  };
  pub use hash::{
      HangingIndent, LineLayout, Source as CaseSource, TextCase, byte_ordered, directed, elide_key,
 -    last_line_fill, layout_height, layout_height_with_mode, mix_element_features,
 +    content_bottom, content_top, flow_trim, last_line_fill, layout_height, layout_height_with_mode, line_trim, mix_element_features,
      mix_family_features, mix_inline_boxes, mix_language, mix_line_height_mode, mix_line_layouts,
-     mix_line_widgets, mix_mono_tab_columns, mix_no_wrap_ranges, mix_span_boxes, mix_span_styles,
+     mix_line_widgets, mix_mono_tab_columns, mix_no_wrap_ranges, mix_span_boxes, mix_span_styles, mix_word_break,
      pretty_wrap, set_pretty_wrap, shape_key, shape_key_certified, spec_height,
 diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
 new file mode 100644
@@ -1265,7 +1265,7 @@ index 0000000000000000000000000000000000000000..bac4be1acc26120ad5f7689c345af16c
 +    }
 +}
 diff --git a/crates/rune/tests/runtime_misc.rs b/crates/rune/tests/runtime_misc.rs
-index 74560359ac6422757580a8a6e6771440cc89f4d4..bda61ee6529c2a302ea10479990ac1eafd039218 100644
+index 612e88579b0834185943154e7ad99b7a13882520..29b706d3b79581e890c448cd6378450499e4a6b6 100644
 --- a/crates/rune/tests/runtime_misc.rs
 +++ b/crates/rune/tests/runtime_misc.rs
 @@ -29,6 +29,7 @@ pub mod runtime {

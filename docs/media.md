@@ -132,8 +132,7 @@ installed:
 ## Web architecture
 
 In the browser Ruwel uses Rune's own backend, `crates/rune-media-av/src/video/web.rs`, behind the
-`web-video` feature, which is on by default. `rune-web-video-first-frame.patch`
-([RUNE_PATCHES.md](RUNE_PATCHES.md)) makes a paused clip show its first frame there.
+`web-video` feature, which is on by default.
 
 ```mermaid
 flowchart LR

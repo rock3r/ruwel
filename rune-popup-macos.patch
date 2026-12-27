@@ -14,7 +14,7 @@ index 73da339b67215fe79f3089f3b25eeb9540a2a5dc..685dc7ab9008353f0cdb00ae86c2d3d2
  #[doc(hidden)] pub use surface::surface_config_with;
  #[cfg(all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows")))]
 diff --git a/crates/rune-host/src/window/native_popup.rs b/crates/rune-host/src/window/native_popup.rs
-index 070f2b3012cd7077fbf8f99ab423d1d72ded84a3..c4b1f96f1151e75bfcc87329eca36dc751849596 100644
+index 287de978a0e7ff8c123bc82cf9595134689227fc..52741f4e82646a83767ac767556af46a5b768b47 100644
 --- a/crates/rune-host/src/window/native_popup.rs
 +++ b/crates/rune-host/src/window/native_popup.rs
 @@ -99,10 +99,17 @@ pub fn holds_keyboard(host: &mut PopupHost) -> bool {
@@ -323,11 +323,11 @@ index 0000000000000000000000000000000000000000..f19518f6fc02954d35b7909da1d443bd
 +                None => at,
 +                Some(window) => window.convert_rect_to_screen(NSRect::new(at, NSSize::new(0.0, 0.0))).origin,
 +            };
-+            let button = ev.button_number() as i64;
++            let button = ev.button_number().unwrap_or(0) as i64;
 +            let wheel = if kind == ev::SCROLL {
-+                let (dx, dy) = (ev.scrolling_delta_x(), ev.scrolling_delta_y());
++                let (dx, dy) = (ev.scrolling_delta_x().unwrap_or(0.0), ev.scrolling_delta_y().unwrap_or(0.0));
 +                // A line is 40 points, as `runtime::wheel_delta` counts them.
-+                let k = if ev.has_precise_scrolling_deltas() { 1.0 } else { 40.0 };
++                let k = if ev.has_precise_scrolling_deltas().unwrap_or(false) { 1.0 } else { 40.0 };
 +                ((dx * k) as f32, (dy * k) as f32)
 +            } else { (0.0, 0.0) };
 +            let taken = seen.try_borrow_mut().is_ok_and(|mut r| r.route(kind, screen, button, wheel));

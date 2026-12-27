@@ -1,8 +1,8 @@
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-index 50e748c25e5c71c783cf2d326bec800eba4a3d51..4dac7306acca857e70723967570ddea9706f0eab 100644
+index 12abb0c3545f98cecb19aa299628b6e090d002da..ceabb695fa95c7dc5ba54d3f1e0e4ce21f2ad172 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-@@ -329,9 +329,9 @@ impl PaintNodeBoxInner for RuntimeCore {
+@@ -350,9 +350,9 @@ impl PaintNodeBoxInner for RuntimeCore {
              && cover.is_none()
              && n.handlers.get().is_none() && n.focus.get().is_none()
              && !n.vis_flags.hit() && n.help.is_none();
@@ -14,7 +14,7 @@ index 50e748c25e5c71c783cf2d326bec800eba4a3d51..4dac7306acca857e70723967570ddea9
          };
          let rigid = [pixel_snap::quantize_px(pinh.rigid[0] * s), scroll_pose::quantize_rigid_y(pinh.rigid[1], pc_rigid_err, pc_phase, pc_phase_err, s)];
          let eff_shift = pixel_snap::rigid_shift_px(rigid, pc_corr, pc_gliding);
-@@ -349,7 +349,7 @@ impl PaintNodeBoxInner for RuntimeCore {
+@@ -370,7 +370,7 @@ impl PaintNodeBoxInner for RuntimeCore {
              let exact_off = if pinh.snap_shifted() || un_snapped_offset {
                  [0.0; 2]
              } else if let Some(p) = snap_rest.filter(|_| unscaled) {
@@ -24,10 +24,10 @@ index 50e748c25e5c71c783cf2d326bec800eba4a3d51..4dac7306acca857e70723967570ddea9
              } else {
                  contain_shift
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
-index 762f5c438d5452088d511829830d1babcae1f52b..c23ce412fd1fbc790fc89c75f3a835a27ff852b4 100644
+index a6f0bf865e8550533a808fdefff7f9a33d02a177..bc7484f7235458760e027d79c8bc265d05794a6a 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
-@@ -672,12 +672,14 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
+@@ -687,12 +687,14 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
          } else {
              match snap_rest.filter(|_| unscaled) {
                  Some(p) => {
@@ -43,7 +43,7 @@ index 762f5c438d5452088d511829830d1babcae1f52b..c23ce412fd1fbc790fc89c75f3a835a2
                          let q = pixel_snap::quantize_px(r_exact[a] + off_d[a] - rigid[a]) + rigid[a];
                          q - r[a] + rigid_shift[a]
                      })
-@@ -748,7 +750,11 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
+@@ -763,7 +765,11 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
                  ]
              } else {
                  let x0 = pixel_snap::quantize_px(still_exact[0] - rigid[0]) + rigid[0] + rigid_shift[0];
@@ -396,10 +396,10 @@ index 91cc2f9190a5e53d41f2405abe5a17bd119fe936..2d98fd013c8130c888b13f60071acfa3
          }
          if had_deferred {
 diff --git a/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs b/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs
-index cc3afb43476a1dc10d5c6c16e224ba335a4c341a..4561d7f536692a45668d85439edfb7f7d384d344 100644
+index 5fef1cd0b7d0f7b31e719bd7429f78975a4fd87d..19e72efbb5a6ada2fa460fcd43194e966d9ecc90 100644
 --- a/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs
 +++ b/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs
-@@ -577,7 +577,7 @@ fn subtree_has_escaping_fixed(taffy: &LayoutEngine, tree: &types::TreeState, cur
+@@ -638,7 +638,7 @@ fn subtree_has_escaping_fixed(taffy: &LayoutEngine, tree: &types::TreeState, cur
  
  /// Updates `local`, `target`, and `inset` for present descendants of a fixed-size `start` subroot
  /// when no anchored overlays or `span_y_of` nodes reside in or target `start`'s subtree.
@@ -408,7 +408,7 @@ index cc3afb43476a1dc10d5c6c16e224ba335a4c341a..4561d7f536692a45668d85439edfb7f7
      if !tree.is_present(start) {
          return;
      }
-@@ -593,7 +593,7 @@ fn subtree_has_escaping_fixed(taffy: &LayoutEngine, tree: &types::TreeState, cur
+@@ -654,7 +654,7 @@ fn subtree_has_escaping_fixed(taffy: &LayoutEngine, tree: &types::TreeState, cur
          if rtl_parent && let Some(p) = nodes[i].parent() {
              l.x = types::NodeGeom::with_overrides(taffy, local_overrides).w(&nodes[p]) - l.x - l.w;
          }
@@ -418,10 +418,10 @@ index cc3afb43476a1dc10d5c6c16e224ba335a4c341a..4561d7f536692a45668d85439edfb7f7
          root_origins[i] = [px + l.x, py + l.y];
      }
 diff --git a/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs b/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs
-index 27f4b59b00e59b26e4f7e5ddaaf3d553ed077805..cbb3476796b1408630d97d7d6d1e15ccbae4ad71 100644
+index 1604d1f287e812cfb651effbd8f0c50780ff02ac..ff9a08becb57b55b9f248ca63987e933d1a47287 100644
 --- a/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs
 +++ b/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs
-@@ -351,7 +351,7 @@ impl RuntimeCore {
+@@ -354,7 +354,7 @@ impl RuntimeCore {
              return None;
          }
          self.stats.layout_nodes = taffy.last_computed_nodes();
@@ -626,7 +626,7 @@ index 905bfe81820b4848a5c2b06a72f11852b93d35de..6a638987eff83de1fdc9e0ea827f279e
  
  /// Forces `n`'s root-space `target` to `[0.0; 4]` while leaving its resolved `local` intact.
 diff --git a/crates/rune/src/runtime/tests/row_baseline.rs b/crates/rune/src/runtime/tests/row_baseline.rs
-index 6f433ffa40b67abbe70a898f0d5420c32a349b35..551d5b680b88670cb0ebf0a35a14a2db7e078fb3 100644
+index 6f433ffa40b67abbe70a898f0d5420c32a349b35..770c4f3272c7f88da503389126db560dcb85fa7c 100644
 --- a/crates/rune/src/runtime/tests/row_baseline.rs
 +++ b/crates/rune/src/runtime/tests/row_baseline.rs
 @@ -121,6 +121,9 @@ fn mixed_size_row_chip_and_nested_container_align_at_1x_and_2x() {

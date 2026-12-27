@@ -1,8 +1,8 @@
 diff --git a/crates/rune-devtools/src/tooling/args.rs b/crates/rune-devtools/src/tooling/args.rs
-index b7f3eadce6ef890303edb30d70e9a950a8ddf70b..765bbd290a3026778716b41e8a7e9407ee5d6e58 100644
+index 6b12e81e20251e4e31e24922cadf9ff5859a8209..6f6424100f144abfd758186fb4c94ddec023e1e5 100644
 --- a/crates/rune-devtools/src/tooling/args.rs
 +++ b/crates/rune-devtools/src/tooling/args.rs
-@@ -180,6 +180,7 @@ impl ArgsParseExt for Args {
+@@ -188,6 +188,7 @@ impl ArgsParseExt for Args {
                  Some(FlagId::HotControl) => a.hot_control = Some(val(&mut i)?.into()),
                  Some(FlagId::Snap) => a.snap = Some(val(&mut i)?.into()),
                  Some(FlagId::Plan) => a.plan = Some(val(&mut i)?.into()),
@@ -139,7 +139,7 @@ index 466db5dd5a399d3f62778d2844971a0be7a0808d..c7ffcce87f2497cd151b97b4273d59db
              let at_snap = self.k == s.snap_frame;
              let has_extra = s.tree_frames.iter().any(|&(f, _)| f == self.k);
 diff --git a/crates/rune-devtools/src/tooling/headless/windows.rs b/crates/rune-devtools/src/tooling/headless/windows.rs
-index f9a8d181d13a97120bbabc516de94380bbfbc801..66113218b61d673f260fc739dd2b42b0331c4a4e 100644
+index 22d7dd10a5fc7cd23a78c4edf405e546323c8b23..9f22cb5a277583d8a46d00b4a84f7e4e2c24f51c 100644
 --- a/crates/rune-devtools/src/tooling/headless/windows.rs
 +++ b/crates/rune-devtools/src/tooling/headless/windows.rs
 @@ -164,6 +164,9 @@ impl HostedWindow {
@@ -193,7 +193,7 @@ index 484ff75ee4b6a8fd6bb3fcfeed58b1f67b897227..0f49b5195b8b850d2a65821d5546413c
              at: None,
              size: None,
 diff --git a/crates/rune-host/src/app/flags.rs b/crates/rune-host/src/app/flags.rs
-index ad504ded9d31693d3eba4e912c46e989c9dfb063..73510d2e4162b65cf54eba532e7db5a68673d13b 100644
+index 5148c4e9b0458e7df2c13340f2c6999fe191f9da..1d458ac165c061f623350f6459a03e06b01abecd 100644
 --- a/crates/rune-host/src/app/flags.rs
 +++ b/crates/rune-host/src/app/flags.rs
 @@ -157,6 +157,11 @@ define_flags! {
@@ -267,7 +267,7 @@ index 142633fec4ab3f59358348acc4b6c6a031bce9e5..ad8f5afa3e0eb549285142d87e0aff81
          use $crate::runtime::hot::HotCloneArg as _;
          $crate::runtime::hot::HotArg(()).attempt();
 diff --git a/crates/rune-runtime/src/runtime/popup_api.rs b/crates/rune-runtime/src/runtime/popup_api.rs
-index 216bdb8b52666e8445a80acfd725077776b1d7fc..8d7087284d8ee7cf1aa51223a87adc250cdea646 100644
+index 8b5946fe14679e15cc23e32191ca2ddeb32c3a56..a61f0dccd11b279c611d9cf3d2392c7c23234362 100644
 --- a/crates/rune-runtime/src/runtime/popup_api.rs
 +++ b/crates/rune-runtime/src/runtime/popup_api.rs
 @@ -393,6 +393,15 @@ pub fn place<S: 'static>(cx: &Cx<S>, name: &str, request: &PopupRequest, on_even

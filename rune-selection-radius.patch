@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el/selection_style.rs b/crates/rune-el/src/el/selection_style.rs
-index d7ac61f94f69239b775e211059f4d69bbd446cad..0c75832ff36460e4c34dcb8a4a47f51b1bb13ba5 100644
+index 99e7824462a00a83a10b02e407589377b0215bce..915a26b0f6ecfa55e88fb9edd2b6ca226062c1bc 100644
 --- a/crates/rune-el/src/el/selection_style.rs
 +++ b/crates/rune-el/src/el/selection_style.rs
 @@ -1,7 +1,7 @@
@@ -131,7 +131,7 @@ index 445deb35ac26f11073322ebd6ed608175edf8366..0c8117f3ad2b5bb0b99468db47e57a4a
              if let Some(c) = ink {
                  *selected_ink = Some((a, b, c));
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
-index 9eadfd275014df0170943948fcbc0b113e1b1c2c..9ab73772fd631704839b834306593e7269c55048 100644
+index 25b6c338a2caa4c4e6737ebeff2ce2c801f961d3..f51c48b138a669749d2f39edf2b749da663f23d4 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
 @@ -396,7 +396,8 @@ impl PaintContentTextFieldCoreExt for RuntimeCore {
@@ -222,10 +222,10 @@ index 32b098cb85bab9865dd8526aeb31ca000ad663a3..ef8797bf0e5088b74c8450a469e373cc
      }
  }
 diff --git a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
-index ecc43c0307ec82b2816a3fc3a4e9098bd000fbed..2cd6992e93415a7e771b05d1d31b9177664faf1f 100644
+index 8c2b7acc9633b3d41d0ae7c6dd7a92dd35c13027..e02e2c7dc1b3ba91e34776d45b1e835512ade19c 100644
 --- a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
 +++ b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
-@@ -733,7 +733,7 @@ impl RuntimeCore {
+@@ -740,7 +740,7 @@ impl RuntimeCore {
          #[inline] #[doc(hidden)] pub fn range_in(self, i: usize) -> Option<(usize, usize)> { range_in_sorted(self.0, i) }
      }
      stub_voids! {

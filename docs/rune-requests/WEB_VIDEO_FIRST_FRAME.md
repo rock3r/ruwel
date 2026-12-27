@@ -1,6 +1,10 @@
 # Web: a clip that is shown before it plays often stays blank
 
-Draft of an issue for Rune, for #781. Not filed. The prototype is `rune-web-video-first-frame.patch`
+Not needed any more: Rune a0965e85 has this itself, its e96318ab3, for
+[anomalyco/rune#11986](https://github.com/anomalyco/rune/issues/11986). `rune-web-video-first-frame.patch` was removed on
+2026-12-27.
+
+Draft of an issue for Rune, for #781. Filed as [anomalyco/rune#11986](https://github.com/anomalyco/rune/issues/11986). The prototype is `rune-web-video-first-frame.patch`
 ([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue. It was measured again on Rune's
 unpatched `dev` branch on 2026-12-22.
 

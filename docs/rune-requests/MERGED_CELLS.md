@@ -1,5 +1,11 @@
 # Waiting lines of a fixed-pitch font count characters that the font merges
 
+Not needed any more: Rune a0965e85 has this itself, its 88e5f78c2, for
+[anomalyco/rune#12278](https://github.com/anomalyco/rune/issues/12278). `rune-mono-ligature-lines.patch`, which had the
+fix, was removed on 2026-12-27. Of the three cases in the first table below, Rune a0965e85 gets the first
+right. The font with a `trak` table (33.6 wide while the lines wait, 16.8 once shaped) and the one with `rtla`
+(33.6 and 0) are still wrong, measured on Linux on 2026-12-27.
+
 Filed as [anomalyco/rune#12278](https://github.com/anomalyco/rune/issues/12278) on 2026-12-26, for #428. The text
 below is the draft, measured on Rune's unpatched `dev` branch that day. `rune-mono-ligature-lines.patch` has the
 fix.

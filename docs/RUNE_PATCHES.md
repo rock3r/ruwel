@@ -28,20 +28,12 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
 | `rune-sequence-first-draw.patch` | `Sequence::from_first_draw`: a one-shot sequence that starts in the first frame that draws its element, as Coil's crossfade does (#727) |
 | `rune-sequence-end.patch` | `El::on_sequence_end`: a call when an element's one-shot sequence has played out, so a crossfade lets its placeholder go (#729) |
-| `rune-menu-foreign-tail.patch` | A macOS menu that the app sets again keeps the items AppKit added by itself, such as the View menu's Enter Full Screen, after the app's items (#749) |
 | `rune-skip-dropped-decodes.patch` | A native decode job holds its image weakly, and a decoder skips a job whose image nobody holds any more; `Image::wait_unless`, a wait a cancel can end (#638) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
-| `rune-layout-bounds.patch` | `Tx::layout_bounds` in `El::on_layout`: whether each axis is fixed, bounded or left unbounded by a scroll viewport, as Compose's constraints would say (#743) |
-| `rune-crop-origin.patch` | A cropped image that starts between two texels drawn from there, not from the nearest whole texel (#647) |
-| `rune-web-video-first-frame.patch` | A paused clip in the browser shows its first frame, where it stopped the app in Chromium (#781) |
-| `rune-unicode-line-breaks.patch` | `rune::text::set_unicode_line_breaks`: lines break by Unicode's rules alone, as in Compose, without Chromium's table for ASCII (#792) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
 | `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
-| `rune-mono-features.patch` | `El::font_features` and a style's features can turn ligatures on in `Family::Mono` (anomalyco/rune#12216, #428) |
-| `rune-mono-ligature-lines.patch` | Lines with ligatures wait until they come into view, when the font's ligatures keep every character's width (anomalyco/rune#12217, #428) |
-| `rune-styled-lines.patch` | Lines with bold or italic text wait too, when the bold or italic font keeps the size of the line (anomalyco/rune#12340, #428) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -81,9 +73,6 @@ Which patches share files, in the order they go on:
   patches, in that order, and change files that earlier patches change too, in lines of their own;
   their sections say which. `rune-popup-images.patch` goes on after every other popup patch, as it
   changes lines of most of them, and `rune-popup-corners.patch` after that.
-- `rune-mono-ligature-lines.patch` goes on after `rune-mono-features.patch`: both change
-  `rune-text/src/layout/tabular/tests.rs`.
-- `rune-styled-lines.patch` goes on after `rune-mono-ligature-lines.patch`, whose check of the font it uses.
 
 A text's record, `TextSpec`, keeps only the fields most texts set. The rest wait behind
 `TextSpec::cold`, a `TextCold` that is made on the first write, and Rune asserts that `TextSpec` is
@@ -141,7 +130,6 @@ by 31 %. Over the link's width, both bands are 1.776 pixels thick. Rune's band c
 lower than Jewel's, as Rune's line puts the baseline at 160.99 and Compose's at about 160.68: the
 glyphs, drawn on the rounded baseline, are within 0.09 pixels on both sides. The body's text mean
 went from 14.43 to 11.80, within the budget of 12.
-
 
 ## rune-on_focus_change.patch
 
@@ -1216,6 +1204,37 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
+- `rune-menu-foreign-tail.patch`: removed on 2026-12-27. Rune a0965e85 keeps the app's items before the
+  ones AppKit added when the menus are set again (its f62c79a06, #11983). That is read in the source; the menu
+  was not opened on macOS with this Rune.
+- `rune-layout-bounds.patch`: removed on 2026-12-27. Rune a0965e85 has `El::on_layout_bounds`, which gives a
+  handler the bounds of each axis with their lengths (its 22ba29acf, #11984). `ruwel::image` uses it. It also
+  gives the width left in a row, which the patch couldn't, so an image there now loads as in Coil.
+- `rune-crop-origin.patch`: removed on 2026-12-27. Rune a0965e85 draws a crop from the exact place where it
+  starts (its 714c25d75, #11985). `rune-intui/tests/image_crop.rs` passes without the patch.
+- `rune-web-video-first-frame.patch`: removed on 2026-12-27. Rune a0965e85 asks for a frame callback before it
+  sets the clip's source (its e96318ab3, #11986), as the patch did. That is read in the source;
+  `rune-intui/tests/web/media.mjs` was not run with this Rune.
+- `rune-unicode-line-breaks.patch`: removed on 2026-12-27. Rune a0965e85 has
+  `rune::text::set_unicode_line_breaks` (its c9eca82cd, #11988). The patch's tests of where a text breaks pass
+  with it. Rune's version is slower for long fields, as it leaves out the fast path for plain words that the
+  patch kept: the first layout of a field of 10,000 paragraphs that wrap takes 79 ms, where the patch took
+  46 ms, and a new label takes 6.5 µs, where it took 5.8 µs (medians of three runs on Linux).
+- `rune-mono-features.patch`: removed on 2026-12-27. In Rune a0965e85 the features of a style or an element can
+  turn ligatures on in `Family::Mono` (its 9bf7ba508, #12216), by the same rule as the patch.
+- `rune-mono-ligature-lines.patch`: removed on 2026-12-27. In Rune a0965e85 a line with ligatures waits when the
+  font's substitutions keep every character's advance (its d4cf6faa5, #12217), and a line whose characters
+  merge into one cell doesn't wait (its 88e5f78c2, #12278). The patch's tests pass with it. A line can still
+  wait with the wrong width in two of the rare cases in
+  [rune-requests/MERGED_CELLS.md](rune-requests/MERGED_CELLS.md). A Markdown code block still sets
+  `El::nowrap`: without it, its row asks for the text's narrowest width, which shapes every line.
+- `rune-styled-lines.patch`: removed on 2026-12-27. In Rune a0965e85 a line with bold or italic text waits when the
+  span's font has the cells of the line's own (its 49e13c4d6, #12340). 13 of the patch's 15 tests pass with
+  it. The other two have a bold font that reaches slightly higher or lower than the regular one. Until such a
+  line is shaped, the box of its selection is 0.014 to 0.018 px off in those tests, because Rune compares the
+  rounded ascent and descent of the two fonts and the patch compared the exact ones.
+- From `rune-linux-video.patch`, on 2026-12-27: the right time for the frame a seek lands on (#795), which Rune
+  a0965e85 has itself (its dae9474bf, #11987).
 - `winit-popup.patch`: removed on 2026-12-18. Rune 8d5f8571 removed winit and its `vendor/`
   directory, so the patch and `vendor/winit` have nothing to apply to. The X11 and Wayland popup
   hosts now build on `rune-x11` and `rune-wayland`, and Rune's `rune-window` crate has the
@@ -1391,11 +1410,10 @@ the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`,
 
 Since Rune 8d5f8571, upstream has a GStreamer video `Player` and audio on Linux
 (`crates/rune-media-av/src/video/linux/`, `audio/linux/`). The patch is reduced to what upstream
-lacks: still-frame thumbnails on Linux, and the right time for the frame a seek lands on. Before
-that, Rune implemented `Player` and `Thumbnails` on macOS (AVFoundation), Windows (Media Foundation)
-and the web, and left Linux on the `unsupported` stub, and the patch added video playback, audio
-playback and thumbnails with a `dlopen`ed GStreamer. Of that, the playback code (`Player`, `gst.rs`,
-`decoder.rs`) and the audio are dropped.
+lacks: still-frame thumbnails on Linux. Before that, Rune implemented `Player` and `Thumbnails` on
+macOS (AVFoundation), Windows (Media Foundation) and the web, and left Linux on the `unsupported`
+stub, and the patch added video playback, audio playback and thumbnails with a `dlopen`ed GStreamer.
+Of that, the playback code (`Player`, `gst.rs`, `decoder.rs`) and the audio are dropped.
 
 - `video/linux/still.rs` adds `ThumbnailDecoder` and `open_thumbnails`: a `Thumbnails` batch decodes
   silent still frames with the existing headless `StillDecoder` (`playbin` and `appsink`,
@@ -1408,14 +1426,6 @@ playback and thumbnails with a `dlopen`ed GStreamer. Of that, the playback code 
 - `video/thumbnails.rs` and `video/thumbnails/batch.rs` add Linux to the platforms that start the
   batch worker, and call `open_thumbnails` there. `video/mod.rs` builds `nv12` on Linux.
   `thumbnails_tests.rs` adds Linux to its platform lists.
-- `video/linux/caps.rs`, `ffi.rs` and `abi.rs` give a frame its own start after a seek (#795). An exact
-  seek targets the middle of a frame. The software decoders `avdec_h264` and `openh264dec` clip that
-  frame to the target: they move its time there and shorten its duration. The player then reported
-  0.625 s for the frame at 0.50 s. The frame's end is still right, so its start is one frame before its
-  end. This changes only a frame that starts exactly at the segment's start and is shorter than a frame
-  of the stream's rate. In a clip with a variable frame rate the start is therefore an estimate.
-  The draft of the issue is [rune-requests/LINUX_VIDEO_SEEK.md](rune-requests/LINUX_VIDEO_SEEK.md),
-  not filed.
 
 ## rune-image-loader.patch
 
@@ -1522,37 +1532,6 @@ handler touches (`rune-el/src/el/handler_set.rs`, `layout_watch.rs`, `rune-runti
 `commit/memo_reuse/same/handlers.rs`). It goes on after
 `rune-sequence-first-draw.patch`.
 
-## rune-menu-foreign-tail.patch
-
-AppKit adds items to an app's menus by itself: a menu titled View gets **Enter Full Screen**
-(`toggleFullScreen:`) after the app's items. `Native::clear` in `crates/rune-shell/src/native_menu/macos.rs` takes out only
-Rune's items, and `Native::set` appends the next ones with `addItem`, so the next `set_menu` puts
-AppKit's item first (#749). An app that sets its menus again to move a check mark, as the macOS menu
-bar of #540 does on every change, meets it at once.
-
-Measured in the showcase with #540's View menu, read through accessibility after a click on the theme
-button, which sets the menus again:
-
-| Build | View menu after the click |
-| --- | --- |
-| Without the patch | Enter Full Screen, Light, Light with Light Header, Dark, Go to Page, Next Page |
-| With the patch | Light, Light with Light Header, Dark, Go to Page, Next Page, Enter Full Screen |
-
-The patch adds `native_menu/tail.rs`: `tail` finds, in a menu, the first item after the app's last
-one that is not the app's, and `append` inserts an item before it while it is still in the menu, or
-at the end. `Native::clear` returns the tail of each menu before it takes the items out, and
-`Native::set` appends the items of a named menu with `append`. Items placed with `after`, in the app
-menu or as About keep their own rules.
-
-Rune's test is `crates/rune/tests/macos_harness/menu_tail_macos.rs`, a main-thread test with real `NSMenu`s and no window, as
-`default_menu_macos.rs` is: a menu set with `[a, b]`, then given Enter Full Screen, keeps it last when
-it is set again with `[x, y, z]` and with `[w]`. With `tail` returning nothing, as `addItem` does, it
-fails with Enter Full Screen first. The request is
-[rune-requests/MENU_FOREIGN_TAIL.md](rune-requests/MENU_FOREIGN_TAIL.md), a draft that is not filed.
-
-The patch changes `native_menu/macos.rs` and `native_menu/mod.rs` in `rune-shell`, which no other
-patch changes, and adds its test to `crates/rune/tests/macos_harness/main.rs`. It goes on after `rune-sequence-end.patch`.
-
 ## rune-skip-dropped-decodes.patch
 
 Since Rune 3c430c61 (its #2779), Rune holds a job's image weakly and skips a dropped one itself.
@@ -1627,8 +1606,6 @@ the first frame drew them as `Fit`. This patch is the prototype of
 - `fit_in_places_compose_content_scales_on_whole_pixels` in `place_tests.rs` fails without the
   patch. Its DOM export test is in `crates/rune/src/runtime/web/export/tests.rs`.
 
-A crop that starts between two texels needs `rune-crop-origin.patch` as well.
-
 `rune-sequence-first-draw.patch`, last.
 
 ## rune-popup-images.patch
@@ -1680,120 +1657,6 @@ goes on after it.
 `cargo test -p rune --test tooling_devtools a_popup_frames_corners_keep_the_popups_colour` in `vendor/rune` checks
 it, and fails without it.
 
-## rune-layout-bounds.patch
-
-Coil loads an image at the size Compose's constraints give it: an axis with no bound, such as the
-width of an image straight inside a `horizontalScroll` row, at the source's own size, and a fixed
-size of 0 not at all until it changes. Rune 3c430c61 gives an `El::on_layout` handler the laid-out
-rect only, and the rect can't tell those cases apart: an image straight inside a 200 pt `scroll_x`
-row and an image with `w_full` in a 200 pt row are both laid out 200 wide. The layout's available space
-doesn't either: it gives a scroll container's children the container's own size, as a definite
-space. Ruwel can't see an element's ancestors or its scroll viewport from a view or a handler
-(#743). The draft of the request is [rune-requests/LAYOUT_BOUNDS.md](rune-requests/LAYOUT_BOUNDS.md),
-not filed.
-
-- `crates/rune-el/src/el/layout_watch.rs`: `LayoutBound`, `Fixed`, `Bounded` or `Unbounded`, exported
-  as `rune::LayoutBound`.
-- `crates/rune-el/src/el/tx.rs`: `Tx::layout_bounds`, the width's and the height's bound, set while an
-  `on_layout` handler runs and `Bounded` elsewhere.
-- `crates/rune-runtime/src/runtime/layout_read/reports.rs` and `reports/coalesce.rs`: `layout_bounds` gives an axis `Fixed` when the
-  element's own size on it is a length, `Unbounded` when, walking up, a scroll viewport on the axis
-  comes before any length size or maximum (`El::max_w`, `El::max_h`) on the element or an
-  ancestor, and `Bounded` otherwise, as Compose's `widthIn(max)` gives a finite maximum. `on_layout` runs
-  again when the bounds change and the rect doesn't. The walk runs only for elements with an
-  `on_layout` handler, once per layout report.
-- `crates/rune-runtime/src/runtime/commit.rs`, `commit/fired.rs` and `input/action/dispatch.rs`: the bounds last
-  sent are kept next to the rect, and the `on_layout` dispatch sets them on the `Tx`.
-- `crates/rune/tests/integration/layout_bounds.rs`: `layout_bounds_follow_the_element_and_its_ancestors`
-  and `on_layout_runs_again_when_the_bounds_change` fail without the patch.
-
-An element with no width of its own in a bounded row gets `Bounded` and a laid-out width of 0, as
-the layout has no width left in a row to give it. Compose gives it the width left, so Coil loads it
-there; Ruwel loads it at the source's width (docs/image-loading.md, differences from Coil).
-
-It changes files that `rune-input-requests.patch`, `rune-popup-probe.patch`, `rune-popup-api.patch`
-and `rune-sequence-end.patch` change too, in lines of its own, and goes on after them.
-
-## rune-crop-origin.patch
-
-Rune's image shader samples a cropped image from a whole texel (`rune-runtime-paint`, `paint/content/shape.rs`),
-so a crop that starts between two texels moved the image by up to half a texel from where Compose
-draws it. Since Rune #4971 the shader also mixes texels in linear light, where Compose mixes them in
-sRGB. The two differences together took the cropped cells of the `async_image_scale` fixture over
-the image budget (`IMAGE_MEAN_BUDGET`, 1.0). The draft of the request is
-[rune-requests/CROP_ORIGIN.md](rune-requests/CROP_ORIGIN.md), not filed.
-
-- `crates/rune-runtime-paint/src/runtime/paint/content/shape.rs`: a crop that starts more than 1/512 of a texel
-  from a whole one draws as `El::pixels_wrap` draws an image with `PixelsWrap::Extend`: the whole
-  image placed around the node, which samples at any offset. Other crops draw as before. The shaders
-  don't change.
-- `crates/rune-image/src/place.rs`: the note about the whole-texel start goes.
-- `crates/rune/src/render/cpu_boot/shade_tests.rs`: `sub_texel_and_degenerate_image_never_panics`
-  counts the texels the node shows, as such an instance now holds the whole image.
-
-`rune-intui/tests/image_crop.rs` checks that a crop draws the same pixels as that window of the whole
-image, and fails without the patch. The linear mixing stays, inside the budget.
-
-It changes `place.rs` after `rune-content-scales.patch`, so it goes on after it.
-
-## rune-web-video-first-frame.patch
-
-Rune's web player loads a hidden `<video>` with `preload="metadata"` and copies its first frame to the
-GPU as soon as the element reports one. In Chromium a paused clip loaded that way reports a frame
-(`readyState` 4, `loadeddata`) that can't be copied: `copyExternalImageToTexture` throws, wgpu 30.0.1
-unwraps the error, and the app stops. The showcase's Media page did that when it opened. Rune's own GPU
-crate, which replaced wgpu, catches the failed copy and logs it (read in source, not run in a browser),
-so without the patch the clip probably shows no first frame now, but the app goes on.
-
-Chromium makes that first frame when a `requestVideoFrameCallback` waits while the clip loads. Rune
-has the callback, but asked for it only while a clip plays. In
-`crates/rune-media-av/src/video/web/element.rs` the patch asks for it before it sets the element's `src`.
-`preload` stays `metadata`: `auto` works too, but downloaded about twice as much of a 68 MB clip. The
-draft of the request is
-[rune-requests/WEB_VIDEO_FIRST_FRAME.md](rune-requests/WEB_VIDEO_FIRST_FRAME.md), not filed.
-
-`rune-intui/tests/web/media.mjs` opens two paused clips, one loaded after the other, and the Media page
-in headless Chromium, and fails without the patch. It runs by hand, on a build from `./web.sh`, and needs
-Playwright, as `image_loader.mjs` does.
-
-## rune-unicode-line-breaks.patch
-
-Rune breaks a line between two ASCII characters where Chromium's table says
-(`rune-text/src/engine/break_table.rs`), and by Unicode's rules (UAX #14) elsewhere. Compose takes every
-break from ICU, which follows Unicode's rules. So a path wrapped after each `/` in Jewel and at none in
-Ruwel, and `UTF-8` could be cut in Ruwel and not in Jewel (#792). In 35,344 measured cases, every pair of
-printable ASCII characters but the space in four contexts, Rune's Unicode rules alone gave ICU's answer
-each time.
-
-`rune::text::set_unicode_line_breaks(true)` leaves Chromium's table out, for the whole process, as
-`set_whole_pixel_widths` does. Ruwel calls it in `ruwel::fonts::compose_text`. It is off by default. Rune
-also has fast paths for ASCII that have the table built in. With the switch on:
-
-- the analysis of a text (`engine/analyze.rs`) and the narrowest width of a text
-  (`layout/rich/widths.rs`) keep their fast paths where the two rules agree: words of letters and digits,
-  with an apostrophe inside or a `.,:;!?` at the end;
-- a long field's paragraphs out of sight, which Rune wraps by the table and shapes later
-  (`paragraphs/lazy/fixed_wrap.rs`), are shaped at once if they wrap.
-
-What that costs, measured with Rune's test profile (`opt-level` 2, debug assertions on) on an M1 Max
-under load, the median of five, in two runs each:
-
-| | Off | On |
-| --- | --- | --- |
-| Lay out a field of 2,000 paragraphs that wrap | 10 and 13 ms | 26 and 34 ms |
-| Lay out a field of 10,000 | 48 and 55 ms | 123 and 144 ms |
-| Type a letter in the field of 10,000 | 0.3 ms | 1.0 ms |
-| Measure a new label with a `/` | 2.5 and 2.7 µs | 3.4 and 3.5 µs |
-
-In Rune, `rune-text/tests/unicode_line_breaks.rs` checks where texts break and how tall a long field is,
-and `texts_said_to_agree_break_alike_by_the_table_and_by_unicode` (in `unicode_line_breaks.rs`) checks
-which texts may keep the fast paths. In Ruwel, `a_url_wraps_after_a_slash_as_in_compose` fails without
-the patch. The draft of the request is in
-[rune-requests/UNICODE_LINE_BREAKS.md](rune-requests/UNICODE_LINE_BREAKS.md), not filed.
-
-It changes `exports.rs`, `lib.rs`, `lite_api/mod.rs` and `crates/rune/src/text.rs` next to
-`rune-whole-pixel-widths.patch`'s lines, so it goes on after it.
-
 ## rune-strike.patch
 
 This patch draws a strike (`El::strikes`) where Skia's paragraph draws Jewel's, as `rune-underline.patch`
@@ -1839,75 +1702,3 @@ Ruwel sets 0 for its text fields (#831) and for the text of a Markdown document.
 In Rune, `a_selection_style_sets_how_round_the_highlight_is_in_text_and_in_a_field`
 (`crates/rune/src/runtime/selection/overlap_tests.rs`) fails without the patch. The draft of the request is
 in [rune-requests/SELECTION_RADIUS.md](rune-requests/SELECTION_RADIUS.md), not filed.
-
-## rune-mono-features.patch
-
-Rune turns `liga`, `clig`, `calt` and `dlig` off in `Family::Mono`, after the features that a style or an
-element sets. So `El::font_features` could not turn them on, and only `El::span_features` could. The patch
-turns off only the ones that neither sets. A text that sets none of the four draws as before.
-
-- `with_ligatures_off` (`rune-text/src/layout/span.rs`) adds the four that are not set. The two shapers
-  (`rune-text/src/layout/shape/cold.rs` and `cold_ascii.rs`) use it, and `merge_family_features`
-  (`rune-text-fonts/src/fonts/family_features.rs`) has the same rule.
-- `active_feature_tags` (`rune-text/src/layout/tabular/tables/mod.rs`) takes the four away before it reads
-  the style's, so digits that a ligature can merge are not swapped in place.
-- An element's value goes on the last entry with its tag, which is the one the shaper uses.
-
-A Markdown code block sets its ligatures this way (`CODE_LIGATURES` in `rune-intui/src/ruwel/fonts.rs`).
-
-In Rune, `a_mono_style_with_ligatures_on_is_not_tabular_across_them`
-(`crates/rune-text/src/layout/tabular/tests.rs`) and `an_element_feature_overrides_a_tag_the_style_repeats`
-(`crates/rune-text/src/layout/shaper_tests.rs`) fail without the patch. The request is
-[anomalyco/rune#12216](https://github.com/anomalyco/rune/issues/12216), and its draft is in
-[rune-requests/MONO_FEATURES.md](rune-requests/MONO_FEATURES.md).
-
-## rune-mono-ligature-lines.patch
-
-`El::by_line` leaves the lines out of view for later, with a width worked out from their characters. A line
-in which the font substitutes a glyph never waited, so the first frame of a long code block shaped every line
-with a `->` or a `//`. With the patch such a line waits when none of the font's substitutions can change an
-advance, as in JetBrains Mono.
-
-- `AsciiShapePlan::substitutions_keep_advances` (`rune-text/src/paragraphs/lazy/ascii.rs`) checks the font
-  once for each style, and `one_line_with_pairs_inner` then takes the sum of the advances.
-- The check covers left-to-right text. A line from right to left still goes through `can_shape`, where lines
-  are keyed (`paragraphs/keying.rs`) and where they are evicted (`paragraphs/lazy/evict.rs`).
-- `AsciiLine::cells_hold` fixes an error that Rune has without the patch too: a line that wraps in a
-  fixed-pitch font took one cell for each character, also when a ligature merges two into one
-  (`paragraphs/lazy/fixed_wrap.rs`). Three cases that need an unusual font still get the wrong width; they
-  are in [rune-requests/MERGED_CELLS.md](rune-requests/MERGED_CELLS.md).
-
-A line waits only while Rune knows that it doesn't wrap at the box's edge, or how. A Markdown code block
-scrolls sideways, so it also sets `El::nowrap`. Without that its row asks for the text's narrowest width, which
-shapes every line, and the longest lines, as wide as the box, are shaped as well. `El::nowrap` places the lines
-at the left, so a centred or right-aligned block doesn't set it, and all of its lines are shaped at once.
-
-`code_below_the_view_waits` (`rune-intui/src/ruwel/markdown/lazy.rs`) fails without the patch. In Rune,
-`a_right_to_left_line_does_not_wait_on_the_left_to_right_widths` and
-`lines_whose_characters_merge_into_one_cell_do_not_wait_on_their_count`
-(`crates/rune-text/src/paragraphs/waiting_flow_tests.rs`) cover the two cases above. The request is
-[anomalyco/rune#12217](https://github.com/anomalyco/rune/issues/12217), its draft is in
-[rune-requests/MONO_LIGATURE_LINES.md](rune-requests/MONO_LIGATURE_LINES.md). The one about merged
-characters is [anomalyco/rune#12278](https://github.com/anomalyco/rune/issues/12278), with its draft in
-[rune-requests/MERGED_CELLS.md](rune-requests/MERGED_CELLS.md).
-
-## rune-styled-lines.patch
-
-A line with a bold or an italic span never waited (`El::by_line`), so the frame that first showed the colours of
-a long code block shaped almost every line of it: keywords are bold and comments italic, as in Jewel. With
-the patch such a line waits when the span's font and the line's own have the same cells: as wide for each
-character, as high, and with no substitution that changes a width in either. JetBrains Mono's bold and italic do.
-
-- `TextSystem::measure_restyles` (`rune-text/src/paragraphs/lazy.rs`) compares the two fonts once for each
-  weight and slant, and the line's `AsciiLine` keeps the last 16 answers until the fonts change.
-- `AsciiLine::keeps_size_under` (`paragraphs/lazy/ascii.rs`) gives the answer for a span, where lines are keyed
-  (`paragraphs/keying.rs`) and where they are evicted (`paragraphs/lazy/evict.rs`).
-- A line from right to left, or with a span that has a size, a background or an underline, is shaped at once, as
-  before. So is every line that wraps or has a tab, in a text with any of those spans or a bold or italic one, and
-  every line with a bold or italic span, when two spans that change the layout overlap in the text.
-
-`code_below_the_view_waits_when_its_colours_come` (`rune-intui/src/ruwel/markdown/lazy.rs`) fails without the
-patch. In Rune, `crates/rune-text/src/paragraphs/restyled_tests.rs` has a test for each case, and one test in
-`paragraphs/tests.rs` has a span that is now underlined too, as an italic one alone waits. The request is
-[anomalyco/rune#12340](https://github.com/anomalyco/rune/issues/12340), with its draft in
-[rune-requests/STYLED_LINES.md](rune-requests/STYLED_LINES.md).

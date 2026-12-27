@@ -1,6 +1,10 @@
 # Setting the macOS menus again puts the app's items after AppKit's own item
 
-Draft of an issue for Rune, for #749. Not filed. The prototype is `rune-menu-foreign-tail.patch`
+Not needed any more: Rune a0965e85 has this itself, its f62c79a06, for
+[anomalyco/rune#11983](https://github.com/anomalyco/rune/issues/11983). `rune-menu-foreign-tail.patch` was removed on
+2026-12-27.
+
+Draft of an issue for Rune, for #749. Filed as [anomalyco/rune#11983](https://github.com/anomalyco/rune/issues/11983). The prototype is `rune-menu-foreign-tail.patch`
 ([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue. It was measured again on Rune's
 unpatched `dev` branch on 2026-12-22.
 

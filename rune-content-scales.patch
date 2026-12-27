@@ -42,7 +42,7 @@ index b4a877a62ada6bef50c93fc989a6f2acb4a2f4f3..6b067c6a91b66e431c05a3a2475b0222
              obj.push(("f".into(), Value::String(fit.into())));
          }
 diff --git a/crates/rune-image/src/cache/load.rs b/crates/rune-image/src/cache/load.rs
-index 2a79be2958ebabcc1f6818bfe0def2e3654aad09..25c2d3b5b5f3b238a6bac72fec89eecdce280ad2 100644
+index 05c957c9b5dd254d84ee00b1a38e243462d9cd93..94122eae459bb4f8616a6f37928cbad71b81b82f 100644
 --- a/crates/rune-image/src/cache/load.rs
 +++ b/crates/rune-image/src/cache/load.rs
 @@ -24,6 +24,9 @@ const fn fit_tag(fit: SurfaceFit) -> u8 {
@@ -56,10 +56,10 @@ index 2a79be2958ebabcc1f6818bfe0def2e3654aad09..25c2d3b5b5f3b238a6bac72fec89eecd
  }
  
 diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
-index 78c27b4b99777e5d4c5c3249762bf19dadfd1f9f..6a231584bcc125b159b3128365084c0870c865cd 100644
+index 5eb2885496783e4097d1f6bf43329d93382a3807..3f61fb771796e1c7e0c1d774bda1926f14d79a17 100644
 --- a/crates/rune-image/src/decode.rs
 +++ b/crates/rune-image/src/decode.rs
-@@ -74,12 +74,6 @@ use crate::from_url;
+@@ -77,12 +77,6 @@ use crate::from_url;
  #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
  static DECODING: Mutex<DecodeQueue> = Mutex::new(DecodeQueue::new());
  
@@ -146,7 +146,7 @@ index 1caa9cf327b72099be7df5c4f5d7ba47d328acb9..c2ab98fea041ce1d58e5592ebddab57e
  }
  
 diff --git a/crates/rune-image/src/place.rs b/crates/rune-image/src/place.rs
-index 50d722b41507b0f9ce649a2620965c5417772c78..67c91ecd4b9e6a026032f5de1645035911b7acba 100644
+index c6aad81ca49486d60253b6f68f5153d08ec96ea9..1257e603d8a2323aa3109bdab932bcf0152bd37a 100644
 --- a/crates/rune-image/src/place.rs
 +++ b/crates/rune-image/src/place.rs
 @@ -24,6 +24,32 @@ pub enum SurfaceFit {
@@ -267,11 +267,11 @@ index 50d722b41507b0f9ce649a2620965c5417772c78..67c91ecd4b9e6a026032f5de16450359
  }
  
  /// Quantizes a device-pixel extent onto the 1/64 px grid, matching the runtime's
-@@ -584,13 +619,9 @@ pub fn image_rect(node: [f32; 4], source: [u32; 2], fit: SurfaceFit, place: Surf
+@@ -600,13 +635,9 @@ pub fn image_rect(node: [f32; 4], source: [u32; 2], fit: SurfaceFit, place: Surf
      let scale = if place.unscaled {
          1.0
      } else {
--        let (a, b) = (node[2] / sw, node[3] / sh);
+-        let (a, b) = (nw / sw, nh / sh);
 -        match fit {
 -            SurfaceFit::Fit => a.min(b),
 -            SurfaceFit::Fill => a.max(b),
@@ -280,20 +280,21 @@ index 50d722b41507b0f9ce649a2620965c5417772c78..67c91ecd4b9e6a026032f5de16450359
 -        }
 +        // Each axis reaches the node's edge: the rect is the node itself.
 +        if fit == SurfaceFit::Stretch { return node; }
-+        fit.scale([node[2], node[3]], [sw, sh])
++        fit.scale([nw, nh], [sw, sh])
      };
-     let [kx, ky] = place.share();
-     let (w, h) = (sw * scale, sh * scale);
+     if !(scale > 0.0 && scale.is_finite()) {
+         return empty;
 diff --git a/crates/rune-image/src/place_tests.rs b/crates/rune-image/src/place_tests.rs
-index 127738b37c0b2286cf5c722c28a14e122d8aa7b5..68e707e28c212c5146e594f935db3f7f0a26355d 100644
+index 76c35f703212d5e1c03d656428412d42c8da0ec3..e48749069dd487f014bfc7d2409172680dc47dce 100644
 --- a/crates/rune-image/src/place_tests.rs
 +++ b/crates/rune-image/src/place_tests.rs
-@@ -691,4 +691,35 @@ fn fit_in_exact_eliminates_snap_slivers_and_jitter() {
-             ([10.0, 35.0, 40.0, 10.0], whole),
-         );
-     }
+@@ -767,4 +767,36 @@ fn image_rect_guards_zero_source_non_positive_non_finite_and_overflow() {
+         image_rect([0.2, 0.4, 120.0, 50.0], [100, 50], SurfaceFit::Fit, SurfacePlace::CENTRED.with_unscaled(true)),
+         [10.0, 0.0, 100.0, 50.0],
+     );
 -}
 \ No newline at end of file
++}
 +}
 +/// Compose's content scales (`ContentScale.FillWidth`, `FillHeight` and `Inside`), and the whole
 +/// device pixels Compose rounds a scaled image's size and offset to, for `Fill` as for `Fit`. The
@@ -344,7 +345,7 @@ index 192235f802f6ea7982d7dc39ddcc07e3e390ae87..3e0c4550e3c4d754eafcbae83d44c6f5
      (iwf.max(ihf) * scale).round().clamp(1.0, f64::from(crate::MAX_SIDE)) as u32
  }
 diff --git a/crates/rune-image/src/skip_tests.rs b/crates/rune-image/src/skip_tests.rs
-index c96c392f0c4fcd19028b5e756602fb3a1a6fef16..367ba1a28b165f15315c0884e9eaa73bcdb46cf6 100644
+index 65cacf143622c5ac0650bde0dc667d03c8485e2d..6df4a679a17e3b4fc8fc7bb970cc40bb615de35c 100644
 --- a/crates/rune-image/src/skip_tests.rs
 +++ b/crates/rune-image/src/skip_tests.rs
 @@ -1,6 +1,6 @@

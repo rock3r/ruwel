@@ -824,7 +824,7 @@ fn a_new_window_scale_loads_nothing() {
 
 /// #647: an element with a height and no width of its own, in a row that scrolls, loads at the
 /// source's own width (oracle `CoilResizeTest.anUnboundedAxisIsUndefined`): the row that scrolls
-/// leaves its width unbounded (`Tx::layout_bounds`, #743). Before, it waited for a size forever.
+/// leaves its width unbounded (`LayoutBound::Unbounded`, #743). Before, it waited for a size forever.
 #[test]
 fn an_element_laid_out_with_no_width_loads_at_the_source_width() {
     let rig = Rig::new(4);
@@ -854,12 +854,11 @@ fn an_element_laid_out_with_no_width_loads_at_the_source_width() {
 }
 
 /// #743: an axis loads as Coil's `ConstraintsSizeResolver` loads it, from how Compose would bound
-/// it (Rune's `Tx::layout_bounds`), whatever width the layout gives it. Measured on Coil 3.3.0 in
-/// `CoilResizeTest.anUnboundedAxisIsUndefined`: an image straight inside a row that scrolls loads
-/// at the source's width, though Rune lays it out as wide as the row; a box fixed at 0 × 40 waits
-/// for a size. An image with no width of its own in a bounded row, which Rune lays out 0 wide,
-/// loads at the source's width too: Coil loads it at the width left in the row, which Rune's layout
-/// does not know (docs/image-loading.md).
+/// it (Rune's `El::on_layout_bounds`), whatever width the layout gives it. Measured on Coil 3.3.0
+/// in `CoilResizeTest.anUnboundedAxisIsUndefined`: an image straight inside a row that scrolls
+/// loads at the source's width, though Rune lays it out as wide as the row; a box fixed at 0 × 40
+/// waits for a size. An image with no width of its own in a bounded row, which Rune lays out 0
+/// wide, loads at the width left in the row.
 #[test]
 fn an_axis_loads_as_compose_bounds_it() {
     struct Case {
@@ -868,7 +867,9 @@ fn an_axis_loads_as_compose_bounds_it() {
         case: usize,
     }
     let undefined_by_80 = Some(Size { width: Dimension::Undefined, height: Dimension::Pixels(80) });
-    for (case, want) in [(0, undefined_by_80), (1, None), (2, undefined_by_80)] {
+    // 200 pt less the 50 pt before it, at 2x.
+    let left_by_80 = Some(Size::new(300, 80));
+    for (case, want) in [(0, undefined_by_80), (1, None), (2, left_by_80)] {
         let rig = Rig::new(4);
         rig.gate.release();
         let slot = ImageSlot::new();
@@ -881,7 +882,8 @@ fn an_axis_loads_as_compose_bounds_it() {
                 view_pass(|| match s.case {
                     0 => rune::row().w(200.0).scroll_x().child(image),
                     1 => rune::el().child(image.w(0.0)),
-                    _ => rune::row().w(200.0).child(rune::el().w(50.0).h(40.0)).child(image),
+                    // In a root of its own, which fills the window whatever its width.
+                    _ => rune::el().child(rune::row().w(200.0).child(rune::el().w(50.0).h(40.0)).child(image)),
                 })
             },
             (400.0, 400.0),

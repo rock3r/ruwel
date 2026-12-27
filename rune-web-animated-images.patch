@@ -1,8 +1,8 @@
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
-index 17372502bfda6f332191c2c1ad31f6a06f118217..a59e5a8c21af1863c1ce61bb4b107677669337db 100644
+index c224e136f131303068e33c7950197ef8fdb7f6ad..a5357246166485651e0a0d837750388f579b05e4 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
-@@ -630,7 +630,7 @@ impl PaintContentShapeCoreExt for RuntimeCore {
+@@ -425,7 +425,7 @@ impl PaintContentShapeCoreExt for RuntimeCore {
                  };
              let mut span = [crop[2] - crop[0], crop[3] - crop[1]];
              let mut placed = if rect[2] > 0.0 && rect[3] > 0.0 && span[0] > 0.0 && span[1] > 0.0 {

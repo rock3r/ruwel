@@ -1,6 +1,10 @@
 # Linux: after a seek, `presented_time` is the seek's target and not the frame's own time
 
-Draft of an issue for Rune, for #795. Not filed. The prototype is `rune-linux-video.patch`
+Not needed any more: Rune a0965e85 has this itself, its dae9474bf, for
+[anomalyco/rune#11987](https://github.com/anomalyco/rune/issues/11987). That part of `rune-linux-video.patch` was
+removed on 2026-12-27.
+
+Draft of an issue for Rune, for #795. Filed as [anomalyco/rune#11987](https://github.com/anomalyco/rune/issues/11987). The prototype is `rune-linux-video.patch`
 ([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue. It was measured again on Rune's
 unpatched `dev` branch on 2026-12-22.
 

@@ -1,8 +1,8 @@
 diff --git a/crates/rune-el/src/el/handler_set.rs b/crates/rune-el/src/el/handler_set.rs
-index f69524b7db4dee33b7f8489ca9331aea419ca79a..1ad4e5db29fae5f976335bcba6e1b0f90652c991 100644
+index d07867b9e7e88972b761b7c090c6eefc17514133..63d773852d7fff895689bd3fd078b7f26ad29476 100644
 --- a/crates/rune-el/src/el/handler_set.rs
 +++ b/crates/rune-el/src/el/handler_set.rs
-@@ -299,6 +299,8 @@ impl DerefMut for HandlersMid {
+@@ -302,6 +302,8 @@ impl DerefMut for HandlersMid {
      pub on_intersection: Option<Box<IntersectionObserver>>,
      /// `El::on_mount`: runs once when this element mounts, in the same frame before drawing.
      pub on_mount: Option<PressFn>,
@@ -11,7 +11,7 @@ index f69524b7db4dee33b7f8489ca9331aea419ca79a..1ad4e5db29fae5f976335bcba6e1b0f9
      /// `El::on_unmount`: runs once when this element logically unmounts from the live tree
      /// (removed or entering an exit transition), in the same frame before drawing.
      pub on_unmount: Option<PressFn>,
-@@ -766,6 +768,7 @@ impl Empty for HandlersRare {
+@@ -768,6 +770,7 @@ impl Empty for HandlersRare {
          on_drawn_layout: None,
          on_intersection: None,
          on_mount: None,
@@ -20,10 +20,10 @@ index f69524b7db4dee33b7f8489ca9331aea419ca79a..1ad4e5db29fae5f976335bcba6e1b0f9
          drawn_rect: None,
          drawn_layout_width: None,
 diff --git a/crates/rune-el/src/el/layout_watch.rs b/crates/rune-el/src/el/layout_watch.rs
-index 4d309ae7b150f3db36816dcff0e9ff96e157ea94..02a31a8dbe6569109a00899f873cf75790df3b55 100644
+index 808949166c4aec11744122416296e97efd5025f9..f764c5f255c4bcbef1d55fe341562178ce71edf0 100644
 --- a/crates/rune-el/src/el/layout_watch.rs
 +++ b/crates/rune-el/src/el/layout_watch.rs
-@@ -614,6 +614,23 @@ impl El {
+@@ -619,6 +619,23 @@ impl El {
      ) -> Self {
          self.set_on_intersection_inner(spec, Rc::new(move |_, entry, tx| f(entry, tx)))
      }
@@ -48,10 +48,10 @@ index 4d309ae7b150f3db36816dcff0e9ff96e157ea94..02a31a8dbe6569109a00899f873cf757
      /// state changes it makes commit and render without a one-frame lag (like SwiftUI's
      /// `.onAppear` or React's `useLayoutEffect(fn, [])`).
 diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index e6324d830bc70db9b63ecb4ec9c34d1b871bf7bb..9d68bfd7f4515d2ee27938b69109bc46c1fa66a5 100644
+index f6b58115e8bf82d59175a4ed53b60374804212d2..f82771eccd83f22313076cf592567004c2b52d2a 100644
 --- a/crates/rune-el/src/memo/verify/diff/handlers.rs
 +++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
-@@ -376,6 +376,7 @@ fn diff_handlers_rare(
+@@ -382,6 +382,7 @@ fn diff_handlers_rare(
          on_drawn_layout,
          on_intersection,
          on_mount,
@@ -59,7 +59,7 @@ index e6324d830bc70db9b63ecb4ec9c34d1b871bf7bb..9d68bfd7f4515d2ee27938b69109bc46
          on_unmount,
          drawn_rect,
          drawn_layout_width,
-@@ -607,6 +608,7 @@ fn diff_handlers_rare(
+@@ -626,6 +627,7 @@ fn diff_handlers_rare(
          && a.on_drawn_layout.is_some() == on_drawn_layout.is_some()
          && a.on_intersection.is_some() == on_intersection.is_some()
          && a.on_mount.is_some() == on_mount.is_some()
@@ -68,7 +68,7 @@ index e6324d830bc70db9b63ecb4ec9c34d1b871bf7bb..9d68bfd7f4515d2ee27938b69109bc46
          && a.on_scroll_offset.is_some() == on_scroll_offset.is_some()
          && a.on_scroll_offset_tx.is_some() == on_scroll_offset_tx.is_some()
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index 22a2e1bfb1e8f8216866ded61c031993cb0a860c..6c9488d3a567c7606b3f54e76d47dd2aa9af7869 100644
+index 86591186d5a9e4039ca6497bb7b86b7e521a2738..452a6dce31ddb12a5e0d884acc29bfdb93d5ed8b 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
 @@ -280,6 +280,8 @@ pub struct LoopTrack {
@@ -118,7 +118,7 @@ index 22a2e1bfb1e8f8216866ded61c031993cb0a860c..6c9488d3a567c7606b3f54e76d47dd2a
          if !now.is_finite() {
              return false;
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 4d19bab2827cb35142eab360c259cbb11e6c98c3..c5b9901bcda40c99f96d3be4e5c350249ce45467 100644
+index 801bba10fab9d7fcfe0f7de27ab57dbfe83da0ec..c144620d1f306f55aead0953ae06795347074a3c 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -156,6 +156,7 @@ use virtual_list::items_stub as virtual_items;
@@ -130,10 +130,10 @@ index 4d19bab2827cb35142eab360c259cbb11e6c98c3..c5b9901bcda40c99f96d3be4e5c35024
  #[doc(hidden)] pub mod watchdog;
  #[doc(hidden)] pub mod web;
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index ec019d7a81ca2940492b3c0d20f7383a0d73da96..bf2046fb890345ba5b34b30568d4f2c9b6308db0 100644
+index ce4f58385c010b022dcc91bcd5be02db94b2fc6e..d6d0f8ef25a8bd8aa2375d62474cf3ccfe7d80ae 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-@@ -369,6 +369,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+@@ -378,6 +378,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
          on_drawn_layout,
          on_intersection,
          on_mount,
@@ -141,7 +141,7 @@ index ec019d7a81ca2940492b3c0d20f7383a0d73da96..bf2046fb890345ba5b34b30568d4f2c9
          on_unmount,
          drawn_rect,
          drawn_layout_width,
-@@ -476,6 +477,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+@@ -490,6 +491,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
              _ => false,
          }
          && a.on_mount.is_some() == on_mount.is_some()
@@ -150,10 +150,10 @@ index ec019d7a81ca2940492b3c0d20f7383a0d73da96..bf2046fb890345ba5b34b30568d4f2c9
          && match (&a.drawn_rect, drawn_rect) {
              (None, None) => true,
 diff --git a/crates/rune-runtime/src/runtime/commit/memo_reuse/same/handlers.rs b/crates/rune-runtime/src/runtime/commit/memo_reuse/same/handlers.rs
-index bc7b2c084d88ef11047b21aeaf90c77e77f81404..a77e9378ce390f86280b2ed9fe62ef965697fd2c 100644
+index 53430b3778844f5b19c6c76533dd12a3de2708ad..01bf0e1ffcd0721e162e98abf1e59b8caa201ada 100644
 --- a/crates/rune-runtime/src/runtime/commit/memo_reuse/same/handlers.rs
 +++ b/crates/rune-runtime/src/runtime/commit/memo_reuse/same/handlers.rs
-@@ -121,6 +121,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+@@ -126,6 +126,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
          on_drawn_layout,
          on_intersection,
          on_mount,
@@ -161,7 +161,7 @@ index bc7b2c084d88ef11047b21aeaf90c77e77f81404..a77e9378ce390f86280b2ed9fe62ef96
          on_unmount,
          drawn_rect,
          drawn_layout_width,
-@@ -246,6 +247,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+@@ -256,6 +257,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
              _ => false,
          }
          && opt_rc_eq(&a.on_mount, on_mount)
@@ -170,41 +170,42 @@ index bc7b2c084d88ef11047b21aeaf90c77e77f81404..a77e9378ce390f86280b2ed9fe62ef96
          && match (&a.drawn_rect, drawn_rect) {
              (None, None) => true,
 diff --git a/crates/rune-runtime/src/runtime/frame.rs b/crates/rune-runtime/src/runtime/frame.rs
-index d582b5c759e4b5ca0fd8accab1f8b584786bb7bb..cf2946d1e1e5e299a7c5d83272db5c47fd2a8d07 100644
+index a0244935aad3b675806a908ef312485d81a1c20c..8f2dfd6f11b811257e6099e91cefe9a842b3a6a0 100644
 --- a/crates/rune-runtime/src/runtime/frame.rs
 +++ b/crates/rune-runtime/src/runtime/frame.rs
-@@ -142,6 +142,7 @@ impl RuntimeCore {
-                         | Action::ScreenLayout(..)
+@@ -141,7 +141,7 @@ impl RuntimeCore {
+                     Action::Layout(..)
+                         | Action::ScreenLayout(..) | Action::LayoutBounds(..)
                          | Action::DrawnLayout(..)
-                         | Action::Visible(..)
-+                        | Action::SequenceEnd(..)
+-                        | Action::Visible(..) | Action::VisibleGone(..)
++                        | Action::Visible(..) | Action::VisibleGone(..) | Action::SequenceEnd(..)
                          | Action::Intersection(..)
                          | Action::VisibleRows(..)
                          | Action::FullyVisibleRows(..)
-@@ -360,6 +361,7 @@ impl RuntimeCore {
-                         | Action::ScreenLayout(..)
+@@ -358,7 +358,7 @@ impl RuntimeCore {
+                         | Action::Layout(..)
+                         | Action::ScreenLayout(..) | Action::LayoutBounds(..)
                          | Action::DrawnLayout(..)
-                         | Action::Visible(..)
-+                        | Action::SequenceEnd(..)
+-                        | Action::Visible(..) | Action::VisibleGone(..)
++                        | Action::Visible(..) | Action::VisibleGone(..) | Action::SequenceEnd(..)
                          | Action::Intersection(..)
                          | Action::VisibleRows(..)
                          | Action::FullyVisibleRows(..)
 diff --git a/crates/rune-runtime/src/runtime/frame/drain.rs b/crates/rune-runtime/src/runtime/frame/drain.rs
-index e898616ace0fa02287f738801c7074801ec613bf..3ff5808bdafbcf523cf0aeada40b1236193fa9e4 100644
+index 5b879c38df4ebff3280e2307409a78e21c5b8483..dd97d27934a8e9499d92a531a5ce27869894560f 100644
 --- a/crates/rune-runtime/src/runtime/frame/drain.rs
 +++ b/crates/rune-runtime/src/runtime/frame/drain.rs
-@@ -312,7 +312,8 @@ impl RuntimeCore {
+@@ -312,7 +312,7 @@ impl RuntimeCore {
                  action,
-                 Action::Layout(..) | Action::ScreenLayout(..) | Action::DrawnLayout(..)
+                 Action::Layout(..) | Action::ScreenLayout(..) | Action::LayoutBounds(..) | Action::DrawnLayout(..)
                      | Action::VisibleRows(..) | Action::FullyVisibleRows(..)
--                    | Action::VisibleRowsDetail(..) | Action::Visible(..) | Action::Intersection(..)
-+                    | Action::VisibleRowsDetail(..) | Action::Visible(..) | Action::SequenceEnd(..)
-+                    | Action::Intersection(..)
+-                    | Action::VisibleRowsDetail(..) | Action::Visible(..) | Action::VisibleGone(..) | Action::Intersection(..)
++                    | Action::VisibleRowsDetail(..) | Action::Visible(..) | Action::VisibleGone(..) | Action::SequenceEnd(..) | Action::Intersection(..)
                      | Action::AtBottom(..) | Action::ScrollSnap(..) | Action::GrowthSettled(..)
                      | Action::FarFromBottom(..) | Action::NearTop(..)
              ) {
 diff --git a/crates/rune-runtime/src/runtime/frame/motion.rs b/crates/rune-runtime/src/runtime/frame/motion.rs
-index d74cff04abd10451da42932d13efea619902667a..a46686377fdc37932de1df2473657294fef79c84 100644
+index b64c125c405dc2a1467ce342492e30503f5d2695..8433a74697e1eea596b2c765b63126d182d02d9e 100644
 --- a/crates/rune-runtime/src/runtime/frame/motion.rs
 +++ b/crates/rune-runtime/src/runtime/frame/motion.rs
 @@ -511,7 +511,7 @@ impl RuntimeCore {
@@ -217,11 +218,11 @@ index d74cff04abd10451da42932d13efea619902667a..a46686377fdc37932de1df2473657294
          non_text_fill |= post_anim;
          self.end_exit_mask();
 diff --git a/crates/rune-runtime/src/runtime/input/action.rs b/crates/rune-runtime/src/runtime/input/action.rs
-index 0c5cec822079e41c7e350e754f4ef074fc26a224..4abd4e3f97e04360632bc8f98ef0f2ce3cb2fa0a 100644
+index 905b93701d45ec01d04fab6fa9d2906874c7c9ef..61b1cf724a77adcb13a76173526ce51fb2ceb388 100644
 --- a/crates/rune-runtime/src/runtime/input/action.rs
 +++ b/crates/rune-runtime/src/runtime/input/action.rs
-@@ -71,6 +71,8 @@ use queue::{handler_name_for, stall_path};
-     Visible(types::NodePath, bool),
+@@ -77,6 +77,8 @@ use queue::{handler_name_for, stall_path};
+     VisibleGone(types::NodePath, crate::el::WindowFocusFn),
      /// `El::on_intersection`: the element crossed a configured ratio threshold.
      Intersection(types::NodePath, crate::IntersectionEntry),
 +    /// `El::on_sequence_end`: the element's one-shot sequence played out.
@@ -230,61 +231,69 @@ index 0c5cec822079e41c7e350e754f4ef074fc26a224..4abd4e3f97e04360632bc8f98ef0f2ce
      DoublePress(String, bool, Option<PointerEvent>, u32),                 // true for a touch double tap, consecutive press count
      /// `El::on_middle_press`.
 diff --git a/crates/rune-runtime/src/runtime/input/action/dispatch.rs b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
-index 9b7cc0c0500080e094e2db06a542240e8c634cec..fd2f96abca39add3403b79933a48a87fff351725 100644
+index b3a3b575ba12478243060fc1c0c60777bb53c6d0..89a2564b39826e40c609aae9c2fe1b5477c54c5a 100644
 --- a/crates/rune-runtime/src/runtime/input/action/dispatch.rs
 +++ b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
-@@ -153,6 +153,7 @@ impl RuntimeCore {
-             Action::ScreenLayout(path, rect) => node_tx!(path, on_screen_layout, rect),
-             Action::DrawnLayout(path, rect, _) => node_tx!(path, on_drawn_layout, rect),
-             Action::Visible(path, on) => node_tx!(path, on_visible, on),
+@@ -163,6 +163,7 @@ impl RuntimeCore {
+                 f(app.states(), false, one);
+                 true
+             }
 +            Action::SequenceEnd(path) => node_tx!(path, on_sequence_end),
              Action::Intersection(path, entry) => {
                  let Some(f) = self.node(&path).and_then(|n| {
                      n.handlers
-diff --git a/crates/rune-runtime/src/runtime/input/action/queue.rs b/crates/rune-runtime/src/runtime/input/action/queue.rs
-index ca1658b89cc55c5417392fb1a1e3d3f100aa934a..04da40add9164a9daf671cf2944d4cbf742f96bc 100644
---- a/crates/rune-runtime/src/runtime/input/action/queue.rs
-+++ b/crates/rune-runtime/src/runtime/input/action/queue.rs
-@@ -95,6 +95,7 @@ impl RuntimeCore {
-             | Action::ScreenLayout(p, _)
-             | Action::DrawnLayout(p, ..)
-             | Action::Visible(p, _)
-+            | Action::SequenceEnd(p)
-             | Action::Intersection(p, _)
-             | Action::Hover(p)
-             | Action::HoverChange(p, _)
-@@ -194,6 +195,7 @@ impl Action {
-             | Action::ScreenLayout(..)
-             | Action::DrawnLayout(..)
-             | Action::Visible(..)
-+            | Action::SequenceEnd(..)
-             | Action::Intersection(..)
-             | Action::VisibleRows(..)
-             | Action::FullyVisibleRows(..)
-@@ -532,6 +534,7 @@ impl IntoIterator for ActionQueue {
+diff --git a/crates/rune-runtime/src/runtime/input/action/meta.rs b/crates/rune-runtime/src/runtime/input/action/meta.rs
+index 1e8bd694b3d9714b1b601ca3fcec1b71bd6183f9..31d1c246e7d45464d7dac0ebd911a47c17264876 100644
+--- a/crates/rune-runtime/src/runtime/input/action/meta.rs
++++ b/crates/rune-runtime/src/runtime/input/action/meta.rs
+@@ -18,6 +18,7 @@ use super::*;
          Action::AnimComplete { .. } => "on_anim_complete",
          Action::DrawnLayout(..) => "on_drawn_layout_tx",
-         Action::Visible(..) => "on_visible",
+         Action::Visible(..) | Action::VisibleGone(..) => "on_visible",
 +        Action::SequenceEnd(..) => "on_sequence_end",
          Action::Intersection(..) => "on_intersection",
          Action::Layout(..) => "on_layout_tx",
          Action::ScreenLayout(..) => "on_screen_layout",
-@@ -603,6 +606,7 @@ impl IntoIterator for ActionQueue {
+@@ -94,7 +95,7 @@ use super::*;
+         | Action::HoverChange(path, _)
          | Action::LinkHover(path, ..)
          | Action::TextHoverOffset(path, ..)
-         | Action::Visible(path, _)
-+        | Action::SequenceEnd(path)
+-        | Action::Visible(path, _) | Action::VisibleGone(path, _)
++        | Action::Visible(path, _) | Action::VisibleGone(path, _) | Action::SequenceEnd(path)
          | Action::Intersection(path, _)
          | Action::PressingChange(path, ..)
          | Action::Drag(path, ..)
-@@ -689,6 +693,7 @@ impl IntoIterator for ActionQueue {
+@@ -179,7 +180,7 @@ use super::*;
+         Action::A11y(..) => "an accessibility action",
          Action::WindowFocus(_)
          | Action::DrawnLayout(..)
-         | Action::Visible(..)
-+        | Action::SequenceEnd(..)
+-        | Action::Visible(..) | Action::VisibleGone(..)
++        | Action::Visible(..) | Action::VisibleGone(..) | Action::SequenceEnd(..)
          | Action::Intersection(..)
          | Action::Layout(..)
          | Action::ScreenLayout(..)
+diff --git a/crates/rune-runtime/src/runtime/input/action/queue.rs b/crates/rune-runtime/src/runtime/input/action/queue.rs
+index 208c0794ff23e03a826e574f249e6da33d223115..e3617c910fbbc7b9f43406100883e62b8625503c 100644
+--- a/crates/rune-runtime/src/runtime/input/action/queue.rs
++++ b/crates/rune-runtime/src/runtime/input/action/queue.rs
+@@ -101,7 +101,7 @@ impl RuntimeCore {
+             | Action::ScreenLayout(p, _)
+             | Action::LayoutBounds(p, ..)
+             | Action::DrawnLayout(p, ..)
+-            | Action::Visible(p, _) | Action::VisibleGone(p, _)
++            | Action::Visible(p, _) | Action::VisibleGone(p, _) | Action::SequenceEnd(p)
+             | Action::Intersection(p, _)
+             | Action::Hover(p)
+             | Action::HoverChange(p, _)
+@@ -202,7 +202,7 @@ impl Action {
+             | Action::ScreenLayout(..)
+             | Action::LayoutBounds(..)
+             | Action::DrawnLayout(..)
+-            | Action::Visible(..) | Action::VisibleGone(..)
++            | Action::Visible(..) | Action::VisibleGone(..) | Action::SequenceEnd(..)
+             | Action::Intersection(..)
+             | Action::VisibleRows(..)
+             | Action::FullyVisibleRows(..)
 diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 index 9c47c9799241def5e4c9ae959c8c576cb1a31997..11affc1eb7659eab32fa6bbf145ae553b3702dba 100644
 --- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs

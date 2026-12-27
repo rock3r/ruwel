@@ -1,5 +1,5 @@
 diff --git a/crates/rune-host/src/window/native_popup.rs b/crates/rune-host/src/window/native_popup.rs
-index 162210a467a3476f99cdf11d6893d0fbb20880c3..0743f38d794ddb92e57e8bd752e5454e400b2f39 100644
+index 0964545fa0ab8b3553a78b38b9e84027b5d2c135..5517c3a227bfcb180993f6c112d4adc5140acfdd 100644
 --- a/crates/rune-host/src/window/native_popup.rs
 +++ b/crates/rune-host/src/window/native_popup.rs
 @@ -87,6 +87,9 @@ pub fn apply<S: 'static>(events: Vec<HostEvent>, rt: &mut Runtime<S>) -> bool {
@@ -608,7 +608,7 @@ index 2be965e63891ab2766a1d67b0c0fb160d5a581a2..00000000000000000000000000000000
 -}
 diff --git a/crates/rune-host/src/window/native_popup/x11.rs b/crates/rune-host/src/window/native_popup/x11.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..71875c40d1b70a73f191605e24d8f02138941275
+index 0000000000000000000000000000000000000000..ac645b821f84ac6ffbf791e4e8bb14684c4303c8
 --- /dev/null
 +++ b/crates/rune-host/src/window/native_popup/x11.rs
 @@ -0,0 +1,778 @@
@@ -1391,10 +1391,10 @@ index 0000000000000000000000000000000000000000..71875c40d1b70a73f191605e24d8f021
 +    match button { 4 => Some((0.0, line)), 5 => Some((0.0, -line)), 6 => Some((line, 0.0)), 7 => Some((-line, 0.0)), _ => None }
 +}
 diff --git a/crates/rune-window/src/platform/x11.rs b/crates/rune-window/src/platform/x11.rs
-index 2d7f65f85da9b1abe5924a0bc271e5905806f384..6080b76e3deaec86c092265f5d69682f870bf3ce 100644
+index d7164d423a35bc2ae4f28c2e1ece305df4322c0e..e8cc3961749acd0c29ecc359173fc23f88d7ee98 100644
 --- a/crates/rune-window/src/platform/x11.rs
 +++ b/crates/rune-window/src/platform/x11.rs
-@@ -225,6 +225,10 @@ pub trait WindowExtX11 {
+@@ -228,6 +228,10 @@ pub trait WindowExtX11 {
      fn x11_dnd_hover_root_position(&self) -> Option<(i32, i32)>;
      /// Returns the latched root-window coordinates `(x, y)` of an accepted promised XDND drop.
      fn x11_dnd_drop_root_position(&self) -> Option<(i32, i32)>;
@@ -1405,7 +1405,7 @@ index 2d7f65f85da9b1abe5924a0bc271e5905806f384..6080b76e3deaec86c092265f5d69682f
  }
  
  impl WindowExtX11 for Window {
-@@ -329,6 +333,9 @@ impl WindowExtX11 for Window {
+@@ -335,6 +339,9 @@ impl WindowExtX11 for Window {
      fn x11_dnd_drop_root_position(&self) -> Option<(i32, i32)> {
          if_x11!(as_x11_window(self).and_then(|w| w.inner.dnd_drop_root_position()), else None)
      }

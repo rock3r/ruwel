@@ -30,14 +30,12 @@
 # (rune-linux-video.patch). Then ImageCache::load_transformed: an app's function changes a decoded
 # image's pixels before Rune builds the mips, for Coil's Transformation (rune-image-loader.patch,
 # #709). Then the images of a popup's surface (rune-popup-images.patch, #548). Then the corners of
-# its snap (rune-popup-corners.patch, #550). Last, how Compose would bound an element's axes, for
-# on_layout (rune-layout-bounds.patch, #743). Then line breaks by Unicode's rules, as Compose has
-# them (rune-unicode-line-breaks.patch, #792).
+# its snap (rune-popup-corners.patch, #550).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
-REV=fe9b5cfd
+REV=a0965e85
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-input-requests rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-menu-foreign-tail rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners rune-layout-bounds rune-crop-origin rune-web-video-first-frame rune-unicode-line-breaks rune-strike rune-selection-radius rune-mono-features rune-mono-ligature-lines rune-styled-lines"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-input-requests rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   # With CRLF conversion (Git for Windows turns it on by default) the checkout would differ from
   # Rune's own files, and tools/apply_rune_patches.sh would refuse it.

@@ -27,10 +27,10 @@ index 5943411116f663a3827e9c47530c3cb402a928fa..76b30866d98f08b70b9718765de43ec3
                              index.insert(idx, &out[idx]);
                          }
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index 7bb368e1ecebd7dd84be3a0afab83a21c1499505..e7b91f7137eca5079dec8dc641adad180a582da4 100644
+index 203a1ed39e1cc3acc3335a9b93aea2327983b1e4..2c35f99ce1aff0dba629c0e229ed2280e9713b6b 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -326,6 +326,8 @@ pub use crate::layout::underline::underline_edges;
+@@ -332,6 +332,8 @@ pub use crate::layout::underline::underline_edges;
  pub use crate::layout::underline::underline_edges_with_end;
  #[doc(hidden)]
  pub use crate::measure::ContentWidthsBatch;
@@ -38,7 +38,7 @@ index 7bb368e1ecebd7dd84be3a0afab83a21c1499505..e7b91f7137eca5079dec8dc641adad18
 +pub use crate::layout::underline::underline_band;
  pub use crate::measure::FamiliesGuard;
  pub use crate::measure::FontsGuard;
- pub use crate::measure::MeasuredLineMetrics;
+ pub use crate::measure::MeasuredLayout;
 diff --git a/crates/rune-text/src/layout/decorations.rs b/crates/rune-text/src/layout/decorations.rs
 index 058f23da9b2c582f4d4695f9149adeb246eb0699..5da2850d09463578ed3e43a5ba29c16f1df8f21c 100644
 --- a/crates/rune-text/src/layout/decorations.rs
@@ -89,7 +89,7 @@ index 058f23da9b2c582f4d4695f9149adeb246eb0699..5da2850d09463578ed3e43a5ba29c16f
      }
  }
 diff --git a/crates/rune-text/src/layout/decorations_tests.rs b/crates/rune-text/src/layout/decorations_tests.rs
-index d1015f093ef32281f6b5d244f397194027686368..7bac4a6cf7e5f3f71017567c2cea410834905b12 100644
+index 7c126bf32ec42ecd0dc831c5b9536119a9d438cd..069b2aa1c22cda9c27cfb8571b3cb19401c9c609 100644
 --- a/crates/rune-text/src/layout/decorations_tests.rs
 +++ b/crates/rune-text/src/layout/decorations_tests.rs
 @@ -129,11 +129,10 @@ fn underlined_long_line_scans_items_once_and_matches_underline_edges() {
@@ -230,7 +230,7 @@ index 55224b786e75ee9ad232bfdacdd1b17456a9aa7b..2380267fba48b177b033e28112e73fda
  pub fn underline_edges_with_end(end: f32, origin_x: f32, a: f32, b: f32) -> (f32, f32) {
      let lo = a.min(end);
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index cb1d7011789030d64b02ec9b1731f3aa20f9f49c..37bdd5539d7cd4387005a585422b449230c953dc 100644
+index 970ef07e2430db06045d6d58e6448185799944b4..d45a427f32c35adfe0f5699a1878b34b74127f2b 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
 @@ -151,7 +151,7 @@ pub use deco::{
@@ -243,7 +243,7 @@ index cb1d7011789030d64b02ec9b1731f3aa20f9f49c..37bdd5539d7cd4387005a585422b4492
  pub use dir::{
      Direction, Flow, TextDir, collapse_whitespace, collapse_whitespace_owned, first_strong_char,
 diff --git a/crates/rune-text/src/quality_tests.rs b/crates/rune-text/src/quality_tests.rs
-index 0d3de3e24bbf226a5256aceedfdf792264ec1930..67f3e258a072b0cd44149ed982d9d492813bcbaa 100644
+index a617b5826be3b0ae12b9159f14b2b9d0987daed3..dcfaa94dd71287756ccd41c24d2bca237517eda2 100644
 --- a/crates/rune-text/src/quality_tests.rs
 +++ b/crates/rune-text/src/quality_tests.rs
 @@ -952,3 +952,23 @@ fn colour_glyph_zero_and_past_the_list_read_as_empty() {

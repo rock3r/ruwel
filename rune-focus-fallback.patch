@@ -17,10 +17,10 @@ index d89f1fcd47e79b8044c5200f6f968a3690ab422b..8e1752aaff1ffa3a0d56223d2d7a9bd0
      /// `On` by default on macOS and in a Mac's browser, `WindfoilChromium` elsewhere.
      /// `OverlaySpec::font_smoothing` overrides it per overlay, and
 diff --git a/crates/rune-host/src/window/spec.rs b/crates/rune-host/src/window/spec.rs
-index 91ea5f8fed237a2b1981595f62db27223bbc737c..bc33a4fcf8ccdf92316b44db919f97b8730c64f4 100644
+index bf606e0ffcf7ac0d6830df0b64ee2feb0ab2dbfd..98d0a5982e92b8a53d2573ded308bd7e39a69382 100644
 --- a/crates/rune-host/src/window/spec.rs
 +++ b/crates/rune-host/src/window/spec.rs
-@@ -146,6 +146,8 @@ impl<S: 'static> WindowSpec<S> {
+@@ -148,6 +148,8 @@ impl<S: 'static> WindowSpec<S> {
          canvas_id(id: impl Into<String>);
          /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
          skia_pens(on: bool);
@@ -66,10 +66,10 @@ index 0ec7e270d0ed02e66151e184329b1689c76682ff..36a40495296fa2f5ecfa4fee683c07af
          /// per-pixel outlines (`true` by default). Setting this to `false` keeps fixed-scale glides
          /// on cached atlas quads while actual scale animations still emit per-pixel outlines.
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index b5e19342ef54d58f017213b424080092e69b40ad..51c4c1ffe9e1777f092fc48830ea9a9f6b3008c8 100644
+index 355b52112f1bc28ca8a9ee02408b3219a38caa44..d12bb5605588aa6d13ba818131555644b3e8d33a 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -134,6 +134,7 @@ impl RuntimeCore {
+@@ -133,6 +133,7 @@ impl RuntimeCore {
              trackpad_momentum,
              test_id_attribute,
              skia_pens,
@@ -77,7 +77,7 @@ index b5e19342ef54d58f017213b424080092e69b40ad..51c4c1ffe9e1777f092fc48830ea9a9f
              dev_stats,
              scene_setup,
              recover_panics,
-@@ -154,6 +155,7 @@ impl RuntimeCore {
+@@ -153,6 +154,7 @@ impl RuntimeCore {
          self.set_respect_user_font_smoothing(respect_user_font_smoothing);
          self.set_font_smoothing(font_smoothing);
          self.set_skia_pens(skia_pens);
@@ -86,7 +86,7 @@ index b5e19342ef54d58f017213b424080092e69b40ad..51c4c1ffe9e1777f092fc48830ea9a9f
              self.set_emoji_family(Some(&emoji));
          }
 diff --git a/crates/rune-runtime/src/runtime/input/focus/set.rs b/crates/rune-runtime/src/runtime/input/focus/set.rs
-index cc8dc561fe20dd238e0a46f5c2e2f2dfd4dd51ea..aa3419bc39cd65a4adb72d7b8f779c2b55a5a7b3 100644
+index 418ac5bbe2c92e488dd3d24995b3b88a67b4c213..9938da7ab447096a1e3d7c455109a7b415b8baf3 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/set.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/set.rs
 @@ -5,6 +5,13 @@ use super::*;
@@ -120,7 +120,7 @@ index e46cbe014c668526c9009e8a08b9d061fbb93cd8..a12817f34501be9eb142c687f870fb51
          // its exit ends) counts as focused: the keyboard was on it, and nothing took focus since.
          let gone = self.kbd.focus.path().or_else(|| {
 diff --git a/crates/rune-runtime/src/runtime/input/focus_machine.rs b/crates/rune-runtime/src/runtime/input/focus_machine.rs
-index 0c5ec0eb5930036956c061927f011c5bfe454299..8a97ba74e5be33a394b2dff223c5c6863bdaac6c 100644
+index 2626b830816e376741c9f54d68aec58057d78fe1..5b0d4c97e1fc72a904caf5481c4979d8eb61e537 100644
 --- a/crates/rune-runtime/src/runtime/input/focus_machine.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus_machine.rs
 @@ -108,6 +108,9 @@ impl Default for Focus {

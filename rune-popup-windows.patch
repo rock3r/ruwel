@@ -1,5 +1,5 @@
 diff --git a/crates/rune-host/src/window/native_popup.rs b/crates/rune-host/src/window/native_popup.rs
-index c4b1f96f1151e75bfcc87329eca36dc751849596..162210a467a3476f99cdf11d6893d0fbb20880c3 100644
+index 52741f4e82646a83767ac767556af46a5b768b47..0964545fa0ab8b3553a78b38b9e84027b5d2c135 100644
 --- a/crates/rune-host/src/window/native_popup.rs
 +++ b/crates/rune-host/src/window/native_popup.rs
 @@ -105,11 +105,16 @@ pub mod macos;
@@ -23,7 +23,7 @@ index c4b1f96f1151e75bfcc87329eca36dc751849596..162210a467a3476f99cdf11d6893d0fb
      use crate::render::{Gpu, Instance};
 diff --git a/crates/rune-host/src/window/native_popup/windows.rs b/crates/rune-host/src/window/native_popup/windows.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..e00ce2e44135dcaee03a06d63f8d9ea2ec83e7ee
+index 0000000000000000000000000000000000000000..1f2da5fabc9232ebfef52d3eaf55fae51ac4916e
 --- /dev/null
 +++ b/crates/rune-host/src/window/native_popup/windows.rs
 @@ -0,0 +1,659 @@

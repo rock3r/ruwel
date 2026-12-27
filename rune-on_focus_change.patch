@@ -1,8 +1,8 @@
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 53d2141e297d15ccfb6d5d48772d3411410a6a1f..390a7fb309679b73ddb395163c709c8ef0f96d24 100644
+index cb45160cf66b6ee761668af459f008d030d1e755..2ad48a052296de5b3c63697730b6e2b212d9a0ea 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
-@@ -550,7 +550,10 @@ impl El {
+@@ -551,7 +551,10 @@ impl El {
          ///         s.keyboard = focused && tx.focus_visible();
          ///     });
          /// ```
@@ -14,7 +14,7 @@ index 53d2141e297d15ccfb6d5d48772d3411410a6a1f..390a7fb309679b73ddb395163c709c8e
          /// [`El::on_focus_change`] for a component that doesn't read the app's state.
          ///
          /// ```
-@@ -562,7 +565,7 @@ impl El {
+@@ -563,7 +566,7 @@ impl El {
          ///         if focused { tx.live_only(); }
          ///     });
          /// ```
@@ -53,7 +53,7 @@ index 5d020d1a3706614530a23d0d08beb6b29d10e533..a5fd6380c27b573f85b0056b0b9e17fb
  
      /// Requests declarative pointer lock on this element for relative mouse-look (games, 3D
 diff --git a/crates/rune-el/src/el/handlers/setters.rs b/crates/rune-el/src/el/handlers/setters.rs
-index 56887026d29eb57f2e37383a78a77664643c6b7c..cc07a563f46ecf14e398fbaf4632dd4bc6fc1f80 100644
+index 5b14293ae361648d7b92ee0788a0a1b0092ccb6a..78d669a3800df9592860e6183386e40cef28bfa8 100644
 --- a/crates/rune-el/src/el/handlers/setters.rs
 +++ b/crates/rune-el/src/el/handlers/setters.rs
 @@ -71,10 +71,10 @@ macro_rules! define_took_chain_fns {
@@ -70,10 +70,10 @@ index 56887026d29eb57f2e37383a78a77664643c6b7c..cc07a563f46ecf14e398fbaf4632dd4b
  
  define_took_chain_fns! {
 diff --git a/crates/rune-el/src/el/layout/pointer.rs b/crates/rune-el/src/el/layout/pointer.rs
-index e9f75f9c5fa4b247ab02f8540ad5a8f9b7cd69b3..93eb1c162f3fef1ecb9922e37e149a1a189f5694 100644
+index 864e11742aa695221b157830cf9b5043f89a1758..18be09021f75b45f5c0b569ad10e13d2a1e682c3 100644
 --- a/crates/rune-el/src/el/layout/pointer.rs
 +++ b/crates/rune-el/src/el/layout/pointer.rs
-@@ -200,10 +200,13 @@ impl El {
+@@ -253,10 +253,13 @@ impl El {
  
      /// Observe the pointer moving over this element, in window points, without making a native
      /// overlay input region. [`El::on_pointer_move_local`] gives the element's own points.
@@ -88,7 +88,7 @@ index e9f75f9c5fa4b247ab02f8540ad5a8f9b7cd69b3..93eb1c162f3fef1ecb9922e37e149a1a
          #[cfg(debug_assertions)]
          { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
          self
-@@ -223,20 +226,23 @@ impl El {
+@@ -276,20 +279,23 @@ impl El {
      /// })
      /// # ;
      /// ```
@@ -115,7 +115,7 @@ index e9f75f9c5fa4b247ab02f8540ad5a8f9b7cd69b3..93eb1c162f3fef1ecb9922e37e149a1a
          #[cfg(debug_assertions)]
          { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
          self
-@@ -262,19 +268,23 @@ impl El {
+@@ -315,19 +321,23 @@ impl El {
      /// it leaves, descendants included (moving onto a child button is not a leave). It is not a
      /// hit target, so it never takes presses or hover from its children. A held press keeps the
      /// pointer inside until it releases.
@@ -256,7 +256,7 @@ index 0000000000000000000000000000000000000000..b85790ba8a89d17de890d90e7d110a90
 +    assert_eq!(*rt.state.log.borrow(), ["window", "local", "any"]);
 +}
 diff --git a/crates/rune/tests/host_app_input.rs b/crates/rune/tests/host_app_input.rs
-index caec83123842c6416d0af0f36230c93004611b1c..85be02ac5223b870a8f7a35da175e29434d08765 100644
+index b79f95a1babf0e9ab18eb36436df2edf4b3dd032..5d56c3fc10807afbd0de8316b2d2d1628aac416e 100644
 --- a/crates/rune/tests/host_app_input.rs
 +++ b/crates/rune/tests/host_app_input.rs
 @@ -52,6 +52,7 @@ pub mod el {

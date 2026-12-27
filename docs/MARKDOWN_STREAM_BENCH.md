@@ -71,12 +71,12 @@ and 26 ms without. One `//` or `->` was enough: 2,000 lines of plain words took 
 them, as Rune takes a whole text through the font's rules when it has one.
 
 In a block's first frame, only the lines in view are shaped, and the others wait until they come into view. That takes
-9 ms of CPU time with 2,000 lines of code and 8 ms with 500, where shaping all of them took 167 and 43 ms. Two patches to
-Rune let lines with ligatures wait (see [RUNE_PATCHES.md](RUNE_PATCHES.md#rune-mono-ligature-linespatch)), and the text is
+9 ms of CPU time with 2,000 lines of code and 8 ms with 500, where shaping all of them took 167 and 43 ms. Rune
+lets lines with ligatures wait when the font's ligatures keep every character's width, and the text is
 one that doesn't wrap, as Rune shapes every line that might. The colours come later, from another thread, and the frame
 that first shows them takes another 8 or 7 ms. It took 89 or 24 ms before lines with bold keywords and italic comments could
-wait as well ([a third patch](RUNE_PATCHES.md#rune-styled-linespatch)). Scrolling, hovering and a new width then take under
-1 ms without colours.
+wait as well. Scrolling, hovering and a new width then take under 1 ms without colours. These times were
+measured on Rune fe9b5cfd with Ruwel's own patches. Rune a0965e85 has its own version of both changes.
 
 ### Colours
 

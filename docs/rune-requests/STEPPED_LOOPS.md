@@ -1,7 +1,11 @@
 # A loop on `Easing::Steps` draws every refresh, though the same steps as `Easing::Piecewise` sleep
 
-Draft of an issue for Rune, for #434. Not filed. Ruwel no longer needs it: its spinner writes the steps
-as `Easing::Piecewise` (#804). The text below is the issue. It was measured again on Rune's
+Landed: Rune a0965e85 has this itself, its f5baa82c8, for
+[anomalyco/rune#11982](https://github.com/anomalyco/rune/issues/11982). Ruwel's spinner uses `Easing::Steps` again since
+2026-12-27.
+
+Draft of an issue for Rune, for #434. Filed as [anomalyco/rune#11982](https://github.com/anomalyco/rune/issues/11982). Until then, its spinner wrote the
+steps as `Easing::Piecewise` (#804). The text below is the issue. It was measured again on Rune's
 unpatched `dev` branch on 2026-12-22.
 
 **Version:** `dev` at `6b12813ddc`.

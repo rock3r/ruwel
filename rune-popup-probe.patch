@@ -1,8 +1,8 @@
 diff --git a/crates/rune-host/src/lib.rs b/crates/rune-host/src/lib.rs
-index 372322388615d78d829453114b3ff998184f24e4..4e530ff38a7d1a1c30f0d0ad4398f3375694bef9 100644
+index 821e6f914f8b2b3cab014ab8c2fa341714255c01..ced5890861e34f321976c93d2bce9f3269de88bc 100644
 --- a/crates/rune-host/src/lib.rs
 +++ b/crates/rune-host/src/lib.rs
-@@ -79,6 +79,10 @@ pub mod watchdog;
+@@ -85,6 +85,10 @@ pub mod watchdog;
  #[doc(hidden)]
  pub mod web_image;
  pub mod window;
@@ -15,7 +15,7 @@ index 372322388615d78d829453114b3ff998184f24e4..4e530ff38a7d1a1c30f0d0ad4398f337
  #[allow(unused_imports)]
 diff --git a/crates/rune-host/src/window/native_popup/probe.rs b/crates/rune-host/src/window/native_popup/probe.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..18c3ba2557f36de57d63a0f25154bbaa278c6993
+index 0000000000000000000000000000000000000000..2df95a13b7a44f804f9d66d53270ad593967b87e
 --- /dev/null
 +++ b/crates/rune-host/src/window/native_popup/probe.rs
 @@ -0,0 +1,455 @@
@@ -475,7 +475,7 @@ index 0000000000000000000000000000000000000000..18c3ba2557f36de57d63a0f25154bbaa
 +    }
 +}
 diff --git a/crates/rune-host/src/window/native_popup/wayland.rs b/crates/rune-host/src/window/native_popup/wayland.rs
-index 4d6d73211693d7b78482d93b51cb210e5fa42898..d9467a4cd997fe673a9c35740238c782121e8b41 100644
+index d8a9f4f415500996ebe540d202b079fa493823ed..9370bd8c73a4254405517bb04a35300c1dc866c0 100644
 --- a/crates/rune-host/src/window/native_popup/wayland.rs
 +++ b/crates/rune-host/src/window/native_popup/wayland.rs
 @@ -94,12 +94,6 @@ use winit::platform::wayland::WindowExtWayland;
@@ -500,7 +500,7 @@ index 4d6d73211693d7b78482d93b51cb210e5fa42898..d9467a4cd997fe673a9c35740238c782
      match file {
          Some(f) => { let _ = f.lock().map(|mut f| f.write_all(text.as_bytes())); }
          None => eprint!("{text}"),
-@@ -765,7 +759,7 @@ impl PopupHost {
+@@ -787,7 +781,7 @@ impl PopupHost {
                              let target = if srgb { config.format.remove_srgb_suffix() } else { config.format };
                              let renderer = PopupRenderer::new(&gpu.device, target, srgb);
                              self.popups.push(Popup { name: popup.name.clone(), surface: std::mem::ManuallyDrop::new(surface), config, renderer, asked,
@@ -510,7 +510,7 @@ index 4d6d73211693d7b78482d93b51cb210e5fa42898..d9467a4cd997fe673a9c35740238c782
                              self.popups.len() - 1
                          }
 diff --git a/crates/rune-host/src/window/native_popup/x11.rs b/crates/rune-host/src/window/native_popup/x11.rs
-index 71875c40d1b70a73f191605e24d8f02138941275..30c97c119c6bd808868f2f364e733ff1bb4ecf64 100644
+index ac645b821f84ac6ffbf791e4e8bb14684c4303c8..cce573fc1df6b42a58fb5aa9daae1ed534f97c5b 100644
 --- a/crates/rune-host/src/window/native_popup/x11.rs
 +++ b/crates/rune-host/src/window/native_popup/x11.rs
 @@ -39,7 +39,7 @@
@@ -574,7 +574,7 @@ index 71875c40d1b70a73f191605e24d8f02138941275..30c97c119c6bd808868f2f364e733ff1
                      let first = conn.sample(p.root);
                      trace!("sample name={} at=map changed-from-under={} of={}", p.name, changed(&under, &first), first.len());
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 95e7f1ebb08441a497c88d38348f9cc365262958..7ee0d0e0096f05f0d909f440147c417fe2f7d45f 100644
+index ed8661e9511ae088fd696cd046ac1f04c39c3d15..57b8961e3317c5e6b5a496226e25d1eec36709d3 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
 @@ -147,6 +147,9 @@ pub mod motion_gate;

@@ -1,5 +1,9 @@
 # `El::font_features` cannot turn ligatures on in `Family::Mono`
 
+Not needed any more: Rune a0965e85 has this itself, its 9bf7ba508, for
+[anomalyco/rune#12216](https://github.com/anomalyco/rune/issues/12216). `rune-mono-features.patch` was removed on
+2026-12-27.
+
 Filed as [anomalyco/rune#12216](https://github.com/anomalyco/rune/issues/12216), for #428. The patch is
 `rune-mono-features.patch` ([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the draft, measured on
 Rune's unpatched `dev` branch on 2026-12-26.

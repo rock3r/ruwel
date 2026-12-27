@@ -1,6 +1,10 @@
 # Let an app break lines by Unicode's rules, without Chromium's table
 
-Draft of an issue for Rune, for #792. Not filed. The prototype is `rune-unicode-line-breaks.patch`
+Not needed any more: Rune a0965e85 has this itself (`rune::text::set_unicode_line_breaks`), its c9eca82cd, for
+[anomalyco/rune#11988](https://github.com/anomalyco/rune/issues/11988). `rune-unicode-line-breaks.patch` was removed on
+2026-12-27.
+
+Draft of an issue for Rune, for #792. Filed as [anomalyco/rune#11988](https://github.com/anomalyco/rune/issues/11988). The prototype is `rune-unicode-line-breaks.patch`
 ([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue. It was measured again on Rune's
 unpatched `dev` branch on 2026-12-22.
 

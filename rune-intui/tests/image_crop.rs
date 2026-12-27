@@ -1,5 +1,5 @@
 //! A cropped image draws the same pixels as that window of the whole image, also when the crop
-//! starts between two texels, as Compose draws it (`rune-crop-origin.patch`).
+//! starts between two texels, as Compose draws it.
 use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
 use rune::{Cx, El, Env, Pixels, Runtime, SurfaceFit, el};
 
