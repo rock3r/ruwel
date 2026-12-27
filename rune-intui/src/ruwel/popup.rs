@@ -215,6 +215,14 @@ pub fn opened<S: HasIx>(s: &mut S, key: impl Into<UiKey>) {
     PENDING.with(|p| p.borrow_mut().remove(&key));
 }
 
+/// Whether a menu or another popup is open that gives the focus back as it closes. A modal popup, as a dialog is, doesn't
+/// count: what is in it is what the user works in.
+pub fn menu_open<S: HasIx>(s: &S) -> bool { s.ix().popup.as_ref().is_some_and(|key| !MODALS.with(|m| m.borrow().contains(key))) }
+
+/// Whether the focus may be in a menu ([`menu_open`]), as the view is drawn: also right after it closed, because the focus
+/// goes back in the commit after that.
+pub fn menu_has_focus<S: HasIx>(s: &S) -> bool { menu_open(s) || CLOSED.get().is_some_and(|at| rune::commit_generation() <= at + 1) }
+
 /// Records that the open popup closed: the content behind takes the hover back, as Compose sends it
 /// an `Enter` when the layer goes (L:523-529), and the control that had focus when it opened takes
 /// Rune's focus back, which a control in the popup may have taken, or asked for in the same frame
@@ -230,6 +238,7 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     if closing.is_some() && RESTORED.with(|r| r.borrow().as_ref().is_some_and(|(k, at)| Some(k) == closing.as_ref() && *at == rune::commit_generation())) {
         return;
     }
+    if closing.is_some() { CLOSED.set(Some(rune::commit_generation())) }
     if let Some(key) = &ix.popup { PENDING.with(|p| p.borrow_mut().remove(key.as_str())); }
     if ix.popup.is_some() { ix.hovered = ix.hover_behind.take(); }
     ix.popup = None;
@@ -339,6 +348,8 @@ thread_local! {
     /// Why Rune dismissed the native popup whose `on_dismiss` is running now ([`on_popup`]), or
     /// `None` outside such a call: a menu reports an app switch in the `Keyboard` mode (#623).
     static DISMISSING: std::cell::Cell<Option<DismissReason>> = const { std::cell::Cell::new(None) };
+    /// The commit in which a popup closed last ([`menu_has_focus`]).
+    static CLOSED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
     /// The modal popups that are open (`PopupProperties::modal`), by key.
     static MODALS: std::cell::RefCell<std::collections::HashSet<UiKey>> = Default::default();
     /// The records of the modal popups under the open popup, innermost last ([`opened`], [`closed`]).

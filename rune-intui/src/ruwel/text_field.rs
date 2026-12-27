@@ -215,8 +215,9 @@ pub const TOOLBAR: &str = "ruwel_toolbar";
 
 /// The focus left a toolbar with the [`TOOLBAR`] context: the text fields that kept their selections for it, except one
 /// that got the focus back, lose them now.
-pub fn leave_toolbar<S: 'static>(s: &mut S, tx: &Tx) {
-    if tx.has_key_context(TOOLBAR) { return }
+pub fn leave_toolbar<S: HasIx>(s: &mut S, tx: &Tx) {
+    // A menu gives the focus back to the toolbar or to the field.
+    if tx.has_key_context(TOOLBAR) || super::popup::menu_open(s) { return }
     KEPT.with(|k| k.borrow_mut().retain(|(key, _)| !tx.focus_within(key)));
     collapse_kept(s);
 }
@@ -238,7 +239,7 @@ pub(crate) fn collapse_kept<S: 'static>(s: &mut S) {
 
 /// The key of the field that has the focus. `Ix` knows the focus of Ruwel's controls only, and
 /// `Tx::focused` gives a field's own input, which has no key.
-pub(crate) fn focused(tx: &Tx) -> Option<String> { FOCUSED.with(|f| f.borrow().clone()).filter(|k| tx.focus_within(k)) }
+pub fn focused(tx: &Tx) -> Option<String> { FOCUSED.with(|f| f.borrow().clone()).filter(|k| tx.focus_within(k)) }
 
 /// The field. `menu` is set for a field with Jewel's text menu, which takes the secondary press:
 /// it says whether that menu is open. `scroll` is set for a text area: it puts the area's input, in
@@ -337,7 +338,9 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
             }
             if focused || menu.as_ref().is_some_and(|open| open(s)) { return }
             // An open menu bar takes the focus as a native popup of Jewel's doesn't (`menu_bar`).
-            if super::menu_bar::is_open() || tx.has_key_context(TOOLBAR) { KEPT.with(|k| k.borrow_mut().push((field_key.clone(), Box::new(collapse.clone())))); } else { collapse(s) }
+            // So does a menu that gives the focus back to this field, as a toolbar's does.
+            let comes_back = super::popup::menu_open(s) && s.ix().focused_behind.as_deref() == Some(field_key.as_str());
+            if comes_back || super::menu_bar::is_open() || tx.has_key_context(TOOLBAR) { KEPT.with(|k| k.borrow_mut().push((field_key.clone(), Box::new(collapse.clone())))); } else { collapse(s) }
         });
     }
     match (read_only, access) {

@@ -92,25 +92,35 @@ when the action can run, and has a tooltip with the title and the first shortcut
 
 ![A toolbar over two panes, with the tooltip of its first button open](img/action-toolbar.png)
 
+![The same toolbar with the menu of its last button open](img/action-toolbar-menu.png)
+
 ```rust
 use ruwel_app::toolbar::ActionToolbar;
 
 // In the app's state, one for each toolbar: `toolbar: ActionToolbar::new("toolbar")`.
-let b = s.toolbar.buttons(s, cx, &theme, &icons, &s.actions, &s.keymap, |s| &mut s.toolbar);
+let b = s.toolbar.buttons(s, cx, &theme, &icons, &s.actions, &s.keymap, |s| &s.toolbar, |s| &mut s.toolbar);
 let bar = b.bar(vec![
     b.button("edit.copy", AllIconsKeys::Actions::Copy),
     b.toggle("view.wrap", AllIconsKeys::Actions::ToggleSoftWrap, s.wrap),
+    b.split("run.start", AllIconsKeys::Actions::Execute, "Other Ways to Run", vec![MenuEntry::Item(b.item("run.debug"))]),
+    b.menu("more", "More", AllIconsKeys::Actions::ListFiles, vec![MenuEntry::Item(b.item("edit.rename"))]),
 ]);
-root.child(bar).child(editor).children(b.tooltip())
+root.child(bar).child(editor).children(b.popups())
 ```
 
 - **`toggle`** shows whether something is on, which the app says. The action turns it on and off.
+- **`menu`** opens a menu below the button, and a second click closes it. The first text tells it from the toolbar's other
+  menus, and the second is its name. `item` makes the items, also for a submenu.
+- **`split`** is an action's button with an arrow beside it, which opens a menu of other actions.
+- **`popups`** has the open menu and the tooltip. Call it after the buttons are made, and put them at the window's root.
 - **For the tooltips,** call `toolbar.poll(&theme.tooltip, clock, s.ix().presses)` from the app's poll. Wake at the time
   that it returns.
 - **A click leaves the focus where it is,** on a disabled button too. So the action runs in the pane that the user is in.
 - **Tab moves the focus onto a button.** The buttons go on showing what the pane that the user came from can do. Space
   or Return gives the focus back to that pane and runs the action there, and the focus stays in the pane. If the pane is
   gone or disabled by then, the action runs from the button's own place.
+- **An item of a button's menu** runs its action in that pane too, and the focus is in the pane after it. Escape gives the
+  focus back to where it was, the button or the pane. While any menu is open, the buttons show what they showed before.
 - **Other content in the toolbar,** such as a search field, is not a pane, and neither is another toolbar. From there the
   buttons still act on the pane that had the focus before.
 - **A text field keeps its selection** while the focus is in a toolbar, so Cut and Copy work from a button. It loses the

@@ -120,9 +120,10 @@ pub fn page<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> E
     let right = bind::<S>(pane("ac_right", "Right", "It claims the key of Rename for itself."), "the right pane", Binding::Enabled)
         .claim_key("f9".parse().expect("a key"), |s: &mut S, _| s.actions_page_mut().ran = Some("the claim of the right pane".into()));
     let (bar, bar_menu) = bar(s, cx, t, icons);
-    let buttons = p.toolbar.buttons(s, cx, t, icons, &p.actions, &p.keymap, |s: &mut S| &mut s.actions_page_mut().toolbar);
-    let toolbar = buttons.bar(vec![buttons.button("duplicate", AllIconsKeys::Actions::Copy), buttons.button("rename", AllIconsKeys::Actions::Edit),
-        buttons.button("paste", AllIconsKeys::Actions::MenuPaste), buttons.toggle("wrap", AllIconsKeys::Actions::ToggleSoftWrap, p.wrap)]);
+    let buttons = p.toolbar.buttons(s, cx, t, icons, &p.actions, &p.keymap, |s: &S| &s.actions_page().toolbar, |s: &mut S| &mut s.actions_page_mut().toolbar);
+    let toolbar = buttons.bar(vec![buttons.split("duplicate", AllIconsKeys::Actions::Copy, "Other Edits", vec![MenuEntry::Item(buttons.item("comment")), MenuEntry::Item(buttons.item("rename"))]), buttons.button("rename", AllIconsKeys::Actions::Edit),
+        buttons.button("paste", AllIconsKeys::Actions::MenuPaste), buttons.toggle("wrap", AllIconsKeys::Actions::ToggleSoftWrap, p.wrap),
+        buttons.menu("more", "All Actions", AllIconsKeys::Actions::ListFiles, p.actions.iter().map(|a| MenuEntry::Item(buttons.item(a.id()))).collect())]);
     let page = col().w_full().gap(12.0)
         .child(caption("Click a pane, then use a shortcut, the Edit menu, a button or a right-click. The menus and the buttons show what would run in the pane with the focus."))
         .child(row().child(row().fill(t.title_bar.colors.background).padding(5.0).radius(6.0).child(bar)))
@@ -134,7 +135,7 @@ pub fn page<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> E
         .child(line(format!("Ran: {}", p.ran.as_deref().unwrap_or("nothing yet")), t.content_color))
         .child(row().child(button_tx(s, t, "ac_shortcut", if p.chosen { "Give Duplicate its own shortcut again" } else { "Change the shortcut of Duplicate" }, ButtonKind::Outlined, true,
             |s: &mut S, tx| s.actions_page_mut().change_shortcut(tx))))
-        .children(bar_menu).children(buttons.tooltip());
+        .children(bar_menu).children(buttons.popups());
     // An app does this on the window's root.
     bind::<S>(page, "the page", Binding::Enabled)
         .bind_action("rename", Binding::Enabled, |s: &mut S, _| s.actions_page_mut().ran = Some("Rename, in the page".into()))
