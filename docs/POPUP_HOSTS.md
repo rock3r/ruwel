@@ -845,7 +845,7 @@ native popup, each row printing what it picked.
 | A tap on item 1 of a menu opened without a grab | The host traced `touch-down ... on-popup=true at=80.0,60.0` and `touch-up`; the app printed `PICK 1` |
 | A tap on item 1 of a grabbing menu opened by a click | The same: `PICK 1` |
 | A finger held on item 0 while the overview opens (`OverviewActive`), then lifted | The compositor sent `wl_touch.cancel` (`touch-cancel` in the trace); the app picked nothing. The same hold without a cancel picks item 0 (`PICK 0`), which shows the cancel is what stops the click |
-| A grabbing menu opened by a tap | GNOME Shell crashed (SIGSEGV) after `xdg_popup.grab` with the tap's serial, 2 of 2 runs; the popup got no configure first. A click-opened grab did not crash. Not a part of this change: the grab uses the serial since #419. It needs a seat without a keyboard (below) |
+| A grabbing menu opened by a tap | GNOME Shell crashed (SIGSEGV) after `xdg_popup.grab` with the tap's serial, 2 of 2 runs; the popup got no configure first. A click-opened grab did not crash. Not a part of this change: the grab uses the serial since #419. It needs a seat without a keyboard, and the host no longer asks for that grab (below) |
 
 Three things the run showed that matter for later work:
 
@@ -913,6 +913,14 @@ NULL' failed`. The seat asks its keyboard about the serial before its touchscree
 table of pressed keys exists only while there is a keyboard. With a click, the pointer knows the serial
 first.
 
+**The host no longer asks for that grab.** It remembers whether a press was a touch
+(`State::grab_serial` in `rune-popup-wayland.patch`). A popup from a touch on a seat without a keyboard
+opens without a grab, as it does when there is no token. Measured on 27 December 2026 with the same
+GNOME Shell: `--grab --open tap` no longer crashes and all its checks pass, with
+`no-serial keyboard=false` in the trace. With `--keyboard`, and with `--open click`, the menu still
+grabs. On headless sway 1.11, a menu opened by a click still grabs too, and a click on the empty desktop
+closes it. KWin was not run. Test: `a_touch_grabs_only_on_a_seat_with_a_keyboard`.
+
 ### Step 5 re-check (`154046e` and `a7699f8`)
 
 | What | Result |
@@ -979,9 +987,9 @@ other six: `edit::tests::hidden_multiline_pristine_replace_and_delete`,
   GNOME Shell got no input here.
 - **Popup text ink on headless GNOME Shell.** Measured on X11 and sway only (section 8).
 - **KWin and Hyprland**: not run (section 8).
-- **A grabbing popup opened by touch on GNOME Shell 50.1** crashes the compositor when the seat has
-  no keyboard (section 8).
-  Touch on sway: no virtual touchscreen there, not run.
+- **A popup opened by touch without a keyboard has no grab**, so that GNOME Shell doesn't crash
+  (section 8). A press in another app may not close it: not measured.
+- **Touch on sway**: no virtual touchscreen there, not run.
 - **The Ruwel checks for issues 8 to 10 on Windows at 100 %**: not run.
 - **The first popup still compiles its pipelines** (about 180 ms on llvmpipe, 92 to 201 ms on
   Windows). Sharing the window renderer's pipelines needs a change to Rune's `Renderer`.
