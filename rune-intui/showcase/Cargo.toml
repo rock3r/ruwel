@@ -18,6 +18,9 @@ inspector = ["ruwel/inspector"]
 [dependencies]
 ruwel = { package = "rune-intui", path = ".." }
 rune = { workspace = true }
+# The Actions page.
+ruwel-app = { path = "../app" }
+ruwel-app-core = { path = "../app-core", features = ["keys", "scope"] }
 # The Images and Image loading pages make their own pictures. The same versions as the library's.
 png = "0.17"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
@@ -28,7 +31,6 @@ wasm-bindgen = "0.2"
 # The Log viewer page and the About page, which are only for the desktop.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 log = "0.4"
-ruwel-app = { path = "../app" }
 ruwel-app-core = { path = "../app-core", features = ["logs", "system"] }
 
 [dev-dependencies]

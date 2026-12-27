@@ -129,7 +129,7 @@ compiles `src/ruwel/` and `showcase/src/showcase/` as its own modules, so both a
 crate. The modules name each other with `crate::ruwel::…` paths, which work in the libraries and in this
 program.
 
-The Log viewer and About pages are not in this program, which shows a line of text in their place. They need
+The Log viewer, About and Actions pages are not in this program, which shows a line of text in their place. They need
 `ruwel-app`, and that crate is built with the library's own `Theme`, not with this program's copy.
 
 The copy that `rune-dev` builds must hold only the `rune-intui` package. Dioxus CLI patches the package

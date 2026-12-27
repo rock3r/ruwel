@@ -52,11 +52,7 @@ struct Started {
 
 impl Keys {
     pub fn new(keymap: &Keymap) -> Self {
-        let platform = match keymap.os() {
-            Os::MacOs => KeyPlatform::Mac,
-            Os::Windows => KeyPlatform::Windows,
-            Os::Linux => KeyPlatform::Linux,
-        };
+        let platform = platform(keymap.os());
         let mut rune = rune::Keymap::new().platform(platform);
         let mut shortcuts = Vec::new();
         for binding in keymap.bindings() {
@@ -130,6 +126,22 @@ impl Keys {
 
 impl Shortcut {
     fn here(&self, context: &KeyContext) -> bool { self.when.as_ref().is_none_or(|when| context.matches(when)) }
+}
+
+impl Keymap {
+    /// The first shortcut of an action as a menu shows it, such as `⌘K ⌘C` on macOS and `Ctrl+K Ctrl+C` elsewhere.
+    pub fn label(&self, action: &str) -> Option<String> {
+        let shortcut = self.shortcuts(action).next()?;
+        Some(KeySequence::new(shortcut.as_str()).label_on(platform(self.os())))
+    }
+}
+
+fn platform(os: Os) -> KeyPlatform {
+    match os {
+        Os::MacOs => KeyPlatform::Mac,
+        Os::Windows => KeyPlatform::Windows,
+        Os::Linux => KeyPlatform::Linux,
+    }
 }
 
 pub trait UseKeys {

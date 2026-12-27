@@ -3,8 +3,10 @@
 An action is something that the user can do in an app, such as Save. An app registers each action once, in
 `ruwel_app_core::actions`. This part needs neither Ruwel nor Rune.
 
-For now there are the list, the scopes and the keymap that the user can change. Menus and the command palette come
+For now there are the list, the scopes, the keymap that the user can change, and menus. The command palette comes
 later: see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
+
+![The Actions page of the showcase, with its Edit menu open over two panes](img/actions.png)
 
 ```rust
 use ruwel_app_core::actions::{Action, Actions, Os};
@@ -56,6 +58,30 @@ The view is built again when the answer changes. `Tx` has the same method.
 `can_run` doesn't know handlers added with Rune's own `El::on_action_id`. Its answer can also be wrong when the
 focus is in a disabled element and that element or one around it has a `Blocking` binding, because Rune skips the
 handlers of a disabled element but not its key context.
+
+## Menus
+
+`ruwel_app::menu` makes the items of a menu from the ids of actions. An item has the action's title and the first
+shortcut that the keymap has for it, so a change by the user shows at once. It is enabled when the action can run.
+
+```rust
+use ruwel_app::menu::ActionMenu;
+
+// In the app's state, one for each menu or menu bar: `edit_menu: ActionMenu::new("edit_item")`.
+let items = s.edit_menu.items(cx, s.menu_open, &s.actions, &s.keymap);
+let entries = vec![MenuEntry::Item(items.item("edit.copy")), MenuEntry::Item(items.item("edit.paste"))];
+```
+
+- **Popup and context menus** take `item`, and [the menu bar](menu-bar.md) takes `bar_item`. Submenus take the same.
+- **Call `items` in every draw,** also while the menu is closed. The menu asks which actions can run as it opens, for
+  the element that has the focus then, and keeps the answers until it closes.
+- **If an action can't run any more** when the user picks its item, nothing happens. The next time the menu opens, the
+  item is disabled.
+- **An item runs the action** as a shortcut does: the nearest enabled binding from the focus outward. A menu button
+  takes the focus, so its menu shows the bindings around the button.
+- **The system's menu bar on macOS** doesn't show the shortcut yet, because there it would take the key before the
+  window. The shortcut works all the same.
+- **An id that isn't registered** panics as the menu is built.
 
 ## The keymap
 

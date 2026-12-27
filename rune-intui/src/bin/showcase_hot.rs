@@ -13,6 +13,8 @@ mod showcase;
 
 #[path = "../../showcase/src/about_missing.rs"]
 mod about;
+#[path = "../../showcase/src/actions_missing.rs"]
+mod actions;
 #[path = "../../showcase/src/log_viewer_missing.rs"]
 mod log_viewer;
 

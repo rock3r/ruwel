@@ -64,6 +64,7 @@ pub struct BarItem<S> {
     title: Label,
     action: Action<S>,
     shortcut: Option<Shortcut>,
+    hint: Option<String>,
     enabled: bool,
     checked: bool,
 }
@@ -75,11 +76,14 @@ impl<S> BarItem<S> {
     }
     /// [`BarItem::new`], with Rune's transaction, for example to copy text or to quit.
     pub fn with_tx(key: impl Into<UiKey>, title: impl Into<Label>, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        BarItem { key: key.into(), title: title.into(), action: Rc::new(on_click), shortcut: None, enabled: true, checked: false }
+        BarItem { key: key.into(), title: title.into(), action: Rc::new(on_click), shortcut: None, hint: None, enabled: true, checked: false }
     }
     /// The keys that pick the item from anywhere in the app: `"cmd+shift+d".parse()`. The menu
     /// shows them. `mod` is ⌘ on macOS and Ctrl elsewhere.
     pub fn shortcut(self, shortcut: Shortcut) -> Self { BarItem { shortcut: Some(shortcut), ..self } }
+    /// The text of keys that something else handles, such as the window's keymap. Only [`window_bar`] shows it, and
+    /// not next to a [`BarItem::shortcut`].
+    pub fn shortcut_hint(self, hint: impl Into<String>) -> Self { BarItem { hint: Some(hint.into()), ..self } }
     pub fn enabled(self, enabled: bool) -> Self { BarItem { enabled, ..self } }
     /// Whether the item has a check mark.
     pub fn checked(self, checked: bool) -> Self { BarItem { checked, ..self } }
@@ -341,7 +345,7 @@ fn menu_entries<S: 'static>(entries: Vec<BarEntry<S>>, key: &str, enabled: bool,
             if let Some(chord) = chord && enabled { keys.shortcuts.push((chord, i.action.clone())) }
             let action = i.action;
             MenuEntry::Item(MenuItem::with_tx(i.key, i.title, move |s: &mut S, tx| action(s, tx)).enabled(enabled).checked(i.checked)
-                .keycaps(i.shortcut.map(|k| k.menu_keycaps()).unwrap_or_default()))
+                .keycaps(i.shortcut.map(|k| k.menu_keycaps()).or(i.hint.map(|h| vec![h])).unwrap_or_default()))
         }
         BarEntry::Submenu(m) => {
             let (key, enabled) = (format!("{key}_{i}"), enabled && m.enabled);

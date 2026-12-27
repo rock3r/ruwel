@@ -17,6 +17,7 @@ use crate::ruwel::text_field::{Outline, TextArea, TextField};
 use crate::ruwel::search_text_field::{SearchKeys, SearchTextField};
 use crate::ruwel::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use crate::about::{self, AboutPage};
+use crate::actions::{self, ActionsPage, HasActionsPage};
 use crate::log_viewer::{self, LogPage};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
@@ -30,7 +31,7 @@ pub mod media;
 pub mod media_web_check;
 pub mod typography;
 
-const SECTIONS: [&str; 37] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About"];
+const SECTIONS: [&str; 38] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -192,6 +193,7 @@ struct App {
     markdown: markdown::MarkdownPage,
     log_page: LogPage,
     about: AboutPage,
+    actions_page: ActionsPage<App>,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: crate::ruwel::inspector::Inspector,
 }
@@ -225,6 +227,7 @@ impl Default for App {
               markdown: Default::default(),
               log_page: Default::default(),
               about: Default::default(),
+              actions_page: Default::default(),
               inspector: crate::ruwel::inspector::Inspector::default() }
     }
 }
@@ -240,6 +243,10 @@ impl crate::ruwel::inspector::HasInspector for App {
 impl crate::ruwel::text_context_menu::HasTextMenu for App {
     fn text_menu(&self) -> &crate::ruwel::text_context_menu::TextMenuState<App> { &self.text_menu }
     fn text_menu_mut(&mut self) -> &mut crate::ruwel::text_context_menu::TextMenuState<App> { &mut self.text_menu }
+}
+impl HasActionsPage for App {
+    fn actions_page(&self) -> &ActionsPage<App> { &self.actions_page }
+    fn actions_page_mut(&mut self) -> &mut ActionsPage<App> { &mut self.actions_page }
 }
 /// The Text fields page with the name field's text menu open, as a right press on "Ada" in
 /// "Ada Lovelace" leaves it: the word selected, the field unfocused.
@@ -520,6 +527,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         MARKDOWN => body.child(markdown::page(s, cx, &s.markdown, t, |s: &mut App| &mut s.markdown)),
         LOG_VIEWER => body.child(log_viewer::page(s, cx, t, icons, scale, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page)),
         ABOUT => body.child(about::page(s, t, |s: &mut App| &mut s.about)),
+        ACTIONS => body.child(actions::page(s, cx, t, icons)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -614,7 +622,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -798,6 +806,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == LOG_VIEWER && let Some(levels) = log_viewer::popup(s, cx, t, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page) { return root.child(levels) }
     // And the About page's dialog.
     if s.section == ABOUT && let Some(icons) = &s.icons && let Some(dialog) = about::popup(s, cx, t, icons, |s: &App| &s.about, |s: &mut App| &mut s.about) { return root.child(dialog) }
+    // And the Actions page's context menu.
+    if s.section == ACTIONS && let Some(menu) = actions::popup(s, cx, t, icons) { return root.child(menu) }
     // And the Menus page's menu, with its open submenus.
     if let Some(menu) = edit_menu { return root.child(menu) }
     // And the Layout page's banner More menu.
@@ -1666,6 +1676,7 @@ const SCENES: &[Scene] = &[
     ("markdown", |s| s.section = MARKDOWN), ("markdown-dark", |s| { s.section = MARKDOWN; s.mode = Mode::Dark }),
     ("log-viewer", |s| s.section = LOG_VIEWER), ("log-viewer-dark", |s| { s.section = LOG_VIEWER; s.mode = Mode::Dark }),
     ("about", |s| { s.section = ABOUT; about::open(s, |s| &mut s.about) }), ("about-dark", |s| { s.section = ABOUT; s.mode = Mode::Dark; about::open(s, |s| &mut s.about) }),
+    ("actions", |s| s.section = ACTIONS), ("actions-dark", |s| { s.section = ACTIONS; s.mode = Mode::Dark }),
     ("images-loading", |s| { s.section = IMAGES; s.images.stage(true) }),
     ("images-dark", |s| { s.section = IMAGES; s.mode = Mode::Dark; s.images.stage(false) }),
     #[cfg(not(target_arch = "wasm32"))]
@@ -1821,6 +1832,9 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     if s.section == LOG_VIEWER {
         return s.log_page.poll(tx) || icons;
     }
+    if s.section == ACTIONS {
+        return s.actions_page.poll(tx) || icons;
+    }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
             if let Some(waker) = s.waker.clone() {
@@ -1854,6 +1868,8 @@ const MARKDOWN: usize = 34;
 const LOG_VIEWER: usize = 35;
 /// The About page's section.
 const ABOUT: usize = 36;
+/// The Actions page's section.
+const ACTIONS: usize = 37;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(
@@ -2059,6 +2075,48 @@ mod tests {
         for _ in 0..5 { rt.frame(1.0 / 60.0); }
         assert!(rt.find("about").is_none());
         assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key).as_deref(), Some("ab_open"));
+    }
+
+    /// The Actions page (#894): the binding of the left pane decides what a shortcut and a menu run, and a changed
+    /// shortcut shows and works at once.
+    #[test]
+    fn the_actions_page_runs_what_its_menus_show() {
+        use rune::{Key, KeyEvent, Mods, PointerButton};
+        type Rt = Runtime<App>;
+        fn settle(rt: &mut Rt) { for _ in 0..8 { rt.frame(1.0 / 60.0); } }
+        fn click(rt: &mut Rt, key: &str, button: PointerButton) {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+            rt.pointer_move(x, y); rt.button_down(x, y, button); rt.button_up(x, y, button); settle(rt);
+        }
+        fn press(rt: &mut Rt, key: Key) { rt.key(KeyEvent { key: key.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key, mods: Mods::default() }); settle(rt); }
+        fn shown(rt: &Rt, text: &str) -> bool { rt.elements().iter().any(|e| e.text.as_deref() == Some(text)) }
+        let mut rt = crate::ruwel::fonts::runtime(App { section: ACTIONS, ..App::default() }, view, (900.0, 700.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        settle(&mut rt);
+        for (binding, ran, disabled) in [("ac_enabled", "Ran: Duplicate, in the left pane", false), ("ac_disabled", "Ran: Duplicate, in the page", false), ("ac_blocking", "Ran: Rename, in the page", true)] {
+            click(&mut rt, binding, PointerButton::Primary);
+            click(&mut rt, "ac_left", PointerButton::Primary);
+            press(&mut rt, Key::Function(9));
+            press(&mut rt, Key::Function(7));
+            assert!(shown(&rt, ran), "{binding}, with the shortcut");
+            press(&mut rt, Key::Function(9));
+            click(&mut rt, "ac_left", PointerButton::Secondary);
+            assert_eq!(rt.elements().into_iter().find(|e| e.key.as_deref() == Some("ac_item.duplicate")).expect("the item").disabled, disabled, "{binding}");
+            click(&mut rt, "ac_item.duplicate", PointerButton::Primary);
+            assert!(shown(&rt, ran), "{binding}, with the menu");
+            press(&mut rt, Key::Escape);
+        }
+        click(&mut rt, "ac_right", PointerButton::Primary);
+        press(&mut rt, Key::Function(9));
+        assert!(shown(&rt, "Ran: the claim of the right pane"));
+        for _ in 0..2 { press(&mut rt, Key::Function(8)); }
+        assert!(shown(&rt, "Ran: Comment, in the right pane"));
+        click(&mut rt, "ac_shortcut", PointerButton::Primary);
+        click(&mut rt, "ac_right", PointerButton::Primary);
+        press(&mut rt, Key::Function(6));
+        assert!(shown(&rt, "Ran: Duplicate, in the right pane"));
+        click(&mut rt, "ac_bar_0", PointerButton::Primary);
+        assert!(shown(&rt, "F6") && !shown(&rt, "F7"));
     }
 
     /// The Runtime list page (#527): its rows come from a `Vec<Task>` keyed by task id, so a row
