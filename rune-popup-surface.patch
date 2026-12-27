@@ -322,10 +322,10 @@ index b3cfc50bb0ac2f70ed4f26ab26baf65cd7723c3e..1b522eb96c410ff55b831a6a53c9bbf2
      }
 diff --git a/crates/rune-runtime/src/runtime/popup_surface.rs b/crates/rune-runtime/src/runtime/popup_surface.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..646b5c53741ff856d6d960aa2210b1438f0bfc63
+index 0000000000000000000000000000000000000000..f324519218a4be3c86bff15f5cbe637ee38a202b
 --- /dev/null
 +++ b/crates/rune-runtime/src/runtime/popup_surface.rs
-@@ -0,0 +1,458 @@
+@@ -0,0 +1,474 @@
 +//! Drawing a subtree on a second surface: what the window's frame records of its popups.
 +//!
 +//! A popup is a subtree of a window's own element tree, marked with `El::native_popup`: it
@@ -519,6 +519,22 @@ index 0000000000000000000000000000000000000000..646b5c53741ff856d6d960aa2210b143
 +                scratch
 +            }
 +        }
++    }
++
++    /// Turns places in the whole stream, as a loop-only step names the instances it changed
++    /// (`RuntimeCore::loop_step`), into places in `window_instances`, and drops the popups' own.
++    pub fn window_loops(&self, looped: &mut Vec<u32>) {
++        looped.retain_mut(|at| {
++            let i = *at as usize;
++            let mut before = 0;
++            // The popups are in stream order and never overlap: one inside another is part of it.
++            for p in self.popups.iter().take_while(|p| p.range.start <= i) {
++                if i < p.range.end { return false; }
++                before += p.range.len();
++            }
++            *at -= before as u32;
++            true
++        });
 +    }
 +}
 +
@@ -829,10 +845,10 @@ index a521ac4698174c97dc06a5722f4b48dbb4079bdc..bac75166432d22ca3a33aa52be9eb7d8
              page0_gen: shelf::next_page_gen(),
              page0_rev: 0,
 diff --git a/crates/rune-text-raster/src/atlas/fill.rs b/crates/rune-text-raster/src/atlas/fill.rs
-index abfa40ede16843019614cfb366180a1e555d67af..1ee69aa64a324010c35ffe9446c31965dd057317 100644
+index abfa40ede16843019614cfb366180a1e555d67af..8805b49b76a8db90e4fd5a82835e01f493e76e73 100644
 --- a/crates/rune-text-raster/src/atlas/fill.rs
 +++ b/crates/rune-text-raster/src/atlas/fill.rs
-@@ -570,6 +570,49 @@ impl Atlas {
+@@ -570,6 +570,46 @@ impl Atlas {
          }
      }
  
@@ -865,16 +881,13 @@ index abfa40ede16843019614cfb366180a1e555d67af..1ee69aa64a324010c35ffe9446c31965
 +        // A key no glyph has: copies are found by place, not by key.
 +        let key = GlyphKey::new(u64::MAX, x, y, 0, 0, 0, 0, 0, 0, 0, false);
 +        let g = AtlasGlyph::new(0, x, y, w, h, 0, 0, fill.fill.is_lcd());
-+        if let Some(prev) = self.map.insert(key, Residency::Pending(g, fill.fill))
-+            && prev.outline_filled()
-+            && let Some(pg) = prev.mask()
-+        {
-+            self.dec_gpu_only(usize::from(pg.page));
-+        }
++        // Tracked as `reserve` does: `rows_uploaded` fills again, and `forget_outline_masks` drops,
++        // only the masks in the page's list.
++        let prev = self.map.insert(key, Residency::Pending(g, fill.fill));
++        self.track_reserved_gpu_key(0, key, prev);
 +        // The popup's copies are placed by the popup, not by the shelf: count them there, so that
 +        // forgetting them (`forget_outline_masks`) takes off what was added.
 +        self.shelf.packed_texels += g.texels();
-+        self.inc_gpu_only(0);
 +        self.queue(0, key);
 +        self.step_outline_epoch(OutlineEpochEvent::FillQueued);
 +    }
@@ -882,6 +895,19 @@ index abfa40ede16843019614cfb366180a1e555d67af..1ee69aa64a324010c35ffe9446c31965
      /// Drops every GPU-only outline mask (`Pending`, `Filled`, and `GpuMask`), reclaiming their
      /// shelf texel counts and advancing per-page eviction generations and `resets`.
      #[doc(hidden)] pub fn forget_outline_masks(&mut self) {
+diff --git a/crates/rune-text-raster/src/atlas/shelf.rs b/crates/rune-text-raster/src/atlas/shelf.rs
+index 5d8deef89f4997d40bb2bbfc57704ea7a917f88f..614e2bcd1ae4ba3a44b5e80e314bdc07c9570e0a 100644
+--- a/crates/rune-text-raster/src/atlas/shelf.rs
++++ b/crates/rune-text-raster/src/atlas/shelf.rs
+@@ -207,6 +207,8 @@ impl Shelf {
+     /// An overwritten GPU mask may be cold; don't subtract another slot's area.
+     #[doc(hidden)] pub fn forget(&mut self, glyph: AtlasGlyph) {
+         self.packed_texels -= glyph.texels();
++        // A popup surface's copies are placed without the shelf (`Atlas::fill_copy`).
++        if self.touched.rows.is_empty() { return; }
+         let (word, bit) = self.touched.bit(glyph.x, glyph.y);
+         if *word & bit != 0 {
+             *word &= !bit;
 diff --git a/crates/rune-text-raster/src/atlas/sparse/backing.rs b/crates/rune-text-raster/src/atlas/sparse/backing.rs
 index cc292e6f7c053fe393587b8e25004f18999cdc6e..04cb99aeb54d7b86430c72558e06e292f24d3760 100644
 --- a/crates/rune-text-raster/src/atlas/sparse/backing.rs

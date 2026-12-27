@@ -238,10 +238,31 @@ index 014cba7778f927900d56c1aa9eebe97f0ab9d6f7..54d6c299852b843069bcf5249c1cfcb1
              w.stop_pacing();
              // The old surface goes before the device that made it and before any replacement: a
 diff --git a/crates/rune-host/src/window/host/draw/frame.rs b/crates/rune-host/src/window/host/draw/frame.rs
-index 7af4d4fb824d73f24e1ce4ef6be5321502717114..fa66a5f76fd4b9c841700304852ba68fbea32a11 100644
+index 7af4d4fb824d73f24e1ce4ef6be5321502717114..82da8162b6057a27adeee6f6a2ed28d410d40457 100644
 --- a/crates/rune-host/src/window/host/draw/frame.rs
 +++ b/crates/rune-host/src/window/host/draw/frame.rs
-@@ -602,6 +602,7 @@ impl FrameHost for WindowFrame<'_> {
+@@ -37,6 +37,20 @@ impl Drop for DrawGuard<'_> {
+     }
+ }
+ 
++impl WindowFrame<'_> {
++    /// Takes the hosted popups out of the stream (`Host::hide_popup_stream`), and out of the loop
++    /// step's list, which names instances by their place in the stream. A list that is empty then
++    /// still makes a frame: the popups' surfaces are drawn after it.
++    fn hide_popups(&mut self) {
++        self.host.hide_popup_stream();
++        if self.host.popup_stream.is_some()
++            && let Some(looped) = self.state.looped.as_mut()
++        {
++            self.host.app.rt().popup_runs.window_loops(looped);
++        }
++    }
++}
++
+ impl FrameHost for WindowFrame<'_> {
+     type Drawable = rune_gpu::SurfaceTexture;
+     type Prepared = PreparedWindowFrame;
+@@ -602,6 +616,7 @@ impl FrameHost for WindowFrame<'_> {
          let resting = !self.state.live_resize && !self.host.frame_move_moving() && !self.host.frame_move_pending();
          self.host.app.rt_mut().host.window_resting = resting;
          crate::marks::mark_once(&FIRST_BUILD, "frame.first.build");
@@ -249,15 +270,15 @@ index 7af4d4fb824d73f24e1ce4ef6be5321502717114..fa66a5f76fd4b9c841700304852ba68f
          if self.state.hidden
              && self
                  .host
-@@ -706,6 +707,7 @@ impl FrameHost for WindowFrame<'_> {
+@@ -706,6 +721,7 @@ impl FrameHost for WindowFrame<'_> {
      ) -> RenderPrep<PreparedWindowFrame> {
          #[cfg(target_os = "windows")]
          {
-+            self.host.hide_popup_stream();
++            self.hide_popups();
              let prep = self.prepare_render_inner(drawable, info);
              if matches!(prep, RenderPrep::Abort) {
                  self.state.frame_scope.end();
-@@ -714,7 +716,12 @@ impl FrameHost for WindowFrame<'_> {
+@@ -714,7 +730,12 @@ impl FrameHost for WindowFrame<'_> {
              prep
          }
          #[cfg(not(target_os = "windows"))]
@@ -265,13 +286,13 @@ index 7af4d4fb824d73f24e1ce4ef6be5321502717114..fa66a5f76fd4b9c841700304852ba68f
 +        {
 +            // Hosted popups draw on surfaces of their own after this frame: the window draws
 +            // the rest of the stream.
-+            self.host.hide_popup_stream();
++            self.hide_popups();
 +            self.prepare_render_inner(drawable, info)
 +        }
      }
  
      fn render(&mut self, prepared: &mut PreparedWindowFrame, info: &StepInfo) -> bool {
-@@ -722,7 +729,22 @@ impl FrameHost for WindowFrame<'_> {
+@@ -722,7 +743,22 @@ impl FrameHost for WindowFrame<'_> {
      }
  
      fn submit_and_present(&mut self, prepared: PreparedWindowFrame, info: &StepInfo) -> Instant {

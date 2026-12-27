@@ -16,7 +16,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
 | `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
-| `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498) |
+| `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498). It asks for the keyboard after a press on a popup of a window that doesn't have it (#927) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
 | `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
@@ -646,14 +646,25 @@ The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-reque
   is `crates/rune-host/src/popup_surface.rs`, added by `rune-popup-api.patch`; `crates/rune/src/popup_surface.rs`
   re-exports it. The harness `crates/rune/tests/popups.rs`, which the popup patches add, runs the
   popup tests under `crates/rune/src` (`popup_surface/tests.rs` for this patch). The glyph atlas and outline code that
-  the popup's atlas needs is in `rune-text-raster` (`atlas.rs`, `atlas/fill.rs`, `atlas/sparse/backing.rs`,
-  `outline/store.rs`), `rune-text` (`lite_api/atlas.rs`, `lite_api/outline.rs`) and `rune-paint`
+  the popup's atlas needs is in `rune-text-raster` (`atlas.rs`, `atlas/fill.rs`, `atlas/shelf.rs`,
+  `atlas/sparse/backing.rs`, `outline/store.rs`), `rune-text` (`lite_api/atlas.rs`, `lite_api/outline.rs`) and `rune-paint`
   (`atlas.rs`); `rune-render-core/src/upload/pages.rs` takes a small change too.
 - The popup's glyph instances point into the window's atlas. The popup's atlas copies each mask
   they read from the window atlas's CPU pages, once, and points the instance at the copy. The
   window's atlas moves a mask only when it evicts a page, so a copy is kept by where it came from
   until the window's atlas resets. The popup's atlas is one 2048x2048 page: a frame whose masks
   don't all fit starts it over once, and a mask that still can't be copied isn't drawn.
+- Masks that the GPU fills (Windfoil, from outlines) are empty in the CPU page. When new rows of the
+  page are uploaded, `Atlas::rows_uploaded` fills those masks again, but only the ones in the page's
+  list of GPU masks. So `Atlas::fill_copy` puts each copy in that list, with the same call as Rune's
+  own `reserve`. Without it, a letter typed into a popup erased the letters before it on the same
+  rows (#927). The list holds each mask once and is emptied when the page starts over.
+- While only loops run (a caret's blink, an `El::cycle`), Rune draws a frame from a list of the
+  instances that changed, named by their place in the whole stream. `Split::window_loops` turns them
+  into places in `window_instances` and drops the popups' own. The window calls it when it takes the
+  popups out of the stream (`hide_popups`, in `rune-popup-api.patch`). Without it, a loop in a popup
+  ended the app with an index out of bounds (#927). A popup's surface doesn't use the
+  list: it draws its whole run in each frame, so its loops go on.
 - A popup whose root starts to leave is marked `exiting`, and `window_instances` leaves it out.
   This patch alone changes nothing the window draws: the window keeps drawing the whole stream,
   popups and their exits included, clipped to the window. A host draws `window_instances`
@@ -689,7 +700,10 @@ The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-reque
 `cargo test -p rune --test popups popup_surface` in `vendor/rune` runs its tests (they are in `crates/rune`). One renders a popup
 with text offscreen and checks it pixel for pixel against the window's own render of it. Three
 paint a popup at another scale (1x, 2x, 1.5x) and check it pixel for pixel against a window at
-that scale.
+that scale. `rune-intui/tests/native_popup_surface.rs` checks the places of the loops, with two popups
+open and as one closes, and the letters typed into a popup at 1x and 2x. It runs with Ruwel's
+`cargo test`. `tools/wayland/run_popup_check.sh` checks both in a real window
+([POPUP_HOSTS.md](POPUP_HOSTS.md), "Checking loops and text on a Linux host").
 
 ## The popup patches: rune-popup-api, rune-popup-macos, the other hosts, rune-popup-probe
 
@@ -718,7 +732,11 @@ measure.
   `rune-x11` connection of its own) and the Wayland host (`xdg_popup` on the parent's `xdg_surface`,
   which `rune-window` gives through `WindowExtWayland::xdg_surface()`). The X11 patch also adds
   `WindowExtX11::x11_timestamp` to `rune-window` and `XcbConn::get_image` to `rune-x11`. [POPUP_HOSTS.md](POPUP_HOSTS.md) sections 4, 5 and 8 say what they do
-  and what was measured.
+  and what was measured. On GNOME, a press on a popup that doesn't grab, such as a dialog, raises
+  its window but doesn't give it the keyboard. The Wayland host then asks for it with
+  `xdg_activation_v1` and the press's serial (`Wl::ask_keyboard`, #927). It asks only when neither
+  the window nor one of its popups has the keyboard. A touch asks too, which GNOME Shell 50.1 survives
+  on a seat without a keyboard, unlike the grab (measured with `run_touch_check.sh`).
 - `rune-popup-probe.patch`: an event log, the panels' present times and a snapshot of the windows,
   in `crates/rune-host/src/window/native_popup/probe.rs`, declared in `rune-host/src/lib.rs` as
   `native_popup_probe` and re-exported as `rune::native_popup_probe` (`crates/rune/src/lib.rs`).

@@ -1,10 +1,11 @@
 """A virtual touchscreen on a headless GNOME Shell, through Mutter's RemoteDesktop D-Bus API.
 
-Run on the compositor's own session bus (touch_check.py starts it). It makes a RemoteDesktop
+Run on the compositor's own session bus (touch_check.py and popup_check.py start it). It makes a RemoteDesktop
 session and a ScreenCast session of the first monitor, then reads one command per line from stdin:
   down SLOT X Y | move SLOT X Y | up SLOT        a finger (NotifyTouchDown, Motion, Up)
   point X Y | click X Y | key KEYSYM             the virtual pointer and keyboard
   overview [on|off]                              read or set org.gnome.Shell.OverviewActive
+  shot PATH                                      the screen as a PNG (needs gnome-shell --unsafe-mode)
   sleep MS | quit
 X and Y are in the monitor's logical pixels. It answers each command with one line: "ok ...",
 "overview <state>" or "error ...". It needs python3-gi.
@@ -75,6 +76,9 @@ for line in sys.stdin:
             got = call(*prop, 'Get', GLib.Variant('(ss)', ('org.gnome.Shell', 'OverviewActive')), '(v)').unpack()[0]
             print('overview', got, flush=True)
             continue
+        elif w[0] == 'shot':
+            call('org.gnome.Shell', '/org/gnome/Shell/Screenshot', 'org.gnome.Shell.Screenshot', 'Screenshot',
+                 GLib.Variant('(bbs)', (False, False, line.split(None, 1)[1].strip())), '(bs)')
         elif w[0] == 'sleep':
             time.sleep(int(w[1]) / 1000)
         elif w[0] == 'quit':

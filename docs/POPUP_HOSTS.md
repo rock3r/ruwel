@@ -895,6 +895,39 @@ removes the directory after a run that passes, and keeps the logs of a run that 
 `--keyboard` adds a virtual keyboard to the seat, which has only a pointer and a touchscreen without
 it.
 
+#### Checking loops and text on a Linux host
+
+`tools/wayland/run_popup_check.sh` checks a dialog with a text field in a real window (#927). Like the
+touch check, it is not part of `cargo test` or of the parity run. It needs the same programs, and GTK 4
+for Python. From the repository root:
+
+```sh
+CARGO_TARGET_DIR=$HOME/.cache/ruwel-target tools/wayland/run_popup_check.sh
+```
+
+The script builds the example `rune-intui/examples/popup_check.rs`, then runs
+`tools/wayland/popup_check.py` in a private session, as the touch check does. Its logs and screenshots
+go under `$POPUP_CHECK_LOGS`, with the same defaults and the same clean-up. It types a text letter by
+letter and takes screenshots. It prints `PASS` or `FAIL` for each of these:
+
+- The app lives while the caret blinks, with a second popup open over the dialog, and after that popup
+  closes.
+- The caret blinks, and the squares in the window, the dialog and the second popup pulse.
+- The title, the label and the typed text have the same pixels as after the dialog opens again. Its new
+  surface draws all the letters in one frame, so a letter that was lost before shows up as a difference.
+- After another app had the keyboard, a click on the dialog gives it back to the text field.
+
+It runs the app twice, the second time with `RUNE_WHOLE_FRAMES=1`. Rune then draws each frame whole and
+doesn't use the list of changed instances, so a crash in the first run doesn't hide lost letters.
+
+Measured on 27 December 2026 with GNOME Shell 50.1:
+
+| Fault | Before the fix | After it |
+| --- | --- | --- |
+| A loop in a dialog | The app ends when the dialog opens: `index out of bounds: the len is 23 but the index is 34` | Lives through the whole run |
+| Letters typed into the dialog | 382 pixels of the field differ from the dialog opened again (734 dark pixels instead of 921) | 0 differ |
+| A click on the dialog after another app had the keyboard | The next key does not reach the field, 4 of 4 clicks | It does, 4 of 4 clicks |
+
 #### The crash of GNOME Shell on a grab from a touch (#498)
 
 Measured on 26 December 2026 with gnome-shell 50.1-0ubuntu1.5 and libmutter 50.1-0ubuntu2.6:
