@@ -1,10 +1,10 @@
 # Actions
 
 An action is something that the user can do in an app, such as Save. An app registers each action once, in
-`ruwel_app_core::actions`. The crate needs neither Ruwel nor Rune.
+`ruwel_app_core::actions`. This part needs neither Ruwel nor Rune.
 
-For now this is only the list. Menus, a keymap that the user can change and the command palette are to read it:
-see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
+For now there are the list and the scopes. Menus, a keymap that the user can change and the command palette
+are to use them: see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
 
 ```rust
 use ruwel_app_core::actions::{Action, Actions, Os};
@@ -26,6 +26,38 @@ actions.register(
 - `iter` and `groups` keep the order of registration.
 
 Two actions can have the same shortcut: `register` doesn't check that.
+
+## What an action does
+
+Elements bind actions, so the same action can do something else in each part of a window. This needs the crate's
+`scope` feature, which brings in Rune.
+
+```rust
+use ruwel_app_core::scope::{BindAction, Binding, CanRun};
+
+let copy = if s.selection.is_empty() { Binding::Disabled } else { Binding::Enabled };
+editor.bind_action("edit.copy", copy, |s: &mut App, tx| s.copy(tx))
+```
+
+A shortcut and `Tx::dispatch_action` run the nearest enabled binding, from the element with the focus to the root.
+
+| Binding | What happens |
+| --- | --- |
+| `Enabled` | It runs, and no binding further out does |
+| `Disabled` | The next binding outward runs. If there is none, the key goes on to the focused element |
+| `Blocking` | Nothing runs, and the key does nothing else |
+
+**Keys that a text field needs.** Rune's keymap comes before the text field with the focus. So a shortcut such as
+`backspace` or `a` takes that key from every field inside an element with an `Enabled` or a `Blocking` binding of
+its action. Until the keymap of [#893](https://github.com/rock3r/ruwel/issues/893) prevents this, don't give an
+action such a key.
+
+`cx.can_run("edit.copy")` says in a view whether something would run, for a menu or a button that shows the action.
+The view is built again when the answer changes. `Tx` has the same method.
+
+`can_run` doesn't know handlers added with Rune's own `El::on_action_id`. Its answer can also be wrong when the
+focus is in a disabled element and that element or one around it has a `Blocking` binding, because Rune skips the
+handlers of a disabled element but not its key context.
 
 ## The text of a shortcut
 
