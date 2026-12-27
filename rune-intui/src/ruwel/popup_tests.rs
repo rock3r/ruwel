@@ -77,6 +77,31 @@ fn the_popup_is_a_native_popup_window() {
     assert!(painted(&rt).is_empty(), "closed: no native popup is left");
 }
 
+/// Where Rune draws a title bar of its own inside the window, as on GNOME's Wayland, the app's root
+/// starts below it (#497). A popup still goes to its anchor, and so does one that a control inside
+/// it opens.
+#[test]
+fn a_popup_goes_to_its_anchor_below_a_bar_that_rune_draws() {
+    fn below_a_bar(s: &St, cx: &mut rune::Cx<St>) -> El {
+        let t = &Theme::light();
+        let place = |anchor: &'static str| PopupPlacement::Anchored { anchor: anchor.into(), side: Side::Bottom, align: Align::Start, gap: 2.0 };
+        let mut root = col().w_full().h_full()
+            .child(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; opened(s, "popup") }));
+        if s.open {
+            root = root
+                .child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(), place("open"),
+                    || button(s, t, "item", "Item", ButtonKind::Outlined, true, |_: &mut St| ())))
+                .child(popup_layer(cx, "inner", PopupProperties::NOT_FOCUSABLE, handlers(), place("item"), || text("Inner")));
+        }
+        col().w_full().h_full().child(el().h(36.0)).child(root)
+    }
+    let mut rt = runtime_with(below_a_bar, (320.0, 160.0));
+    click(&mut rt, "open");
+    let below = |anchor: &str| { let a = rect(&rt, anchor); [a[0].floor(), (a[1] + a[3] + 2.0).floor()] };
+    let at: Vec<_> = painted(&rt).into_iter().map(|(name, r)| (name, [r[0], r[1]])).collect();
+    assert_eq!(at, vec![("popup".to_string(), below("open")), ("inner".to_string(), below("item"))]);
+}
+
 /// Jewel's `JDialogRenderer` rounds the popup window's size down to whole points and cuts its
 /// content (#550): so does the native root, around a panel that keeps its own size, with its text on
 /// one line.

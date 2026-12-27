@@ -518,7 +518,10 @@ pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupPropert
     // cut to whole points, and the panel lies in a box that draws nothing and is as large as the
     // popup may be: it keeps its content's size, where a root smaller than it would wrap its text.
     let holder = el().absolute(0.0, 0.0).size(max.0, max.1).child(panel.absolute(0.0, 0.0));
-    let root = el().native_popup(key.as_str()).absolute(at[0], at[1]).child(holder);
+    // `at` counts from the window's corner and the root from the layer's, which is lower where Rune
+    // draws a title bar inside the window, as on GNOME's Wayland (#497).
+    let from = cx.window_layout(&layer_key(key)).map_or([0.0, 0.0], |l| [l[0], l[1]]);
+    let root = el().native_popup(key.as_str()).absolute(at[0] - from[0], at[1] - from[1]).child(holder);
     // Until the panel is laid out, the root has no size; the view runs again in the same commit
     // once it is.
     let root = match cx.layout(key) {

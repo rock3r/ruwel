@@ -845,7 +845,7 @@ native popup, each row printing what it picked.
 | A tap on item 1 of a menu opened without a grab | The host traced `touch-down ... on-popup=true at=80.0,60.0` and `touch-up`; the app printed `PICK 1` |
 | A tap on item 1 of a grabbing menu opened by a click | The same: `PICK 1` |
 | A finger held on item 0 while the overview opens (`OverviewActive`), then lifted | The compositor sent `wl_touch.cancel` (`touch-cancel` in the trace); the app picked nothing. The same hold without a cancel picks item 0 (`PICK 0`), which shows the cancel is what stops the click |
-| A grabbing menu opened by a tap | GNOME Shell crashed (SIGSEGV) after `xdg_popup.grab` with the tap's serial, 2 of 2 runs; the popup got no configure first. A click-opened grab did not crash. Not a part of this change: the grab uses the serial since #419 |
+| A grabbing menu opened by a tap | GNOME Shell crashed (SIGSEGV) after `xdg_popup.grab` with the tap's serial, 2 of 2 runs; the popup got no configure first. A click-opened grab did not crash. Not a part of this change: the grab uses the serial since #419. It needs a seat without a keyboard (below) |
 
 Three things the run showed that matter for later work:
 
@@ -854,9 +854,13 @@ Three things the run showed that matter for later work:
   desktop primes it.
 - GNOME Shell starts in the overview. Setting `org.gnome.Shell.OverviewActive` to false on the
   private bus closes it.
-- The popup landed 31 pt above the place asked for. The parent's `xdg_surface` window geometry
-  includes the window's client-side title bar, and the positioner is relative to that geometry (the
-  "CSD offset" row in section 6). Not fixed here.
+- The popup landed about 31 pt above the place asked for, in the first run and again on
+  26 December 2026 (#497). The probe asked for the wrong place: it gave its button's place in the
+  content, and `popup_api::place` counts from the window's corner. Without server-side decorations
+  Rune draws a title bar of 36 pt inside the window, and the content starts below it. The first
+  check aimed at the middle of a 40 pt row, so it could not tell 31 from 36. The probe now hangs the
+  menu from the button's key, as Ruwel's popups hang from their anchors. With that, taps
+  3 pt inside the top and the bottom of an item both pick it.
 
 sway 1.11 has no protocol for a virtual touchscreen, so touch was not run on sway.
 
@@ -875,7 +879,8 @@ The script builds `popup_touch_probe` (`rune-intui/parity/src/bin/popup_touch_pr
 `tools/wayland/touch_check.py` in its own session bus and `XDG_RUNTIME_DIR`, with its own PipeWire,
 so it never reaches a desktop session on the same machine. `touch_check.py` starts the headless
 GNOME Shell, the virtual touchscreen (`tools/wayland/gtouch.py`, Mutter's RemoteDesktop API) and the
-probe, then prints `PASS` or `FAIL` for the tap and for the cancel, and exits 1 when one fails.
+probe, then prints `PASS` or `FAIL` for the menu's place, with taps 3 pt inside the top and the
+bottom of an item, and for the cancel. It exits 1 when one fails.
 
 Each run works in a directory of its own, which `mktemp -d` makes under `$TOUCH_CHECK_LOGS`
 (default `$TMPDIR`, else `/tmp`). The directory holds the runtime directory with the compositor's
@@ -885,7 +890,28 @@ two runs at the same time share nothing. GNOME Shell keeps its settings in memor
 the directory. On every way out it stops the run's own process group, and no other process. It
 removes the directory after a run that passes, and keeps the logs of a run that fails.
 `--open click` opens the menu with a click instead of a tap.
-`--grab` lets the menu grab; with `--open tap` that crashes GNOME Shell 50.1, as the table says.
+`--open down` opens it as the finger comes down, and lifts the finger once the menu is there.
+`--grab` lets the menu grab; opened by touch without `--keyboard`, that crashes GNOME Shell 50.1.
+`--keyboard` adds a virtual keyboard to the seat, which has only a pointer and a touchscreen without
+it.
+
+#### The crash of GNOME Shell on a grab from a touch (#498)
+
+Measured on 26 December 2026 with gnome-shell 50.1-0ubuntu1.5 and libmutter 50.1-0ubuntu2.6:
+
+| Run | Result |
+| --- | --- |
+| `--grab --open tap` | Crashes (SIGSEGV) |
+| `--grab --open down`: the finger is still down when the menu grabs | Crashes |
+| `--grab --open tap --keyboard` | No crash, and the menu grabs (`from-token=true` in the trace) |
+| `--grab --open click` | No crash |
+
+So any grab from a touch crashes it on a seat without a keyboard, and the lifted finger has nothing to
+do with it. The stack ends in `meta_wayland_keyboard_can_popup`, called from
+`meta_wayland_seat_can_popup`, after the log line `g_hash_table_iter_init: assertion 'hash_table !=
+NULL' failed`. The seat asks its keyboard about the serial before its touchscreen, and the keyboard's
+table of pressed keys exists only while there is a keyboard. With a click, the pointer knows the serial
+first.
 
 ### Step 5 re-check (`154046e` and `a7699f8`)
 
@@ -952,9 +978,9 @@ other six: `edit::tests::hidden_multiline_pristine_replace_and_delete`,
   compositor. It is unit-tested only: sway 1.11 did not move the keyboard to the popup, and
   GNOME Shell got no input here.
 - **Popup text ink on headless GNOME Shell.** Measured on X11 and sway only (section 8).
-- **KWin and Hyprland**: not run (section 8). **CSD on Wayland**: measured once, on GNOME Shell with
-  the window's title bar, where a popup lands 31 pt above the asked place (section 8); not fixed.
-- **A grabbing popup opened by a tap on GNOME Shell 50.1** crashes the compositor (section 8).
+- **KWin and Hyprland**: not run (section 8).
+- **A grabbing popup opened by touch on GNOME Shell 50.1** crashes the compositor when the seat has
+  no keyboard (section 8).
   Touch on sway: no virtual touchscreen there, not run.
 - **The Ruwel checks for issues 8 to 10 on Windows at 100 %**: not run.
 - **The first popup still compiles its pipelines** (about 180 ms on llvmpipe, 92 to 201 ms on

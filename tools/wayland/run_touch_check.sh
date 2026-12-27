@@ -31,6 +31,9 @@ cleanup() {
     sleep 1
     kill -KILL -"$group" 2>/dev/null || true
   fi
+  # The document portal mounts a FUSE file system here, which rm cannot remove. Unmounted without
+  # looking first: once the portal is dead, `[ -e ]` fails on the mount too.
+  fusermount3 -uz "$RUN/runtime/doc" 2>/dev/null || true
   rm -rf "$RUN/runtime"
   if [ "$status" -eq 0 ]; then
     rm -rf "$RUN"
