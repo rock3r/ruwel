@@ -16,9 +16,9 @@ every Rune component must pass parity checks against the Jewel component it repl
   virtual clock (runSkikoComposeUiTest, 2x density), dumps PNGs, a normalized semantics tree, and
   runs the behaviour scenario.
 - `scenarios/buttons/click_and_keyboard.json`: shared behaviour scenario. The Rune runner interprets the JSON
-  (`rune-intui/src/tests.rs`). The Jewel runner currently mirrors it by hand (to be replaced by a
+  (`rune-intui/parity/src/tests.rs`). The Jewel runner currently mirrors it by hand (to be replaced by a
   JSON interpreter).
-- `rune-intui/src/bin/parity.rs`: comparator. Per keyed control it separates "chrome" pixels
+- `rune-intui/parity/src/bin/parity.rs`: comparator. Per keyed control it separates "chrome" pixels
   (fill, border, corners; tight tolerance) from "text" pixels (label rect; looser budget, plus
   ink-centroid and best-shift diagnostics). The ink colour of the text has its own tight check
   (`text_ink_delta`, see docs/PARITY_HARNESS.md). It diffs the trees (role, name, disabled, bounds ±0.5 pt)

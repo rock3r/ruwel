@@ -11,7 +11,7 @@ use ruwel::{ButtonKind, HasIx, Icons, Ix, Theme, button, track_window_activation
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
-const IMAGE: &[u8] = include_bytes!("../../../assets/got_it_image.png");
+const IMAGE: &[u8] = include_bytes!("../../../../assets/got_it_image.png");
 const BORDER_TEXT: &str = "An image goes above the text.";
 const PLAIN_TEXT: &str = "Without its image, this tip would take five lines at 280 dp and widen to 328 dp. \
     With the image, its text is as wide as the image, whatever its length, and it wraps there instead.";

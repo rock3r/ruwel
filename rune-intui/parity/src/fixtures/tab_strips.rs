@@ -110,7 +110,7 @@ mod tests {
     /// asks Tab 2 to close.
     #[test]
     fn the_scenarios_close_click_names_tab_2s_close_icon() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios/tab_strips/select_and_keys.json");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios/tab_strips/select_and_keys.json");
         let scenario: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("scenario")).expect("json");
         assert_eq!(scenario["steps"][1]["key"], "default_tab_2_close", "the second step clicks Tab 2's close icon by key");
         let mut rt = runtime::<State>();

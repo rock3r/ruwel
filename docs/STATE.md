@@ -89,7 +89,7 @@ the one after, since a control that went and came back was missing from one comm
 An app that sets `on_mount` on a control built with `interactive` replaces Ruwel's handler while
 the control holds state: put the app's own on an element around the control.
 
-The `remount` behaviour fixture (`rune-intui/src/fixtures/remount.rs`, and
+The `remount` behaviour fixture (`rune-intui/parity/src/fixtures/remount.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/RemountFixture.kt`) removes a focused button and adds it back,
 and compares the focus, the clicks and the image with Jewel's at each step.
 
@@ -129,7 +129,7 @@ or it has the focus (#443). Each line is checked frame by frame in
 - Enabled again with the pointer still on it, it is hovered after the pointer next moves. The
   `disable` fixture enables it with the pointer away, so this case is not compared with Jewel.
 
-The `disable` behaviour fixture (`rune-intui/src/fixtures/disable.rs`, and
+The `disable` behaviour fixture (`rune-intui/parity/src/fixtures/disable.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/DisableFixture.kt`) disables a focused button under the
 pointer, and a pressed one, and compares the focus, the hover, the clicks and the image with Jewel's
 at each step (`scenarios/disable/under_the_pointer.json`).

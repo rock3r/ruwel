@@ -144,7 +144,7 @@ mod tests {
     /// Each step's observation, as the oracle records it.
     #[test]
     fn popups_in_the_options_dialog_take_input() {
-        let sc: Value = serde_json::from_str(include_str!("../../../scenarios/dialogs/popups_in_dialog.json")).unwrap();
+        let sc: Value = serde_json::from_str(include_str!("../../../../scenarios/dialogs/popups_in_dialog.json")).unwrap();
         let obs = crate::tests::run::<State>(&sc);
         let at = |i: usize, k: &str| obs[i][k].clone();
         let row = |i: usize| (at(i, "options_shown"), at(i, "list_open"), at(i, "list_selected"), at(i, "menu_shown"));

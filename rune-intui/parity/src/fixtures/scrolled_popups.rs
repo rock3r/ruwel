@@ -115,7 +115,7 @@ mod tests {
     /// The rects of `keys` after the first step of `scenarios/scrolled_popups/{name}.json`, which
     /// opens the menu.
     fn rects(name: &str, keys: &[&str]) -> Vec<[f32; 4]> {
-        let path = format!("{}/../scenarios/scrolled_popups/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/scrolled_popups/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let steps = &sc["steps"].as_array().unwrap()[..1];
         let (_, rt) = play::<State>(&serde_json::json!({"name": name, "steps": steps}));

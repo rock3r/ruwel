@@ -1,7 +1,7 @@
 //! Parity fixtures: the Ruwel side of each Jewel oracle fixture (`src/fixtures/`).
 //!
 //! `rune-intui --fixture <name> [rune args]` runs one fixture through Rune's tooling, for example
-//! `cargo run -- --fixture buttons --snap out.png --scene normal --scale 2`. `--fixture` may be left
+//! `cargo run --bin rune-intui -- --fixture buttons --snap out.png --scene normal --scale 2`. `--fixture` may be left
 //! out while only one fixture exists. `--list-fixtures` prints the fixture names, and
 //! `--fixture <name> --list-scenes` prints that fixture's forced-state scenes, one per line.
 //! `--gpu-info` prints the GPU adapter of Rune's headless renderer as JSON (for tools/provenance.py).

@@ -432,7 +432,7 @@ the moment as an argument, as the parity fixtures do. A test or a tool that draw
 a self-animating component in it can freeze it with `.time_scale(0.0)` on the view's root: the
 component then stays at its first frame, and the runtime asks for no frame. The helpers that step
 a runtime "until it settles" all stop after a fixed number of frames (`settle` in
-`rune-intui/src/tests.rs`, Rune's `--html` settle, Rune's `--snap --at` timeline), so a spinner on
+`rune-intui/parity/src/tests.rs`, Rune's `--html` settle, Rune's `--snap --at` timeline), so a spinner on
 screen cannot make them wait forever.
 
 **Two differences from Jewel**, both owned by #432:

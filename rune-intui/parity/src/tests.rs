@@ -10,8 +10,8 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
-const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../out/rune");
-const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios");
+const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/rune");
+const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios");
 
 pub fn runtime<S: Spec>() -> Runtime<S> {
     // A caret holds still in the parity runs, as the oracles' does (`NoCaretBlink`, #239).
@@ -476,7 +476,7 @@ fn scenario_steps_name_escape() {
 /// reaches Rune too (#233).
 #[test]
 fn scenario_steps_take_every_key_name_of_the_oracles() {
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../jewel-oracle/src/main/kotlin/ScenarioKeys.kt")).unwrap();
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../jewel-oracle/src/main/kotlin/ScenarioKeys.kt")).unwrap();
     let list = src.split("val SCENARIO_KEY_NAMES = listOf(").nth(1).unwrap().split(')').next().unwrap();
     let names: Vec<&str> = list.split(',').map(|n| n.trim().trim_matches('"')).collect();
     assert!(names.len() >= 13 && names.contains(&"Escape"), "{names:?}");
@@ -562,7 +562,7 @@ fn scenarios_record_per_step_observations() {
 #[test]
 fn fixtures_pass_layout_lint() {
     use ruwel::layout_lint::{LintLedger, Scope, frames_to_json, load_allowances};
-    let allowed_path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../parity/allowed_lint.json"));
+    let allowed_path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../parity/allowed_lint.json"));
     let entries = load_allowances(allowed_path).unwrap();
     let mut ledger = LintLedger::new(&entries, Scope::Fixture);
     let mut failures = Vec::new();
@@ -792,7 +792,7 @@ mod wheel {
 /// `scenarios/to_rune_script.py`. Each name maps here too.
 #[test]
 fn the_runners_name_the_same_keys() {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let kotlin = std::fs::read_to_string(format!("{root}/jewel-oracle/src/main/kotlin/ScenarioKeys.kt")).unwrap();
     let list = &kotlin[kotlin.find("val SCENARIO_KEY_NAMES = listOf(").expect("the oracle's names")..];
     let list = &list[..list.find(')').unwrap()];

@@ -1151,7 +1151,7 @@ On repaint, Jewel needs about 105 to 210 us and the prototype about 75 to 110 us
 
 **Minimal repro.** Draw `Checkbox(checked = false, onCheckedChange = {}, modifier = Modifier.testTag("cb_bare"))` inside `IntUiTheme`, or inspect `cb_bare` in `CheckboxesFixture.kt`. The semantics node has `Role.Checkbox` and `ToggleableState.Off`, with neither `ContentDescription` nor `Text`.
 
-**Effect on Ruwel.** Ruwel's `bare_checkbox` and `bare_tri_state_checkbox` (`rune-intui/src/ruwel/checkbox.rs`) take a `label: &'static str` argument for accessibility, which showcase callers set. The `checkboxes` parity fixture (`rune-intui/src/fixtures/checkboxes.rs`) passes `""` so its accessibility tree matches `CheckboxesFixture.kt`, and `parity/allowed_lint.json` records `checkboxes-bare-unnamed` under owner #323.
+**Effect on Ruwel.** Ruwel's `bare_checkbox` and `bare_tri_state_checkbox` (`rune-intui/src/ruwel/checkbox.rs`) take a `label: &'static str` argument for accessibility, which showcase callers set. The `checkboxes` parity fixture (`rune-intui/parity/src/fixtures/checkboxes.rs`) passes `""` so its accessibility tree matches `CheckboxesFixture.kt`, and `parity/allowed_lint.json` records `checkboxes-bare-unnamed` under owner #323.
 
 ### A slider at its minimum draws its filled track 2 dp past the left edge
 
@@ -2187,7 +2187,7 @@ Swing, the text starts at x 28 in both. Jewel standalone's checkbox gap is 5 dp,
 
 **Effect on Ruwel.** `checkbox_with` and `radio_with` place the slot's one element after the box or the
 circle, `icon_content_gap` away, centred in the row. An app that needs Jewel's exact layout writes it in
-the slot: `rune-intui/src/fixtures/checkbox_slots.rs` aligns a checkbox's slot row to the top and adds
+the slot: `rune-intui/parity/src/fixtures/checkbox_slots.rs` aligns a checkbox's slot row to the top and adds
 `icon_content_gap` to a radio button's gap.
 
 ### A disabled search field's clear button stays enabled and empties the field

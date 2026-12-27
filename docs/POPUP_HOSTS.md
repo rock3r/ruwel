@@ -871,7 +871,7 @@ sway 1.11 has no protocol for a virtual touchscreen, so touch was not run on swa
 CARGO_TARGET_DIR=$HOME/.cache/ruwel-target tools/wayland/run_touch_check.sh
 ```
 
-The script builds `rune-intui`'s `popup_touch_probe` (`src/bin/popup_touch_probe.rs`), then runs
+The script builds `popup_touch_probe` (`rune-intui/parity/src/bin/popup_touch_probe.rs`), then runs
 `tools/wayland/touch_check.py` in its own session bus and `XDG_RUNTIME_DIR`, with its own PipeWire,
 so it never reaches a desktop session on the same machine. `touch_check.py` starts the headless
 GNOME Shell, the virtual touchscreen (`tools/wayland/gtouch.py`, Mutter's RemoteDesktop API) and the

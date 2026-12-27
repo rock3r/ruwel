@@ -70,7 +70,7 @@ mod tests {
 
     /// Whether the tooltip shows after each step of the scenario `name`.
     fn shown(name: &str) -> Vec<bool> {
-        let path = format!("{}/../scenarios/tooltip_text_field/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/tooltip_text_field/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let steps = sc["steps"].as_array().unwrap().len();
         (1..=steps).map(|n| {
@@ -95,7 +95,7 @@ mod tests {
 
     /// Whether the field is focused after each step of the scenario `name`.
     fn focused(name: &str) -> Vec<bool> {
-        let path = format!("{}/../scenarios/tooltip_text_field/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/tooltip_text_field/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = play::<State>(&sc);
         obs.iter().map(|o| o["focused"] == "ttf_field").collect()

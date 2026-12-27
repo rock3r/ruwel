@@ -93,7 +93,7 @@ mod tests {
 
     /// After each step of `scenarios/got_it_behaviour/{name}.json`: the focus and the log.
     fn steps(name: &str) -> Vec<(Option<String>, Vec<String>)> {
-        let path = format!("{}/../scenarios/got_it_behaviour/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/got_it_behaviour/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = play::<State>(&sc);
         obs.iter().map(|o| (o["focused"].as_str().map(str::to_owned), o["log"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect())).collect()
@@ -118,7 +118,7 @@ mod tests {
         let (f, b) = ("gib_combo_field", "gib_combo_open");
         let done = ["combo_shown", "combo_escape", "combo_dismissed"];
         assert_eq!(steps("combo"), [t(b, &["combo_shown"]), t(f, &["combo_shown"]), t(f, &done), t(f, &done)]);
-        let path = format!("{}/../scenarios/got_it_behaviour/combo.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/got_it_behaviour/combo.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let open: Vec<bool> = play::<State>(&sc).0.iter().map(|o| o["gib_list_open"].as_bool().unwrap()).collect();
         assert_eq!(open, [false, true, true, false]);
@@ -130,7 +130,7 @@ mod tests {
     fn the_anchor_keeps_its_own_keys() {
         let o = "gib_escape_open";
         assert_eq!(steps("space"), [t(o, &["escape_shown"]), t(o, &["escape_shown"])]);
-        let path = format!("{}/../scenarios/got_it_behaviour/space.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/got_it_behaviour/space.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let shown: Vec<bool> = play::<State>(&sc).0.iter().map(|o| o["gib_escape_shown"].as_bool().unwrap()).collect();
         assert_eq!(shown, [true, false], "Space clicked the button");

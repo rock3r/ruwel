@@ -191,7 +191,7 @@ flowchart TD
   window, its layout, the first focus, the focus trap with Tab and Shift+Tab, Escape, the focus
   going back, and that the content behind takes no press, hover or wheel.
 - The `dialogs` parity fixture (`jewel-oracle/.../DialogsFixture.kt` and
-  `rune-intui/src/fixtures/dialogs.rs`) has three scenarios. `focus_and_escape` opens the dialog
+  `rune-intui/parity/src/fixtures/dialogs.rs`) has three scenarios. `focus_and_escape` opens the dialog
   with Tab and Space, moves the focus with Tab and Shift+Tab, and closes it with Escape.
   `modal_and_buttons` hovers and clicks the Other button behind the dialog, presses Save with
   Space, and closes the dialog with Cancel. `popups_in_dialog` opens the Options dialog, picks a

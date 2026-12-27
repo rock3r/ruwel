@@ -497,7 +497,7 @@ class HeadlessTest(AllowTest):
             self.assertEqual(self.snapshot(), before)
 
     def test_the_internal_keys_match_the_comparator(self):
-        rs = (pathlib.Path(__file__).resolve().parent.parent / "rune-intui/src/bin/parity/allowed.rs").read_text()
+        rs = (pathlib.Path(__file__).resolve().parent.parent / "rune-intui/parity/src/bin/parity/allowed.rs").read_text()
         self.assertIn(f'const JEWEL_INTERNAL: &str = "{allow.JEWEL_INTERNAL_PREFIX}";', rs)
         keys = re.search(r"const JEWEL_INTERNAL_KEYS: \[&str; \d+\] = \[(.*?)\];", rs).group(1)
         self.assertEqual(tuple(re.findall(r'"([^"]+)"', keys)), allow.JEWEL_INTERNAL_KEYS)

@@ -11,7 +11,12 @@ name = "ruwel"
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
+# The members live in folders of this one, so they share its lock file and its target folder, and a
+# plain `cargo build`, `cargo test` or `cargo clippy` here covers them all.
 [workspace]
+members = ["parity"]
+default-members = [".", "parity"]
+resolver = "3"
 
 [features]
 # Turns on the parts of examples/chrome_spike.rs that need rune-window-chrome.patch applied to
@@ -53,10 +58,6 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
 [[bin]]
-name = "parity"
-path = "src/bin/parity.rs"
-
-[[bin]]
 name = "showcase"
 path = "src/bin/showcase.rs"
 
@@ -64,25 +65,6 @@ path = "src/bin/showcase.rs"
 [[bin]]
 name = "markdown_stream_bench"
 path = "src/bin/markdown_stream_bench.rs"
-
-# Measures the native popup host prototypes (rune-popup-macos.patch on macOS; the X11 and Wayland
-# hosts on Linux; rune-popup-windows.patch on Windows).
-[[bin]]
-name = "popup_host_probe"
-path = "src/bin/popup_host_probe.rs"
-
-# The app tools/wayland/touch_check.py drives with touches on a headless GNOME Shell (#436).
-[[bin]]
-name = "popup_touch_probe"
-path = "src/bin/popup_touch_probe.rs"
-
-# popup_host_probe drives its window on a private X server through XTEST.
-[target.'cfg(target_os = "linux")'.dependencies]
-x11rb = { version = "0.13", features = ["xtest", "randr"] }
-
-# popup_host_probe on Windows reads and moves its own windows (src/bin/popup_host_probe/windows.rs).
-[target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"

@@ -2,7 +2,7 @@
 
 Each fixture with entries has its own file, parity/allowed/<fixture>.json, which the component owns.
 parity/allowed/shared.json holds the shims and the entries that no single fixture owns (the token
-entries); the coordinator owns it. The comparator (rune-intui/src/bin/parity/allowed.rs, `load_dir`)
+entries); the coordinator owns it. The comparator (rune-intui/parity/src/bin/parity/allowed.rs, `load_dir`)
 checks every file and that each entry is in the right one. The tools here only read and add entries.
 
 Python 3 standard library only.

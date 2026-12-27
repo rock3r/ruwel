@@ -139,7 +139,7 @@ mod system_band_tests {
     /// hover or press the system container instead, and could pass without checking anything.
     #[test]
     fn no_scenario_step_lands_in_the_system_bands() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios/scroll_containers");
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios/scroll_containers");
         let system = 2.0 * 240.0..2.0 * (240.0 + 144.0);
         for entry in std::fs::read_dir(dir).expect("scenarios") {
             let path = entry.expect("entry").path();

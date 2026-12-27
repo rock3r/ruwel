@@ -91,15 +91,15 @@ class ReportDiffTest(unittest.TestCase):
     def test_recent_commits_cover_the_fixture_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
-            (root / "rune-intui/src/fixtures").mkdir(parents=True)
+            (root / "rune-intui/parity/src/fixtures").mkdir(parents=True)
             (root / "jewel-oracle/src/main/kotlin/fixtures").mkdir(parents=True)
             (root / "scenarios/got_it").mkdir(parents=True)
-            (root / "rune-intui/src/fixtures/got_it.rs").write_text("a")
+            (root / "rune-intui/parity/src/fixtures/got_it.rs").write_text("a")
             (root / "jewel-oracle/src/main/kotlin/fixtures/GotItFixture.kt").write_text("a")
             (root / "scenarios/got_it/s.json").write_text("a")
             self.assertEqual(sorted(map(str, report_diff.fixture_paths("got_it", root))), [
                 "jewel-oracle/src/main/kotlin/fixtures/GotItFixture.kt",
-                "rune-intui/src/fixtures/got_it.rs", "scenarios/got_it"])
+                "rune-intui/parity/src/fixtures/got_it.rs", "scenarios/got_it"])
             self.assertIsNone(report_diff.recent_commits("unknown", root=root))
 
     def test_command_line_exit_codes_and_output(self):

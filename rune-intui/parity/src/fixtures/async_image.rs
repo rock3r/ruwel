@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const IMAGE: &[u8] = include_bytes!("../../../assets/async_image.png");
+const IMAGE: &[u8] = include_bytes!("../../../../assets/async_image.png");
 /// The colours of the placeholder, the error and the fallback, as the oracle's.
 const PLACEHOLDER: &str = "#DFE1E5";
 const ERROR: &str = "#E55765";

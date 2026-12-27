@@ -90,7 +90,7 @@ mod tests {
     /// with no Got It button; `on_show` runs in the click's step, as Jewel's `onShow` (#337).
     #[test]
     fn the_timeout_dismisses_as_jewels_does() {
-        let path = format!("{}/../scenarios/got_it_timeout/timeout.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/got_it_timeout/timeout.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = play::<State>(&sc);
         let seen: Vec<(bool, Vec<String>)> = obs.iter()

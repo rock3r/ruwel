@@ -289,7 +289,7 @@ Each part of the pipeline has its own oracle:
 
 | Part | Oracle | Where |
 | --- | --- | --- |
-| Which file is read | Expected files written out from the platform's rules (the fixture's `reference` scene) | `rune-intui/tests/icons_render.rs` |
+| Which file is read | Expected files written out from the platform's rules (the fixture's `reference` scene) | `rune-intui/parity/tests/icons_render.rs` |
 | Patching, theme palettes | Jewel, which applies the same operations | the `icons` parity fixture, unit tests in `patch.rs` and `theme_data.rs` |
 | Layout, paint, layers, shapes | Jewel's new-API `Icon`, which runs the platform's renderers | the `icons` parity fixture, unit tests in `layout.rs`, `paint.rs` and `layers.rs` |
 | Keys | Jewel's own `AllIconsKeys.java` and `iconKey(key)` | unit tests in `keys.rs`, the `icons` parity fixture's key rows |

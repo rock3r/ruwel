@@ -4,7 +4,7 @@
 For each fixture in the oracle's registry or Rune's registry, this checks that:
 
   1. the fixture is in both registries (jewel-oracle/.../fixtures/Registry.kt and
-     rune-intui/src/fixtures/mod.rs);
+     rune-intui/parity/src/fixtures/mod.rs);
   2. scenarios/<fixture>/ has at least one .json file, and every "at" in it is two whole numbers
      (the on-screen oracle reads nothing else);
   3. the showcase (rune-intui/src/ruwel/showcase.rs and showcase/) names the component;
@@ -37,8 +37,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ORACLE_REGISTRY = "jewel-oracle/src/main/kotlin/fixtures/Registry.kt"
 ORACLE_FIXTURES = "jewel-oracle/src/main/kotlin/fixtures"
-RUNE_REGISTRY = "rune-intui/src/fixtures/mod.rs"
-RUNE_FIXTURES = "rune-intui/src/fixtures"
+RUNE_REGISTRY = "rune-intui/parity/src/fixtures/mod.rs"
+RUNE_FIXTURES = "rune-intui/parity/src/fixtures"
 SHOWCASE = ["rune-intui/src/ruwel/showcase.rs", "rune-intui/src/ruwel/showcase"]
 ALLOWED = "tools/complete_allowed.json"
 # Docs about the harness, Jewel bugs or Rune patches. They quote component names in their headings,

@@ -116,7 +116,7 @@ mod tests {
 
     /// After each step of `scenarios/got_it_content/{name}.json`: what is focused and what ran.
     fn steps(name: &str) -> Vec<(Option<String>, Vec<String>)> {
-        let path = format!("{}/../scenarios/got_it_content/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/got_it_content/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = play::<State>(&sc);
         obs.iter().map(|o| (o["focused"].as_str().map(str::to_owned), o["log"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect())).collect()

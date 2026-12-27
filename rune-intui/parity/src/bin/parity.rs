@@ -49,6 +49,7 @@ fn shim_sources(repo: &Path) -> Vec<(String, String)> {
     }
     let mut files = vec![];
     walk(&repo.join("rune-intui/src"), &mut files);
+    walk(&repo.join("rune-intui/parity/src"), &mut files);
     files.sort();
     files.iter().map(|p| (p.strip_prefix(repo).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read_to_string(p).unwrap())).collect()
 }
@@ -1017,7 +1018,7 @@ fn unstable_goldens(record: &Value) -> Vec<String> {
 }
 
 fn main() {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = repo.join("out");
     // A --skip-jewel run after an unstable capture would find no goldens for those fixtures.
     let screen_record = std::fs::read_to_string(root.join("jewel_screen/provenance.json")).ok()
@@ -1317,7 +1318,7 @@ mod unstable_tests {
 mod token_tests {
     use super::*;
 
-    fn repo() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("..") }
+    fn repo() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../..") }
 
     /// Runs the token checks with the committed dump as the fresh one, after `edit` changes the dark dump.
     fn run(themes: &[(&str, Theme)], entries: &[allowed::Entry], edit: impl Fn(&mut Value)) -> (Vec<Value>, Vec<Value>) {

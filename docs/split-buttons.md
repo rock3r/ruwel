@@ -77,7 +77,7 @@ headless oracle runs Jewel and records what it does, and Ruwel matches that.
 
 ## Tests
 
-- `split_buttons` (`rune-intui/src/fixtures/split_buttons.rs`, `SplitButtonsFixture.kt`): a
+- `split_buttons` (`rune-intui/parity/src/fixtures/split_buttons.rs`, `SplitButtonsFixture.kt`): a
   default and an outlined split button, each also disabled, in both themes. Its scenarios cover the
   keys, held keys, the pointer and the dark theme.
 - The fixture's unit tests check that a held Down opens the menu and moves through it, and that the

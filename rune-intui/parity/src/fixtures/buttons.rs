@@ -142,7 +142,7 @@ mod tests {
     /// hover as the window loses focus, and Ruwel gives it back (#2).
     #[test]
     fn an_inactive_window_keeps_focus_and_hover() {
-        let sc: Value = serde_json::from_str(include_str!("../../../scenarios/buttons/inactive_window.json")).unwrap();
+        let sc: Value = serde_json::from_str(include_str!("../../../../scenarios/buttons/inactive_window.json")).unwrap();
         let obs = crate::tests::run::<State>(&sc);
         let at = |i: usize, k: &str| obs[i][k].clone();
         assert_eq!((at(0, "focused"), at(0, "hovered"), at(0, "window_active")), ("ok".into(), "ok".into(), true.into()), "after the click");
@@ -155,7 +155,7 @@ mod tests {
     /// on it. This needs a scenario's click, down and up to take a "button".
     #[test]
     fn the_secondary_button_does_not_click_a_button() {
-        let path = format!("{}/../scenarios/buttons/secondary_press.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/buttons/secondary_press.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = crate::tests::play::<State>(&sc);
         assert!(obs.iter().all(|o| o["clicks_ok"] == 0), "{obs:?}");

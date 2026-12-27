@@ -99,7 +99,7 @@ state and does this:
 3. It compares the elements and the pixels. Any difference is an error.
 4. It builds the view once more with the memos, so the runtime continues as before.
 
-The scenario runner (`rune-intui/src/tests.rs`) runs the check after every step of every
+The scenario runner (`rune-intui/parity/src/tests.rs`) runs the check after every step of every
 scenario. The showcase tests run it on every scene and while they hover and click each navigation
 row and change the theme.
 

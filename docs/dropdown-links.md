@@ -52,7 +52,7 @@ Ruwel matches each of these behaviours to Jewel's, as the headless oracle record
 
 ## Tests
 
-- `dropdown_links` (`rune-intui/src/fixtures/dropdown_links.rs`, `DropdownLinksFixture.kt`): an
+- `dropdown_links` (`rune-intui/parity/src/fixtures/dropdown_links.rs`, `DropdownLinksFixture.kt`): an
   enabled and a disabled dropdown link in each theme. Its scenarios cover the keys, the pointer and
   the dark theme.
 - A unit test in the fixture checks the clicks and keys above, and a showcase test checks the

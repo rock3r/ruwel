@@ -6,12 +6,12 @@ here; copy it.
 
 | What | Jewel side (the oracle) | Rune side (Ruwel) |
 | --- | --- | --- |
-| Fixture | `jewel-oracle/src/main/kotlin/fixtures/ButtonsFixture.kt` | `rune-intui/src/fixtures/buttons.rs` |
-| Registry (one line) | `jewel-oracle/src/main/kotlin/fixtures/Registry.kt` | `rune-intui/src/fixtures/mod.rs` |
+| Fixture | `jewel-oracle/src/main/kotlin/fixtures/ButtonsFixture.kt` | `rune-intui/parity/src/fixtures/buttons.rs` |
+| Registry (one line) | `jewel-oracle/src/main/kotlin/fixtures/Registry.kt` | `rune-intui/parity/src/fixtures/mod.rs` |
 | Scenarios | `scenarios/buttons/*.json`, read by both sides | |
 | Outputs | `out/jewel/buttons/`, `out/jewel_screen/buttons/` | `out/rune/buttons/` |
 
-You do not edit `Main.kt`, `ring/OnScreenOracle.kt`, `src/main.rs`, `src/tests.rs` or
+You do not edit `Main.kt`, `ring/OnScreenOracle.kt`, `parity/src/main.rs`, `parity/src/tests.rs` or
 `run_parity.sh`. They find every fixture through the registries.
 
 ## The completeness check
@@ -74,7 +74,7 @@ popup or `SpeedSearchArea.Input` on every speed search input, don't copy the tag
 Rune key is an element's identity and must be unique in a frame, while a test tag may repeat. Derive
 the key from the component's key with `ruwel::derived_keys` (`<popup_key>.container`,
 `<popup_key>.list`, `<list_key>.search_input`), and add its suffix and the tag it stands for to the
-harness's table (`rune-intui/src/bin/parity/jewel_tags.rs`). Only the harness knows Jewel's tags: it
+harness's table (`rune-intui/parity/src/bin/parity/jewel_tags.rs`). Only the harness knows Jewel's tags: it
 reads those keys as the tags, in Rune's trees and in the keys its steps name (#494).
 
 A node inside a scroll viewport has its bounds clipped to the viewport in both trees, to an empty
@@ -147,7 +147,7 @@ A fixture without `states`, such as the icons fixture, has no interactive contro
 
 ## 2. The Rune fixture
 
-Add `rune-intui/src/fixtures/<name>.rs` with a `State` that implements `Spec` (see
+Add `rune-intui/parity/src/fixtures/<name>.rs` with a `State` that implements `Spec` (see
 `fixtures/mod.rs`):
 
 - `NAME`: the same name as the Jewel fixture.
@@ -188,7 +188,7 @@ and every runner stops on another value. A `click` or a `key` can also hold modi
 oracle runs, so `"meta"` is ⌘ and Jewel's multi-selection key there. On macOS a primary `click`
 with `"ctrl"` is a secondary click, as Compose's window and Rune's make it on screen
 (`isMacOsCtrlClick`), so every runner presses it with the secondary button: the oracle's
-`clickButton`, Rune's `click_button` in `rune-intui/src/tests.rs` and
+`clickButton`, Rune's `click_button` in `rune-intui/parity/src/tests.rs` and
 `scenarios/to_rune_script.py` share that rule (#483). The on-screen oracle presses and
 releases each modifier as a real key around the step, and lets them go also when the step fails.
 Every runner stops on another name, or on `mods` in another step. A `double_click` clicks the
@@ -318,7 +318,7 @@ Here the pointer comes to rest at 16 ms, `before` shows the frame at 496 ms, 480
 | Runner | What the clock does |
 | --- | --- |
 | Headless oracle | `mainClock.autoAdvance = false` and a first frame, as for a clocked fixture. Compose's mouse input moves the clock a frame and then delivers its events, so a pointer step's input lands one frame after its start (a `window` step waits that frame first), and one more frame shows it (`ScenarioPlayer.kt`). The oracle checks both times on every step, and `TimedStepTest` checks that a step's change shows at its end. |
-| Rune | The fixture runs at 62.5 frames a second, as a clocked one. `scenarios/to_rune_script.py` puts each step's input one frame after its start and each snap's mark at its end, and Rune's in-process runner moves its clock a frame before and a frame after each step that isn't a clock step (`rune-intui/src/tests.rs`). |
+| Rune | The fixture runs at 62.5 frames a second, as a clocked one. `scenarios/to_rune_script.py` puts each step's input one frame after its start and each snap's mark at its end, and Rune's in-process runner moves its clock a frame before and a frame after each step that isn't a clock step (`rune-intui/parity/src/tests.rs`). |
 | On-screen oracle | A timed fixture's scenario runs in a paused test, as a clocked fixture does (`ring/ClockedScene.kt`), and the test plays every step with the headless oracle's `ScenarioPlayer`. The window gets no input: a `window` step changes the activation the content sees in the test. A popup shows in the drawing with its shadow (`TimedSceneTest`). Its goldens are `on_screen_scene`. A timed fixture's forced-state scenes have no clock step, so they show in the window as any other fixture's. |
 
 ### Held keys
@@ -504,9 +504,9 @@ the popup. Each of those is judged on its own.
 
 ```sh
 cd rune-intui && cargo test                      # the Rune scenario runner and the registry checks
-cargo run -- --list-fixtures                     # the new fixture is listed
-cargo run -- --fixture <name> --list-scenes      # its scenes
-cargo run -- --fixture <name> --snap out.png --scene normal --scale 2
+cargo run --bin rune-intui -- --list-fixtures                     # the new fixture is listed
+cargo run --bin rune-intui -- --fixture <name> --list-scenes      # its scenes
+cargo run --bin rune-intui -- --fixture <name> --snap out.png --scene normal --scale 2
 cd ../jewel-oracle && ./gradlew -q run --args="$PWD/../out/jewel $PWD/../scenarios <name>"
 ```
 
@@ -517,7 +517,7 @@ focus" above, and ask the person at the desktop first. The on-screen goldens com
 so the run captures only the new fixture and the fixtures whose oracle files changed (see
 [GOLDEN_CACHE.md](GOLDEN_CACHE.md)).
 
-The comparator (`rune-intui/src/bin/parity.rs`) compares every fixture for which the oracle wrote a
+The comparator (`rune-intui/parity/src/bin/parity.rs`) compares every fixture for which the oracle wrote a
 `fixture.json`. A fixture that only one side produced fails.
 
 A keyed control that is a plain container, such as the title bar, has no role in Compose. Rune's

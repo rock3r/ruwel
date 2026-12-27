@@ -1,0 +1,46 @@
+# The parity harness: the Ruwel side of each Jewel fixture, the comparator and the popup probes. It
+# uses only what the library makes public, as an app does. See ../../docs/PARITY_HARNESS.md.
+[package]
+name = "ruwel-parity"
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+ruwel = { package = "rune-intui", path = ".." }
+rune = { path = "../../vendor/rune/crates/rune" }
+png = "0.17"
+serde_json = "1"
+
+[dev-dependencies]
+# Draws a small SVG for a test of the comparator (src/bin/parity/edges.rs).
+resvg = { version = "0.45", default-features = false }
+
+# Runs one fixture through Rune's tooling. The scripts know it by this name.
+[[bin]]
+name = "rune-intui"
+path = "src/main.rs"
+
+[[bin]]
+name = "parity"
+path = "src/bin/parity.rs"
+
+# Measures the native popup host prototypes (rune-popup-macos.patch on macOS; the X11 and Wayland
+# hosts on Linux; rune-popup-windows.patch on Windows).
+[[bin]]
+name = "popup_host_probe"
+path = "src/bin/popup_host_probe.rs"
+
+# The app tools/wayland/touch_check.py drives with touches on a headless GNOME Shell (#436).
+[[bin]]
+name = "popup_touch_probe"
+path = "src/bin/popup_touch_probe.rs"
+
+# popup_host_probe drives its window on a private X server through XTEST.
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", features = ["xtest", "randr"] }
+
+# popup_host_probe on Windows reads and moves its own windows (src/bin/popup_host_probe/windows.rs).
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

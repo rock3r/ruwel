@@ -117,7 +117,7 @@ mod tests {
     use crate::tests::play;
 
     fn scenario(name: &str) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(format!("{}/../scenarios/tooltips/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()
+        serde_json::from_str(&std::fs::read_to_string(format!("{}/../../scenarios/tooltips/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()
     }
 
     /// Whether the light tooltip shows after each step of the scenario `name`.

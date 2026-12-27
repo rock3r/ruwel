@@ -109,7 +109,7 @@ and checks as the regular buttons, and three of their scenarios: `click_and_keyb
 Ruwel, so the regular buttons' `inactive_window` scenario covers window activation for both.
 
 The unit tests in `rune-intui/src/ruwel/button.rs` run the keyboard rules on Rune's virtual clock.
-The tests in `rune-intui/src/fixtures/slim_buttons.rs` check the slim size and the keyboard rules on
+The tests in `rune-intui/parity/src/fixtures/slim_buttons.rs` check the slim size and the keyboard rules on
 a slim button.
 
 ## Icon buttons
@@ -200,7 +200,7 @@ Ruwel's icon is a child with the image role. The parity run judges that child's 
 rule, as it judges an icon, because both sides draw the same SVG and differ only in antialiasing.
 It judges the fill and the border by the chrome rule.
 
-Two kinds of unit test cover the icon button. The tests in `rune-intui/src/fixtures/icon_buttons.rs`
+Two kinds of unit test cover the icon button. The tests in `rune-intui/parity/src/fixtures/icon_buttons.rs`
 check that an icon button is 24 points square, that accessibility tools see its label, and that it
 follows the keyboard rules above. A test in `rune-intui/src/ruwel/icons/paint.rs` runs the disabled
 filter on a few pixels and compares the result with values worked out by hand from Jewel's shader.
@@ -273,7 +273,7 @@ compares their trees, their pixels and their behaviour with Jewel's, at rest and
 and pressed states. Three scenarios drive them: `click_and_keyboard`, `press_and_hover` and
 `held_keys`. After every step, the run compares which option is selected and whether Pin is on.
 
-The tests in `rune-intui/src/fixtures/selectable_icon_buttons.rs` check the keyboard rules. They also
+The tests in `rune-intui/parity/src/fixtures/selectable_icon_buttons.rs` check the keyboard rules. They also
 check that a selected icon button is gray without activation tracking and blue with it. Tests in
 `rune-intui/src/ruwel/icon_button.rs` and `rune-intui/src/ruwel/showcase.rs` check that a selected
 slot icon is stroked in white while activation is tracked, and that the pin reads `pinSelected.svg`. The parity run
@@ -415,7 +415,7 @@ The parity run compares their trees, their pixels and their behaviour with Jewel
 their hovered and pressed states. Its three scenarios are `click_and_keyboard`, `press_and_hover`
 and `held_keys`.
 
-The tests in `rune-intui/src/fixtures/chips.rs` check that a chip is a pill of the minimum size and
+The tests in `rune-intui/parity/src/fixtures/chips.rs` check that a chip is a pill of the minimum size and
 that it follows the keyboard rules. The state table in `rune-intui/src/ruwel/theme/state_table.rs`
 checks every chip colour against Jewel's in every state.
 
@@ -521,7 +521,7 @@ checkbox_with(s, t, icons, scale, "line_numbers", "Show line numbers", s.line_nu
 
 Ranges side by side on the line merge into one highlight, as in Jewel. The list rows of a speed
 search draw their matches the same way. The `matched_text` parity fixture
-(`rune-intui/src/fixtures/matched_text.rs`, and `jewel-oracle/src/main/kotlin/fixtures/MatchedTextFixture.kt`)
+(`rune-intui/parity/src/fixtures/matched_text.rs`, and `jewel-oracle/src/main/kotlin/fixtures/MatchedTextFixture.kt`)
 compares a checkbox label with one match and a plain label with two against Jewel's highlight, in
 both themes. The showcase's Checkboxes page has a checkbox with matched text in its label.
 
@@ -735,7 +735,7 @@ presses Tab and taps Space. In `press_and_hover`, the pointer hovers over a radi
 After every step, the parity run compares which option is selected and the focus with Jewel's.
 
 The unit tests in `rune-intui/src/ruwel/checkbox.rs` run the keyboard rules on Rune's virtual clock.
-A test in `rune-intui/src/fixtures/radios.rs` checks that a radio button without a label takes a
+A test in `rune-intui/parity/src/fixtures/radios.rs` checks that a radio button without a label takes a
 click, Tab and Space, which the parity run cannot check against Jewel.
 
 The showcase's Radio buttons page has a group of three, a disabled one and a group of two without a
@@ -796,7 +796,7 @@ oracles report focus as the test tag of the focused node or, when that node has 
 nearest tagged ancestor. The control's labels sit inside its buttons, which have no key of their
 own, so the parity run judges the pixels of every label under the control as text.
 
-The tests in `rune-intui/src/fixtures/segmented_controls.rs` cover a click, the arrows at both ends,
+The tests in `rune-intui/parity/src/fixtures/segmented_controls.rs` cover a click, the arrows at both ends,
 held arrows, Space and Enter, and a disabled control, and `rune-intui/src/ruwel/segmented_control.rs`
 checks that the accessibility tree exposes the group and radio buttons without a button wrapper. The
 state table in `rune-intui/src/ruwel/theme/state_table.rs` checks every colour against Jewel's in

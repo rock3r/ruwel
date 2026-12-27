@@ -99,7 +99,7 @@ mod tests {
     /// (`Runtime::set_focus_fallback`, rune-focus-fallback.patch).
     #[test]
     fn a_clear_button_that_goes_leaves_nothing_focused() {
-        let path = format!("{}/../scenarios/search_text_fields/clear_and_escape.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/search_text_fields/clear_and_escape.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = play::<State>(&sc);
         let focused: Vec<Option<&str>> = obs.iter().map(|o| o["focused"].as_str()).collect();

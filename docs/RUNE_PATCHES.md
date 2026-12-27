@@ -267,7 +267,7 @@ tests (`crates/rune/src/a11y/tests.rs`), which applies `rune_a11y::common_filter
 no longer needs `accesskit_consumer` as a dev-dependency.
 
 `a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip` in
-`rune-intui/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
+`rune-intui/parity/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
 without the patch.
 
 ## rune-ruwel-input.patch
@@ -337,7 +337,7 @@ left for 512 ms. The tooltip shows after these eight steps:
 | Ruwel with the patch | no | yes | no | no | no | no | no | yes |
 
 `a_press_in_the_text_field_hides_its_tooltip_as_jewels_does` in
-`rune-intui/src/fixtures/tooltip_text_field.rs` checks these steps and fails without the patch.
+`rune-intui/parity/src/fixtures/tooltip_text_field.rs` checks these steps and fails without the patch.
 `a_field_removed_while_its_press_is_held_does_not_stop_the_next_tooltip` in
 `rune-intui/src/ruwel/tooltip.rs` removes the field while the button is down, and checks that
 another tooltip shows after the release.
@@ -379,7 +379,7 @@ nothing: the release queues the field's press step with its focus, which takes i
 and the press holds no capture any more for a move to extend. All 76 input tests pass, and so do the
 1798 tests of Rune's library.
 `the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does` in
-`rune-intui/src/fixtures/tooltip_text_field.rs` plays the four scenarios and fails without the flag.
+`rune-intui/parity/src/fixtures/tooltip_text_field.rs` plays the four scenarios and fails without the flag.
 
 ### El::on_any_press_seen (#234)
 
@@ -442,10 +442,10 @@ returned before noting it in `pointer_down` and `button_down`).
 each other one pressed under it.
 
 In Ruwel, `a_secondary_press_outside_dismisses_the_menu_as_it_goes_down` in
-`rune-intui/src/fixtures/popup_menus.rs` plays the `right_press_outside` scenario: the menu closes as
+`rune-intui/parity/src/fixtures/popup_menus.rs` plays the `right_press_outside` scenario: the menu closes as
 the secondary button goes down outside it, once, and a right-click with the menu closed opens
 nothing. `a_secondary_press_in_a_submenu_is_not_outside_the_menu` in
-`rune-intui/src/fixtures/popup_submenus.rs` checks a secondary press in a submenu that sticks out of
+`rune-intui/parity/src/fixtures/popup_submenus.rs` checks a secondary press in a submenu that sticks out of
 the menu. Both fail without the observer. `a_press_outside_dismisses_and_goes_no_further` in
 `rune-intui/src/ruwel/popup.rs` checks the secondary button with the others.
 
@@ -1806,7 +1806,7 @@ device row the strike covers, in percent:
 What is left is at most 0.3 of a pixel, and comes from the baseline, which Rune's line and Compose's put
 at different fractions of a pixel (see `rune-underline.patch`).
 
-`a_strike_takes_its_place_and_thickness_from_the_font` in `rune-intui/src/tests.rs` fails without the patch.
+`a_strike_takes_its_place_and_thickness_from_the_font` in `rune-intui/parity/src/tests.rs` fails without the patch.
 
 ## rune-selection-radius.patch
 

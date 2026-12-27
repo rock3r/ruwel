@@ -254,7 +254,7 @@ mod tests {
     /// the release observer (rune-popup-outside-click.patch).
     #[test]
     fn a_secondary_click_outside_dismisses_the_menu_as_it_comes_up() {
-        let path = format!("{}/../scenarios/popup_menus/right_press_outside.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/popup_menus/right_press_outside.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = crate::tests::play::<State>(&sc);
         let shown: Vec<bool> = obs.iter().map(|o| o["menu_shown"] == true).collect();

@@ -793,7 +793,7 @@ async_image(&s.loader, &s.presentation, &request)
   the element, or picks the part of a larger one that shows; the default is the centre. Rune's
   layout picks the scale (`rune-content-scales.patch`), so the first frame is right. The
   `async_image_scale` parity fixture compares each content scale and four alignments with Coil's
-  (`rune-intui/src/fixtures/async_image_scale.rs`).
+  (`rune-intui/parity/src/fixtures/async_image_scale.rs`).
 - **Retry.** `slot.restart()` loads the image again, for example from a button, at the element's
   size of now. Drawing an image that failed or was cancelled does not load it again.
 - **State.** `slot.state()` is the state at the size that was asked for last, and
@@ -805,7 +805,7 @@ Draw the image in every window that has a presentation of the slot, and let `pol
 
 The `async_image` parity fixture compares four images with Coil 3.2.0's `AsyncImage` in the Jewel
 oracle: a loaded image, the placeholder of a load that never ends, the error of a failed load and
-the fallback for no data (`rune-intui/src/fixtures/async_image.rs`).
+the fallback for no data (`rune-intui/parity/src/fixtures/async_image.rs`).
 
 #### Crossfade
 

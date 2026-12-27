@@ -51,9 +51,9 @@ impl Default for State {
 /// An icon with a stroke version of its 20 pt size, which no platform icon has. Each file is a
 /// different shape: a square, a flat bar and an upright bar.
 const PROBE: Bundle = Bundle::new(&[
-    ("icon_sizes/probe.svg", include_bytes!("../../../assets/icon_sizes/probe.svg")),
-    ("icon_sizes/probe@20x20.svg", include_bytes!("../../../assets/icon_sizes/probe@20x20.svg")),
-    ("icon_sizes/probe@20x20_stroke.svg", include_bytes!("../../../assets/icon_sizes/probe@20x20_stroke.svg")),
+    ("icon_sizes/probe.svg", include_bytes!("../../../../assets/icon_sizes/probe.svg")),
+    ("icon_sizes/probe@20x20.svg", include_bytes!("../../../../assets/icon_sizes/probe@20x20.svg")),
+    ("icon_sizes/probe@20x20_stroke.svg", include_bytes!("../../../../assets/icon_sizes/probe@20x20_stroke.svg")),
 ]);
 
 impl HasIx for State {

@@ -87,7 +87,7 @@ class CopyOutsideRepository(unittest.TestCase):
             crate.mkdir(parents=True)
             for name in ("Cargo.toml", "Cargo.lock"):
                 shutil.copy(repo / "rune-intui" / name, crate)
-            for name in ("src", "build.rs", "examples", "tests", "benches"):
+            for name in ("src", "build.rs", "examples", "tests", "benches", "parity"):
                 if (repo / "rune-intui" / name).exists():
                     (crate / name).symlink_to(repo / "rune-intui" / name)
             (external / "vendor").symlink_to(repo / "vendor")

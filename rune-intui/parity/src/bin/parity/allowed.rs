@@ -743,7 +743,7 @@ mod tests {
     /// The real files parse, and every shim they record is present in Ruwel's sources.
     #[test]
     fn repository_files_are_valid_and_their_shims_are_present() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let a = load_dir(&root.join(DIR)).unwrap();
         assert!(!a.entries.is_empty());
         let r = check_shims(&a.shims, &crate::shim_sources(&root));

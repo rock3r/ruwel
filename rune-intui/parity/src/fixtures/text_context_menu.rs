@@ -65,7 +65,7 @@ mod tests {
     /// selection and text, and whether the menu is open. Each step is played from the scenario's
     /// start, so the state after it can be read.
     fn steps(name: &str) -> Vec<(Option<String>, [usize; 2], String, bool)> {
-        let path = format!("{}/../scenarios/text_context_menu/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/text_context_menu/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let all = sc["steps"].as_array().unwrap();
         (1..=all.len()).map(|n| {

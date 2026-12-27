@@ -48,7 +48,7 @@ The on-screen goldens come from a cache, so a change to Ruwel alone captures not
 ## How pixels are judged
 
 The comparator judges each keyed control in each scene by the metrics below. All of them are in
-`out/report.json`, and the budgets are in `rune-intui/src/bin/parity.rs`.
+`out/report.json`, and the budgets are in `rune-intui/parity/src/bin/parity.rs`.
 
 | Metric | Pixels | Passes when |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ same place as Jewel's:
    matching in `chrome_ratio`, and as 0 in `glyph_mean_delta` and `image_mean_delta`. Every other pixel still
    counts, and so does every pixel when the edges moved.
 
-The limits come from the tests in `rune-intui/src/bin/parity/edges.rs`, which draw shapes at 2x
+The limits come from the tests in `rune-intui/parity/src/bin/parity/edges.rs`, which draw shapes at 2x
 with resvg and with Ruwel's port of Skia's rasterizer (`icons::analytic`), and exact bars. The same
 shapes from the two rasterizers move by at most 0.10 locally and change width by at most 0.10. A bar
 a quarter pixel wider changes width by 0.27, shapes moved by a quarter pixel move by 0.28 and a
@@ -245,7 +245,7 @@ The tool prints four parts:
    `max` whose measured value is more than 20% under the limit. HEAD can allow less. The tool
    reads the measured value from HEAD's pixel checks and layout lint results.
 4. **Recent commits** for each fixture that has a new failure: the last three commits that touched
-   its Rune module (`rune-intui/src/fixtures/`), its oracle fixture (`jewel-oracle/`) and its
+   its Rune module (`rune-intui/parity/src/fixtures/`), its oracle fixture (`jewel-oracle/`) and its
    scenarios (`scenarios/<fixture>/`).
 
 The exit code is 1 when HEAD has a new failure, 0 otherwise (`--no-fail` always gives 0). Tests are

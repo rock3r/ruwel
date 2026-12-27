@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const IMAGE: &[u8] = include_bytes!("../../../assets/async_image_scale.png");
+const IMAGE: &[u8] = include_bytes!("../../../../assets/async_image_scale.png");
 /// The colour of each box, behind the image, as the oracle's.
 const BOX: &str = "#C9CCD6";
 

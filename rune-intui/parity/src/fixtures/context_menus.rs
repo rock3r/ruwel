@@ -95,7 +95,7 @@ mod tests {
     /// The observations after each step of `scenarios/context_menus/{name}.json`: whether the menu
     /// shows, what is focused, and what was clicked.
     fn steps(name: &str) -> Vec<(bool, Option<String>, Vec<String>)> {
-        let path = format!("{}/../scenarios/context_menus/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/context_menus/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = play::<State>(&sc);
         obs.iter().map(|o| (o["menu_shown"] == true, o["focused"].as_str().map(str::to_owned),

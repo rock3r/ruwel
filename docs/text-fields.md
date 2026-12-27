@@ -185,7 +185,7 @@ and the caret stays in view as it moves, as the text changes and when the area t
 Rune keeps it in view after Return and Tab, which the area types itself, and the area asks Rune to
 bring it into view when it takes the focus (`El::reveal_caret_on_focus`).
 
-The `text_areas` fixture (`rune-intui/src/fixtures/text_areas.rs`, and
+The `text_areas` fixture (`rune-intui/parity/src/fixtures/text_areas.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/TextAreasFixture.kt`) has an area with two lines, an empty
 one with a placeholder and one with the error outline, in both themes, and a light area with eight
 lines, more than fit, under macOS's always visible scrollbar. Its `edit` scenario breaks a line
@@ -218,7 +218,7 @@ is read-only too, but takes no focus, which is why a read-only field keeps its b
 
 ### How text fields are tested
 
-The `text_fields` fixture (`rune-intui/src/fixtures/text_fields.rs`, and
+The `text_fields` fixture (`rune-intui/parity/src/fixtures/text_fields.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/TextFieldsFixture.kt` on Jewel's side) has a light block
 and a dark block. Each block has six fields:
 
@@ -242,13 +242,13 @@ has a `snap`:
   click on the disabled field neither focuses it nor lets it take keys. The scenarios use no letter
   keys: the oracle's key step sends a key, not typed text.
 
-The `search_text_fields` fixture (`rune-intui/src/fixtures/search_text_fields.rs`, and
+The `search_text_fields` fixture (`rune-intui/parity/src/fixtures/search_text_fields.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/SearchTextFieldsFixture.kt`) has six search fields in each
 theme: empty, with text, with a history, in the error style, disabled and decorated. Its scenarios
 check that Escape keeps the text, that the clear button empties a field (a disabled one too), and
 that Tab reaches each field's text before its buttons.
 
-The `text_field_slots` fixture (`rune-intui/src/fixtures/text_field_slots.rs`, and
+The `text_field_slots` fixture (`rune-intui/parity/src/fixtures/text_field_slots.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/TextFieldSlotsFixture.kt`) has a search field with a leading
 icon and a field with a trailing unit, in both themes. Its `slots` scenario clicks the icon and the
 unit, and each click focuses its field.

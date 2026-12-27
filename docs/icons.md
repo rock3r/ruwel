@@ -209,7 +209,7 @@ from assistive technology, as with a null `contentDescription`. Where there is n
 
 ![Tinted icons in the light and the dark theme: Refresh in white on a blue square, Settings in red at 24 points, Refresh in a half-transparent red, and Add untinted](img/tinted-icons.png)
 
-The `tinted_icons` fixture (`rune-intui/src/fixtures/tinted_icons.rs`, and
+The `tinted_icons` fixture (`rune-intui/parity/src/fixtures/tinted_icons.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/TintedIconsFixture.kt`) compares these four icons with
 Jewel's tinted `Icon`, in both themes (#539).
 
@@ -663,12 +663,12 @@ from the IntelliJ Platform (`ImageDescriptor.kt`, at the revision of the pinned 
 ## How icon rendering is tested
 
 The `icons` parity fixture draws five requests in a light row and a dark row. Its Rune side is
-`rune-intui/src/fixtures/icons.rs`, and its Jewel side is `jewel-oracle/.../IconsFixture.kt`.
+`rune-intui/parity/src/fixtures/icons.rs`, and its Jewel side is `jewel-oracle/.../IconsFixture.kt`.
 
 - **Against Jewel.** The parity run compares every cell with Jewel's own rendering. Jewel draws the
   scaled 20 point cell with size variants turned off.
 - **Against the expected files.** The fixture's `reference` scene draws the file that each request
-  should read, as written out from IntelliJ's rules. `rune-intui/tests/icons_render.rs` renders both scenes at 1x
+  should read, as written out from IntelliJ's rules. `rune-intui/parity/tests/icons_render.rs` renders both scenes at 1x
   and at 2x and checks that every cell matches its expected file pixel for pixel.
 - **Patching.** Two more rows draw `settings.svg` through five patchers, in light and dark. Jewel
   applies the same operations, so the parity run compares these cells with Jewel. The rendering
@@ -774,7 +774,7 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
 
 Epic #11 lists what the new icon API can do. This table maps each item to what checks it. A
 *parity cell* is a cell of the `icons` fixture that Jewel draws too, so the parity run compares it
-with Jewel. A *render test* is in `rune-intui/tests/icons_render.rs`, and a *unit test* is in the
+with Jewel. A *render test* is in `rune-intui/parity/tests/icons_render.rs`, and a *unit test* is in the
 module named. The reference revisions are pinned: Jewel 0.45.0 with its `icons-api` and
 `icons-impl`, all built from intellij-community commit `dfcf42c94bb9`, and the IntelliJ Platform
 icons JAR at 263.7307.200.

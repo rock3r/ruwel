@@ -85,7 +85,7 @@ fn patched(icons: Option<&Icons>, t: &Theme, label: &str, code: &str, patcher: &
 const SETTINGS: &str = "expui/general/settings.svg";
 
 /// The Icon patching page's last row: a half-unit stroke that outlines the icon without covering
-/// its shape. `tests/icons_render.rs` checks that it stays thinner than a one-unit stroke.
+/// its shape. `parity/tests/icons_render.rs` checks that it stays thinner than a one-unit stroke.
 pub fn added_stroke() -> SvgPatcher { SvgPatcher::new().add("stroke", "#DB3B4B").add("stroke-width", "0.5") }
 
 /// The Icon patching page: `settings.svg` through one SVG patcher per row.

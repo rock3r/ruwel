@@ -251,7 +251,7 @@ class Plan:
         self.unallowable = []   # [text]
 
 
-# Jewel's own test tags, as `is_jewel_internal` in rune-intui/src/bin/parity/allowed.rs has them: the
+# Jewel's own test tags, as `is_jewel_internal` in rune-intui/parity/src/bin/parity/allowed.rs has them: the
 # comparator refuses an entry that names one, because Jewel puts it on every component of a kind.
 JEWEL_INTERNAL_PREFIX = "Jewel."
 JEWEL_INTERNAL_KEYS = ("SpeedSearchArea.Input",)

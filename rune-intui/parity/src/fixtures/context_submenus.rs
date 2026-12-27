@@ -97,7 +97,7 @@ mod tests {
     /// focused, what was clicked, and which submenus are open, by key. Each step is played from
     /// the scenario's start, so the runtime's elements show the popups open after it.
     fn steps(name: &str) -> Vec<Step> {
-        let path = format!("{}/../scenarios/context_submenus/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../scenarios/context_submenus/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let all = sc["steps"].as_array().unwrap();
         (1..=all.len()).map(|n| {

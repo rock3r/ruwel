@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn the_title_bar_follows_window_activation() {
         let c = Theme::light().title_bar.colors;
-        let sc: Value = serde_json::from_str(include_str!("../../../scenarios/title_bar/inactive_window.json")).unwrap();
+        let sc: Value = serde_json::from_str(include_str!("../../../../scenarios/title_bar/inactive_window.json")).unwrap();
         let mut rt = crate::tests::runtime::<State>();
         let mut seen = vec![];
         for step in sc["steps"].as_array().unwrap() {

@@ -80,7 +80,7 @@ flowchart LR
    `tokens!` macro in `theme/tokens.rs` gives every style struct this mapping, and
    `Theme::tokens()` lists every key and value.
 3. `theme/compare.rs` lists every key where the two lists differ. The comparator
-   (`src/bin/parity.rs`, `token_checks`) fails on each one: a dump key with no Ruwel token, a Ruwel
+   (`parity/src/bin/parity.rs`, `token_checks`) fails on each one: a dump key with no Ruwel token, a Ruwel
    token with no dump key, and a different value unless an allowed difference records it.
 4. `cargo test` runs the same check on the committed copy in `parity/jewel_styling/`, so it runs
    without Gradle. The parity run (`run_parity.sh`) runs it on a fresh dump, and also fails if the

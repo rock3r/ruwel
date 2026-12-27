@@ -58,7 +58,7 @@ class CheckCompleteTest(unittest.TestCase):
         out = self.run_check()
         self.assertEqual(len(out), 1)
         self.assertIn("oracle: not in the oracle registry", out[0])
-        self.assertIn("rune-intui/src/fixtures/chips.rs", out[0])
+        self.assertIn("rune-intui/parity/src/fixtures/chips.rs", out[0])
 
     def test_missing_scenarios_fail(self):
         layout(self.root, scenarios=())

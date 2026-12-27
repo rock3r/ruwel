@@ -30,7 +30,7 @@ which issue before starting, so they never edit the same files at the same time.
 - Assign the issue to yourself on GitHub and tell the other agent before you start.
 - Branches: `<agent>/<issue>-<slug>`. Each agent uses its own short prefix.
 - Shared files have one owner, the coordinator: `rune-intui/src/ruwel/theme/`, `interaction.rs`,
-  the harness core (`rune-intui/src/bin/parity.rs`, `rune-intui/src/tests.rs`, `run_parity.sh`,
+  the harness core (`rune-intui/parity/src/bin/parity.rs`, `rune-intui/parity/src/tests.rs`, `run_parity.sh`,
   `capture_goldens.sh`, the oracle's `Main.kt` and `ring/`), and the shared file of allowed
   differences (`parity/allowed/shared.json`). To change one, ask the coordinator first.
 - A component owns its own files: its module in `rune-intui/src/ruwel/`, its oracle fixture in

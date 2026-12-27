@@ -204,7 +204,7 @@ def camel(fixture):
 def fixture_paths(fixture, root=ROOT):
     """The repository files of a fixture: its Rune module, its oracle fixture and its scenarios."""
     paths = []
-    rune = root / "rune-intui" / "src" / "fixtures" / f"{fixture}.rs"
+    rune = root / "rune-intui" / "parity" / "src" / "fixtures" / f"{fixture}.rs"
     if rune.exists():
         paths.append(rune)
     oracle = root / "jewel-oracle" / "src" / "main" / "kotlin" / "fixtures"

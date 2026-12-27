@@ -206,15 +206,15 @@ None known.
 
 ## Tests
 
-- `popup_menus` (`rune-intui/src/fixtures/popup_menus.rs`, `jewel-oracle/.../PopupMenusFixture.kt`):
+- `popup_menus` (`rune-intui/parity/src/fixtures/popup_menus.rs`, `jewel-oracle/.../PopupMenusFixture.kt`):
   a menu in each theme, with icons, keybindings, a separator, a disabled item and a selected item.
   Its scenarios cover the keyboard and the pointer.
-- `popup_submenus` (`rune-intui/src/fixtures/popup_submenus.rs`, `PopupSubmenusFixture.kt`): a
+- `popup_submenus` (`rune-intui/parity/src/fixtures/popup_submenus.rs`, `PopupSubmenusFixture.kt`): a
   menu with a submenu, a nested submenu and a disabled submenu, light near the window's start and
   dark near its end. Its scenarios cover hover, the keys, the pointer on a menu while the keys are
   in its submenu, a press on the menu's separator, clicks on a submenu item, submenus that go to
   the start of their item, and closing. The fixture records the input mode of each `on_dismiss`.
-- `popup_submenus_narrow` (`rune-intui/src/fixtures/popup_submenus_narrow.rs`,
+- `popup_submenus_narrow` (`rune-intui/parity/src/fixtures/popup_submenus_narrow.rs`,
   `PopupSubmenusNarrowFixture.kt`): a window too narrow for the submenu, which covers its menu. Its
   scenario takes snapshots with the submenu over the menu. The pixel check leaves out the parts of
   a control that a popup over it covers (#263), and judges that popup's own pixels instead.
