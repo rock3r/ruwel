@@ -89,6 +89,7 @@ Using the components:
 | [about.md](docs/about.md) | What a bug report needs to know about the computer, and the About dialog |
 | [bug-report.md](docs/bug-report.md) | A dialog that writes a bug report with the user, shows it, and saves it in a zip |
 | [crash-reports.md](docs/crash-reports.md) | A panic leaves a report, and the next start of the app offers to report it |
+| [background-tasks.md](docs/background-tasks.md) | Long work off the UI thread, with its progress in the status bar, a way to cancel it, and one outcome |
 | [report-data.md](docs/report-data.md) | How an app collects the data of a bug report, shows it, and saves it in a zip |
 | [got-it-tooltip.md](docs/got-it-tooltip.md) | The Got It tooltip |
 | [markdown.md](docs/markdown.md) | Markdown text, headings, lists, quotes, code blocks, rules, HTML, strikethrough and autolinks |

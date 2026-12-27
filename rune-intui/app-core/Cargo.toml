@@ -21,6 +21,8 @@ system = ["dep:rune", "dep:libc", "dep:windows-sys"]
 report = ["dep:zip"]
 # A panic leaves a report on this computer, and the next start of the app finds it (`crash`). `logs` adds the last lines.
 crash = []
+# Long work off the UI thread, with progress, cancel and one outcome (`tasks`).
+tasks = ["dep:rune"]
 
 [dependencies]
 log = { version = "0.4", optional = true, features = ["std"] }
@@ -37,8 +39,8 @@ windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_Syste
 [dev-dependencies]
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
-# `cargo test -p ruwel-app-core` must run the tests of `crash` and `report`, also without the packages that turn them on.
-ruwel-app-core = { path = ".", features = ["crash", "logs", "report"] }
+# `cargo test -p ruwel-app-core` must run the tests of `crash`, `report` and `tasks`, also without the packages that turn them on.
+ruwel-app-core = { path = ".", features = ["crash", "logs", "report", "tasks"] }
 
 [[test]]
 name = "scope"
@@ -63,6 +65,10 @@ required-features = ["report", "logs"]
 [[test]]
 name = "crash"
 required-features = ["crash", "logs"]
+
+[[test]]
+name = "tasks"
+required-features = ["crash", "tasks"]
 
 [[example]]
 name = "report"

@@ -1,0 +1,266 @@
+//! The indicator and the popup of the background tasks, driven without a window. The tasks run on real threads.
+use rune::{AppSpec, Color, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
+use ruwel::{AccessibilityValue, ButtonKind, HasIx, Icons, Ix, Theme, button, icons::Embedded, popup::{headless_host, native_border}};
+use ruwel_app::tasks::{CANCEL, HIDE, POPUP, SHOW, TaskList, cancel_key, poll, task_indicator, task_popup};
+use ruwel_app_core::tasks::{Outcome, Task, TaskId, connect};
+use serde_json::Value;
+use std::{sync::{Arc, mpsc::{self, Receiver, Sender}}, thread::sleep, time::{Duration, Instant}};
+
+struct State { ix: Ix, icons: Icons, list: TaskList<State>, ended: Vec<String>, other: u32, dark: bool }
+impl HasIx for State {
+    fn ix(&self) -> &Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+}
+type Rt = Runtime<State>;
+const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
+
+fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() } }
+
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let t = theme(s.dark);
+    col().w_full().h_full().justify_between()
+        .child(row().child(button(s, &t, "other", "Other", ButtonKind::Outlined, true, |s: &mut State| s.other += 1)))
+        .child(row().w_full().justify_end().children(task_indicator(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list)))
+        .children(task_popup(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list))
+}
+
+fn start() -> Rt {
+    let state = || State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list: TaskList::default(), ended: Vec::new(), other: 0, dark: false };
+    let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", (900.0, 700.0), state, view) });
+    connect(&app, |s| &mut s.list.tasks);
+    let mut rt = app.headless_runtime((900.0, 700.0), Env::new(false, 2.0));
+    headless_host(&mut rt);
+    settle(&mut rt);
+    rt
+}
+
+fn settle(rt: &mut Rt) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+/// Draws until this is true.
+#[track_caller]
+fn wait(rt: &mut Rt, what: impl Fn(&Rt) -> bool) {
+    let start = Instant::now();
+    while !what(rt) {
+        assert!(start.elapsed() < Duration::from_secs(20), "it takes too long");
+        settle(rt);
+        sleep(Duration::from_millis(1));
+    }
+    settle(rt);
+}
+#[track_caller]
+fn click(rt: &mut Rt, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+fn key(rt: &mut Rt, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key: key.clone(), mods });
+    rt.key_up(KeyEvent { key, mods });
+    settle(rt);
+}
+fn focused(rt: &Rt) -> String { rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key).unwrap_or_default() }
+fn shows(rt: &Rt, text: &str) -> bool { rt.elements().iter().any(|e| e.text.as_deref() == Some(text)) }
+
+/// A task that ends when the test says so, or when it is cancelled.
+fn task(rt: &mut Rt, title: &str, report: impl FnOnce(&Task) + Send + 'static) -> (TaskId, Sender<()>) {
+    let (finish, finished): (_, Receiver<()>) = mpsc::channel();
+    let id = rt.state.list.tasks.start(title, move |task| {
+        report(task);
+        while finished.recv_timeout(Duration::from_millis(1)).is_err() { task.check()? }
+        Ok(())
+    }, |s: &mut State, outcome: Outcome<()>, _| s.ended.push(format!("{outcome:?}")));
+    rt.invalidate();
+    settle(rt);
+    (id, finish)
+}
+#[track_caller]
+fn finish(rt: &mut Rt, task: &Sender<()>) {
+    let before = rt.state.ended.len();
+    task.send(()).unwrap();
+    wait(rt, |rt| rt.state.ended.len() > before);
+}
+
+/// The nodes of the accessibility tree with this role: their names and values.
+fn nodes(rt: &Rt, role: &str) -> Vec<(String, Value)> {
+    fn walk(node: &Value, role: &str, found: &mut Vec<(String, Value)>) {
+        match node {
+            Value::Object(fields) => {
+                if fields.get("role").and_then(Value::as_str) == Some(role) { found.push((fields.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(), node.clone())) }
+                for child in fields.values() { walk(child, role, found) }
+            }
+            Value::Array(nodes) => for child in nodes { walk(child, role, found) },
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    walk(&rt.accessibility_value(), role, &mut found);
+    found
+}
+fn names(rt: &Rt, role: &str) -> Vec<String> { nodes(rt, role).into_iter().map(|(name, _)| name).collect() }
+
+#[test]
+fn the_indicator_shows_the_oldest_task_and_how_many_more() {
+    let mut rt = start();
+    assert!(rt.find("tasks").is_none());
+    let (_, first) = task(&mut rt, "Copy files", |task| task.report(0.4, "4 of 10"));
+    wait(&mut rt, |rt| shows(rt, "Copy files: 4 of 10"));
+    assert!(!shows(&rt, "+1"));
+    assert_eq!(names(&rt, "button"), ["Other", "Background tasks: Copy files: 4 of 10", "Cancel Copy files"]);
+    let (_, second) = task(&mut rt, "Upload", |_| {});
+    assert!(shows(&rt, "+1"));
+    assert_eq!(names(&rt, "button")[1], "Background tasks: Copy files: 4 of 10, and 1 more");
+    finish(&mut rt, &first);
+    assert!(shows(&rt, "Upload") && !shows(&rt, "+1"));
+    finish(&mut rt, &second);
+    assert!(rt.find("tasks").is_none());
+}
+
+#[test]
+fn a_screen_reader_gets_the_progress() {
+    let mut rt = start();
+    let _first = task(&mut rt, "Copy files", |task| task.report(0.4, "4 of 10"));
+    wait(&mut rt, |rt| shows(rt, "Copy files: 4 of 10"));
+    let bars = nodes(&rt, "progress-indicator");
+    assert_eq!(bars.len(), 1);
+    assert_eq!(bars[0].0, "Copy files");
+    assert!(bars[0].1.to_string().contains("40"), "{}", bars[0].1);
+    let _second = task(&mut rt, "Index", |_| {});
+    click(&mut rt, SHOW);
+    assert_eq!(names(&rt, "progress-indicator"), ["Copy files", "Copy files", "Index"]);
+    let unknown = nodes(&rt, "progress-indicator").pop().unwrap().1;
+    assert!(!unknown.to_string().contains("value"), "nobody knows how far it is: {unknown}");
+}
+
+#[test]
+fn the_buttons_cancel_their_task() {
+    let mut rt = start();
+    let (_, _first) = task(&mut rt, "First", |_| {});
+    let (second, _second) = task(&mut rt, "Second", |_| {});
+    click(&mut rt, SHOW);
+    click(&mut rt, &cancel_key(second));
+    wait(&mut rt, |rt| rt.state.ended.len() == 1);
+    assert_eq!(rt.state.list.tasks.running().iter().map(|task| task.title()).collect::<Vec<_>>(), ["First"]);
+    click(&mut rt, CANCEL);
+    wait(&mut rt, |rt| rt.state.ended.len() == 2);
+    assert_eq!(rt.state.ended, ["Cancelled", "Cancelled"]);
+}
+
+/// The work can need time to stop.
+#[test]
+fn a_task_that_is_stopping_says_so() {
+    let mut rt = start();
+    let (go, wait_for) = mpsc::channel::<()>();
+    let (id, _finish) = task(&mut rt, "Copy files", move |_| { let _ = wait_for.recv(); });
+    click(&mut rt, SHOW);
+    click(&mut rt, CANCEL);
+    assert!(shows(&rt, "Stopping: Copy files") && shows(&rt, "Stopping…"));
+    for key in [CANCEL.to_owned(), cancel_key(id)] { assert!(rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&key)).unwrap().disabled, "{key}") }
+    go.send(()).unwrap();
+    wait(&mut rt, |rt| rt.state.ended == ["Cancelled"]);
+}
+
+#[test]
+fn the_popup_is_a_native_window_that_leaves_the_window_usable() {
+    let mut rt = start();
+    let _first = task(&mut rt, "First", |_| {});
+    click(&mut rt, SHOW);
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("rune.native_popup/tasks.popup")), "a window of its own");
+    // The order of a native host: first the press outside the popup, then the press in the window.
+    let (x, y) = rt.find("other").unwrap();
+    rt.pointer_move(x, y);
+    rt.popup_turn();
+    assert!(!rt.popup_outside_press(), "the press reaches the window");
+    rt.deliver_popup_events();
+    click(&mut rt, "other");
+    assert_eq!(rt.state.other, 1);
+    assert!(rt.find(POPUP).is_some(), "it stays open");
+    assert_eq!(focused(&rt), "other");
+    // The focus is in the window, so the keys go there.
+    key(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    assert_eq!(rt.state.other, 2);
+    click(&mut rt, SHOW);
+    assert!(rt.find(POPUP).is_none());
+}
+
+#[test]
+fn the_keyboard_reaches_each_button_and_escape_gives_the_focus_back() {
+    let mut rt = start();
+    let (first, _first) = task(&mut rt, "First", |_| {});
+    let (second, _second) = task(&mut rt, "Second", |_| {});
+    let (first, second) = (cancel_key(first), cancel_key(second));
+    for _ in 0..2 { key(&mut rt, Key::Tab, Mods::NONE) }
+    assert_eq!(focused(&rt), SHOW);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(focused(&rt), HIDE);
+    for want in [&first, &second, HIDE, &first] { key(&mut rt, Key::Tab, Mods::NONE); assert_eq!(focused(&rt), *want) }
+    for want in [HIDE, &second, &first] { key(&mut rt, Key::Tab, SHIFT); assert_eq!(focused(&rt), *want) }
+    key(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    wait(&mut rt, |rt| rt.state.ended == ["Cancelled"]);
+    assert_eq!(focused(&rt), second, "the next button gets the focus of the one that went");
+    key(&mut rt, Key::Escape, Mods::NONE);
+    assert!(rt.find(POPUP).is_none());
+    assert_eq!(focused(&rt), SHOW);
+}
+
+/// The user is in the popup, and the last task ends by itself.
+#[test]
+fn the_popup_closes_after_the_last_task() {
+    let mut rt = start();
+    let (_, first) = task(&mut rt, "First", |_| {});
+    click(&mut rt, "other");
+    // Opened with the keys, from the button that the focus comes back to.
+    key(&mut rt, Key::Tab, Mods::NONE);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(focused(&rt), HIDE);
+    finish(&mut rt, &first);
+    assert!(rt.find(POPUP).is_none() && rt.find("tasks").is_none());
+    let _second = task(&mut rt, "Second", |_| {});
+    assert!(rt.find(POPUP).is_none(), "a new task does not open it");
+}
+
+/// Red, green, blue and opacity from 0 to 255, as on the screen.
+type Rgba = [u8; 4];
+fn colour(c: Color) -> Rgba { [rune::color::srgb_encode(c.r), rune::color::srgb_encode(c.g), rune::color::srgb_encode(c.b), c.a].map(|v| (v * 255.0).round() as u8) }
+
+/// A drawn rectangle: its size in points, its fill, and the width and the colour of its border.
+type Shape = ([f32; 2], Rgba, f32, Rgba);
+/// What the window and its popups draw: the rectangles, and the colours of the text.
+fn drawing(rt: &Rt) -> (Vec<Shape>, Vec<Rgba>) {
+    let drawn = |c: [f32; 4]| c.map(|v| (v * 255.0).round() as u8);
+    let of = |kind| rt.instances.iter().filter(move |i| i.params[1] == kind);
+    let shapes = of(rune::render::KIND_RECT).map(|i| ([i.rect[2] / 2.0, i.rect[3] / 2.0], drawn(i.fill), i.params[0] / 2.0, drawn(i.border))).collect();
+    (shapes, of(rune::render::KIND_GLYPH).map(|i| drawn(i.fill)).collect())
+}
+
+/// The sizes and the colours of the bars, the panel, its lines and its text, in both themes.
+#[test]
+fn the_controls_are_drawn_in_the_colours_of_the_theme() {
+    for dark in [false, true] {
+        let mut rt = start();
+        rt.update(|s, _| s.dark = dark);
+        let _first = task(&mut rt, "Copy files", |task| task.report(0.25, "1 of 4"));
+        wait(&mut rt, |rt| shows(rt, "Copy files: 1 of 4"));
+        let t = theme(dark);
+        let (track, progress) = (colour(t.horizontal_progress_bar.colors.track), colour(t.horizontal_progress_bar.colors.progress));
+        let height = t.horizontal_progress_bar.metrics.min_height;
+        let bars = |rt: &Rt| drawing(rt).0.into_iter().filter(|(_, fill, ..)| [track, progress].contains(fill)).map(|(size, fill, ..)| (size, fill)).collect::<Vec<_>>();
+        assert_eq!(bars(&rt), [([104.0, height], track), ([26.0, height], progress)], "dark: {dark}");
+
+        let _second = task(&mut rt, "Index", |_| {});
+        click(&mut rt, SHOW);
+        let width = 360.0 - 2.0 * 13.0 - 10.0 - 24.0;
+        // Nobody knows how far the second task is, so its bar has only moving colours on its track.
+        assert_eq!(bars(&rt)[2..], [([width, height], track), ([width / 4.0, height], progress), ([width, height], track)], "dark: {dark}");
+        let (shapes, text) = drawing(&rt);
+        let border = native_border(&t);
+        let panel = shapes.iter().find(|(size, fill, ..)| size[0] == 360.0 && *fill == colour(t.popup_container.colors.background)).expect("the panel");
+        assert_eq!(panel.2, border.0);
+        if border.0 > 0.0 { assert_eq!(panel.3, colour(border.1)) }
+        let lines = shapes.iter().filter(|(size, fill, ..)| *size == [360.0, t.divider.metrics.thickness] && *fill == colour(t.divider.color)).count();
+        assert_eq!(lines, 1, "a line between the two tasks");
+        // "Other", "Copy files: 1 of 4", "Background tasks", "Copy files" and "Index", then "+1" and "1 of 4".
+        let letters = |c: Color| text.iter().filter(|drawn| **drawn == colour(c)).count();
+        assert_eq!((letters(t.content_color), letters(t.global_colors.text.info)), (5 + 14 + 15 + 9 + 5, 2 + 4), "dark: {dark}");
+    }
+}

@@ -18,12 +18,12 @@ These two images are headless renders (`--snap`) of the `buttons` and `menus-dar
 headless render has no traffic lights, so the title bar content starts further left than in the
 window.
 
-The showcase has 39 pages: Buttons, Checkboxes, Radio buttons, Links, Sliders, Text fields, Icons,
+The showcase has 40 pages: Buttons, Checkboxes, Radio buttons, Links, Sliders, Text fields, Icons,
 Icon patching, Theme icons, Icon layout, Icon paint, Icon layers, Icon shapes, Icon stroke, Icon
 keys, Icon animation, Layout, Scrolling, Lists, Speed search, Popups, Combo boxes, Menus, Split
 buttons, Tooltips, Context menus, Got It, Runtime list, Typography, Dialogs, Media, Image
-loading, Animated section, Images, Markdown, Log viewer, About, Actions and Bug report. The Log viewer,
-About and Bug report pages are only in the desktop showcase, and the Actions page is not in hot reload. A
+loading, Animated section, Images, Markdown, Log viewer, About, Actions, Bug report and Background tasks. The Log viewer,
+About, Bug report and Background tasks pages are only in the desktop showcase, and the Actions page is not in hot reload. A
 line of text is in their place.
 
 ## Desktop (macOS)

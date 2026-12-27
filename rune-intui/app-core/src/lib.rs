@@ -19,3 +19,5 @@ pub mod scope;
 mod shortcut;
 #[cfg(all(feature = "system", not(target_family = "wasm")))]
 pub mod system;
+#[cfg(all(feature = "tasks", not(target_family = "wasm")))]
+pub mod tasks;

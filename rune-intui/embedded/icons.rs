@@ -97,6 +97,8 @@ pub static EMBEDDED: &[(&str, &[u8])] = &[
     ("expui/general/hide_dark.svg", include_bytes!("icons/expui/general/hide_dark.svg")),
     ("expui/general/softWrap.svg", include_bytes!("icons/expui/general/softWrap.svg")),
     ("expui/general/softWrap_dark.svg", include_bytes!("icons/expui/general/softWrap_dark.svg")),
+    ("expui/progress/stop.svg", include_bytes!("icons/expui/progress/stop.svg")),
+    ("expui/progress/stop_dark.svg", include_bytes!("icons/expui/progress/stop_dark.svg")),
     ("com/intellij/ide/ui/laf/icons/darcula/checkBox.svg", include_bytes!("icons/com/intellij/ide/ui/laf/icons/darcula/checkBox.svg")),
     ("com/intellij/ide/ui/laf/icons/darcula/checkBoxDisabled.svg", include_bytes!("icons/com/intellij/ide/ui/laf/icons/darcula/checkBoxDisabled.svg")),
     ("com/intellij/ide/ui/laf/icons/darcula/checkBoxFocused.svg", include_bytes!("icons/com/intellij/ide/ui/laf/icons/darcula/checkBoxFocused.svg")),

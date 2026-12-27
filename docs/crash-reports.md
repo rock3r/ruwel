@@ -86,7 +86,8 @@ The start of a file name says what happened:
 ## A panic that does not stop the app
 
 In Rust, a panic in another thread ends only that thread. The report is still written, because it can explain a later
-bug. But the next start does not say that the app closed, because it didn't.
+bug. But the next start does not say that the app closed, because it didn't. A panic in a
+[background task](background-tasks.md) is such a panic.
 
 | The panic | Counts as a crash |
 | --- | --- |
