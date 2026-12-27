@@ -2,6 +2,10 @@
 //! `ruwel-app`.
 pub mod actions;
 pub mod keymap;
+#[cfg(all(feature = "logs", not(target_family = "wasm")))]
+pub mod logs;
+#[cfg(all(feature = "logs", not(target_family = "wasm")))]
+pub mod redact;
 #[cfg(feature = "scope")]
 pub mod scope;
 mod shortcut;

@@ -11,8 +11,11 @@ publish = false
 # Each part that needs Rune is behind a feature of its own, so the crate has no dependency by default.
 # What an action does in each part of the window (`scope`).
 scope = ["dep:rune"]
+# What the app logs, in files and in memory (`logs`). It needs only the `log` crate.
+logs = ["dep:log"]
 
 [dependencies]
+log = { version = "0.4", optional = true, features = ["std"] }
 rune = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -22,3 +25,7 @@ rune = { workspace = true }
 [[test]]
 name = "scope"
 required-features = ["scope"]
+
+[[test]]
+name = "logs"
+required-features = ["logs"]

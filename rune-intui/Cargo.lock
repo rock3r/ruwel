@@ -2507,6 +2507,7 @@ dependencies = [
 name = "ruwel-app-core"
 version = "0.0.1"
 dependencies = [
+ "log",
  "rune",
 ]
 
