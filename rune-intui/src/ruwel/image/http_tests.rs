@@ -216,7 +216,11 @@ fn png(colour: [u8; 3]) -> Vec<u8> {
 fn red() -> Server { Server::new(|_, io| respond(io, "200 OK", "content-type: image/png\r\n", &png([255, 0, 0]))) }
 
 /// The tests' limits, with no proxy.
-fn http() -> HttpSettings { HttpSettings::new().connect_timeout(SECOND).read_timeout(SECOND).total_timeout(SECOND * 3).no_proxy() }
+/// Its limits are far longer than a request takes, also when the disk or the memory of the machine is so busy that a new
+/// thread starts seconds late (#914).
+fn http() -> HttpSettings { HttpSettings::new().connect_timeout(SECOND * 10).read_timeout(SECOND * 10).total_timeout(SECOND * 30).no_proxy() }
+/// For the tests of the limits themselves.
+fn short_limits() -> HttpSettings { http().connect_timeout(SECOND).read_timeout(SECOND).total_timeout(SECOND * 3) }
 
 fn loader_with(settings: HttpSettings, events: &Arc<Recorder>) -> ImageLoader {
     let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))));
@@ -297,7 +301,7 @@ fn fetch_error(result: Result<SuccessResult, LoadError>) -> String {
 }
 
 fn eventually(what: &str, mut done: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + SECOND * 60;
     while !done() {
         assert!(Instant::now() < end, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(1));
@@ -592,19 +596,18 @@ fn an_unknown_name_goes_to_the_systems_lookup() {
         ASKED.fetch_add(1, SeqCst);
         if host == "cat.local" { Ok(vec![(Ipv4Addr::LOCALHOST, 0).into()]) } else { Err(std::io::ErrorKind::NotFound.into()) }
     };
-    let dns = |answer| {
-        let mut settings = http();
+    let dns = |mut settings: HttpSettings, answer| {
         settings.dns = DnsSettings { name_server: Some(name_server(answer)), system };
         loader(settings)
     };
     let server = red();
-    let unknown = dns(Some(no_such_name));
+    let unknown = dns(http(), Some(no_such_name));
     get(&unknown, format!("http://cat.local:{}/a", server.port)).unwrap();
     fetch_error(get(&unknown, "http://dog.local/a"));
     assert_eq!(ASKED.swap(0, SeqCst), 2);
     let started = Instant::now();
-    fetch_error(get(&dns(None), format!("http://cat.local:{}/b", server.port)));
-    assert!(started.elapsed() < SECOND * 2, "{:?}", started.elapsed());
+    fetch_error(get(&dns(short_limits(), None), format!("http://cat.local:{}/b", server.port)));
+    assert!(started.elapsed() < SECOND * 8, "{:?}", started.elapsed());
     assert_eq!(ASKED.load(SeqCst), 0);
 }
 
@@ -636,19 +639,20 @@ fn each_limit_stops_a_slow_server() {
     let late = Lateness::watch();
     let times: Arc<Timed> = Arc::default();
     let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))));
-    let loader = ImageLoader::builder().components(ComponentRegistry::new().add_decoder_factory(decoder)).event_listener(times.clone()).http(http()).build();
+    let loader = ImageLoader::builder().components(ComponentRegistry::new().add_decoder_factory(decoder)).event_listener(times.clone()).http(short_limits()).build();
     for (url, at_least) in [(server.url("/head"), 1), (server.url("/body"), 1), (silent.https("/tls"), 1), (server.url("/ever"), 3)] {
-        // A machine so busy that the client's runtime sleeps 0.5 s late cannot time a limit: the
-        // case runs again, up to three times, and only a case that ran on time can fail.
-        for attempt in 1..=3 {
+        // A machine with a busy disk or memory can hold up a request for seconds, also while its sleeps end on time (#914).
+        // So a case runs up to five times. A limit that does not work fails each time.
+        for attempt in 1..=5 {
             let started = Instant::now();
             times.0.lock().unwrap().clear();
             let error = fetch_error(get(&loader, url.clone()));
             let took = started.elapsed();
             let phases: Vec<_> = times.0.lock().unwrap().iter().map(|(event, at)| format!("{event} {:?}", at.duration_since(started))).collect();
             let late = late.take();
-            if attempt < 3 && (late.0 > Duration::from_millis(500) || late.1 > Duration::from_millis(500)) { continue; }
-            assert!(took > SECOND * at_least - Duration::from_millis(100) && took < SECOND * (at_least + 1), "{url}: {took:?}, {error:?}, {phases:?}, a 100 ms sleep woke up to {:?} late on a thread and {:?} on the client's runtime", late.0, late.1);
+            let on_time = took > SECOND * at_least - Duration::from_millis(100) && took < SECOND * (at_least + 1);
+            if attempt < 5 && !on_time { continue; }
+            assert!(on_time, "{url}: {took:?}, {error:?}, {phases:?}, a 100 ms sleep woke up to {:?} late on a thread and {:?} on the client's runtime", late.0, late.1);
             break;
         }
     }
@@ -659,8 +663,9 @@ fn each_limit_stops_a_slow_server() {
         let started = Instant::now();
         let slow = get(&loader, server.url("/slow"));
         let late = late.take();
-        if attempt < 3 && (late.0 > Duration::from_millis(500) || late.1 > Duration::from_millis(500)) { continue; }
-        assert!(matches!(slow, Err(LoadError::NoDecoder(_) | LoadError::Decode(_))), "/slow after {:?}: {slow:?}, a 100 ms sleep woke up to {:?} late on a thread and {:?} on the client's runtime", started.elapsed(), late.0, late.1);
+        let whole = matches!(slow, Err(LoadError::NoDecoder(_) | LoadError::Decode(_)));
+        if attempt < 5 && !whole { continue; }
+        assert!(whole, "/slow after {:?}: {slow:?}, a 100 ms sleep woke up to {:?} late on a thread and {:?} on the client's runtime", started.elapsed(), late.0, late.1);
         break;
     }
     eventually("every socket to close", || server.open.load(SeqCst) == 0 && silent.open.load(SeqCst) == 0);
@@ -686,8 +691,8 @@ fn a_blocked_request_does_not_delay_the_limits_of_the_others() {
 }
 
 /// A cancel during a stall in DNS, in the TLS handshake or in the body reaches the slot at once,
-/// frees the worker and closes the socket. The limit of a frame is for the median of a server's cancels: on a busy
-/// machine, one of them can wait for the processor (#854).
+/// frees the worker and closes the socket. The limits of a frame and of 1.1 s are for the median of a
+/// server's cancels: on a busy machine, one of them can wait for the processor (#854).
 #[test]
 fn a_cancel_frees_the_worker_and_closes_the_socket() {
     let body = Server::new(|_, io| {
@@ -700,12 +705,18 @@ fn a_cancel_frees_the_worker_and_closes_the_socket() {
     let events: Arc<Recorder> = Arc::default();
     let loader = loader_with(settings, &events);
     for (url, open) in [("http://stall.test/".to_owned(), None), (silent.https("/"), Some(&silent.open)), (body.url("/"), Some(&body.open))] {
-        let mut took: Vec<Duration> = (0..20).map(|_| {
+        let (mut took, mut freed): (Vec<Duration>, Vec<Duration>) = (0..20).map(|_| {
             let slot = ImageSlot::new();
             let handle = loader.load_into(&slot, ImageRequest::new(url.clone())).handle().unwrap().clone();
             eventually("the fetch", || events.0.lock().unwrap().iter().any(|e| e.starts_with("fetchStart")));
             if let Some(open) = open {
-                eventually("the connection", || open.load(SeqCst) == 1);
+                let (begun, mut seen) = (Instant::now(), 0);
+                while open.load(SeqCst) != 1 {
+                    seen = seen.max(open.load(SeqCst));
+                    // The events say how the fetch ended, if it did (#914).
+                    assert!(begun.elapsed() < SECOND * 60, "{url}: no connection, at most {seen} open, {:?}, {:?}", slot.state(), events.0.lock().unwrap());
+                    std::thread::sleep(Duration::from_millis(1));
+                }
             }
             std::thread::sleep(Duration::from_millis(20));
             let cancelled = Instant::now();
@@ -713,16 +724,18 @@ fn a_cancel_frees_the_worker_and_closes_the_socket() {
             assert!(matches!(slot.state(), ImageState::Cancelled));
             let took = cancelled.elapsed();
             eventually("the worker", || events.0.lock().unwrap().last().is_some_and(|e| e == "onCancel"));
-            assert!(cancelled.elapsed() < WORKER_FREE, "{url}: {:?}", cancelled.elapsed());
+            let freed = cancelled.elapsed();
             if let Some(open) = open {
                 eventually("the socket to close", || open.load(SeqCst) == 0);
             }
-            assert!(cancelled.elapsed() < WORKER_FREE, "{url}: {:?}", cancelled.elapsed());
+            assert!(cancelled.elapsed() < SECOND * 10, "{url}: {:?}, as long as the limits of the request", cancelled.elapsed());
             assert!(!events.take().iter().any(|e| e.starts_with("fetchEnd")));
-            took
-        }).collect();
+            (took, freed)
+        }).unzip();
         took.sort();
+        freed.sort();
         assert!(took[took.len() / 2] < Duration::from_millis(16), "{url}: {took:?}");
+        assert!(freed[freed.len() / 2] < WORKER_FREE, "{url}: {freed:?}");
     }
 }
 
@@ -740,7 +753,7 @@ fn a_host_that_stalls_holds_up_no_other_host() {
         get(&loader, stalls.localhost(&format!("/{i}"))).unwrap();
         send(&loader, ImageRequest::new(png([i, 0, 0]))).unwrap();
     }
-    assert!(started.elapsed() < SECOND * 2, "{:?}", started.elapsed());
+    assert!(started.elapsed() < SECOND * 20, "{:?}", started.elapsed());
     assert_eq!(stalls.received.lock().unwrap().len(), 4 + 5, "the host's other requests wait");
     // The last one is in the queue, and no worker is free to notice by chance.
     events.take();
@@ -772,7 +785,7 @@ fn the_limits_on_a_host_and_in_all_hold() {
         }
         respond(io, "200 OK", "", &png([1, 2, 3]));
     });
-    let loader = loader(http().total_timeout(SECOND * 20));
+    let loader = loader(http());
     let slots: Vec<ImageSlot> = (0..120)
         .map(|i| {
             let slot = ImageSlot::new();

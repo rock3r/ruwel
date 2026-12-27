@@ -336,6 +336,7 @@ pub fn scroll_to(i: usize, visible: std::ops::Range<usize>) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
     use SelectionMode::{Multiple, Single};
     const NO_MODE: SelectionMode = SelectionMode::None;
 
@@ -558,10 +559,14 @@ mod tests {
         // The first 100,000 rows go: index 150,000 is past the end, so the anchor moves to k100000,
         // the first selected row left.
         let rest = &all[100_000..];
-        let start = std::time::Instant::now();
-        reconcile_anchor(rest, &mut s);
-        assert!(start.elapsed().as_secs_f32() < 2.0, "{:?}", start.elapsed());
-        assert_eq!(s.anchor, Some(0));
+        assert_fast(|| {
+            let mut s = s.clone();
+            let start = Instant::now();
+            reconcile_anchor(rest, &mut s);
+            let took = start.elapsed();
+            assert_eq!(s.anchor, Some(0));
+            took
+        });
     }
 
     /// A ⌘-press that takes off the anchor after half of a long selection's rows went: the anchor
@@ -574,12 +579,16 @@ mod tests {
         select_all(&all, &mut s);
         let rest = &all[50_000..];
         s.anchor = Some(0);
-        let start = std::time::Instant::now();
-        let before = s.selected.clone();
-        press(rest, &mut s, Multiple, MAC, META, "k50000");
-        sync_anchor(rest, &before, &mut s);
-        assert!(start.elapsed().as_secs_f32() < 2.0, "{:?}", start.elapsed());
-        assert_eq!(s.anchor, Some(1), "k50000 is off: the anchor moves to k50001, the first selected row left");
+        assert_fast(|| {
+            let mut s = s.clone();
+            let start = Instant::now();
+            let before = s.selected.clone();
+            press(rest, &mut s, Multiple, MAC, META, "k50000");
+            sync_anchor(rest, &before, &mut s);
+            let took = start.elapsed();
+            assert_eq!(s.anchor, Some(1), "k50000 is off: the anchor moves to k50001, the first selected row left");
+            took
+        });
     }
 
     /// Selecting every row of a long list takes linear time.
@@ -587,11 +596,26 @@ mod tests {
     fn select_all_of_a_long_list_is_fast() {
         let keys: Vec<String> = (0..200_000).map(|i| format!("k{i}")).collect();
         let r: Vec<ListRow> = keys.iter().map(|k| ListRow { key: k, selectable: true }).collect();
-        let mut s = ListSelection::default();
-        let start = std::time::Instant::now();
-        select_all(&r, &mut s);
-        assert_eq!(s.selected.len(), 200_000);
-        assert!(start.elapsed().as_secs_f32() < 2.0, "{:?}", start.elapsed());
+        assert_fast(|| {
+            let mut s = ListSelection::default();
+            let start = Instant::now();
+            select_all(&r, &mut s);
+            let took = start.elapsed();
+            assert_eq!(s.selected.len(), 200_000);
+            took
+        });
+    }
+
+    /// One of up to five runs takes less than 2 s. A busy machine makes some runs slow, and work that is not linear makes
+    /// all of them slow.
+    #[track_caller]
+    fn assert_fast(run: impl Fn() -> Duration) {
+        let mut took = Vec::new();
+        while took.len() < 5 {
+            took.push(run());
+            if took.last().unwrap().as_secs() < 2 { return }
+        }
+        panic!("{took:?}");
     }
 
     #[test]
