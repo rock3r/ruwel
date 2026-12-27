@@ -27,7 +27,7 @@
 use super::theme::{ScrollbarStyle, TrackClickBehavior, Visibility};
 use super::{HasIx, Theme, UiKey};
 use super::markdown::Synced;
-use rune::{Color, Cx, El, Live, ScrollPos, ScrollSource, ScrollSpec, Spring, col, el, row};
+use rune::{Anim, Color, Cx, El, Live, ScrollPos, ScrollSource, ScrollSpec, Spring, col, el, row};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::collections::HashMap;
@@ -174,7 +174,9 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
             .child(row().key(keys.content.as_str()).role("presentation").h_full().child(content)),
     };
 
-    let outer = match axis { Axis::Vertical => row(), Axis::Horizontal => col() }.key(keys.container.as_str()).min_w(0.0).min_h(0.0);
+    let outer = match axis { Axis::Vertical => row(), Axis::Horizontal => col() }.key(keys.container.as_str()).min_w(0.0).min_h(0.0)
+        // Content that fits takes the scrollbar away at once, as in Jewel. Rune fades out what goes by itself.
+        .child_exit_motion(Anim::INSTANT);
     // The view lays the thumb out at the start of the track, and only a live offset, which the
     // scroll callback sets, moves it: a view built again (or a fresh build) never moves it twice.
     let first = (0.0, length);
@@ -239,7 +241,8 @@ fn lingers(style: &ScrollbarStyle) -> (Duration, Duration) {
 fn scrollbar<S: HasIx + HasScrolls>(style: &ScrollbarStyle, bar: &Bar, geometry: Geometry, first: Option<(f32, f32)>, kept: &Kept, keys: ScrollKeys) -> El {
     let Geometry { axis, scale, .. } = geometry;
     let i = axis.i();
-    let mut inner = el().key(keys.scrollbar.as_str()).grow(1.0);
+    // The thumb goes at once too, when it comes to fill its track.
+    let mut inner = el().key(keys.scrollbar.as_str()).grow(1.0).child_exit_motion(Anim::INSTANT);
     inner = match axis { Axis::Vertical => inner.w(bar.thumb_thickness).h_full(), Axis::Horizontal => inner.h(bar.thumb_thickness).w_full() };
     // Where the pointer is along the axis and how far it went, in an element's own points from where the content
     // starts: its right end in a right-to-left layout.
@@ -374,7 +377,8 @@ pub fn two_way_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, sc
                 kept.offset.set(geometry.thumb_offset(at));
             }
         });
-    col().key(keys.container.as_str()).min_w(0.0).min_h(0.0)
+    // A scrollbar goes at once, as in the other containers.
+    col().key(keys.container.as_str()).min_w(0.0).min_h(0.0).child_exit_motion(Anim::INSTANT)
         .child(col().w_full().grow(1.0).min_w(0.0).min_h(0.0).pr(taken[0]).pb(taken[1]).child(viewport))
         .children(tracks)
 }
@@ -801,8 +805,31 @@ mod tests {
         rt.update(|_, tx| tx.instant());
         run(&mut rt, 300);
         assert_eq!(shown(&rt), 1.0, "and 600 ms after");
-        run(&mut rt, 800);
+        let mut fading = 0;
+        for _ in 0..80 {
+            rt.frame(0.01);
+            fading += usize::from((0.1..0.9).contains(&shown(&rt)));
+        }
+        assert!(fading > 5, "it fades out, in {fading} frames");
         assert_eq!(shown(&rt), 0.0, "and has gone 1,400 ms after");
+    }
+
+    /// Content that fits takes the thumb away at once, also while it shows after a scroll. When the content grows again
+    /// soon after, the next scroll shows it.
+    #[test]
+    fn a_when_scrolling_thumb_goes_at_once_when_the_content_fits() {
+        let mut rt = overlay();
+        rt.wheel(40.0, 40.0, -10.0);
+        run(&mut rt, 300);
+        assert_eq!(shown(&rt), 1.0, "after a scroll");
+        rt.update(|s, _| s.fits = true);
+        rt.frame(0.01);
+        assert_eq!(shown(&rt), 0.0, "the content fits");
+        rt.update(|s, _| s.fits = false);
+        rt.frame(0.01);
+        rt.wheel(40.0, 40.0, -10.0);
+        run(&mut rt, 500);
+        assert!(shown(&rt) > 0.95, "after another scroll");
     }
 
     /// A thumb of Windows and Linux shows at rest too. Its resting look goes in the frame its active
@@ -1008,11 +1035,12 @@ mod tests {
         assert_eq!(bars((300.0, 101.0)), [Some(96.0); 2], "the horizontal one leaves too little height");
     }
 
-    /// A thumb is as long as in a view that had the content from the start.
+    /// A thumb is as long as in a view that had the content from the start. It goes at once when the content fits, or
+    /// when it would fill its track, as in Jewel.
     #[test]
     fn a_thumb_has_the_length_of_content_that_grew_or_shrank() {
         #[derive(Default)]
-        struct Sized { held: Held, length: f32 }
+        struct Sized { held: Held, length: f32, container: &'static str }
         impl HasIx for Sized {
             fn ix(&self) -> &super::super::Ix { &self.held.ix }
             fn ix_mut(&mut self) -> &mut super::super::Ix { &mut self.held.ix }
@@ -1024,26 +1052,31 @@ mod tests {
             let style = &t.scrollbar.style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
             let keys = |container: &'static str, content: &'static str, scrollbar: &'static str| ScrollKeys { container: container.into(), content: content.into(), scrollbar: scrollbar.into() };
             const BOTH: TwoWayScrollKeys = TwoWayScrollKeys { container: UiKey::lit("two"), content: UiKey::lit("two_content"), vertical_scrollbar: UiKey::lit("two_down"), horizontal_scrollbar: UiKey::lit("two_across") };
-            col().child(vertically_scrollable_container(s, cx, &t, 2.0, keys("down", "down_content", "down_bar"), style, el().w(80.0).h(s.length)).w(120.0).h(120.0))
-                .child(horizontally_scrollable_container(s, cx, &t, 2.0, keys("across", "across_content", "across_bar"), style, el().w(s.length).h(80.0)).w(120.0).h(120.0))
-                .child(two_way_scrollable_container(s, cx, 2.0, BOTH, style, el().w(s.length).h(s.length)).w(120.0).h(120.0))
+            let container = match s.container {
+                "vertical" => vertically_scrollable_container(s, cx, &t, 2.0, keys("down", "down_content", "down_bar"), style, el().w(80.0).h(s.length)),
+                "horizontal" => horizontally_scrollable_container(s, cx, &t, 2.0, keys("across", "across_content", "across_bar"), style, el().w(s.length).h(80.0)),
+                _ => two_way_scrollable_container(s, cx, 2.0, BOTH, style, el().w(s.length).h(s.length)),
+            };
+            col().child(container.w(120.0).h(120.0))
         }
-        let show = |length| {
-            let mut rt = super::super::fonts::runtime(Sized { length, ..Default::default() }, view, (120.0, 360.0), rune::Env::new(false, 2.0));
+        let show = |container, length| {
+            let mut rt = super::super::fonts::runtime(Sized { length, container, ..Default::default() }, view, (120.0, 120.0), rune::Env::new(false, 2.0));
             for _ in 0..10 { rt.frame(0.01); }
             rt
         };
         let drawn = |rt: &rune::Runtime<Sized>| crate::ruwel::layout_lint::window_instances(rt).iter().map(|q| q.rect).collect::<Vec<_>>();
-        for (before, after) in [(400.0, 800.0), (800.0, 400.0), (400.0, 410.0), (100.0, 400.0), (400.0, 100.0)] {
-            let mut rt = show(before);
-            rt.update(|s, tx| {
-                s.length = after;
-                // Rune fades out a scrollbar that goes. This is about the frame that follows without that.
-                if after == 100.0 { tx.instant() }
-            });
-            rt.frame(0.01);
-            assert_eq!(drawn(&rt), drawn(&show(after)), "from {before} to {after}");
+        let mut wrong = Vec::new();
+        for container in ["vertical", "horizontal", "two ways"] {
+            for lengths in [&[400.0, 800.0][..], &[800.0, 400.0], &[400.0, 410.0], &[100.0, 400.0], &[400.0, 100.0], &[400.0, 120.1], &[400.0, 100.0, 400.0]] {
+                let mut rt = show(container, lengths[0]);
+                for length in &lengths[1..] {
+                    rt.update(|s, _| s.length = *length);
+                    rt.frame(0.01);
+                    if drawn(&rt) != drawn(&show(container, *length)) { wrong.push((container, lengths, *length)); }
+                }
+            }
         }
+        assert_eq!(wrong, []);
     }
 
     /// Content that streams in grows with each frame, and its layout can be most of the frame. A second one is only

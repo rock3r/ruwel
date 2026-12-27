@@ -621,6 +621,17 @@ colours of one thumb. Ruwel fades between two thumbs, one over the other, so tha
 again. The two are translucent, so halfway through a change the thumb is a little too faint: by at most 7 of 255
 in a colour channel, calculated from the theme's colours. Before and after the change, the colours are Jewel's.
 
+When the content comes to fit, the scrollbar goes at once, without a fade, also while it shows after a scroll. Jewel's
+does too, with two differences, both measured frame by frame in Jewel 0.45 and tracked in
+[#10](https://github.com/rock3r/ruwel/issues/10):
+
+- Jewel first draws one frame with a thumb as long as the track, because its scrollbar learns the new size a frame
+  late. Ruwel leaves that frame out: it would only be a flash.
+- When the content grows again within the linger time after a scroll, Jewel's when-scrolling thumb shows again at once.
+  Ruwel's shows with the next scroll. Rune starts an element that comes back at the resting value of a timed change,
+  so the thumb comes back clear. To show it, Ruwel would have to keep a hidden scrollbar in every container whose
+  content fits, for a case that lasts at most 700 milliseconds after a scroll.
+
 ![A container just after a scroll: its when-scrolling scrollbar shows over the content](img/overlay-scrollbars.png)
 
 ### Dragging the thumb and pressing the track
@@ -769,7 +780,7 @@ the horizontal viewport cuts, and the rows below the vertical viewports are comp
 The theme comparison checks `theme.scrollbar` against Jewel's styling dump, which records each
 piece of the scrollbar style for both platforms. Unit tests in
 `rune-intui/src/ruwel/scrollable_container.rs` check the thumb's length and position, the border
-of a when-scrolling thumb in the dark theme, how long that thumb shows after a scroll, the thumb drag
+of a when-scrolling thumb in the dark theme, how long that thumb shows after a scroll, that a scrollbar goes at once when the content fits, the thumb drag
 past an end, the track press, and that a press on the thumb stops a scroll. Unit tests in `rune-intui/src/ruwel/theme/scrollbar.rs` check
 what `SystemScrollbars` gives for each
 combination of macOS preferences and off macOS, and that a view built with `system_style` follows
