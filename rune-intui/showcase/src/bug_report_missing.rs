@@ -10,6 +10,10 @@ impl BugReportPage {
     pub fn poll(&mut self, _: &mut Tx) -> bool { false }
 }
 
+pub fn keep_crashes() {}
+
+pub fn crash_banner<S>(_: &S, _: &Theme, _: &Icons, _: f32, _: impl Fn(&S) -> &BugReportPage, _: impl Fn(&mut S) -> &mut BugReportPage) -> Option<El> { None }
+
 pub fn open<S>(_: &mut S, _: impl Fn(&mut S) -> &mut BugReportPage) {}
 
 pub fn page<S>(_: &S, t: &Theme, _: impl Fn(&mut S) -> &mut BugReportPage) -> El {

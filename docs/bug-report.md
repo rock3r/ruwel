@@ -52,6 +52,11 @@ list, and then the dialog does not ask.
 
 `BugReport::redactor` changes what is taken out of the text. The description and the files of the user are redacted too.
 
+## After a crash
+
+`BugReport::crashes` and `crash_banner` offer this dialog at the next start after a crash, with the report of the crash attached.
+[crash-reports.md](crash-reports.md) explains that.
+
 ## The first step: write
 
 The user needs a description or an attachment to go on. The description becomes `description.txt`.

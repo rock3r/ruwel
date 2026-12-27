@@ -794,7 +794,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).role("none").on_press(|_: &mut App| {}).preserve_focus_on_press(true);
     let root = track_window_activation::<App>(root)
-        .child(title_bar)
+        // The banner is in one child with the title bar, so that the content keeps its place when the banner goes.
+        .child(col().w_full().child(title_bar).children(bug_report::crash_banner(s, t, icons, scale, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report)))
         .child(row().grow(1.0).w_full().min_h(0.0)
             .child(nav)
             .child(el().w(1.0).h_full().fill(t.global_colors.borders.normal))
@@ -812,8 +813,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == ABOUT && let Some(icons) = &s.icons && let Some(dialog) = about::popup(s, cx, t, icons, |s: &App| &s.about, |s: &mut App| &mut s.about) { return root.child(dialog) }
     // And the Actions page's context menu.
     if s.section == ACTIONS && let Some(menu) = actions::popup(s, cx, t, icons) { return root.child(menu) }
-    // And the Bug report page's dialog.
-    if s.section == BUG_REPORT && let Some(icons) = &s.icons && let Some(dialog) = bug_report::popup(s, cx, t, icons, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report) { return root.child(dialog) }
+    // And the bug report dialog, which the crash banner opens on each page.
+    if let Some(icons) = &s.icons && let Some(dialog) = bug_report::popup(s, cx, t, icons, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report) { return root.child(dialog) }
     // And the Menus page's menu, with its open submenus.
     if let Some(menu) = edit_menu { return root.child(menu) }
     // And the Layout page's banner More menu.
@@ -1802,7 +1803,8 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     let (reveal, reveal_next) = s.reveal.poll(clock);
     let (animated, animated_next) = s.animated.poll(clock);
     for at in reveal_next.into_iter().chain(animated_next) { tx.wake_at(at) }
-    let icons = icons || reveal || animated;
+    // On each page, because the crash banner is.
+    let icons = s.bug_report.poll(tx) || icons || reveal || animated;
     // Pause any active Media playback before section-specific early returns so navigating directly
     // from Media to Tooltips or Got It never leaves the player decoding in the background.
     if s.section != MEDIA && let Some(m) = &s.media && m.player.is_playing() {
@@ -1842,9 +1844,6 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     }
     if s.section == ACTIONS {
         return s.actions_page.poll(&theme(s.mode), clock, s.ix.presses, tx) || icons;
-    }
-    if s.section == BUG_REPORT {
-        return s.bug_report.poll(tx) || icons;
     }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
@@ -1928,6 +1927,7 @@ fn showcase_spec() -> AppSpec<App> {
 }
 
 pub fn run() {
+    bug_report::keep_crashes();
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
     // traffic lights inside our 40 dp bar, and only `.window_drag()` regions moving the window.
     let app = about::watch_gpu(crate::ruwel::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark));
@@ -2169,6 +2169,28 @@ mod tests {
         std::fs::remove_file(to).unwrap();
         click(&mut rt, "bug_report.cancel");
         assert!(rt.find("bug_report").is_none());
+    }
+
+    /// The banner of a crash (#404) is on each page, and opens the dialog there.
+    #[test]
+    fn a_crash_is_offered_on_each_page() {
+        use ruwel_app_core::crash::{Config, Crashes};
+        let dir = std::env::temp_dir().join(format!("ruwel-showcase-crash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("crash-2026-12-27T08-15-02.123Z-1-0.txt"), "Message:\nit broke\n").unwrap();
+        let before = std::panic::take_hook();
+        let crashes = Crashes::install(Config::new(&dir, "Ruwel showcase"));
+        std::panic::set_hook(before);
+        let app = App { section: 0, icons: Some(app_icons(std::sync::Arc::new(|| {})).blocking()), bug_report: BugReportPage::with_crashes(&crashes), ..App::default() };
+        let mut rt = crate::ruwel::fonts::runtime(app, view, (900.0, 700.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        assert!(crashes.found().is_empty(), "the poll of each page notes that the user saw it");
+        let (x, y) = rt.find("bug_report.crash.open").expect("the banner");
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        assert!(rt.find("bug_report.next").is_some(), "the dialog is open");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The Runtime list page (#527): its rows come from a `Vec<Task>` keyed by task id, so a row

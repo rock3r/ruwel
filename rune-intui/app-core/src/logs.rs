@@ -1,19 +1,18 @@
 //! What the app logs with the `log` crate: in files that stay small, and in memory. See `docs/logs.md`.
 use std::{
     collections::VecDeque,
-    env,
     fmt::{self, Write as _},
     fs::{self, File},
     io::{self, Write as _},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread::{self, ThreadId},
-    time::{SystemTime, UNIX_EPOCH},
+    time::SystemTime,
 };
 
 pub use log::{Level, LevelFilter};
 
-use crate::redact::Redactor;
+use crate::{place::{Utc, app_folder}, redact::Redactor};
 
 /// The most bytes of one message. The rest is cut.
 const MESSAGE_BYTES: usize = 16 * 1024;
@@ -107,7 +106,7 @@ pub struct Logs(Arc<Shared>);
 
 struct Shared { config: Config, state: Mutex<State> }
 
-struct State { next: u64, records: VecDeque<Arc<Record>>, bytes: usize, file: Option<LogFile>, file_error: Option<String>, watches: Vec<Watched> }
+pub(crate) struct State { next: u64, records: VecDeque<Arc<Record>>, bytes: usize, file: Option<LogFile>, file_error: Option<String>, watches: Vec<Watched> }
 
 /// Tells one view about new records, until it is dropped. Made by [`Logs::watch`].
 pub struct Watch { logs: Logs, id: Arc<()> }
@@ -205,6 +204,16 @@ impl Logs {
         Watch { logs: self.clone(), id }
     }
 
+    /// The newest records that have about this many bytes, the oldest first, for a panic hook: `None` when something
+    /// holds the lock for long, which can be the code that panicked.
+    #[cfg(feature = "crash")]
+    pub(crate) fn newest(&self, bytes: usize) -> Option<Vec<Arc<Record>>> {
+        let state = crate::crash::lock_soon(&self.0.state)?;
+        let mut left = bytes;
+        let fits = state.records.iter().rev().take_while(|record| { let fits = record.bytes() <= left; left = left.saturating_sub(record.bytes()); fits }).count();
+        Some(state.records.range(state.records.len() - fits..).cloned().collect())
+    }
+
     /// The files, the newest first. Another running copy of the app has its own.
     pub fn file_paths(&self) -> Vec<PathBuf> {
         let state = self.state();
@@ -223,7 +232,7 @@ impl Logs {
     pub fn file_error(&self) -> Option<String> { self.state().file_error.clone() }
 
     /// A panic in another thread doesn't stop the logs.
-    fn state(&self) -> MutexGuard<'_, State> { self.0.state.lock().unwrap_or_else(PoisonError::into_inner) }
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> { self.0.state.lock().unwrap_or_else(PoisonError::into_inner) }
 }
 
 impl log::Log for Logs {
@@ -338,51 +347,6 @@ fn free_name(dir: &Path) -> io::Result<(String, File)> {
 /// macOS: `~/Library/Logs/<app>`. Windows: `%LOCALAPPDATA%\<app>\logs`. Others: `$XDG_STATE_HOME/<app>/logs`, or
 /// `~/.local/state/<app>/logs`.
 pub fn log_dir(app: &str) -> Option<PathBuf> {
-    let folder = |key| env::var_os(key).map(PathBuf::from).filter(|path| path.is_absolute());
-    if cfg!(target_vendor = "apple") {
-        Some(env::home_dir()?.join("Library/Logs").join(app))
-    } else if cfg!(windows) {
-        Some(folder("LOCALAPPDATA")?.join(app).join("logs"))
-    } else {
-        Some(folder("XDG_STATE_HOME").or_else(|| Some(env::home_dir()?.join(".local/state")))?.join(app).join("logs"))
-    }
-}
-
-/// `2026-12-27T08:15:02.123Z`: the time in UTC, so a log doesn't say where the user is.
-struct Utc(SystemTime);
-
-impl fmt::Display for Utc {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let since = self.0.duration_since(UNIX_EPOCH).unwrap_or_default();
-        let (days, second) = (since.as_secs() / 86_400, since.as_secs() % 86_400);
-        // Howard Hinnant's `civil_from_days`, for days after 1970. Its years start in March.
-        let day = days + 719_468;
-        let (era, day) = (day / 146_097, day % 146_097);
-        let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
-        let day = day - (365 * year + year / 4 - year / 100);
-        let month = (5 * day + 2) / 153;
-        let date = day - (153 * month + 2) / 5 + 1;
-        let month = if month < 10 { month + 3 } else { month - 9 };
-        let year = era * 400 + year + u64::from(month <= 2);
-        write!(f, "{year:04}-{month:02}-{date:02}T{:02}:{:02}:{:02}.{:03}Z", second / 3600, second / 60 % 60, second % 60, since.subsec_millis())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    #[test]
-    fn a_time_is_written_in_utc() {
-        for (seconds, text) in [
-            (0, "1970-01-01T00:00:00.000Z"),
-            (951_782_400, "2000-02-29T00:00:00.000Z"),
-            (1_709_251_199, "2024-02-29T23:59:59.000Z"),
-            (1_735_689_600, "2025-01-01T00:00:00.000Z"),
-            (4_107_542_400, "2100-03-01T00:00:00.000Z"),
-        ] {
-            assert_eq!(Utc(UNIX_EPOCH + Duration::from_secs(seconds)).to_string(), text);
-        }
-    }
+    let folder = app_folder(app)?;
+    Some(if cfg!(target_vendor = "apple") { folder } else { folder.join("logs") })
 }

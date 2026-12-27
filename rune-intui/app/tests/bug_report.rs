@@ -4,8 +4,8 @@ use rune::{
     ClipboardContent, ClipboardImage, CloseResponse, Cx, El, Env, FileDialogKind, Key, KeyEvent, LiveRegion, Mods, PathAction, Runtime, clipboard::MemoryClipboard, col,
 };
 use ruwel::{AccessibilityValue, ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, icons::Embedded};
-use ruwel_app::bug_report::{self, BugReport, MAX_ATTACHMENT, bug_report_dialog};
-use ruwel_app_core::{redact::Redactor, report::Source};
+use ruwel_app::bug_report::{self, BugReport, MAX_ATTACHMENT, bug_report_dialog, crash_banner};
+use ruwel_app_core::{crash::{Config, CrashReport, Crashes}, redact::Redactor, report::Source};
 use std::{
     fs::{self, File},
     io::Read,
@@ -32,17 +32,22 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     let t = Theme::light();
     let open = |s: &mut App| bug_report::open(s, |s| &mut s.report);
     col().w_full().h_full()
+        .children(crash_banner(s, &t, &s.icons, cx.env().scale, |s| &s.report, |s| &mut s.report))
         .child(button(s, &t, "open", "Report a Bug", ButtonKind::Outlined, true, open))
         .children(bug_report_dialog(s, cx, &t, &s.icons, |s| &s.report, |s| &mut s.report))
 }
 
 fn two_sources() -> Vec<Source> { vec![Source::new("system.txt", || Ok("OS: Test")), Source::new("app.log", || Ok("one\ntwo\n"))] }
 
-fn start_with(size: (f32, f32), sources: impl Fn() -> Vec<Source> + 'static) -> Rt {
+fn runtime(size: (f32, f32), report: BugReport, view: fn(&App, &mut Cx<App>) -> El) -> Rt {
     let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
-    let report = BugReport::new("Notes", sources).redactor(Redactor::none());
-    let mut rt = ruwel::fonts::runtime(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), report }, view, size, Env::new(false, 2.0));
+    let mut rt = ruwel::fonts::runtime(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), report: report.redactor(Redactor::none()) }, view, size, Env::new(false, 2.0));
     rt.poll = Some(|s, _, tx| s.report.poll(tx));
+    rt
+}
+
+fn start_with(size: (f32, f32), sources: impl Fn() -> Vec<Source> + 'static) -> Rt {
+    let mut rt = runtime(size, BugReport::new("Notes", sources), view);
     settle(&mut rt);
     click(&mut rt, "open");
     assert!(rt.find("bug_report").is_some(), "it opens");
@@ -689,4 +694,154 @@ fn long_lines_have_more_rows() {
 #[test]
 fn the_file_dialogs_of_the_os_are_built_in() {
     let _: fn() -> rune::FileDialogs = rune::FileDialogs::native;
+}
+
+// A crash. The app that crashes is this program again, in a second process.
+
+/// Not a test: what the second process does. It does nothing in the first one.
+#[test]
+fn child() {
+    let Ok(dir) = std::env::var("CRASH_DIR") else { return };
+    let mut redactor = Redactor::none();
+    redactor.hide("/home/ann", "~");
+    Crashes::install(Config::new(dir, "Notes 1.4").redactor(redactor));
+    panic!("can't read /home/ann/diary.txt");
+}
+
+fn crash(folder: &Folder) {
+    let program = std::env::current_exe().unwrap();
+    assert!(!std::process::Command::new(program).args(["--exact", "child"]).env("CRASH_DIR", &folder.0).output().unwrap().status.success());
+}
+
+/// Without its hook, which would write a report in the folder of each test when one of them fails.
+fn crashes(dir: &Path) -> Crashes {
+    static HOOK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = HOOK.lock().unwrap_or_else(|error| error.into_inner());
+    let before = std::panic::take_hook();
+    let crashes = Crashes::install(Config::new(dir, "Notes 1.4"));
+    std::panic::set_hook(before);
+    crashes
+}
+
+/// What the next start of the app finds.
+fn found(folder: &Folder) -> Vec<CrashReport> { crashes(&folder.0).found() }
+
+/// The next start of the app, before its first view.
+fn start_after(folder: &Folder) -> Rt { start_with_view(folder, view) }
+
+fn start_with_view(folder: &Folder, view: fn(&App, &mut Cx<App>) -> El) -> Rt {
+    let mut rt = runtime(LARGE, BugReport::new("Notes", two_sources).crashes(&crashes(&folder.0)), view);
+    rt.use_clipboard(&rune::clipboard::memory());
+    rt
+}
+
+const CRASHED: &str = "Notes closed unexpectedly the last time.";
+
+#[test]
+fn a_crash_is_offered_at_the_next_start_and_saved() {
+    let folder = Folder::new("crash");
+    crash(&folder);
+    let mut rt = start_after(&folder);
+    settle(&mut rt);
+    assert!(says(&rt, CRASHED) && !rt.state.report.is_open());
+    assert!(said(&mut rt).contains(&(CRASHED.to_owned(), LiveRegion::Polite)));
+    click(&mut rt, "bug_report.crash.open");
+    assert_eq!((attachments(&rt).len(), focused(&rt).as_str(), enabled(&rt, "bug_report.next")), (1, "bug_report.description", true));
+    next(&mut rt);
+    let name = files(&rt)[1].split(',').next().unwrap().to_owned();
+    assert!(name.starts_with("crash-20") && name.ends_with(".txt"), "{:?}", files(&rt));
+    click(&mut rt, "bug_report.file1");
+    assert!(says(&rt, "can't read ~/diary.txt"), "the user can read it: {:?}", texts(&rt));
+    let zip = folder.0.join("saved.zip");
+    save(&mut rt, &zip);
+    let saved = unzip(&zip).into_iter().find(|(file, _)| *file == name).expect("it is in the zip").1;
+    assert!(String::from_utf8(saved).unwrap().contains("Message:\ncan't read ~/diary.txt\n"));
+    click(&mut rt, "bug_report.cancel");
+    assert!(!rt.state.report.is_open() && !says(&rt, CRASHED), "it is reported");
+}
+
+#[test]
+fn a_crash_is_offered_once_but_not_before_the_user_sees_it() {
+    let folder = Folder::new("once");
+    crash(&folder);
+    crash(&folder);
+    // An app that polls, and ends before its view has the banner.
+    let mut rt = start_with_view(&folder, |_, _| col());
+    settle(&mut rt);
+    drop(rt);
+    assert_eq!(found(&folder).len(), 2);
+    let mut rt = start_after(&folder);
+    settle(&mut rt);
+    assert!(says(&rt, CRASHED));
+    assert_eq!(found(&folder), []);
+    let mut again = start_after(&folder);
+    settle(&mut again);
+    assert!(!says(&again, CRASHED));
+    // The files have other names now, and the dialog still finds them.
+    click(&mut rt, "bug_report.crash.open");
+    assert_eq!(attachments(&rt).len(), 2, "{:?}", texts(&rt));
+}
+
+#[test]
+fn the_offer_stays_until_the_user_saves_or_dismisses_it() {
+    let folder = Folder::new("dismiss");
+    crash(&folder);
+    let mut rt = start_after(&folder);
+    settle(&mut rt);
+    click(&mut rt, "bug_report.crash.open");
+    click(&mut rt, "bug_report.cancel");
+    assert!(!rt.state.report.is_open(), "the user wrote nothing, so it doesn't ask");
+    assert!(says(&rt, CRASHED));
+    // A report without the crash is not one about it.
+    click(&mut rt, "open");
+    write(&mut rt, "Something else.");
+    next(&mut rt);
+    save(&mut rt, &folder.0.join("other.zip"));
+    click(&mut rt, "bug_report.cancel");
+    assert!(says(&rt, CRASHED));
+    click(&mut rt, "bug_report.crash.dismiss");
+    assert!(!says(&rt, CRASHED));
+}
+
+/// Nothing else wakes an app that rests, and without a poll the next start would offer it again.
+#[test]
+fn the_banner_wakes_the_app_once() {
+    let folder = Folder::new("wake");
+    crash(&folder);
+    let (send, woken) = mpsc::channel();
+    let mut rt = start_after(&folder);
+    rt.state.report.set_waker(move || { let _ = send.send(()); });
+    settle(&mut rt);
+    // More views with the banner.
+    click(&mut rt, "open");
+    click(&mut rt, "bug_report.cancel");
+    assert_eq!(woken.try_iter().count(), 1);
+}
+
+#[test]
+fn a_crash_report_that_is_gone_is_not_attached_and_the_dialog_says_why() {
+    let folder = Folder::new("gone");
+    crash(&folder);
+    let mut rt = start_after(&folder);
+    settle(&mut rt);
+    for file in fs::read_dir(&folder.0).unwrap() { fs::remove_file(file.unwrap().path()).unwrap() }
+    click(&mut rt, "bug_report.crash.open");
+    assert!(attachments(&rt).is_empty() && says(&rt, "can't be read"), "{:?}", texts(&rt));
+}
+
+#[test]
+fn a_crash_report_that_did_not_get_into_the_zip_is_still_offered() {
+    let folder = Folder::new("lost");
+    crash(&folder);
+    let mut rt = start_after(&folder);
+    settle(&mut rt);
+    click(&mut rt, "bug_report.crash.open");
+    assert_eq!(attachments(&rt).len(), 1);
+    for file in fs::read_dir(&folder.0).unwrap() { fs::remove_file(file.unwrap().path()).unwrap() }
+    next(&mut rt);
+    let zip = folder.0.join("saved.zip");
+    save(&mut rt, &zip);
+    assert!(unzip(&zip).iter().all(|(file, _)| !file.starts_with("crash-")));
+    click(&mut rt, "bug_report.cancel");
+    assert!(!rt.state.report.is_open() && says(&rt, CRASHED));
 }

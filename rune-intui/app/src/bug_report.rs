@@ -16,7 +16,7 @@ use rune::{
 use ruwel::{
     BannerIcon, BannerKind, BannerLink, ButtonKind, HasIx, HasScrolls, Icons, ScrollKeys, Theme, UiKey,
     button::button_tx,
-    checkbox, dialog::{self, BUTTON_GAP, DialogSpec, PADDING, dialog},
+    checkbox, default_banner, dialog::{self, BUTTON_GAP, DialogSpec, PADDING, dialog},
     icon_button::IconButton,
     icons::AllIconsKeys,
     image::sizing::read_header,
@@ -26,6 +26,7 @@ use ruwel::{
     wrapping::wrapping_text,
 };
 use ruwel_app_core::{
+    crash::{CrashReport, Crashes},
     redact::Redactor,
     report::{Collector, Content, Report, Source},
 };
@@ -79,6 +80,17 @@ pub struct BugReport {
     asking: bool,
     /// The characters in a row of the preview, as the last view had room for.
     columns: Cell<usize>,
+    crashes: Crashed,
+}
+
+/// The crash reports of the last runs, until the user saves or dismisses them.
+#[derive(Default)]
+struct Crashed {
+    reports: Vec<CrashReport>,
+    /// The banner was in a view.
+    shown: Cell<bool>,
+    /// The files say so too, so the next start doesn't offer them.
+    offered: bool,
 }
 
 #[derive(Clone)]
@@ -119,18 +131,21 @@ impl BugReport {
     /// `sources` gives what the app adds. It runs on the UI thread, when the dialog opens for the names, and again for
     /// each preview. The functions in its sources run on another thread.
     pub fn new(app: impl Into<String>, sources: impl Fn() -> Vec<Source> + 'static) -> Self {
-        Self::closed(Setup { app: app.into(), sources: Rc::new(sources), redactor: None, wake: Arc::new(|| {}) }, 0)
+        Self::closed(Setup { app: app.into(), sources: Rc::new(sources), redactor: None, wake: Arc::new(|| {}) }, 0, Crashed::default())
     }
 
-    fn closed(setup: Setup, next: u64) -> Self {
+    fn closed(setup: Setup, next: u64, crashes: Crashed) -> Self {
         Self {
             open: false, names: Vec::new(), images: ImageCache::new(setup.wake.clone()), setup, description: TextEdit::default(), attachments: Vec::new(), next,
-            with_app_data: true, step: Step::Write, problem: Vec::new(), drop: false, unsaved: false, asking: false, columns: Cell::new(80),
+            with_app_data: true, step: Step::Write, problem: Vec::new(), drop: false, unsaved: false, asking: false, columns: Cell::new(80), crashes,
         }
     }
 
     /// What to take out of text and names, in place of [`Redactor::for_this_user`].
     pub fn redactor(mut self, redactor: Redactor) -> Self { self.setup.redactor = Some(redactor); self }
+
+    /// Offers the reports of the crashes that the user doesn't know about yet, in [`crash_banner`].
+    pub fn crashes(mut self, crashes: &Crashes) -> Self { self.crashes.reports = crashes.found(); self }
 
     /// `wake` must make the app call [`poll`](Self::poll) soon, from any thread, such as the waker of `AppSpec::setup`.
     /// Without it, the preview waits until something else wakes the app.
@@ -147,6 +162,12 @@ impl BugReport {
 
     /// Takes what the background work made. Returns whether to build the view again.
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
+        // Not before the user could see it: the app can crash again before its first view.
+        if self.crashes.shown.get() && !self.crashes.offered {
+            self.crashes.offered = true;
+            for report in &mut self.crashes.reports { report.offered() }
+            tx.announce(crash_text(&self.setup.app), LiveRegion::Polite);
+        }
         let done = match &mut self.step {
             Step::Write => return false,
             Step::Collect(reply) => reply.take(),
@@ -157,8 +178,12 @@ impl BugReport {
                         Ok(()) => {
                             tx.announce("The report is saved.", LiveRegion::Polite);
                             preview.saved = Some(path);
+                            let files: Vec<String> = preview.report.entries().iter().map(|file| file.name().to_owned()).collect();
                             // There is nothing left to lose, so there is nothing to ask.
                             (self.unsaved, self.asking) = (false, false);
+                            let attached = |report: &CrashReport| self.attachments.iter().any(|attachment| matches!(&attachment.data, Data::File(path) if path == report.path()));
+                            // One that could not be read is not in the zip, so the banner still offers it.
+                            self.crashes.reports.retain(|report| !(attached(report) && files.iter().any(|file| file == report.name())));
                             tx.focus_when_shown(CANCEL, false);
                         }
                         Err(error) => {
@@ -221,6 +246,17 @@ impl BugReport {
         if about.is_dir() { return Err(format!("{shown} is a folder. Make a zip of it, and attach that.")) }
         if !about.is_file() { return Err(format!("{shown} is not a file.")) }
         self.attach(name, about.len(), Data::File(path.to_owned()))
+    }
+
+    /// The user has written nothing yet, so there is nothing to lose: the banner still offers these.
+    fn attach_crashes(&mut self, tx: &mut Tx) {
+        let mut refused = Vec::new();
+        for report in self.crashes.reports.clone() {
+            let bytes = fs::metadata(report.path()).map(|about| about.len()).map_err(|error| format!("{} can't be read: {error}.", report.name()));
+            if let Err(error) = bytes.and_then(|bytes| self.attach(report.name().to_owned(), bytes, Data::File(report.path().to_owned()))) { refused.push(error) }
+        }
+        self.attached(0, refused, tx);
+        self.unsaved = false;
     }
 
     fn attach_files(&mut self, paths: &[PathBuf], tx: &mut Tx) {
@@ -410,6 +446,25 @@ pub fn open<S: HasIx>(s: &mut S, get_mut: impl Fn(&mut S) -> &mut BugReport) {
     dialog::opened(s, BUG_REPORT);
 }
 
+/// Says that the app closed unexpectedly the last time, or `None` if it didn't. It has a link that opens the dialog with
+/// the crash reports attached. For the top of the window, on each page of the app, because it is offered only once.
+pub fn crash_banner<S: HasIx + 'static>(
+    s: &S, t: &Theme, icons: &Icons, scale: f32, get: impl Fn(&S) -> &BugReport, get_mut: impl Fn(&mut S) -> &mut BugReport + Copy + 'static,
+) -> Option<El> {
+    let report = get(s);
+    if report.crashes.reports.is_empty() { return None }
+    if !report.crashes.shown.replace(true) { (report.setup.wake)() }
+    let link = [BannerLink::new_tx("bug_report.crash.open", "See Details and Report", move |s: &mut S, tx: &mut Tx| {
+        if get_mut(s).open { return }
+        open(s, get_mut);
+        get_mut(s).attach_crashes(tx);
+    })];
+    let dismiss = [BannerIcon::new("bug_report.crash.dismiss", "Dismiss", AllIconsKeys::General::Close, move |s: &mut S| get_mut(s).crashes.reports.clear())];
+    Some(default_banner(s, t, icons, scale, BannerKind::Error, crash_text(&report.setup.app), &link, None, &dismiss).key("bug_report.crash").w_full())
+}
+
+fn crash_text(app: &str) -> String { format!("{app} closed unexpectedly the last time.") }
+
 /// A function that gives the state of the dialog, in the app's state.
 trait Get<S>: Fn(&S) -> &BugReport + Copy + 'static {}
 impl<S, F: Fn(&S) -> &BugReport + Copy + 'static> Get<S> for F {}
@@ -450,7 +505,7 @@ pub fn may_close<S>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut Bug
 
 fn close<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl GetMut<S>) {
     let report = get_mut(s);
-    *report = BugReport::closed(report.setup.clone(), report.next);
+    *report = BugReport::closed(report.setup.clone(), report.next, std::mem::take(&mut report.crashes));
     dialog::closed(s, tx)
 }
 
