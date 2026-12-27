@@ -64,10 +64,12 @@ fn main() {
     fs::write(out.join("icons_gen.rs"), code).unwrap();
     fs::write(out.join("keys_gen.rs"), keys(&read_entry(&jewel_ui_sources, ALL_ICONS_KEYS))).unwrap();
     fs::write(out.join("fonts_gen.rs"), fonts(&jewel_jar, &out)).unwrap();
-    // The showcase's Got It image, from the repository's assets/. hot.sh names it, because Rune's
-    // hot reload builds a copy of this crate that has no ../assets beside it.
-    let got_it_image = input("RUWEL_GOT_IT_IMAGE", "../assets/got_it_image.png");
-    fs::copy(&got_it_image, out.join("got_it_image.png")).unwrap_or_else(|e| panic!("{got_it_image}: {e}"));
+    // The showcase's Got It image, for src/bin/showcase_hot.rs, which compiles the showcase's pages.
+    // hot.sh names it, because Rune's hot reload builds a copy of this crate that has no ../assets.
+    if env::var_os("CARGO_FEATURE_HOT").is_some() {
+        let got_it_image = input("RUWEL_GOT_IT_IMAGE", "../assets/got_it_image.png");
+        fs::copy(&got_it_image, out.join("got_it_image.png")).unwrap_or_else(|e| panic!("{got_it_image}: {e}"));
+    }
 }
 
 /// The Inter faces Jewel's Int UI standalone ships (`fonts/inter/`), which Ruwel draws with so its

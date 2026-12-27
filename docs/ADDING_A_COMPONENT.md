@@ -22,8 +22,7 @@ CI. For every fixture it requires:
 
 1. an entry in both registries (`Registry.kt` and `fixtures/mod.rs`);
 2. at least one `.json` file in `scenarios/<fixture>/`;
-3. a showcase page or section that names the component, in `rune-intui/src/ruwel/showcase.rs` or
-   `showcase/`;
+3. a showcase page or section that names the component, in `rune-intui/showcase/src/showcase/`;
 4. a docs section whose heading names the component, in `docs/*.md`, and an image in that section
    (with its subsections) that exists. Pages about the harness, Jewel bugs and Rune patches do not
    count.

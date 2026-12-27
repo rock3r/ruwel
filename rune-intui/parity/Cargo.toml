@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 ruwel = { package = "rune-intui", path = ".." }
+# Two fixtures draw a page or an icon of the showcase.
+ruwel-showcase = { path = "../showcase" }
 rune = { path = "../../vendor/rune/crates/rune" }
 png = "0.17"
 serde_json = "1"

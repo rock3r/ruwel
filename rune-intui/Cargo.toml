@@ -9,13 +9,17 @@ build = "build.rs"
 [lib]
 name = "ruwel"
 path = "src/lib.rs"
-crate-type = ["cdylib", "rlib"]
 
 # The members live in folders of this one, so they share its lock file and its target folder, and a
 # plain `cargo build`, `cargo test` or `cargo clippy` here covers them all.
 [workspace]
-members = ["parity"]
-default-members = [".", "parity"]
+members = ["parity", "showcase"]
+default-members = [".", "parity", "showcase"]
+# For ../hot.sh. Cargo ignores this line, because `members` names the same folders. Rune's rune-dev
+# doesn't: it leaves these packages out of its copy's members. Dioxus CLI patches the edited file's
+# package and each member that depends on it, and it fails for a member that it has not built. So the
+# copy must hold only this package, whose `showcase_hot` compiles the library and the pages.
+exclude = ["parity", "showcase"]
 resolver = "3"
 
 [features]
@@ -57,9 +61,13 @@ moxcms = "0.8.1"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
+# The showcase for ../hot.sh, which compiles the library and the showcase's pages in one crate. Their
+# tests run in their own packages, and some don't compile here, because they name the library's root.
 [[bin]]
-name = "showcase"
-path = "src/bin/showcase.rs"
+name = "showcase_hot"
+path = "src/bin/showcase_hot.rs"
+required-features = ["hot"]
+test = false
 
 # Measures a Markdown document that streams in (docs/MARKDOWN_STREAM_BENCH.md).
 [[bin]]

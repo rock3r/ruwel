@@ -55,7 +55,7 @@ The signature is `memo_pure<P: Hash>(id, props: P, render: fn(&P) -> El) -> El`.
   only `i` and `key`. For the same reason, a component that takes an `on_click` closure cannot go
   inside `memo_pure`. Closures are not `Hash`. Pass a `fn` pointer or a message instead.
 
-The showcase's navigation rows use `memo_pure` (`rune-intui/src/ruwel/showcase.rs`). When the
+The showcase's navigation rows use `memo_pure` (`rune-intui/showcase/src/showcase/mod.rs`). When the
 pointer hovers a row, the view commits, but only that row builds again.
 
 ### Ids and `view_pass`

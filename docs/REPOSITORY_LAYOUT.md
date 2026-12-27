@@ -4,18 +4,23 @@ This page says where things are in the repository. The [README](../README.md) li
 
 ## Code
 
-`rune-intui/` is a Cargo workspace. The library is the package in the folder itself. The parity harness is a
-package of its own, `ruwel-parity`, in `rune-intui/parity/`, and uses only what the library makes public. Both
-build into `rune-intui/target/`, and a plain `cargo test` or `cargo clippy` in `rune-intui/` covers both.
+`rune-intui/` is a Cargo workspace. It has three packages. All three build into
+`rune-intui/target/`, and a plain `cargo test` or `cargo clippy` in `rune-intui/` covers them all.
+
+- The library is the package in the folder itself.
+- The showcase is `ruwel-showcase`, in `rune-intui/showcase/`. It uses only what the library makes public.
+- The parity harness is `ruwel-parity`, in `rune-intui/parity/`. It uses only what the library and the showcase
+  make public: two fixtures draw a page or an icon of the showcase.
 
 | Path | What it holds |
 | --- | --- |
-| `rune-intui/src/ruwel/` | The `ruwel` component library: one module per component, the theme (`theme/`), the shared interaction state (`interaction.rs`) and the showcase (`showcase.rs`) |
+| `rune-intui/src/ruwel/` | The `ruwel` component library: one module per component, the theme (`theme/`) and the shared interaction state (`interaction.rs`) |
+| `rune-intui/showcase/src/showcase/` | The showcase's pages. `showcase/src/bin/showcase.rs` is its program, and `showcase/src/lib.rs` starts it in a browser |
 | `rune-intui/parity/src/fixtures/` | The Rune side of each parity fixture, run by `src/main.rs` there |
 | `rune-intui/parity/src/tests.rs` | The scenario runner and the Rune-side tests |
 | `rune-intui/parity/src/bin/parity.rs`, `parity/src/bin/parity/` | The comparator |
 | `rune-intui/parity/src/bin/popup_host_probe.rs`, `popup_touch_probe.rs` | Measure the native popups. See [POPUP_HOSTS.md](POPUP_HOSTS.md) |
-| `rune-intui/src/bin/showcase.rs` | The showcase binary |
+| `rune-intui/src/bin/showcase_hot.rs` | The showcase for hot reload. See [HOT_RELOAD.md](HOT_RELOAD.md) |
 | `rune-intui/icons.txt`, `jewel-icons.txt` | The icons that `build.rs` embeds at build time |
 | `jewel-oracle/` | The Jewel 0.45 oracle (built from source, `jewel.properties`): the fixtures (`src/main/kotlin/fixtures`), headless renders, semantics and behaviour, and the on-screen oracle (`src/main/kotlin/ring`) |
 | `assets/` | Images that both sides load, such as the Got It image |

@@ -4,7 +4,7 @@
 
 use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
 use rune::{Cx, El, Env, PlayerState, Runtime, col};
-use ruwel::showcase::media::MediaState;
+use ruwel_showcase::media::MediaState;
 use ruwel::{HasIx, Icons, Ix, Theme};
 use std::sync::Arc;
 
@@ -72,7 +72,7 @@ fn showcase_media_page_renders_and_controls_work_in_both_themes() {
             .h_full()
             .padding(16.0)
             .fill(t.global_colors.panel_background)
-            .child(ruwel::showcase::media::page(
+            .child(ruwel_showcase::media::page(
                 s,
                 s.media.as_ref(),
                 &t,

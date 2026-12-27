@@ -59,7 +59,6 @@ pub mod caret;
 pub mod slider;
 pub mod split_layout;
 pub mod tab_strip;
-pub mod showcase;
 pub mod text_context_menu;
 pub mod text_field;
 pub mod title_bar;

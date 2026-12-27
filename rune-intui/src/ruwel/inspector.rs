@@ -81,7 +81,7 @@ fn canonical_path(path: &str) -> String {
 }
 
 /// Deterministic element key for a tree row so `Tx::scroll_center_in_instant` can reveal it.
-pub(crate) fn tree_row_key(path: &str) -> String {
+pub fn tree_row_key(path: &str) -> String {
     let mut h = DefaultHasher::new();
     path.hash(&mut h);
     format!("__insp_row_{:016x}", h.finish())

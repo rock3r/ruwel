@@ -6,16 +6,16 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
+use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
             TooltipState, icon_action_tooltip_placement, tooltip_area, tooltip_popup, tooltip_text};
-use super::icons::{AllIconsKeys, IconKey};
-use super::IconButtonKind;
-use super::menu_bar::{BarEntry, BarItem, BarMenu, MenuBarState};
-use super::text_field::{Outline, TextArea, TextField};
-use super::search_text_field::{SearchKeys, SearchTextField};
-use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
+use crate::ruwel::icons::{AllIconsKeys, IconKey};
+use crate::ruwel::IconButtonKind;
+use crate::ruwel::menu_bar::{BarEntry, BarItem, BarMenu, MenuBarState};
+use crate::ruwel::text_field::{Outline, TextArea, TextField};
+use crate::ruwel::search_text_field::{SearchKeys, SearchTextField};
+use crate::ruwel::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod animated_section;
@@ -55,7 +55,7 @@ struct App {
     /// The Checkboxes page's checkbox with matched text in its label (#552).
     matched_check: bool,
     /// The Checkboxes page's animated section (#443, #667).
-    reveal: super::AnimatedSectionState,
+    reveal: crate::ruwel::AnimatedSectionState,
     /// The Animated section page's sections (#667).
     animated: animated_section::AnimatedSections,
     reveal_logs: bool,
@@ -81,7 +81,7 @@ struct App {
     link_clicks: u32,
     name: TextEdit,
     /// The text menu of the Text fields and the Markdown page (`ruwel::text_context_menu`).
-    text_menu: super::text_context_menu::TextMenuState<App>,
+    text_menu: crate::ruwel::text_context_menu::TextMenuState<App>,
     locked: TextEdit,
     /// The read-only field of the text fields page.
     read_only: TextEdit,
@@ -114,21 +114,21 @@ struct App {
     tab: [usize; 2],
     open_tabs: Vec<usize>,
     /// The Lists page: a long list that selects many rows, and a short one that selects one.
-    files: super::selectable_list::SelectableList,
-    branches: super::selectable_list::SelectableList,
+    files: crate::ruwel::selectable_list::SelectableList,
+    branches: crate::ruwel::selectable_list::SelectableList,
     /// The Lists page's tree, and the last element it reported a double click on.
-    project: super::lazy_tree::LazyTree,
+    project: crate::ruwel::lazy_tree::LazyTree,
     opened: Option<String>,
     /// The Popups page: whether its popup is open, and the item last picked in it.
     menu_open: bool,
     picked: Option<&'static str>,
     /// The Menus page: whether its menu is open, its open submenus, and the item last picked in it.
-    edit: super::menu::MenuButtonState,
+    edit: crate::ruwel::menu::MenuButtonState,
     edit_picked: Option<&'static str>,
     /// The Context menus page: where its menu was opened in the area, if it is open, its state,
     /// and the item last picked in it.
     ctx_at: Option<(f32, f32)>,
-    ctx_menu: super::menu::MenuState,
+    ctx_menu: crate::ruwel::menu::MenuState,
     ctx_picked: Option<&'static str>,
     /// The Got It page: whether its tooltip is open, and what was picked in it last, and whether its
     /// timed tooltip is open, with its timeout's state.
@@ -140,18 +140,18 @@ struct App {
     got_it_rich_open: bool,
     got_it_rich: [bool; 7],
     /// The rich tip's image, decoded once.
-    got_it_image: Option<super::got_it::GotItImage>,
-    got_it_timed: super::got_it::GotItState,
+    got_it_image: Option<crate::ruwel::got_it::GotItImage>,
+    got_it_timed: crate::ruwel::got_it::GotItState,
     /// The Split buttons page: whether Run's menu is open, its state, and what was run last.
     run_open: bool,
     /// The Links page's dropdown link: whether its menu is open, its state, and the order chosen.
     sort_open: bool,
-    sort_menu: super::menu::MenuState,
+    sort_menu: crate::ruwel::menu::MenuState,
     sort_by: &'static str,
     /// The Layout page's banner with four link actions: whether its More menu is open, and its state.
     bn_more_open: bool,
-    bn_more_menu: super::menu::MenuState,
-    run_menu: super::menu::MenuState,
+    bn_more_menu: crate::ruwel::menu::MenuState,
+    run_menu: crate::ruwel::menu::MenuState,
     ran: Option<&'static str>,
     /// The Combo boxes page: whether its list is open, and the day chosen in it.
     combo_open: bool,
@@ -159,11 +159,11 @@ struct App {
     /// The Combo boxes page's list combo box.
     fruit: ListComboState,
     /// The Speed search page's list of files, and the search a user types into it.
-    search_files: super::selectable_list::SelectableList,
-    file_search: super::speed_search::SpeedSearch,
+    search_files: crate::ruwel::selectable_list::SelectableList,
+    file_search: crate::ruwel::speed_search::SpeedSearch,
     /// The Speed search page's tree, and the search a user types into it.
-    search_tree: super::lazy_tree::LazyTree,
-    tree_search: super::speed_search::SpeedSearch,
+    search_tree: crate::ruwel::lazy_tree::LazyTree,
+    tree_search: crate::ruwel::speed_search::SpeedSearch,
     /// The Tooltips page: one tooltip area's state per control, in the order of `TIPS`.
     tips: [TooltipState; TIPS.len()],
     /// The Runtime list page's tasks, built at run time (#527), and the id the next one takes.
@@ -177,7 +177,7 @@ struct App {
     /// button, and the menu item picked last.
     options_open: bool,
     options_list: ListComboState,
-    options_menu: super::menu::MenuButtonState,
+    options_menu: crate::ruwel::menu::MenuButtonState,
     options_picked: Option<&'static str>,
     next_task: u32,
     /// Shared window waker from setup, used to initialize the Media page lazily.
@@ -189,7 +189,7 @@ struct App {
     images: images::ImagesState,
     markdown: markdown::MarkdownPage,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
-    inspector: super::inspector::Inspector,
+    inspector: crate::ruwel::inspector::Inspector,
 }
 
 /// A task on the Runtime list page: its id, which keys its row's controls, its name and whether it
@@ -202,7 +202,7 @@ impl Default for App {
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, history_open: false, search_clears: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), notes_changes: 0, warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
-              got_it_image: super::got_it::GotItImage::png("sc_got_it_rich_image", include_bytes!(concat!(env!("OUT_DIR"), "/got_it_image.png")),
+              got_it_image: crate::ruwel::got_it::GotItImage::png("sc_got_it_rich_image", include_bytes!(concat!(env!("OUT_DIR"), "/got_it_image.png")),
                   Some("A sample image"), true),
               run_open: false, run_menu: Default::default(), ran: None,
               sort_open: false, sort_menu: Default::default(), sort_by: "name", bn_more_open: false, bn_more_menu: Default::default(), combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
@@ -219,7 +219,7 @@ impl Default for App {
               image_loading: Default::default(),
               images: Default::default(),
               markdown: Default::default(),
-              inspector: super::inspector::Inspector::default() }
+              inspector: crate::ruwel::inspector::Inspector::default() }
     }
 }
 
@@ -227,13 +227,13 @@ impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
 }
-impl super::inspector::HasInspector for App {
-    fn inspector(&self) -> &super::inspector::Inspector { &self.inspector }
-    fn inspector_mut(&mut self) -> &mut super::inspector::Inspector { &mut self.inspector }
+impl crate::ruwel::inspector::HasInspector for App {
+    fn inspector(&self) -> &crate::ruwel::inspector::Inspector { &self.inspector }
+    fn inspector_mut(&mut self) -> &mut crate::ruwel::inspector::Inspector { &mut self.inspector }
 }
-impl super::text_context_menu::HasTextMenu for App {
-    fn text_menu(&self) -> &super::text_context_menu::TextMenuState<App> { &self.text_menu }
-    fn text_menu_mut(&mut self) -> &mut super::text_context_menu::TextMenuState<App> { &mut self.text_menu }
+impl crate::ruwel::text_context_menu::HasTextMenu for App {
+    fn text_menu(&self) -> &crate::ruwel::text_context_menu::TextMenuState<App> { &self.text_menu }
+    fn text_menu_mut(&mut self) -> &mut crate::ruwel::text_context_menu::TextMenuState<App> { &mut self.text_menu }
 }
 /// The Text fields page with the name field's text menu open, as a right press on "Ada" in
 /// "Ada Lovelace" leaves it: the word selected, the field unfocused.
@@ -242,8 +242,8 @@ fn text_menu_scene(s: &mut App, mode: Mode) {
     s.mode = mode;
     s.name = TextEdit::new("Ada Lovelace");
     s.name.set_selection(0, 3);
-    s.text_menu = super::text_context_menu::TextMenuState {
-        open: Some(super::text_context_menu::OpenTextMenu { keys: NAME_KEYS, at: TEXT_MENU_AT, selected: true, target: super::text_context_menu::TextMenuTarget::Field { edit: std::rc::Rc::new(name_edit), focused: false } }),
+    s.text_menu = crate::ruwel::text_context_menu::TextMenuState {
+        open: Some(crate::ruwel::text_context_menu::OpenTextMenu { keys: NAME_KEYS, at: TEXT_MENU_AT, selected: true, target: crate::ruwel::text_context_menu::TextMenuTarget::Field { edit: std::rc::Rc::new(name_edit), focused: false } }),
         ..Default::default()
     };
     popup::opened(s, NAME_KEYS.menu);
@@ -252,8 +252,8 @@ fn text_menu_scene(s: &mut App, mode: Mode) {
 const TEXT_MENU_AT: (f32, f32) = (222.0, 127.0);
 
 /// The Text fields page's name field, with Jewel's text menu.
-const NAME_KEYS: super::text_context_menu::TextMenuKeys = super::text_context_menu::TextMenuKeys {
-    field: super::UiKey::lit("tf_name"), menu: super::UiKey::lit("tf_name_menu"), cut: super::UiKey::lit("tf_name_cut"), copy: super::UiKey::lit("tf_name_copy"), paste: super::UiKey::lit("tf_name_paste"), select_all: super::UiKey::lit("tf_name_select_all"),
+const NAME_KEYS: crate::ruwel::text_context_menu::TextMenuKeys = crate::ruwel::text_context_menu::TextMenuKeys {
+    field: crate::ruwel::UiKey::lit("tf_name"), menu: crate::ruwel::UiKey::lit("tf_name_menu"), cut: crate::ruwel::UiKey::lit("tf_name_cut"), copy: crate::ruwel::UiKey::lit("tf_name_copy"), paste: crate::ruwel::UiKey::lit("tf_name_paste"), select_all: crate::ruwel::UiKey::lit("tf_name_select_all"),
 };
 impl HasScrolls for App {
     fn scrolls(&self) -> &Scrolls { &self.scrolls }
@@ -296,8 +296,8 @@ fn all_state(checks: &[bool; 3]) -> ToggleableState {
 #[allow(clippy::too_many_arguments)]
 fn selectable_slot_button(s: &App, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str, icon: IconKey,
                           kind: IconButtonKind, on_click: impl Fn(&mut App) + 'static) -> El {
-    super::IconButton::new(key, label).kind(kind)
-        .content(|c| super::IconButton::<App>::slot_icon_selectable(c, icons, icon, 16.0, scale))
+    crate::ruwel::IconButton::new(key, label).kind(kind)
+        .content(|c| crate::ruwel::IconButton::<App>::slot_icon_selectable(c, icons, icon, 16.0, scale))
         .on_click(on_click).view(s, t, icons, scale)
 }
 
@@ -334,7 +334,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
                 .child(caption(t, "Slim buttons (DefaultSlimButton, OutlinedSlimButton)".into())))
             // A button whose content is a slot (#440): a spinner beside its label, in its content colour.
             .child(row().gap(8.0).center_y()
-                .child(super::button::button_with(s, t, "installing", "Installing", ButtonKind::Outlined, false, |_| {},
+                .child(crate::ruwel::button::button_with(s, t, "installing", "Installing", ButtonKind::Outlined, false, |_| {},
                     |c| row().gap(6.0).center_y().child(circular_progress_indicator(t)).child(c.text("Installing…"))))
                 .child(caption(t, "A spinner in a button slot".into())))
             .child(row().gap(8.0).center_y()
@@ -344,8 +344,8 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
                 .child(caption(t, "Icon buttons (IconButton), the last one disabled".into())))
             // An icon button built with its content in a slot (#516): an icon beside a label.
             .child(row().gap(8.0).center_y()
-                .child(super::IconButton::new("ib_new", "New file").content(|c| row().gap(4.0).center_y()
-                    .child(super::IconButton::<App>::slot_icon(c, icons, AllIconsKeys::General::Add, 16.0, scale)).child(c.text("New file")))
+                .child(crate::ruwel::IconButton::new("ib_new", "New file").content(|c| row().gap(4.0).center_y()
+                    .child(crate::ruwel::IconButton::<App>::slot_icon(c, icons, AllIconsKeys::General::Add, 16.0, scale)).child(c.text("New file")))
                     .on_click(|s: &mut App| s.clicks += 1).view(s, t, icons, scale))
                 .child(caption(t, "An icon button slot with a label".into())))
             // As Jewel's sample, the icon is the content of the slot, drawn with the `Selected` hint and
@@ -375,8 +375,8 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
                 .child(chip(s, cx, t, "chip_off", "Off", false, false, |_| {})))
             // A chip whose content is a slot (#514): an icon beside its label, in its content colour.
             .child(row().gap(8.0).center_y()
-                .child(super::chip::chip_with(s, cx, t, "chip_add", "Add", false, true, |s| s.clicks += 1, |c| row().gap(4.0).center_y()
-                    .child(icons.icon_themed(AllIconsKeys::General::Add.new_ui_path(), &super::icons::IconHints::int_ui(t.is_dark), 16.0, scale))
+                .child(crate::ruwel::chip::chip_with(s, cx, t, "chip_add", "Add", false, true, |s| s.clicks += 1, |c| row().gap(4.0).center_y()
+                    .child(icons.icon_themed(AllIconsKeys::General::Add.new_ui_path(), &crate::ruwel::icons::IconHints::int_ui(t.is_dark), 16.0, scale))
                     .child(c.text("Add"))))
                 .child(caption(t, "A chip slot with an icon".into())))
             .child(row().gap(8.0).center_y()
@@ -403,25 +403,25 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
             // A checkbox whose label is a slot (#513): plain and bold text, both in its content colour.
             .child(caption(t, "A checkbox slot with bold text".into()))
             // Matched text in a checkbox's label (#552), as a settings search highlights "line".
-            .child(super::checkbox::checkbox_with(s, t, icons, scale, "cb_matched", "Show line numbers", s.matched_check, true,
+            .child(crate::ruwel::checkbox::checkbox_with(s, t, icons, scale, "cb_matched", "Show line numbers", s.matched_check, true,
                 |s: &mut App| s.matched_check = !s.matched_check, |c| c.matched_text("Show line numbers", std::slice::from_ref(&(5..9)))))
             .child(caption(t, "Matched text: a search match in a checkbox label".into()))
-            .child(super::checkbox::checkbox_with(s, t, icons, scale, "cb_styled", "Notify me about beta builds", s.styled_check, true,
+            .child(crate::ruwel::checkbox::checkbox_with(s, t, icons, scale, "cb_styled", "Notify me about beta builds", s.styled_check, true,
                 |s: &mut App| s.styled_check = !s.styled_check,
                 |c| {
-                    let bold = super::theme::TextStyle { font_weight: 700.0, ..c.theme.default_text_style.clone() }.to_rune();
+                    let bold = crate::ruwel::theme::TextStyle { font_weight: 700.0, ..c.theme.default_text_style.clone() }.to_rune();
                     row().gap(4.0).child(c.text("Notify me about")).child(text("beta builds").font(bold).rounded_lines().trim_lines().color(c.color))
                 }))
             .child(row().gap(8.0).center_y()
-                .child(super::on_off_button(s, t, icons, scale, "sw_wifi", s.switched, true, |s: &mut App, v| s.switched = v).label("Wi-Fi"))
-                .child(super::on_off_button(s, t, icons, scale, "sw_locked", true, false, |_: &mut App, _| {}).label("Locked"))
+                .child(crate::ruwel::on_off_button(s, t, icons, scale, "sw_wifi", s.switched, true, |s: &mut App, v| s.switched = v).label("Wi-Fi"))
+                .child(crate::ruwel::on_off_button(s, t, icons, scale, "sw_locked", true, false, |_: &mut App, _| {}).label("Locked"))
                 .child(caption(t, format!("On/off buttons (OnOffButton): Wi-Fi is {}, the second is disabled", if s.switched { "on" } else { "off" }))))
             // A checkbox that opens a section of the app's own (#443). The checkbox draws its new
             // state in one frame, as every Ruwel control does; the animated section grows in and
             // fades on Compose's tween, as `AnimatedVisibility` does (#667).
             .child(checkbox(s, t, icons, scale, "cb_reveal", "Show advanced settings", s.reveal.is_open(), true, |s| { let open = !s.reveal.is_open(); s.reveal.set(open) }))
             .child(col().key("cb_reveal_area").gap(8.0)
-                .children(super::animated_section(&s.reveal, "cb_reveal_section", scale, cx.layout_size("cb_reveal_content").map_or(0.0, |[_, h]| h),
+                .children(crate::ruwel::animated_section(&s.reveal, "cb_reveal_section", scale, cx.layout_size("cb_reveal_content").map_or(0.0, |[_, h]| h),
                     col().key("cb_reveal_content").pl(24.0).gap(8.0)
                         .child(checkbox(s, t, icons, scale, "cb_reveal_logs", "Write verbose logs", s.reveal_logs, true, |s| s.reveal_logs = !s.reveal_logs))
                         .child(caption(t, "These settings open: the checkbox snaps, the section animates".into()))))
@@ -443,7 +443,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
             .child(caption(t, times("Links opened", s.link_clicks)))
             // The caption sits above the dropdown link, so its menu opens over empty space.
             .child(caption(t, format!("Sorted by {}", s.sort_by)))
-            .child(row().child(super::link::dropdown_link(s, t, icons, scale, "lnk_sort", "Sort by", true, |s| s.sort_open,
+            .child(row().child(crate::ruwel::link::dropdown_link(s, t, icons, scale, "lnk_sort", "Sort by", true, |s| s.sort_open,
                 |s| { s.sort_open = true; popup::opened(s, "lnk_sort_menu") }, &sort_props(), sort_entries()))),
         4 => body
             .child(slider(s, t, "sl_volume", "Volume", s.volume, (0.0, 100.0), 0, true, |s, v| s.volume = v, |_| {}).w(240.0))
@@ -453,7 +453,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
             .child(slider(s, t, "sl_off", "Disabled", 0.3, (0.0, 1.0), 0, false, |_, _| {}, |_| {}).w(240.0))
             .child(caption(t, "A disabled slider".into())),
         TEXT_FIELDS => body
-            .child(row().w(240.0).child(super::text_field::text_field_with_menu::<App>(cx, s, t, NAME_KEYS, &s.name, "Your name", true, name_edit)))
+            .child(row().w(240.0).child(crate::ruwel::text_field::text_field_with_menu::<App>(cx, s, t, NAME_KEYS, &s.name, "Your name", true, name_edit)))
             .child(caption(t, "Right-click the first field for its menu".into()))
             .child(row().w(240.0).child(text_field::<App>(t, "tf_locked", &s.locked, "", false, locked_edit)))
             .child(caption(t, "A disabled field".into()))
@@ -568,7 +568,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
 /// The Layout page's title bar style: the theme's, with a blue bar, its own dropdown text colour
 /// and its own icon button colours. The app chooses these values, as Jewel's `TitleBar(style = ...)`
 /// takes any `TitleBarStyle`.
-fn custom_title_bar_style(t: &Theme) -> super::theme::TitleBarStyle {
+fn custom_title_bar_style(t: &Theme) -> crate::ruwel::theme::TitleBarStyle {
     let hex = |c: &str| rune::color::hex(c).expect("hex");
     let mut st = t.title_bar.clone();
     st.colors.background = hex("#1F3A68");
@@ -588,7 +588,7 @@ fn custom_title_bar_style(t: &Theme) -> super::theme::TitleBarStyle {
 /// `LocalDefaultDropdownStyle` and `LocalIconButtonStyle`.
 fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
     let st = custom_title_bar_style(t);
-    let bar = super::title_bar_with_style(&st, "ctb_bar", s.ix.window_active, None, |tb| {
+    let bar = crate::ruwel::title_bar_with_style(&st, "ctb_bar", s.ix.window_active, None, |tb| {
         let dark = tb.dark;
         let d = tb.dropdown_style;
         row().w_full().h_full().center_y().px(8.0).gap(4.0)
@@ -596,7 +596,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
             .child(row().size(d.metrics.arrow_min_size.width, d.metrics.arrow_min_size.height).center()
                 .child(icons.icon(d.icons.chevron_down.new_ui_path, dark, 16.0, scale)))
             .child(el().grow(1.0))
-            .child(super::IconButton::<App>::new("ctb_settings", "Settings").style(tb.icon_button_style)
+            .child(crate::ruwel::IconButton::<App>::new("ctb_settings", "Settings").style(tb.icon_button_style)
                 .content(move |_| icons.icon("expui/general/settings.svg", dark, 16.0, scale))
                 .on_click(|s: &mut App| s.clicks += 1).view(s, t, icons, scale))
     });
@@ -701,7 +701,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32, menu_bar: Option<El>) -> El {
 }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    super::inspector::wrap(s, cx, &theme(s.mode), |s, cx| view_pass(|| page(s, cx)))
+    crate::ruwel::inspector::wrap(s, cx, &theme(s.mode), |s, cx| view_pass(|| page(s, cx)))
 }
 
 /// Shows page `i`.
@@ -746,7 +746,7 @@ fn sample_bar(s: &App) -> Vec<BarMenu<App>> {
     ]
 }
 
-fn bar_parts(bar: Option<super::menu_bar::WindowBar>) -> (Option<El>, Option<El>) { bar.map_or((None, None), |b| (Some(b.bar), b.menu)) }
+fn bar_parts(bar: Option<crate::ruwel::menu_bar::WindowBar>) -> (Option<El>, Option<El>) { bar.map_or((None, None), |b| (Some(b.bar), b.menu)) }
 
 fn page(s: &App, cx: &mut Cx<App>) -> El {
     s.menu_bar.show(menu_bar(s));
@@ -755,10 +755,10 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     let scale = cx.env().scale;
     let none;
     let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
-    let (menu_bar, menu_bar_menu) = bar_parts(super::menu_bar::IN_WINDOW.then(||
-        super::menu_bar::window_bar(cx, s, t, icons, "menu_bar", |s| &s.menu_bar, |s| &mut s.menu_bar, menu_bar(s))));
+    let (menu_bar, menu_bar_menu) = bar_parts(crate::ruwel::menu_bar::IN_WINDOW.then(||
+        crate::ruwel::menu_bar::window_bar(cx, s, t, icons, "menu_bar", |s| &s.menu_bar, |s| &mut s.menu_bar, menu_bar(s))));
     let (sample_bar, sample_menu) = bar_parts((s.section == MENUS).then(||
-        super::menu_bar::window_bar(cx, s, t, icons, "sample_bar", |s| &s.sample_bar, |s| &mut s.sample_bar, sample_bar(s))));
+        crate::ruwel::menu_bar::window_bar(cx, s, t, icons, "sample_bar", |s| &s.sample_bar, |s| &mut s.sample_bar, sample_bar(s))));
     let title_bar = title_bar(s, t, scale, menu_bar);
     // The Menus page's Edit button and its menu, built once: the page shows the button, and the
     // window root the menu.
@@ -792,19 +792,19 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == LAYOUT && s.bn_more_open {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
-        return root.child(super::menu::popup_menu(cx, s, t, icons, bn_more_props(), super::banner::more_entries(&bn_more_links())));
+        return root.child(crate::ruwel::menu::popup_menu(cx, s, t, icons, bn_more_props(), crate::ruwel::banner::more_entries(&bn_more_links())));
     }
     // And the Links page's dropdown link's menu.
     if s.section == 3 && s.sort_open {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
-        return root.child(super::menu::popup_menu(cx, s, t, icons, sort_props(), sort_entries()));
+        return root.child(crate::ruwel::menu::popup_menu(cx, s, t, icons, sort_props(), sort_entries()));
     }
     // And the text menu of the Text fields and the Markdown page.
     if (s.section == TEXT_FIELDS || s.section == MARKDOWN) && s.text_menu.open.is_some() {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
-        if let Some(menu) = super::text_context_menu::text_context_menu(cx, s, t, icons) { return root.child(menu) }
+        if let Some(menu) = crate::ruwel::text_context_menu::text_context_menu(cx, s, t, icons) { return root.child(menu) }
     }
     // And the Got It page's balloons, below their buttons.
     if s.section == GOT_IT {
@@ -822,7 +822,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == CONTEXT_MENUS && let Some(at) = s.ctx_at {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
-        return root.child(super::context_menu::context_menu(cx, s, t, icons, ctx_props(), at, ctx_entries()));
+        return root.child(crate::ruwel::context_menu::context_menu(cx, s, t, icons, ctx_props(), at, ctx_entries()));
     }
     // And the Dialogs page's dialog.
     if s.section == DIALOGS && s.dialog_open { return root.child(showcase_dialog(s, cx, t)) }
@@ -833,7 +833,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == SPLIT_BUTTONS && s.run_open {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
-        return root.child(super::split_button::split_button_menu(cx, s, t, icons, &run_button(), run_props(), run_entries()));
+        return root.child(crate::ruwel::split_button::split_button_menu(cx, s, t, icons, &run_button(), run_props(), run_entries()));
     }
     root
 }
@@ -842,7 +842,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
 /// one as the system's preferences ask, one that scrolls sideways and one that scrolls both ways. Then two scroll
 /// indicators, each on a virtual list.
 fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El {
-    use super::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
+    use crate::ruwel::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
     let style = |v| t.scrollbar.style(ScrollbarPlatform::host(), v, TrackClickBehavior::JumpToSpot);
     let rows = || {
         let mut c = col().w_full();
@@ -856,7 +856,7 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
         cells = cells.child(row().children((1..=8).map(|c| text(format!("{r}, {c}")).font(t.body()).rounded_lines().trim_lines().color(t.content_color).w(72.0).h(24.0).pl(8.0))));
     }
     let framed = |e: El| frame(t, e);
-    let column = |keys: ScrollKeys, style: &super::theme::ScrollbarStyle, label: &str| col().gap(8.0).items_start()
+    let column = |keys: ScrollKeys, style: &crate::ruwel::theme::ScrollbarStyle, label: &str| col().gap(8.0).items_start()
         .child(framed(vertically_scrollable_container(s, cx, t, scale, keys, style, rows()).w(140.0).h(160.0)))
         .child(caption(t, label.into()));
     let indicator = |keys: ScrollKeys, kind, label: &str| {
@@ -865,7 +865,7 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
             move |_: &App, i| text(format!("Row {}", i + 1)).font(row_theme.body()).rounded_lines().trim_lines().color(row_theme.content_color).w_full().h(24.0).pl(8.0));
         let viewport = col().scroll(rune::ScrollSpec::default());
         col().gap(8.0).items_start()
-            .child(framed(super::scroll_indicator(s, cx, scale, keys, &style(kind), super::IndicatorOptions::default(), viewport, rows).w(160.0).h(120.0)))
+            .child(framed(crate::ruwel::scroll_indicator(s, cx, scale, keys, &style(kind), crate::ruwel::IndicatorOptions::default(), viewport, rows).w(160.0).h(120.0)))
             .child(caption(t, label.into()))
     };
     body.items_start()
@@ -880,7 +880,7 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
         .child(framed(horizontally_scrollable_container(s, cx, t, scale, ScrollKeys { container: crate::ruwel::UiKey::lit("sc_across"), content: crate::ruwel::UiKey::lit("sc_across_content"), scrollbar: crate::ruwel::UiKey::lit("sc_across_bar") },
             &style(VisibilityKind::AlwaysVisible), columns).w(344.0).h(64.0)))
         .child(caption(t, "A container that scrolls sideways".into()))
-        .child(framed(super::two_way_scrollable_container(s, cx, scale, super::TwoWayScrollKeys {
+        .child(framed(crate::ruwel::two_way_scrollable_container(s, cx, scale, crate::ruwel::TwoWayScrollKeys {
             container: crate::ruwel::UiKey::lit("sc_both"), content: crate::ruwel::UiKey::lit("sc_both_content"),
             vertical_scrollbar: crate::ruwel::UiKey::lit("sc_both_down"), horizontal_scrollbar: crate::ruwel::UiKey::lit("sc_both_across"),
         }, &style(VisibilityKind::AlwaysVisible), cells).w(344.0).h(136.0)))
@@ -894,31 +894,31 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
 }
 
 /// The Lists page's long list: 500 files, two of them section rows that can't be selected.
-fn showcase_files() -> super::selectable_list::SelectableList {
-    use super::selectable_list::{ListItem, SelectableList};
+fn showcase_files() -> crate::ruwel::selectable_list::SelectableList {
+    use crate::ruwel::selectable_list::{ListItem, SelectableList};
     let items = (0..500).map(|i| match i {
         0 => ListItem::new("sc_files_src", "src/").fixed(),
         250 => ListItem::new("sc_files_tests", "tests/").fixed(),
         _ => ListItem::new(format!("sc_file_{i}"), format!("file_{i:03}.rs")),
     }).collect();
-    let mut list = SelectableList::new(items, super::list_selection::SelectionMode::Multiple);
-    list.selection = super::list_selection::ListSelection::of(&["sc_file_2", "sc_file_3", "sc_file_5"], Some(5));
+    let mut list = SelectableList::new(items, crate::ruwel::list_selection::SelectionMode::Multiple);
+    list.selection = crate::ruwel::list_selection::ListSelection::of(&["sc_file_2", "sc_file_3", "sc_file_5"], Some(5));
     list
 }
 
 /// The Lists page's short list, which selects one row.
-fn showcase_branches() -> super::selectable_list::SelectableList {
-    use super::selectable_list::{ListItem, SelectableList};
+fn showcase_branches() -> crate::ruwel::selectable_list::SelectableList {
+    use crate::ruwel::selectable_list::{ListItem, SelectableList};
     let items = ["main", "release/1.0", "feature/lists", "fix/scrolling", "docs"].iter().enumerate()
         .map(|(i, b)| ListItem::new(format!("sc_branch_{i}"), *b)).collect();
-    let mut list = SelectableList::new(items, super::list_selection::SelectionMode::Single);
-    list.selection = super::list_selection::ListSelection::of(&["sc_branch_2"], Some(2));
+    let mut list = SelectableList::new(items, crate::ruwel::list_selection::SelectionMode::Single);
+    list.selection = crate::ruwel::list_selection::ListSelection::of(&["sc_branch_2"], Some(2));
     list
 }
 
 /// The Lists page's tree: a small project, with src and its main package open.
-fn showcase_project() -> super::lazy_tree::LazyTree {
-    use super::tree::TreeItem;
+fn showcase_project() -> crate::ruwel::lazy_tree::LazyTree {
+    use crate::ruwel::tree::TreeItem;
     let files = |dir: &str, names: &[&str]| names.iter().map(|n| TreeItem::leaf(format!("sc_tree_{dir}/{n}"), *n)).collect::<Vec<_>>();
     let roots = vec![
         TreeItem::node("sc_tree_src", "src", vec![
@@ -929,8 +929,8 @@ fn showcase_project() -> super::lazy_tree::LazyTree {
         TreeItem::node("sc_tree_docs", "docs", files("docs", &["README.md", "CHANGELOG.md"])),
         TreeItem::leaf("sc_tree_gradle", "build.gradle.kts"),
     ];
-    let mut tree = super::lazy_tree::LazyTree::new(roots, &["sc_tree_src", "sc_tree_main"]);
-    tree.selection = super::list_selection::ListSelection::of(&["sc_tree_main/App.kt", "sc_tree_main/Main.kt"], Some(2));
+    let mut tree = crate::ruwel::lazy_tree::LazyTree::new(roots, &["sc_tree_src", "sc_tree_main"]);
+    tree.selection = crate::ruwel::list_selection::ListSelection::of(&["sc_tree_main/App.kt", "sc_tree_main/Main.kt"], Some(2));
     tree
 }
 
@@ -943,7 +943,7 @@ fn frame(t: &Theme, content: El) -> El {
 }
 
 fn lists_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
-    use super::selectable_list::{ListAccess, selectable_lazy_column};
+    use crate::ruwel::selectable_list::{ListAccess, selectable_lazy_column};
     let files = ListAccess::new(|s: &App| &s.files, |s: &mut App| &mut s.files);
     let branches = ListAccess::new(|s: &App| &s.branches, |s: &mut App| &mut s.branches);
     let framed = |e: El| frame(t, e);
@@ -956,7 +956,7 @@ fn lists_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
                 .child(framed(col().w(180.0).h(120.0).child(selectable_lazy_column(s, t, "sc_branches", branches))))
                 .child(row().w_full().child(caption(t, "Selects one row".into()).wrap().grow(1.0).min_w(0.0)))
             .children(s.icons.as_ref().map(|icons| {
-                use super::lazy_tree::{TreeAccess, lazy_tree};
+                use crate::ruwel::lazy_tree::{TreeAccess, lazy_tree};
                 let project = TreeAccess::new(|s: &App| &s.project, |s: &mut App| &mut s.project, |_, _| {}, |s: &mut App, key| s.opened = Some(key.to_string()));
                 let opened = s.opened.as_deref().and_then(|k| k.rsplit('/').next()).unwrap_or("nothing yet");
                 col().gap(8.0).pt(16.0).w_full().items_start()
@@ -978,15 +978,15 @@ const SEARCH_FILES: [&str; 24] = [
     "ImageLoader.kt", "Navigation.kt", "NotificationHelper.kt", "ReaderScreen.kt", "SearchBar.kt", "SearchViewModel.kt",
     "SyncWorker.kt", "Theme.kt", "UrlUtils.kt", "UserProfile.kt", "strings.xml", "libs.versions.toml",
 ];
-fn showcase_search_files() -> super::selectable_list::SelectableList {
-    use super::selectable_list::{ListItem, SelectableList};
+fn showcase_search_files() -> crate::ruwel::selectable_list::SelectableList {
+    use crate::ruwel::selectable_list::{ListItem, SelectableList};
     let items = SEARCH_FILES.iter().enumerate().map(|(i, f)| ListItem::new(format!("sc_search_file_{i}"), *f)).collect();
-    SelectableList::new(items, super::list_selection::SelectionMode::Single)
+    SelectableList::new(items, crate::ruwel::list_selection::SelectionMode::Single)
 }
 /// The Speed search page's tree: a small project, with src and its main package open, and a test
 /// package and docs that stay closed until opened, so a search finds only the rows that show.
-fn showcase_search_tree() -> super::lazy_tree::LazyTree {
-    use super::tree::TreeItem;
+fn showcase_search_tree() -> crate::ruwel::lazy_tree::LazyTree {
+    use crate::ruwel::tree::TreeItem;
     let files = |dir: &str, names: &[&str]| names.iter().map(|n| TreeItem::leaf(format!("sc_stree_{dir}/{n}"), *n)).collect::<Vec<_>>();
     let roots = vec![
         TreeItem::node("sc_stree_src", "src", vec![
@@ -997,15 +997,15 @@ fn showcase_search_tree() -> super::lazy_tree::LazyTree {
         TreeItem::leaf("sc_stree_settings", "settings.gradle.kts"),
         TreeItem::leaf("sc_stree_build", "build.gradle.kts"),
     ];
-    super::lazy_tree::LazyTree::new(roots, &["sc_stree_src", "sc_stree_main"])
+    crate::ruwel::lazy_tree::LazyTree::new(roots, &["sc_stree_src", "sc_stree_main"])
 }
-const SEARCH_TREE: super::lazy_tree::TreeAccess<App> = super::lazy_tree::TreeAccess::new(|s| &s.search_tree, |s| &mut s.search_tree, |_, _| {}, |_, _| {});
-const TREE_SEARCH: super::speed_search::SearchAccess<App> =
-    super::speed_search::SearchAccess::new(|s| &s.tree_search, |s| &mut s.tree_search);
-const SEARCH_FILES_LIST: super::selectable_list::ListAccess<App> =
-    super::selectable_list::ListAccess::new(|s| &s.search_files, |s| &mut s.search_files);
-const FILE_SEARCH: super::speed_search::SearchAccess<App> =
-    super::speed_search::SearchAccess::new(|s| &s.file_search, |s| &mut s.file_search);
+const SEARCH_TREE: crate::ruwel::lazy_tree::TreeAccess<App> = crate::ruwel::lazy_tree::TreeAccess::new(|s| &s.search_tree, |s| &mut s.search_tree, |_, _| {}, |_, _| {});
+const TREE_SEARCH: crate::ruwel::speed_search::SearchAccess<App> =
+    crate::ruwel::speed_search::SearchAccess::new(|s| &s.tree_search, |s| &mut s.tree_search);
+const SEARCH_FILES_LIST: crate::ruwel::selectable_list::ListAccess<App> =
+    crate::ruwel::selectable_list::ListAccess::new(|s| &s.search_files, |s| &mut s.search_files);
+const FILE_SEARCH: crate::ruwel::speed_search::SearchAccess<App> =
+    crate::ruwel::speed_search::SearchAccess::new(|s| &s.file_search, |s| &mut s.file_search);
 
 /// Speed search's matcher (`ruwel::search`) on a fixed list of names: the parts of each name that
 /// the typed pattern matches are highlighted with Jewel's Int UI search match colours, and the names
@@ -1013,7 +1013,7 @@ const FILE_SEARCH: super::speed_search::SearchAccess<App> =
 /// focused list shows the search input above it, highlights the matches and selects one. Below it,
 /// the same over a tree, which matches the rows it shows.
 fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El {
-    use super::search::{MatchResult, MatchingCaseSensitivity, SpeedSearchMatcher};
+    use crate::ruwel::search::{MatchResult, MatchingCaseSensitivity, SpeedSearchMatcher};
     let matcher = SpeedSearchMatcher::pattern(&s.query.text, false, MatchingCaseSensitivity::None, "");
     // `IntUiSearchMatchStyling`: yellow 7 behind #323232 in the light theme, yellow 5 behind black in
     // the dark one.
@@ -1036,11 +1036,11 @@ fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> 
         .child(col().children(rows));
     // The search input opens above the list, over the caption.
     let list = frame(t, col().w(220.0).h(240.0)
-        .child(super::speed_search::speed_searchable_lazy_column(s, cx, t, s.icons.as_ref(), scale, "sc_search_files", "sc_search_input",
+        .child(crate::ruwel::speed_search::speed_searchable_lazy_column(s, cx, t, s.icons.as_ref(), scale, "sc_search_files", "sc_search_input",
             SEARCH_FILES_LIST, FILE_SEARCH)));
     // The tree's input opens above it, over the gap and the caption.
     let tree = s.icons.as_ref().map(|icons| frame(t, col().w(220.0).h(200.0)
-        .child(super::speed_search::speed_searchable_tree(s, cx, t, icons, scale, "sc_search_tree", "sc_search_tree_input",
+        .child(crate::ruwel::speed_search::speed_searchable_tree(s, cx, t, icons, scale, "sc_search_tree", "sc_search_tree_input",
             SEARCH_TREE, TREE_SEARCH))));
     let searched = col().gap(8.0).items_start().grow(1.0).min_w(222.0)
         .child(row().w_full().child(caption(t, "Press a row, then type: try set, vm or url".into()).wrap().grow(1.0).min_w(0.0)))
@@ -1096,9 +1096,9 @@ const DIALOGS: usize = 29;
 /// `dialogs` parity fixture builds the same dialog in Jewel by hand.
 fn dialogs_page(s: &App, t: &Theme, body: El) -> El {
     let open = button(s, t, "sc_dialog_open", "Open dialog", ButtonKind::Outlined, true,
-        |s: &mut App| { s.dialog_open = true; super::dialog::opened(s, "sc_dialog") });
+        |s: &mut App| { s.dialog_open = true; crate::ruwel::dialog::opened(s, "sc_dialog") });
     let options = button(s, t, "sc_options_open", "Open options", ButtonKind::Outlined, true,
-        |s: &mut App| { s.options_open = true; super::dialog::opened(s, "sc_options") });
+        |s: &mut App| { s.options_open = true; crate::ruwel::dialog::opened(s, "sc_options") });
     let result = s.dialog_result.unwrap_or("not closed yet");
     let colour = OPTION_COLOURS[s.options_list.selected];
     let picked = s.options_picked.unwrap_or("nothing yet");
@@ -1114,14 +1114,14 @@ fn dialogs_page(s: &App, t: &Theme, body: El) -> El {
 /// The Options dialog's colours.
 const OPTION_COLOURS: &[&str] = &["Red", "Green", "Blue"];
 /// The Options dialog's list combo box.
-const OPTIONS_LIST: super::ListComboBoxProps<App> = super::ListComboBoxProps::new("sc_options_list", "sc_options_list_popup", true, OPTION_COLOURS,
+const OPTIONS_LIST: crate::ruwel::ListComboBoxProps<App> = crate::ruwel::ListComboBoxProps::new("sc_options_list", "sc_options_list_popup", true, OPTION_COLOURS,
     |s| &s.options_list, |s| &mut s.options_list);
 
 /// The Dialogs page's Options dialog (#662): a list combo box and a More button with a menu, whose
 /// popups are attached with `dialog::dialog_popups`, and a Close button.
 fn options_dialog(s: &App, cx: &Cx<App>, t: &Theme, root: El) -> El {
-    fn close(s: &mut App, tx: &mut rune::Tx) { s.options_open = false; super::dialog::closed(s, tx) }
-    use super::menu::{MenuButton, MenuEntry, MenuItem};
+    fn close(s: &mut App, tx: &mut rune::Tx) { s.options_open = false; crate::ruwel::dialog::closed(s, tx) }
+    use crate::ruwel::menu::{MenuButton, MenuEntry, MenuItem};
     let menu = MenuButton::new("sc_options_more", "More", |s: &App| &s.options_menu, |s: &mut App| &mut s.options_menu)
         .menu_key("sc_options_menu")
         .entries(vec![
@@ -1130,26 +1130,26 @@ fn options_dialog(s: &App, cx: &Cx<App>, t: &Theme, root: El) -> El {
         ]);
     // The button and the field go in the dialog, so they are built in the dialog's popup scope, as
     // the body is.
-    let menu = super::interaction::in_popup_scope("sc_options", || match &s.icons { Some(icons) => menu.icons(icons).view(s, cx, t), None => menu.view(s, cx, t) });
-    let field = super::interaction::in_popup_scope("sc_options", || super::list_combo_box(s, t, s.icons.as_ref(), cx.env().scale, OPTIONS_LIST).w(120.0));
-    let popups = || [s.options_list.open.then(|| super::list_combo_box_popup(s, cx, t, OPTIONS_LIST)), menu.menu].into_iter().flatten().collect::<Vec<_>>();
-    root.child(super::dialog::dialog(cx, t, super::dialog::DialogSpec::new("sc_options", "Options", 260.0), close,
+    let menu = crate::ruwel::interaction::in_popup_scope("sc_options", || match &s.icons { Some(icons) => menu.icons(icons).view(s, cx, t), None => menu.view(s, cx, t) });
+    let field = crate::ruwel::interaction::in_popup_scope("sc_options", || crate::ruwel::list_combo_box(s, t, s.icons.as_ref(), cx.env().scale, OPTIONS_LIST).w(120.0));
+    let popups = || [s.options_list.open.then(|| crate::ruwel::list_combo_box_popup(s, cx, t, OPTIONS_LIST)), menu.menu].into_iter().flatten().collect::<Vec<_>>();
+    root.child(crate::ruwel::dialog::dialog(cx, t, crate::ruwel::dialog::DialogSpec::new("sc_options", "Options", 260.0), close,
             || row().gap(8.0).center_y().child(field).child(menu.button),
-            || vec![super::button::button_tx(s, t, "sc_options_close", "Close", ButtonKind::Default, true, close).autofocus()]))
-        .child(super::dialog::dialog_popups(cx, "sc_options", popups))
+            || vec![crate::ruwel::button::button_tx(s, t, "sc_options_close", "Close", ButtonKind::Default, true, close).autofocus()]))
+        .child(crate::ruwel::dialog::dialog_popups(cx, "sc_options", popups))
 }
 
 /// The Dialogs page's dialog: the title, a body text, and Don't Save, Cancel and Save, which
 /// focuses itself when the dialog opens. Each button closes it.
 fn showcase_dialog(s: &App, cx: &Cx<App>, t: &Theme) -> El {
-    fn close(s: &mut App, how: &'static str, tx: &mut rune::Tx) { s.dialog_result = Some(how); s.dialog_open = false; super::dialog::closed(s, tx) }
+    fn close(s: &mut App, how: &'static str, tx: &mut rune::Tx) { s.dialog_result = Some(how); s.dialog_open = false; crate::ruwel::dialog::closed(s, tx) }
     let scale = cx.env().scale;
     let action = |key: &'static str, label: &'static str, kind: ButtonKind, how: &'static str| {
-        super::button::button_tx(s, t, key, label, kind, true, move |s: &mut App, tx: &mut rune::Tx| close(s, how, tx))
+        crate::ruwel::button::button_tx(s, t, key, label, kind, true, move |s: &mut App, tx: &mut rune::Tx| close(s, how, tx))
     };
     let body = "Your changes will be lost if you close the file without saving.";
-    super::dialog::dialog(cx, t, super::dialog::DialogSpec::new("sc_dialog", "Save changes?", 300.0), |s: &mut App, tx| close(s, "Escape", tx),
-        || col().key("sc_dialog_body").label(body).w_full().child(super::wrapping::wrapping_text(&t.default_text_style, scale, body).color(t.content_color)),
+    crate::ruwel::dialog::dialog(cx, t, crate::ruwel::dialog::DialogSpec::new("sc_dialog", "Save changes?", 300.0), |s: &mut App, tx| close(s, "Escape", tx),
+        || col().key("sc_dialog_body").label(body).w_full().child(crate::ruwel::wrapping::wrapping_text(&t.default_text_style, scale, body).color(t.content_color)),
         || vec![
             action("sc_dialog_discard", "Don't Save", ButtonKind::Outlined, "Don't Save"),
             action("sc_dialog_cancel", "Cancel", ButtonKind::Outlined, "Cancel"),
@@ -1166,8 +1166,8 @@ const MENUS: usize = 22;
 /// The Menus page's Edit button and its menu, in one call (`menu::MenuButton`, #538): the menu
 /// opens below the button, at its start. The page shows the button, and the window root the menu,
 /// which as a native popup hangs from the root (`page`).
-fn edit_menu_button(s: &App, cx: &Cx<App>, t: &Theme) -> super::menu::MenuButtonView {
-    let button = super::menu::MenuButton::new("sc_edit_open", "Edit", |s: &App| &s.edit, |s: &mut App| &mut s.edit)
+fn edit_menu_button(s: &App, cx: &Cx<App>, t: &Theme) -> crate::ruwel::menu::MenuButtonView {
+    let button = crate::ruwel::menu::MenuButton::new("sc_edit_open", "Edit", |s: &App| &s.edit, |s: &mut App| &mut s.edit)
         .menu_key("sc_edit_menu")
         .entries(edit_entries());
     match &s.icons { Some(icons) => button.icons(icons).view(s, cx, t), None => button.view(s, cx, t) }
@@ -1175,9 +1175,9 @@ fn edit_menu_button(s: &App, cx: &Cx<App>, t: &Theme) -> super::menu::MenuButton
 
 /// The Menus page's entries: Cut, Copy and Paste with icons and keybindings, a separator, a Find
 /// submenu with a nested Find in submenu, and a disabled Go to Line.
-fn edit_entries() -> Vec<super::menu::MenuEntry<App>> {
-    use super::icons::AllIconsKeys::Actions;
-    use super::menu::{MenuEntry, MenuItem, Submenu};
+fn edit_entries() -> Vec<crate::ruwel::menu::MenuEntry<App>> {
+    use crate::ruwel::icons::AllIconsKeys::Actions;
+    use crate::ruwel::menu::{MenuEntry, MenuItem, Submenu};
     let item = |key, label, pick: fn(&mut App)| MenuItem::new(key, label, pick);
     let find_in = Submenu::new("sc_edit_find_in", "sc_edit_find_in_menu", "Find in", vec![
         MenuEntry::Item(item("sc_edit_project", "Project", |s| s.edit_picked = Some("Find in Project"))),
@@ -1253,9 +1253,9 @@ fn runtime_list_page(s: &App, t: &Theme, icons: &Icons, scale: f32, body: El) ->
 const TEXT_FIELDS: usize = 5;
 
 /// The Context menus page's menu: in its area; a dismissal closes it.
-fn ctx_props() -> super::menu::MenuProps<App> {
-    super::menu::MenuProps {
-        key: "sc_ctx_menu".into(), anchor: "sc_ctx_area".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+fn ctx_props() -> crate::ruwel::menu::MenuProps<App> {
+    crate::ruwel::menu::MenuProps {
+        key: "sc_ctx_menu".into(), anchor: "sc_ctx_area".into(), alignment: crate::ruwel::menu_position::HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
         state: |s| &s.ctx_menu, state_mut: |s| &mut s.ctx_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.ctx_at = None; popup::closed(s, tx) }),
     }
@@ -1263,9 +1263,9 @@ fn ctx_props() -> super::menu::MenuProps<App> {
 
 /// The Context menus page's entries: Cut, Copy and Paste with icons, a separator, a disabled Go
 /// to Line, and Select All.
-fn ctx_entries() -> Vec<super::menu::MenuEntry<App>> {
-    use super::icons::AllIconsKeys::Actions;
-    use super::menu::{MenuEntry, MenuItem, Submenu};
+fn ctx_entries() -> Vec<crate::ruwel::menu::MenuEntry<App>> {
+    use crate::ruwel::icons::AllIconsKeys::Actions;
+    use crate::ruwel::menu::{MenuEntry, MenuItem, Submenu};
     let item = |key, label, pick: fn(&mut App)| MenuItem::new(key, label, pick);
     let share = Submenu::new("sc_ctx_share", "sc_ctx_share_menu", "Share", vec![
         MenuEntry::Item(item("sc_ctx_link", "Copy Link", |s| s.ctx_picked = Some("Copy Link"))),
@@ -1293,7 +1293,7 @@ fn context_menus_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
     body
         .child(caption(t, "Near the window's edge it opens on the pointer's other side".into()))
         .child(caption(t, format!("Picked: {picked}")))
-        .child(super::context_menu::context_menu_area(cx, s, area, "sc_ctx_area", open))
+        .child(crate::ruwel::context_menu::context_menu_area(cx, s, area, "sc_ctx_area", open))
 }
 
 /// Jewel's Got It tooltip (`ruwel::got_it::got_it_tooltip`): each button opens a tooltip below it.
@@ -1315,7 +1315,7 @@ fn got_it_page(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32, body
         };
         // The image border means something only with the image, as in Jewel's sample.
         let enabled = i != 6 || s.got_it_rich[5];
-        let cb = super::checkbox::checkbox(s, t, icons, scale, key, label, s.got_it_rich[i], enabled, toggle);
+        let cb = crate::ruwel::checkbox::checkbox(s, t, icons, scale, key, label, s.got_it_rich[i], enabled, toggle);
         if i < 5 { parts = parts.child(cb) } else { image_parts = image_parts.child(cb) }
     }
     let parts = col().gap(8.0).child(parts).child(image_parts);
@@ -1331,13 +1331,13 @@ fn got_it_page(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32, body
 /// The Got It page's rich tip and its button: a body of the parts `got_it_rich` picks, with the
 /// texts of Jewel's sample, and no buttons, so a press outside or Escape on the button closes it.
 fn got_it_rich_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -> (El, Option<El>) {
-    use super::got_it::{GotItBalloonPosition, GotItBody, GotItContent, GotItTooltip};
+    use crate::ruwel::got_it::{GotItBalloonPosition, GotItBody, GotItContent, GotItTooltip};
     let [code, icon, bold, link, browser, show_image, image_border] = s.got_it_rich;
     let mut b: GotItBody<App> = GotItBody::default().append("This is an example of a rich body text.");
     if code { b = b.append(" You can add small code snippets here, like: ").code("./gradlew is cool").append(".") }
     if icon {
         b = b.append(" You can add any icon you want: ")
-            .icon(Some("Info"), |icons: &Icons, hints: &super::icons::IconHints, scale: f32|
+            .icon(Some("Info"), |icons: &Icons, hints: &crate::ruwel::icons::IconHints, scale: f32|
                 icons.icon_themed("expui/status/info.svg", hints, 13.0, scale).size(13.0, 13.0).role("image").label("Info"))
             .append(".");
     }
@@ -1351,40 +1351,40 @@ fn got_it_rich_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f
         key: "sc_got_it_rich".into(), anchor_key: "sc_got_it_rich_open".into(), container_key: None,
         content: GotItContent { body_key: "sc_got_it_rich_body".into(), body: b, header: None, icon_or_step: None, link: None,
             primary: None, secondary: None, max_width: None, timeout: None,
-            image: s.got_it_image.clone().filter(|_| show_image).map(|i| super::got_it::GotItImage { show_border: image_border, ..i }) },
+            image: s.got_it_image.clone().filter(|_| show_image).map(|i| crate::ruwel::got_it::GotItImage { show_border: image_border, ..i }) },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     };
-    let open = super::button::button(s, t, "sc_got_it_rich_open", "Show rich tip", super::button::ButtonKind::Outlined, true,
+    let open = crate::ruwel::button::button(s, t, "sc_got_it_rich_open", "Show rich tip", crate::ruwel::button::ButtonKind::Outlined, true,
         |s| s.got_it_rich_open = !s.got_it_rich_open);
-    super::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_rich_open, &tip, |s| s.got_it_rich_open = false, open)
+    crate::ruwel::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_rich_open, &tip, |s| s.got_it_rich_open = false, open)
 }
 
 /// The Got It page's tooltip and its button, as `got_it_tooltip` gives them: the button, and the
 /// balloon while the tooltip is open.
 fn got_it_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -> (El, Option<El>) {
-    use super::got_it::{GotItBalloonPosition, GotItTooltip};
+    use crate::ruwel::got_it::{GotItBalloonPosition, GotItTooltip};
     let tip = GotItTooltip {
         key: "sc_got_it".into(), anchor_key: "sc_got_it_open".into(), container_key: None, content: got_it_tip(),
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
         on_escape: Some(std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Escape"))), on_show: None,
     };
-    let open = super::button::button(s, t, "sc_got_it_open", if s.got_it_open { "Hide tip" } else { "Show tip" },
-        super::button::ButtonKind::Outlined, true, |s| s.got_it_open = !s.got_it_open);
-    super::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_open, &tip, |s| s.got_it_open = false, open)
+    let open = crate::ruwel::button::button(s, t, "sc_got_it_open", if s.got_it_open { "Hide tip" } else { "Show tip" },
+        crate::ruwel::button::ButtonKind::Outlined, true, |s| s.got_it_open = !s.got_it_open);
+    crate::ruwel::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_open, &tip, |s| s.got_it_open = false, open)
 }
 
 /// The Got It page's timed tooltip and its button: it shows no button and closes after 3 s.
 fn got_it_timed_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -> (El, Option<El>) {
-    use super::got_it::{GotItBalloonPosition, GotItContent, GotItTooltip};
+    use crate::ruwel::got_it::{GotItBalloonPosition, GotItContent, GotItTooltip};
     let tip = GotItTooltip {
         key: "sc_got_it_timed".into(), anchor_key: "sc_got_it_timed_open".into(), container_key: None,
         content: GotItContent { body_key: "sc_got_it_timed_body".into(), body: "This tip closes by itself after 3 seconds.".into(), header: None,
             icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: Some(GOT_IT_TIMEOUT), image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     };
-    let open = super::button::button(s, t, "sc_got_it_timed_open", "Show timed tip", super::button::ButtonKind::Outlined, true,
+    let open = crate::ruwel::button::button(s, t, "sc_got_it_timed_open", "Show timed tip", crate::ruwel::button::ButtonKind::Outlined, true,
         |s: &mut App| s.got_it_timed_open = !s.got_it_timed_open);
-    super::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_timed_open, &tip, |s| s.got_it_timed_open = false, open)
+    crate::ruwel::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_timed_open, &tip, |s| s.got_it_timed_open = false, open)
 }
 
 /// The Got It page's timed tooltip's timeout, in seconds.
@@ -1392,11 +1392,11 @@ const GOT_IT_TIMEOUT: f64 = 3.0;
 
 /// The Got It page's tooltip: the step 01, a header, the body, a link, and the Got It button with
 /// a Skip action.
-fn got_it_tip() -> super::got_it::GotItContent<App> {
-    use super::got_it::{GotItButton, GotItContent, GotItIconOrStep, GotItLink};
+fn got_it_tip() -> crate::ruwel::got_it::GotItContent<App> {
+    use crate::ruwel::got_it::{GotItButton, GotItContent, GotItIconOrStep, GotItLink};
     GotItContent {
         body_key: "sc_got_it_body".into(),
-        body: super::got_it::GotItBody::default().append("Press ").bold("Tab").append(" to move to the next field, and ").bold("Shift+Tab")
+        body: crate::ruwel::got_it::GotItBody::default().append("Press ").bold("Tab").append(" to move to the next field, and ").bold("Shift+Tab")
             .append(" to go back."),
         header: Some(("sc_got_it_header".into(), "Keyboard navigation".into())),
         icon_or_step: Some(("sc_got_it_step".into(), GotItIconOrStep::Step(1))),
@@ -1410,9 +1410,9 @@ fn got_it_tip() -> super::got_it::GotItContent<App> {
 }
 
 /// The Links page's dropdown link's menu: below the link; a dismissal closes it.
-fn sort_props() -> super::menu::MenuProps<App> {
-    super::menu::MenuProps {
-        key: "lnk_sort_menu".into(), anchor: "lnk_sort".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+fn sort_props() -> crate::ruwel::menu::MenuProps<App> {
+    crate::ruwel::menu::MenuProps {
+        key: "lnk_sort_menu".into(), anchor: "lnk_sort".into(), alignment: crate::ruwel::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.sort_menu, state_mut: |s| &mut s.sort_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.sort_open = false; popup::closed(s, tx) }),
     }
@@ -1424,21 +1424,21 @@ fn bn_more_links() -> [BannerLink<App>; 4] {
      BannerLink::new("bn_logs", "Logs", |s: &mut App| s.clicks += 1), BannerLink::new("bn_report", "Report", |s: &mut App| s.clicks += 1)]
 }
 
-fn bn_more_props() -> super::menu::MenuProps<App> {
-    super::menu::MenuProps {
-        key: "bn_more_menu".into(), anchor: "bn_more".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+fn bn_more_props() -> crate::ruwel::menu::MenuProps<App> {
+    crate::ruwel::menu::MenuProps {
+        key: "bn_more_menu".into(), anchor: "bn_more".into(), alignment: crate::ruwel::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.bn_more_menu, state_mut: |s| &mut s.bn_more_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.bn_more_open = false; popup::closed(s, tx) }),
     }
 }
 
-fn bn_more() -> super::banner::BannerMore<App> {
-    super::banner::BannerMore::new("bn_more", |s: &App| s.bn_more_open, |s: &mut App| { s.bn_more_open = true; popup::opened(s, "bn_more_menu") }, bn_more_props())
+fn bn_more() -> crate::ruwel::banner::BannerMore<App> {
+    crate::ruwel::banner::BannerMore::new("bn_more", |s: &App| s.bn_more_open, |s: &mut App| { s.bn_more_open = true; popup::opened(s, "bn_more_menu") }, bn_more_props())
 }
 
 /// The orders the dropdown link offers.
-fn sort_entries() -> Vec<super::menu::MenuEntry<App>> {
-    use super::menu::{MenuEntry, MenuItem};
+fn sort_entries() -> Vec<crate::ruwel::menu::MenuEntry<App>> {
+    use crate::ruwel::menu::{MenuEntry, MenuItem};
     vec![
         MenuEntry::Item(MenuItem::new("lnk_sort_name", "Name", |s: &mut App| s.sort_by = "name")),
         MenuEntry::Item(MenuItem::new("lnk_sort_date", "Date", |s: &mut App| s.sort_by = "date")),
@@ -1450,36 +1450,36 @@ fn sort_entries() -> Vec<super::menu::MenuEntry<App>> {
 const SPLIT_BUTTONS: usize = 23;
 
 /// The Split buttons page's default split button: Run runs, and its chevron opens a menu of ways to.
-fn run_button() -> super::split_button::SplitButton<App> {
+fn run_button() -> crate::ruwel::split_button::SplitButton<App> {
     use std::rc::Rc;
-    super::split_button::SplitButton {
-        key: "sc_run".into(), chevron_key: "sc_run_chevron".into(), label: "Run".into(), kind: super::split_button::SplitButtonKind::Default, enabled: true,
+    crate::ruwel::split_button::SplitButton {
+        key: "sc_run".into(), chevron_key: "sc_run_chevron".into(), label: "Run".into(), kind: crate::ruwel::split_button::SplitButtonKind::Default, enabled: true,
         on_click: Rc::new(|s: &mut App| s.ran = Some("Run")), on_chevron: Rc::new(|_: &mut App| {}), open: Rc::new(|s: &App| s.run_open),
         on_open: Rc::new(|s: &mut App| { s.run_open = true; popup::opened(s, "sc_run_menu") }),
     }
 }
 /// Its outlined twin, which saves.
-fn save_button() -> super::split_button::SplitButton<App> {
+fn save_button() -> crate::ruwel::split_button::SplitButton<App> {
     use std::rc::Rc;
-    let none: super::split_button::SplitAction<App> = Rc::new(|_: &mut App| {});
-    super::split_button::SplitButton {
-        key: "sc_save".into(), chevron_key: "sc_save_chevron".into(), label: "Save".into(), kind: super::split_button::SplitButtonKind::Outlined, enabled: false,
+    let none: crate::ruwel::split_button::SplitAction<App> = Rc::new(|_: &mut App| {});
+    crate::ruwel::split_button::SplitButton {
+        key: "sc_save".into(), chevron_key: "sc_save_chevron".into(), label: "Save".into(), kind: crate::ruwel::split_button::SplitButtonKind::Outlined, enabled: false,
         on_click: none.clone(), on_chevron: none.clone(), open: Rc::new(|_: &App| false), on_open: none,
     }
 }
 
 /// Run's menu: below the button, at least as wide as it; a dismissal closes it.
-fn run_props() -> super::menu::MenuProps<App> {
-    super::menu::MenuProps {
-        key: "sc_run_menu".into(), anchor: "sc_run".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+fn run_props() -> crate::ruwel::menu::MenuProps<App> {
+    crate::ruwel::menu::MenuProps {
+        key: "sc_run_menu".into(), anchor: "sc_run".into(), alignment: crate::ruwel::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.run_menu, state_mut: |s| &mut s.run_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.run_open = false; popup::closed(s, tx) }),
     }
 }
 
 /// Run's menu entries: two ways to run, a separator, and the configurations.
-fn run_entries() -> Vec<super::menu::MenuEntry<App>> {
-    use super::menu::{MenuEntry, MenuItem};
+fn run_entries() -> Vec<crate::ruwel::menu::MenuEntry<App>> {
+    use crate::ruwel::menu::{MenuEntry, MenuItem};
     vec![
         MenuEntry::Item(MenuItem::new("sc_run_coverage", "Run with Coverage", |s: &mut App| s.ran = Some("Run with Coverage"))),
         MenuEntry::Item(MenuItem::new("sc_run_profiler", "Run with Profiler", |s: &mut App| s.ran = Some("Run with Profiler"))),
@@ -1494,8 +1494,8 @@ fn split_buttons_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
     let none;
     let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
     let ran = s.ran.unwrap_or("nothing yet");
-    let run = super::split_button::split_button(cx, s, t, icons, &run_button(), &run_props(), run_entries());
-    let save = super::split_button::split_button(cx, s, t, icons, &save_button(), &run_props(), vec![]);
+    let run = crate::ruwel::split_button::split_button(cx, s, t, icons, &run_button(), &run_props(), run_entries());
+    let save = crate::ruwel::split_button::split_button(cx, s, t, icons, &save_button(), &run_props(), vec![]);
     // The captions sit above the buttons, so the menu opens over empty space.
     body
         .child(caption(t, "The chevron, or Down, opens the menu".into()))
@@ -1551,7 +1551,7 @@ fn tab_strips(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         let (key, close_key, label) = SHOWCASE_TABS[i];
         TabItem { key: key.into(), close_key: close_key.into(), label: label.into(), icon: None, closable: true }
     }).collect();
-    use super::icons::AllIconsKeys::FileTypes;
+    use crate::ruwel::icons::AllIconsKeys::FileTypes;
     let files = [TabItem { key: crate::ruwel::UiKey::lit("sc_file_1"), close_key: crate::ruwel::UiKey::lit("sc_file_1_x"), label: std::borrow::Cow::Borrowed("main.rs"), icon: Some(FileTypes::Any_type), closable: true },
                  TabItem { key: crate::ruwel::UiKey::lit("sc_file_2"), close_key: crate::ruwel::UiKey::lit("sc_file_2_x"), label: std::borrow::Cow::Borrowed("theme.json"), icon: Some(FileTypes::Json), closable: true },
                  TabItem { key: crate::ruwel::UiKey::lit("sc_file_3"), close_key: crate::ruwel::UiKey::lit("sc_file_3_x"), label: std::borrow::Cow::Borrowed("README.txt"), icon: Some(FileTypes::Text), closable: false }];
@@ -1631,12 +1631,12 @@ const SCENES: &[Scene] = &[
     ("got-it-rich-dark", |s| { s.section = GOT_IT; s.mode = Mode::Dark; s.got_it_rich_open = true }),
     ("typography", |s| s.section = TYPOGRAPHY), ("typography-dark", |s| { s.section = TYPOGRAPHY; s.mode = Mode::Dark }),
     ("typography-long", |s| { s.section = TYPOGRAPHY; s.typography_long = true }),
-    ("dialogs", |s| { s.section = DIALOGS; s.dialog_open = true; super::dialog::opened(s, "sc_dialog") }),
-    ("dialogs-dark", |s| { s.section = DIALOGS; s.mode = Mode::Dark; s.dialog_open = true; super::dialog::opened(s, "sc_dialog") }),
-    ("dialogs-options-list", |s| { s.section = DIALOGS; s.options_open = true; super::dialog::opened(s, "sc_options"); s.options_list.open = true; s.options_list.selected = 2 }),
+    ("dialogs", |s| { s.section = DIALOGS; s.dialog_open = true; crate::ruwel::dialog::opened(s, "sc_dialog") }),
+    ("dialogs-dark", |s| { s.section = DIALOGS; s.mode = Mode::Dark; s.dialog_open = true; crate::ruwel::dialog::opened(s, "sc_dialog") }),
+    ("dialogs-options-list", |s| { s.section = DIALOGS; s.options_open = true; crate::ruwel::dialog::opened(s, "sc_options"); s.options_list.open = true; s.options_list.selected = 2 }),
     ("dialogs-options-menu", |s| {
-        s.section = DIALOGS; s.options_open = true; super::dialog::opened(s, "sc_options");
-        s.options_menu.open = true; super::popup::opened(s, "sc_options_menu");
+        s.section = DIALOGS; s.options_open = true; crate::ruwel::dialog::opened(s, "sc_options");
+        s.options_menu.open = true; crate::ruwel::popup::opened(s, "sc_options_menu");
     }),
     ("runtime-list", |s| s.section = RUNTIME_LIST), ("runtime-list-dark", |s| { s.section = RUNTIME_LIST; s.mode = Mode::Dark }), ("animated-section", |s| s.section = ANIMATED_SECTION), ("animated-section-dark", |s| { s.section = ANIMATED_SECTION; s.mode = Mode::Dark }),
     ("text-fields-menu", |s| text_menu_scene(s, Mode::Light)),
@@ -1731,7 +1731,7 @@ fn tooltip_popups(s: &App, cx: &Cx<App>, t: &Theme, mut root: El) -> El {
 }
 
 /// Types `text` into a search, as a user would, and finds its matches among `entries`.
-fn type_into<'a>(search: &mut super::speed_search::SpeedSearch, text: &str, entries: impl IntoIterator<Item = Option<&'a str>>) {
+fn type_into<'a>(search: &mut crate::ruwel::speed_search::SpeedSearch, text: &str, entries: impl IntoIterator<Item = Option<&'a str>>) {
     for c in text.chars() { search.key(&rune::KeyEvent { key: rune::Key::Text(c.to_string()), mods: rune::Mods::default() }, false); }
     search.refresh(entries);
 }
@@ -1743,7 +1743,7 @@ fn search_list(s: &mut App, text: &str) {
     type_into(&mut s.file_search, text, labels.iter().map(|l| Some(l.as_str())));
     if let Some(&i) = s.file_search.matching_indexes().first() {
         let key = s.search_files.items[i].key.clone();
-        s.search_files.selection = super::list_selection::ListSelection::of(&[key.as_str()], Some(i));
+        s.search_files.selection = crate::ruwel::list_selection::ListSelection::of(&[key.as_str()], Some(i));
     }
 }
 
@@ -1752,7 +1752,7 @@ fn search_tree(s: &mut App, text: &str) {
     let rows: Vec<(String, String)> = s.search_tree.rows().iter().map(|r| (r.key.to_string(), r.label.to_string())).collect();
     type_into(&mut s.tree_search, text, rows.iter().map(|(_, l)| Some(l.as_str())));
     if let Some(&i) = s.tree_search.matching_indexes().first() {
-        s.search_tree.selection = super::list_selection::ListSelection::of(&[rows[i].0.as_str()], Some(i));
+        s.search_tree.selection = crate::ruwel::list_selection::ListSelection::of(&[rows[i].0.as_str()], Some(i));
     }
 }
 
@@ -1869,8 +1869,8 @@ fn showcase_spec() -> AppSpec<App> {
             }
         }),
         poll: Some(poll),
-        fonts: super::fonts::JEWEL_FONTS,
-        families: super::fonts::FAMILIES,
+        fonts: crate::ruwel::fonts::JEWEL_FONTS,
+        families: crate::ruwel::fonts::FAMILIES,
         ..AppSpec::new("Ruwel showcase", (720.0, 420.0), App::default, view)
     }
 }
@@ -1878,8 +1878,8 @@ fn showcase_spec() -> AppSpec<App> {
 pub fn run() {
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
     // traffic lights inside our 40 dp bar, and only `.window_drag()` regions moving the window.
-    let app = super::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark);
-    super::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
+    let app = crate::ruwel::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark);
+    crate::ruwel::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
     app.chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
         .run();
 }
@@ -2316,7 +2316,7 @@ mod tests {
         click(&mut rt, "sc_run_chevron");
         assert!(rt.state.run_open);
         let width = |rt: &Runtime<App>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap().rect[2];
-        assert!(width(&rt, super::super::split_button::POPUP_KEY) >= width(&rt, "sc_run"));
+        assert!(width(&rt, crate::ruwel::split_button::POPUP_KEY) >= width(&rt, "sc_run"));
         key(&mut rt, Key::Down);
         key(&mut rt, Key::Enter);
         assert_eq!((rt.state.ran, rt.state.run_open, rt.state.ix.focused.as_deref()), (Some("Run with Coverage"), false, Some("sc_run")));
@@ -2438,7 +2438,7 @@ mod tests {
     /// the ranges the matcher returns, and the others dimmed.
     #[test]
     fn the_speed_search_page_highlights_the_matches() {
-        use super::super::search::{MatchingCaseSensitivity, SpeedSearchMatcher};
+        use crate::ruwel::search::{MatchingCaseSensitivity, SpeedSearchMatcher};
         let m = SpeedSearchMatcher::pattern("gcu", false, MatchingCaseSensitivity::None, "");
         let n = SEARCH_NAMES.iter().filter(|name| m.matches(name).is_match()).count();
         assert!(n > 0 && n < SEARCH_NAMES.len(), "{n} names match");
@@ -2633,7 +2633,7 @@ mod tests {
     #[test]
     fn the_showcase_prints_no_unexpected_rune_warnings() {
         let report = crate::ruwel::perf_warn::check_in_child(
-            "ruwel::showcase::tests::the_showcase_prints_no_unexpected_rune_warnings", walk_with_shadow_checks);
+            "showcase::tests::the_showcase_prints_no_unexpected_rune_warnings", walk_with_shadow_checks);
         if let Some(r) = report {
             // `file!()` names this file with the platform's separator, as the warning does.
             assert!(r.known.iter().any(|l| l.contains(file!())), "{:?}", r.known);
@@ -2644,8 +2644,8 @@ mod tests {
     /// glyph is clipped to inside the border, so none paints over the bottom border (#243).
     #[test]
     fn a_framed_tree_clips_its_cut_row_inside_the_border() {
-        use super::super::lazy_tree::{LazyTree, TreeAccess, lazy_tree};
-        use super::super::tree::TreeItem;
+        use crate::ruwel::lazy_tree::{LazyTree, TreeAccess, lazy_tree};
+        use crate::ruwel::tree::TreeItem;
         struct St { ix: crate::ruwel::Ix, tree: LazyTree, icons: Icons }
         impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
         const A: TreeAccess<St> = TreeAccess::new(|s| &s.tree, |s| &mut s.tree, |_, _| {}, |_, _| {});
@@ -2656,10 +2656,10 @@ mod tests {
         for scale in [1.0, 2.0, 2.21] {
             let roots = (0..20).map(|i| TreeItem::leaf(format!("l{i}"), format!("docs {i}"))).collect();
             let st = St { ix: Default::default(), tree: LazyTree::new(roots, &[]), icons: Icons::new(std::sync::Arc::new(|| {})).blocking() };
-            let mut rt = super::super::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, scale));
+            let mut rt = crate::ruwel::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, scale));
             for _ in 0..10 { rt.frame(1.0 / 60.0); }
             // The frame's border is the one box drawn with a border: its inner bottom edge.
-            let drawn = super::super::layout_lint::window_instances(&rt);
+            let drawn = crate::ruwel::layout_lint::window_instances(&rt);
             let border = drawn.iter().find(|i| i.params[0] > 0.0 && i.border[3] > 0.0).expect("the frame draws its border");
             let inner = border.rect[1] + border.rect[3] - border.params[0];
             let glyphs: Vec<_> = drawn.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).collect();
@@ -2673,7 +2673,7 @@ mod tests {
         let scrolling = SECTIONS.iter().position(|&s| s == "Scrolling").expect("Scrolling section");
         for scale in [1.0, 2.0] {
             let app = App { section: scrolling, ..App::default() };
-            let mut rt = super::super::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, scale));
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, scale));
             for _ in 0..10 { rt.frame(1.0 / 60.0); }
             let els = rt.elements();
             for (key, vertical) in [("sc_always", true), ("sc_when", true), ("sc_system", true), ("sc_across", false)] {
@@ -2688,7 +2688,7 @@ mod tests {
                 }
                 for _ in 0..10 { rt.frame(1.0 / 60.0); }
                 let cr = c_pt.map(|v| v * scale);
-                let drawn = super::super::layout_lint::window_instances(&rt);
+                let drawn = crate::ruwel::layout_lint::window_instances(&rt);
                 let border = drawn.iter()
                     .find(|i| i.params[0] > 0.0 && i.border[3] > 0.0
                         && i.rect[0] <= cr[0] + 0.5 && i.rect[1] <= cr[1] + 0.5
@@ -2726,7 +2726,7 @@ mod tests {
     #[test]
     fn every_showcase_page_passes_layout_lint() {
         use crate::ruwel::layout_lint::{LintLedger, Scope, lint_runtime, load_allowances};
-        let allowed_path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../parity/allowed_lint.json"));
+        let allowed_path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../parity/allowed_lint.json"));
         let entries = load_allowances(allowed_path).unwrap();
         let mut ledger = LintLedger::new(&entries, Scope::Showcase);
         let mut failures = Vec::new();
@@ -2854,8 +2854,8 @@ mod tests {
         // time, not on the window's clock: on a slow machine it grew from its placeholder to its
         // result between the two looks. Every section gets the icon already finished.
         let deferred = icons::slow_icon();
-        let work = deferred.take_work().expect("a new deferred icon has its work");
-        deferred.finish(work());
+        deferred.finish_now();
+        assert!(deferred.is_done(), "a new deferred icon has its work");
         let mut failures = Vec::new();
         for (section, &section_name) in SECTIONS.iter().enumerate() {
             let app = App { section, icons: Some(make_icons()), deferred: deferred.clone(), ..App::default() };
@@ -2987,13 +2987,13 @@ mod tests {
 
     #[test]
     fn ctrl_alt_click_on_showcase_opens_the_layout_inspector() {
-        let app = App { inspector: super::super::inspector::Inspector::enabled(), ..App::default() };
+        let app = App { inspector: crate::ruwel::inspector::Inspector::enabled(), ..App::default() };
         let mut rt = crate::ruwel::fonts::runtime(app, view, (1180.0, 680.0), Env::new(false, 2.0));
         settle(&mut rt);
         let (x, y) = rt.find("ok").expect("OK button mounted");
-        super::super::inspector::ctrl_alt_click(&mut rt, x, y);
+        crate::ruwel::inspector::ctrl_alt_click(&mut rt, x, y);
         settle(&mut rt);
-        let snap = super::super::inspector::sync_runtime(&mut rt);
+        let snap = crate::ruwel::inspector::sync_runtime(&mut rt);
         settle(&mut rt);
 
         assert_eq!(rt.state.clicks, 0, "Ctrl+Alt+Click inspects without clicking OK");
@@ -3003,8 +3003,8 @@ mod tests {
         let meta = sel.meta.as_ref().expect("DefaultButton metadata");
         assert_eq!(meta.component, "DefaultButton");
         assert!(
-            meta.caller.expect("caller location").file().ends_with("showcase.rs"),
-            "#[track_caller] points at showcase.rs"
+            meta.caller.expect("caller location").file().replace('\\', "/").ends_with("showcase/mod.rs"),
+            "#[track_caller] points at the showcase"
         );
         assert_eq!(snap.summary.lint_count, 0, "Buttons page reports 0 layout lint violations");
 
@@ -3012,9 +3012,9 @@ mod tests {
         // and unrelated navigation rows (`tab #nav26`) are scrolled out of view.
         let content_path = snap.find("content").expect("content container").info.path.clone();
         let nav26_path = snap.find("nav26").expect("nav26 tab").info.path.clone();
-        let content_key = super::super::inspector::tree_row_key(&content_path);
-        let ok_key = super::super::inspector::tree_row_key(&sel.info.path);
-        let nav26_key = super::super::inspector::tree_row_key(&nav26_path);
+        let content_key = crate::ruwel::inspector::tree_row_key(&content_path);
+        let ok_key = crate::ruwel::inspector::tree_row_key(&sel.info.path);
+        let nav26_key = crate::ruwel::inspector::tree_row_key(&nav26_path);
         let els = rt.elements();
         let content_row = els.iter().find(|e| e.key.as_deref() == Some(content_key.as_str())).unwrap();
         let ok_row = els.iter().find(|e| e.key.as_deref() == Some(ok_key.as_str())).unwrap();
@@ -3068,7 +3068,7 @@ mod tests {
             target.copy(&mut enc);
             renderer.submit(&gpu.queue, enc);
             let rgba = target.read(&gpu.device);
-            let out_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(rel);
+            let out_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel);
             write_png(&out_path, w, h, &rgba).expect("write screenshot png");
         }
 
@@ -3086,9 +3086,9 @@ mod tests {
             let mut rt = crate::ruwel::fonts::runtime(app, view, (1180.0, 680.0), Env::new(false, 2.0));
             settle(&mut rt);
             let (x, y) = rt.find("ok").unwrap();
-            super::super::inspector::ctrl_alt_click(&mut rt, x, y);
+            crate::ruwel::inspector::ctrl_alt_click(&mut rt, x, y);
             settle(&mut rt);
-            let _ = super::super::inspector::sync_runtime(&mut rt);
+            let _ = crate::ruwel::inspector::sync_runtime(&mut rt);
             settle(&mut rt);
             save_rt_png(&gpu, &mut rt, "docs/img/inspector-spike-box-dark.png");
         }
@@ -3107,14 +3107,14 @@ mod tests {
             let mut rt = crate::ruwel::fonts::runtime(app, view, (1180.0, 680.0), Env::new(false, 2.0));
             settle(&mut rt);
             let (x, y) = rt.find("cb_all").unwrap();
-            super::super::inspector::ctrl_alt_click(&mut rt, x, y);
+            crate::ruwel::inspector::ctrl_alt_click(&mut rt, x, y);
             settle(&mut rt);
-            let _ = super::super::inspector::sync_runtime(&mut rt);
+            let _ = crate::ruwel::inspector::sync_runtime(&mut rt);
             settle(&mut rt);
             let (hx, hy) = rt.find("cb_all").unwrap();
             rt.pointer_move(hx, hy);
             settle(&mut rt);
-            let _ = super::super::inspector::sync_runtime(&mut rt);
+            let _ = crate::ruwel::inspector::sync_runtime(&mut rt);
             settle(&mut rt);
             save_rt_png(&gpu, &mut rt, "docs/img/inspector-spike-state-light.png");
         }
@@ -3148,14 +3148,14 @@ mod tests {
             press_key(&mut rt, Key::Right);
             press_key(&mut rt, Key::Down);
             let (fx, fy) = rt.find("sc_edit_find_text").unwrap();
-            super::super::inspector::ctrl_alt_click(&mut rt, fx, fy);
+            crate::ruwel::inspector::ctrl_alt_click(&mut rt, fx, fy);
             settle(&mut rt);
-            let _ = super::super::inspector::sync_runtime(&mut rt);
+            let _ = crate::ruwel::inspector::sync_runtime(&mut rt);
             settle(&mut rt);
             let (hx, hy) = rt.find("sc_edit_find_text").unwrap();
             rt.pointer_move(hx, hy);
             settle(&mut rt);
-            let _ = super::super::inspector::sync_runtime(&mut rt);
+            let _ = crate::ruwel::inspector::sync_runtime(&mut rt);
             settle(&mut rt);
             save_rt_png(&gpu, &mut rt, "docs/img/inspector-spike-popup-dark.png");
         }
@@ -3317,7 +3317,7 @@ mod tests {
             for _ in 0..8 {
                 rt.frame(1.0 / 60.0);
             }
-            let _ = super::super::inspector::sync_runtime(&mut rt);
+            let _ = crate::ruwel::inspector::sync_runtime(&mut rt);
             for _ in 0..5 {
                 rt.frame(1.0 / 60.0);
             }

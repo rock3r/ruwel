@@ -2502,9 +2502,22 @@ dependencies = [
  "resvg",
  "rune",
  "rune-intui",
+ "ruwel-showcase",
  "serde_json",
  "windows-sys 0.59.0",
  "x11rb",
+]
+
+[[package]]
+name = "ruwel-showcase"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "png 0.17.16",
+ "rune",
+ "rune-intui",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

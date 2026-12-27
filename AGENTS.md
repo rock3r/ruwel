@@ -13,7 +13,7 @@ rock3r/ruwel; each epic is a sub-issue.
 - **Tests that would fail without the change.** Every component or fix adds or extends parity checks
   (tree, behaviour, pixels) and visual tests. A change without such a test is not done.
 - **Every feature also ships:**
-  1. a page or section in the showcase (`rune-intui/src/ruwel/showcase.rs`), with Jewel's
+  1. a page or section in the showcase (`rune-intui/showcase/src/showcase/mod.rs`), with Jewel's
      standalone sample as the reference;
   2. documentation: a user guide, and an architecture guide where the design needs one, with
      diagrams and screenshots or video. Run the documents through publish-spec

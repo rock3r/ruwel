@@ -420,6 +420,9 @@ Until the work is done, the icon is drawn as a nested icon of its placeholder, a
 placeholder's size. Without a placeholder it draws nothing and takes no space. The result can be a
 different size, so the layout can move when it arrives.
 
+In a test or a snapshot, call `icon.finish_now()` first. It does the work on the calling thread, so the
+picture does not depend on when a worker thread finishes.
+
 A `DeferredIcon` made again in every draw would start its work again each time. Keep it in the
 app's state, as the showcase does.
 
@@ -587,7 +590,7 @@ as a bitmap is in the platform.
 Ruwel tries loaders in the order they were added, and before its own SVG and PNG decoders.
 Patchers, theme hints and stroke change only SVG files, so they do not change a file that a
 loader decodes. Tint and alpha do change it. The showcase's `Ppm` loader in
-`rune-intui/src/ruwel/showcase/icons.rs` is a complete example.
+`rune-intui/showcase/src/showcase/icons.rs` is a complete example.
 
 A source can also name its files in its own way, for example `db:logo` for an icon from a
 database. Ruwel reads a path without a `.` as it is, without variant files.

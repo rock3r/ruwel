@@ -94,7 +94,7 @@ fixture for it. Nothing in it is a colour or a size of Ruwel's own:
 
 ## Tests
 
-`rune-intui/tests/menu_bar.rs` runs the showcase headless and picks its items with a script
+`rune-intui/showcase/tests/menu_bar.rs` runs the showcase headless and picks its items with a script
 (`{"menu": "<key>"}`), on every platform. The unit test in `menu_bar.rs` checks that an item runs
 the closure of the last draw, and those of `window_bar` open its menus with the pointer and the
 keys, and check its shortcuts, its focus and its colours.

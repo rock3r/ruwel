@@ -168,7 +168,7 @@ jobs:
         working-directory: rune-intui
         run: |
           set +e
-          cargo check --bin showcase --features hot 2>&1 | tee ../out-hot-check.log; s=${PIPESTATUS[0]}
+          cargo check --bin showcase_hot --features hot 2>&1 | tee ../out-hot-check.log; s=${PIPESTATUS[0]}
           echo "step=hot-check status=$s" >> ../nightly-status.txt
 
       # Runs ./hot.sh headless: a body edit must patch with the click count kept, and an impl

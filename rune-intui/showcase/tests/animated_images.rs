@@ -4,7 +4,7 @@
 use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
 use rune::{Cx, El, Env, Image, ImageCache, Runtime, SurfaceFit, col, el, row};
 use ruwel::Theme;
-use ruwel::showcase::media::{ANIM_GIF, ANIM_WEBP, MediaState};
+use ruwel_showcase::media::{ANIM_GIF, ANIM_WEBP, MediaState};
 use std::sync::Arc;
 
 fn render_rt<S: 'static>(gpu: &Gpu, rt: &mut Runtime<S>) -> (u32, u32, Vec<u8>) {
@@ -139,7 +139,7 @@ fn showcase_animated_images_page_renders_in_both_themes() {
             .h_full()
             .padding(16.0)
             .fill(t.global_colors.panel_background)
-            .child(ruwel::showcase::media::page(
+            .child(ruwel_showcase::media::page(
                 s,
                 s.media.as_ref(),
                 &t,

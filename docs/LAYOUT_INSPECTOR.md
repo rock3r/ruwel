@@ -77,7 +77,7 @@ flowchart LR
    picking.
 2. **Call-site source location.** Public Ruwel widgets carry `#[track_caller]` and pass
    `Location::caller()` to `record_component`, so the `Source` row names the caller in the app
-   (such as `showcase.rs:186`) rather than the widget helper inside `button.rs`.
+   (such as `showcase/mod.rs:186`) rather than the widget helper inside `button.rs`.
 3. **Popup-preserving pick.** While `Ctrl+Alt` or pick mode is active, `render_pick_veil` mounts a
    transparent raised overlay with `preserve_focus_on_press(true)` and `keeps_text_selection()`,
    and `popup_layer` checks `inspector::is_picking_active()` before dismissing on outside presses.

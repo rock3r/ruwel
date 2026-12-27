@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs the Ruwel showcase with Rune's stateful hot reload. Save an edit to a function body under
-# rune-intui/src/ruwel/ and the open window shows it in a second or two, and keeps its state.
+# rune-intui/src/ruwel/ or rune-intui/showcase/src/ and the open window shows it in a second or two, and keeps its state.
 # Any other edit rebuilds and restarts the showcase. See docs/HOT_RELOAD.md.
 # Run ./setup.sh first. Arguments go to the showcase, for example: ./hot.sh --theme dark
 #
@@ -67,6 +67,7 @@ export RUSTUP_TOOLCHAIN
 exec python3 "$H/tools/hot_reload.py" python3 "$H/vendor/rune/scripts/rune-dev" \
   --local \
   --manifest-path "$H/rune-intui/Cargo.toml" \
-  --bin showcase \
+  --bin showcase_hot \
   --patch 'src/ruwel/**/*.rs' \
+  --patch 'showcase/src/showcase/**/*.rs' \
   -- "$@"

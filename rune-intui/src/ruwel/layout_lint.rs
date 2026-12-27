@@ -744,7 +744,7 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
 /// The frame's instances in window device pixels, with plain kinds in `params[1]`. Rune paints what
 /// is in a scroll viewport in the content's own pixels, tags each instance with the id of a node
 /// (`Instance::spatial_id`), and keeps the content's offset and clip in that node.
-pub(crate) fn window_instances<S: 'static>(rt: &Runtime<S>) -> Vec<rune::render::Instance> {
+pub fn window_instances<S: 'static>(rt: &Runtime<S>) -> Vec<rune::render::Instance> {
     let nodes = rt.spatial_nodes();
     rt.instances.iter().map(|&i| {
         let Some(node) = nodes.get(usize::from(i.spatial_id())).filter(|_| i.spatial_id() != 0) else { return i };

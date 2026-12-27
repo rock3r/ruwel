@@ -126,7 +126,7 @@ installed:
   `"libgstreamer-1.0.so.0 is not installed ..."`), `Thumbnails` settles each frame with that error
   in `Thumbnail::error()`, and the showcase's **Media** page replaces the video surface with an
   in-panel error state showing the error text and install hint. On Linux machines without an H.264
-  High profile decoder, the H.264 GPU tests in `rune-intui/tests/linux_video.rs` print a skip notice
+  High profile decoder, the H.264 GPU tests in `rune-intui/showcase/tests/linux_video.rs` print a skip notice
   instead of failing `cargo test`.
 
 ## Web architecture
@@ -187,7 +187,7 @@ Both were checked with Rune `5fc94a9c` in headless Chrome 159.0.8154.113, WebGPU
 
 Open the **Media** page natively (`cargo run --bin showcase`, or `--snap media` / `--snap
 media-dark`) or in a browser via `./web.sh` (append `#media` or `#media-dark`).
-`rune-intui/tests/media_showcase.rs` checks the showcase page in both themes across platforms,
-`rune-intui/tests/linux_video.rs` verifies Linux GStreamer RGBW playback, overlay painter order,
+`rune-intui/showcase/tests/media_showcase.rs` checks the showcase page in both themes across platforms,
+`rune-intui/showcase/tests/linux_video.rs` verifies Linux GStreamer RGBW playback, overlay painter order,
 single-frame stepping, auto-rotation, thumbnails and audio probing. `rune-intui/tests/web/media.mjs` checks
 in headless Chromium that paused clips show their first frame; run it by hand after `./web.sh`.

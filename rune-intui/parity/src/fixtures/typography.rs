@@ -1,10 +1,11 @@
 //! Typography: Jewel's showcase Typography page, as the Jewel oracle's `TypographyFixture.kt` has
 //! it, light theme only, the same layout and keys: the showcase's own page
-//! (`ruwel::showcase::typography`), without its scrolling container, in a window tall enough for
+//! (`ruwel_showcase::typography`), without its scrolling container, in a window tall enough for
 //! the long text.
 use super::Spec;
 use rune::{Cx, El, col};
-use ruwel::{HasIx, Icons, Ix, Theme, showcase::typography};
+use ruwel::{HasIx, Icons, Ix, Theme};
+use ruwel_showcase::typography;
 use serde_json::{Map, Value};
 use std::sync::Arc;
 

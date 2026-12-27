@@ -33,7 +33,7 @@ fn skip_if_missing_codec(test_name: &str, err: &str) -> bool {
 
 fn rune_fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vendor/rune/crates/rune/tests/fixtures")
+        .join("../../vendor/rune/crates/rune/tests/fixtures")
         .join(name)
 }
 
@@ -273,7 +273,7 @@ fn audio_only_wav_probes_cleanly_and_missing_file_fails() {
 #[test]
 fn showcase_media_page_renders_and_controls_work_in_both_themes() {
     use rune::col;
-    use ruwel::showcase::media::MediaState;
+    use ruwel_showcase::media::MediaState;
     use ruwel::{HasIx, Icons, Ix, Theme};
     use std::sync::Arc;
 
@@ -294,7 +294,7 @@ fn showcase_media_page_renders_and_controls_work_in_both_themes() {
             .h_full()
             .padding(16.0)
             .fill(t.global_colors.panel_background)
-            .child(ruwel::showcase::media::page(
+            .child(ruwel_showcase::media::page(
                 s,
                 s.media.as_ref(),
                 &t,

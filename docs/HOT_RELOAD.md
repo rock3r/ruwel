@@ -1,7 +1,7 @@
 # Hot reload for the showcase
 
 `./hot.sh` runs the showcase with Rune's stateful hot reload. You save an edit to a function body
-under `rune-intui/src/ruwel/`, and the open window shows the change in about 1.5 seconds. The
+under `rune-intui/src/ruwel/` or `rune-intui/showcase/src/showcase/`, and the open window shows the change in about 1.5 seconds. The
 window, its state (the selected page, the click counters, the text in the fields, focus and scroll
 offsets) and its icon and GPU caches stay as they were.
 
@@ -31,13 +31,13 @@ running version, with the bodies of free functions removed.
 
 | You edit | What happens |
 | --- | --- |
-| The body of a free `fn` in `rune-intui/src/ruwel/**/*.rs`, such as `showcase::demo`, `button` or `checkbox` | Patched in place, with the state kept. |
+| The body of a free `fn` in `rune-intui/src/ruwel/` or `rune-intui/showcase/src/showcase/`, such as `showcase::demo`, `button` or `checkbox` | Patched in place, with the state kept. |
 | A view that now panics | The window shows the view as it was at startup, against the live state. The terminal prints `rune-hot: view panicked; rendering the original view`. Your next save that fixes the panic patches in place again. |
 | A `struct` or `enum`, a `const`, a `use`, a function signature, an `impl` method body (for example `ButtonColors::background_for` or `impl Default for App`), or a macro other than `format!`, `vec!`, `matches!`, `assert!`, `panic!` and a few others | Rebuilds and relaunches the showcase, in about 8 seconds. The terminal prints `restart needed: …` and then `hot.sh: that edit cannot patch in place; restarting the showcase`. The state is lost. |
-| Any file outside `rune-intui/src/ruwel/`, such as `src/lib.rs`, `src/bin/showcase.rs`, `Cargo.toml` or `icons.txt` | Rebuilds and relaunches the showcase, in about 6 seconds. The state is lost. |
+| Any file outside those two folders, such as `src/lib.rs`, `src/bin/showcase_hot.rs`, `Cargo.toml` or `icons.txt` | Rebuilds and relaunches the showcase, in about 6 seconds. The state is lost. |
 
-Two programs do the restarts. Rune's `rune-dev` restarts after an edit outside `src/ruwel/`. For an
-edit inside `src/ruwel/` that fails the check, `rune-dev` at the pinned revision (781e2b6) only
+Two programs do the restarts. Rune's `rune-dev` restarts after an edit outside those folders. For an
+edit inside them that fails the check, `rune-dev` at the pinned revision (781e2b6) only
 prints the `restart needed` line and keeps the old code: its `publish` function returns when the
 check fails. `hot.sh` runs `rune-dev` under `tools/hot_reload.py`, which watches for that line,
 stops `rune-dev` (which stops `dx` and the showcase), and starts it again. `rune-dev` then copies
@@ -95,7 +95,7 @@ edit right after the third restart patched in place again.
 python3 tools/hot_smoke.py     # about 20 s with a warm cache; a cold build adds about 2 minutes
 ```
 
-The script edits `rune-intui/src/ruwel/showcase.rs` in place, because `rune-dev` watches the
+The script edits `rune-intui/showcase/src/showcase/mod.rs` in place, because `rune-dev` watches the
 checkout, and writes the original file back before it exits. It writes `hot.sh`'s output to
 `out/hot-smoke.log`. It is not part of `python3 -m unittest discover -s tools`, because it needs
 `dx` and a build. The nightly macOS job runs it (see [CI.md](CI.md)).
@@ -122,11 +122,18 @@ generation and the process ID.
 
 ## How it works
 
-Rune's hot reload uses `subsecond`, which patches only the crate that holds `main`. The showcase's
-code lives in the `ruwel` library, which the `showcase` binary normally links. With the `hot`
-feature, `src/bin/showcase.rs` compiles `src/ruwel/` as its own module instead, so those files are
-part of the patched crate. The modules name each other with `crate::ruwel::…` paths, which work in
-both the library and the binary.
+Rune's hot reload uses `subsecond`, which patches only the crate that holds `main`. The `showcase`
+program links two libraries: the showcase's pages and the components. So hot reload uses a program of
+its own, `showcase_hot` (`rune-intui/src/bin/showcase_hot.rs`), which only the `hot` feature builds. It
+compiles `src/ruwel/` and `showcase/src/showcase/` as its own modules, so both are part of the patched
+crate. The modules name each other with `crate::ruwel::…` paths, which work in the libraries and in this
+program.
+
+The copy that `rune-dev` builds must hold only the `rune-intui` package. Dioxus CLI patches the package
+of the edited file and every workspace member that depends on it. It stops with "Missing rustc args for
+replay" for a member that it has not built. So `rune-intui/Cargo.toml` names each member in
+`exclude` too. Cargo ignores that, because `members` wins, and `rune-dev` leaves the package out of its
+copy. Add a new member to both lists; `tools/test_hot_reload.py` checks it.
 
 `rune-dev` builds a copy of the crate and its Cargo path dependencies under
 `~/.cache/rune-dev/`. The vendored JARs are not Cargo dependencies, so the copy has no `../vendor`.
@@ -151,5 +158,5 @@ resolves to the same `Cargo.lock` as `rune-intui` (measured: the test passes on 
 Before Rune 8d5f8571, Rune vendored crates such as `winit` and `parley_engine`, and the wrapper
 passed the repository's `.cargo/config.toml` to every Cargo command with `--config`. That is gone.
 
-The nightly CI run checks that `cargo check --bin showcase --features hot` still builds (see
+The nightly CI run checks that `cargo check --bin showcase_hot --features hot` still builds (see
 [CI.md](CI.md)).

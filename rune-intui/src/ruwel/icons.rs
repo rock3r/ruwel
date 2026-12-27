@@ -662,9 +662,9 @@ impl Icons {
         match image { Some(i) => el().size(size, size).role("icon").pixels(i.pixels()), None => el().size(size, size) }
     }
 
-    /// The paths asked for that no source had, plain or disabled, sorted and without repeats.
-    #[cfg(test)]
-    pub(crate) fn missing(&self) -> Vec<String> {
+    /// The paths asked for that no source had, plain or disabled, sorted and without repeats. For an
+    /// app's tests: draw a window with [`Icons::blocking`] icons, then check that this is empty.
+    pub fn missing(&self) -> Vec<String> {
         let mut v: Vec<String> = self.loaded.borrow().iter().filter(|(_, i)| i.is_none()).map(|(k, _)| k.0.clone())
             .chain(self.disabled.borrow().iter().filter(|(_, i)| i.is_none()).map(|(k, _)| k.0.clone())).collect();
         v.sort();
@@ -676,9 +676,8 @@ impl Icons {
     #[cfg(test)]
     pub(crate) fn disabled_rasters(&self) -> usize { self.disabled.borrow().len() }
 
-    /// The stroke colours of the cached rasters drawn with a stroke, with their paths.
-    #[cfg(test)]
-    pub(crate) fn stroked(&self) -> Vec<(String, [u8; 4])> {
+    /// The stroke colours of the cached rasters drawn with a stroke, with their paths. For tests.
+    pub fn stroked(&self) -> Vec<(String, [u8; 4])> {
         self.loaded.borrow().keys().filter_map(|k| Some((k.0.clone(), k.7?))).collect()
     }
 

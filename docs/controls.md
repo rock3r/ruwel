@@ -275,7 +275,7 @@ and pressed states. Three scenarios drive them: `click_and_keyboard`, `press_and
 
 The tests in `rune-intui/parity/src/fixtures/selectable_icon_buttons.rs` check the keyboard rules. They also
 check that a selected icon button is gray without activation tracking and blue with it. Tests in
-`rune-intui/src/ruwel/icon_button.rs` and `rune-intui/src/ruwel/showcase.rs` check that a selected
+`rune-intui/src/ruwel/icon_button.rs` and `rune-intui/showcase/src/showcase/mod.rs` check that a selected
 slot icon is stroked in white while activation is tracked, and that the pin reads `pinSelected.svg`. The parity run
 cannot see the white stroke, because neither window tracks activation, so these tests cover it. A test in
 `rune-intui/src/ruwel/interaction.rs` checks that components are active only in an app that tracks

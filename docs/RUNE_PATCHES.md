@@ -465,7 +465,7 @@ that leaves the window, with the blur in the next commit, looks the same by comm
 as `rune::commit_generation()` counts commits. Rune counts the loss before it ends the hover for
 it. Ruwel records the count with the leave: a leave with the same count as the blur is the blur's
 own. `an_inactive_window_keeps_the_hover_until_the_pointer_moves` and
-`a_pointer_that_leaves_the_window_ends_the_hover` in `rune-intui/src/ruwel/showcase.rs` check both
+`a_pointer_that_leaves_the_window_ends_the_hover` in `rune-intui/showcase/src/showcase/mod.rs` check both
 cases.
 
 ### PressSeen::text_offset and rune::text::word_at (TextContextMenu)
@@ -1369,7 +1369,7 @@ the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`,
   desktop.
 - Native unit tests in `from_url_tests.rs` cover `Fetched::Animated` timing, loop counts, invalid
   monotonicity guards, non-square mip-chain budgeting, and `load_scaled` degradation;
-  `rune-intui/tests/animated_images.rs` and Google Chrome 158 WebGPU verification check live
+  `rune-intui/showcase/tests/animated_images.rs` and Google Chrome 158 WebGPU verification check live
   animated GIF and WebP frame transitions and reduced-motion freezing.
 
 ## rune-linux-video.patch

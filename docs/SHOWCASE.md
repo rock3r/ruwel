@@ -4,7 +4,8 @@ The showcase is a small app in the style of Jewel's standalone sample. It shows 
 component in the light and dark Int UI themes. The same code runs as a native window and in the
 browser.
 
-The code is in `rune-intui/src/ruwel/showcase.rs`. The components are in the `ruwel` library
+The code is a package of its own, `ruwel-showcase`, in `rune-intui/showcase/`. Its main file is
+`src/showcase/mod.rs` there. The components are in the `ruwel` library
 (`rune-intui/src/ruwel/`). They take every metric and colour from the theme
 (`rune-intui/src/ruwel/theme/`). The harness checks the theme's tokens against Jewel's Int UI
 styling. See [THEME.md](THEME.md).
@@ -30,7 +31,7 @@ cargo run --bin showcase -- --snap out.png --scene radios-dark --scale 2    # re
 cargo run --bin showcase -- --script ../docs/scripts/tour.json --video tour.mp4 --scale 2 --pointer
 ```
 
-The scenes for `--snap` are the `SCENES` list in `showcase.rs`. Most pages have a light scene and
+The scenes for `--snap` are the `SCENES` list in `showcase/mod.rs`. Most pages have a light scene and
 a `-dark` scene.
 
 On macOS the window is a Jewel-style decorated window:

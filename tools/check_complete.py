@@ -7,7 +7,7 @@ For each fixture in the oracle's registry or Rune's registry, this checks that:
      rune-intui/parity/src/fixtures/mod.rs);
   2. scenarios/<fixture>/ has at least one .json file, and every "at" in it is two whole numbers
      (the on-screen oracle reads nothing else);
-  3. the showcase (rune-intui/src/ruwel/showcase.rs and showcase/) names the component;
+  3. the showcase (rune-intui/showcase/src/) names the component;
   4. a docs section names the component in its heading, and that section has an image that exists.
      Pages about the harness, Jewel bugs and Rune patches (NOT_COMPONENT_DOCS) do not count.
 
@@ -39,7 +39,7 @@ ORACLE_REGISTRY = "jewel-oracle/src/main/kotlin/fixtures/Registry.kt"
 ORACLE_FIXTURES = "jewel-oracle/src/main/kotlin/fixtures"
 RUNE_REGISTRY = "rune-intui/parity/src/fixtures/mod.rs"
 RUNE_FIXTURES = "rune-intui/parity/src/fixtures"
-SHOWCASE = ["rune-intui/src/ruwel/showcase.rs", "rune-intui/src/ruwel/showcase"]
+SHOWCASE = ["rune-intui/showcase/src/showcase"]
 ALLOWED = "tools/complete_allowed.json"
 # Docs about the harness, Jewel bugs or Rune patches. They quote component names in their headings,
 # but they are no component's guide, and their images are not the component's images.

@@ -9,4 +9,4 @@ H=$(cd "$(dirname "$0")" && pwd)
 # Homebrew's keg-only rustup, if installed, provides the wasm32 standard library.
 [ -d /opt/homebrew/opt/rustup/bin ] && PATH="/opt/homebrew/opt/rustup/bin:$PATH" && export PATH
 cd "$H/rune-intui"
-"$H/vendor/rune/scripts/web-build.sh" rune-intui --out "$H/out/web" "$@"
+"$H/vendor/rune/scripts/web-build.sh" ruwel-showcase --out "$H/out/web" "$@"

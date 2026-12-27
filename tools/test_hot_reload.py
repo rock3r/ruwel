@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import textwrap
 import unittest
 
@@ -26,9 +27,9 @@ class NeedsRestart(unittest.TestCase):
     def test_rune_devs_own_restart_and_other_lines_do_not(self):
         # rune-dev restarts edits outside --patch itself; restarting again would build twice.
         for line in ["rune-dev: restart needed: external/rune-intui/src/lib.rs\n",
-                     "rune-dev: accepted external/rune-intui/src/ruwel/showcase.rs\n",
+                     "rune-dev: accepted external/rune-intui/showcase/src/showcase/mod.rs\n",
                      "edit not ready: expected `;`\n",
-                     "  1.10s  INFO Hot-patching: src/ruwel/showcase.rune-tmp took 1100ms\n"]:
+                     "  1.10s  INFO Hot-patching: showcase/src/showcase/mod.rune-tmp took 1100ms\n"]:
             self.assertFalse(hot_reload.needs_restart(line), line)
 
 
@@ -70,6 +71,14 @@ def no_network(stderr):
                                      "Could not resolve host", "failed to download", "network failure"))
 
 
+class Members(unittest.TestCase):
+    def test_the_copy_leaves_every_member_out(self):
+        # Dioxus CLI can't patch while its copy has a member that showcase_hot doesn't link.
+        manifest = pathlib.Path(__file__).resolve().parent.parent / "rune-intui/Cargo.toml"
+        workspace = tomllib.loads(manifest.read_text(encoding="utf-8"))["workspace"]
+        self.assertEqual(sorted(workspace["members"]), sorted(workspace.get("exclude", [])))
+
+
 class CopyOutsideRepository(unittest.TestCase):
     """rune-dev builds a copy of rune-intui outside the repository. Rune has no vendored crates
     that an app must patch any more, so the copy needs no Cargo configuration of the repository's."""
@@ -87,7 +96,8 @@ class CopyOutsideRepository(unittest.TestCase):
             crate.mkdir(parents=True)
             for name in ("Cargo.toml", "Cargo.lock"):
                 shutil.copy(repo / "rune-intui" / name, crate)
-            for name in ("src", "build.rs", "examples", "tests", "benches", "parity"):
+            members = tomllib.loads((crate / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["members"]
+            for name in ("src", "build.rs", "examples", "tests", "benches", *members):
                 if (repo / "rune-intui" / name).exists():
                     (crate / name).symlink_to(repo / "rune-intui" / name)
             (external / "vendor").symlink_to(repo / "vendor")

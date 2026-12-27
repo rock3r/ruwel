@@ -45,7 +45,7 @@ class WebCheck(unittest.TestCase):
             self.skipTest("run ./setup.sh first")
         if not wasm_std_installed():
             self.skipTest(f"the {TARGET} standard library is not installed for the cargo on PATH")
-        out = subprocess.run(["cargo", "check", "--quiet", "--target", TARGET, "--bin", "showcase"],
+        out = subprocess.run(["cargo", "check", "--quiet", "--target", TARGET, "--package", "ruwel-showcase"],
                              cwd=REPO / "rune-intui", capture_output=True, text=True)
         errors = [line for line in out.stderr.splitlines() if line.startswith("error")]
         self.assertEqual(out.returncode, 0, "\n".join(errors) or out.stderr[-2000:])

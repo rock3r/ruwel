@@ -149,7 +149,7 @@ fn patched(s: &State, dark: bool, scale: f32) -> El {
 /// fixture's one-unit stroke, light, at 16 pt. Not a parity scene: `tests/icons_render.rs` uses it.
 fn showcase_stroke(s: &State, scale: f32) -> El {
     let t = Theme::light();
-    let cells = [SvgPatcher::new(), ruwel::showcase::icons::added_stroke(), patcher("add")];
+    let cells = [SvgPatcher::new(), ruwel_showcase::icons::added_stroke(), patcher("add")];
     row().h(48.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
         .children(cells.iter().map(|p| row().size(24.0, 24.0).center().child(s.icons.icon_patched(SETTINGS, false, 16.0, scale, p))))
 }

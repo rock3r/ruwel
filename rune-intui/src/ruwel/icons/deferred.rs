@@ -66,6 +66,12 @@ impl DeferredIcon {
     /// Takes the work, the first time only.
     pub(crate) fn take_work(&self) -> Option<Evaluator> { self.0.evaluator.lock().ok()?.take() }
 
+    /// Does the work now, on this thread, unless it has already started. For a test or a snapshot,
+    /// which must not depend on when a worker thread finishes.
+    pub fn finish_now(&self) {
+        if let Some(work) = self.take_work() { self.finish(work()) }
+    }
+
     /// Whether the work has not been taken yet.
     fn has_work(&self) -> bool { self.0.evaluator.lock().is_ok_and(|e| e.is_some()) }
 

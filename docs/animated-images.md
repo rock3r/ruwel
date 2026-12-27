@@ -66,5 +66,5 @@ Key design decisions:
 
 Open the **Media** page in the showcase natively (`cargo run --bin showcase`) or in Chrome via
 `./web.sh` (append `#media` or `#media-dark`). The GPU integration test in
-`rune-intui/tests/animated_images.rs` checks all four frames of both GIF and WebP assets and verifies
+`rune-intui/showcase/tests/animated_images.rs` checks all four frames of both GIF and WebP assets and verifies
 that both freeze on frame 0 under reduced motion.

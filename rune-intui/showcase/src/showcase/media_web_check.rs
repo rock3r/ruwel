@@ -3,9 +3,19 @@
 //! a paused clip on the left and, from a second later, another player's paused clip on the right.
 //! Both must show the clip's first frame, which is red.
 use super::media::video_source;
-use crate::ruwel::image::web_check::{hash, now};
 use rune::{App, AppSpec, Cx, El, Player, SurfaceFit, Waker, el, row};
 use std::time::Duration;
+
+#[wasm_bindgen::prelude::wasm_bindgen(inline_js = "
+export function showcaseNow() { return performance.now(); }
+export function showcaseHash() { return location.hash.slice(1); }
+")]
+extern "C" {
+    #[wasm_bindgen(js_name = showcaseNow)]
+    fn now() -> f64;
+    #[wasm_bindgen(js_name = showcaseHash)]
+    fn hash() -> String;
+}
 
 #[derive(Default)]
 struct St {

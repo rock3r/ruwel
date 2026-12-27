@@ -1,0 +1,14 @@
+//! The showcase for Rune's hot reload (../hot.sh), built only with the `hot` feature.
+//!
+//! Rune's hot reload patches only the crate that holds `main`. So this program compiles `src/ruwel`
+//! and the pages in `showcase/src` itself, instead of linking the two libraries, and an edit to
+//! either patches the open window. The modules name each other with `crate::ruwel::…` paths, which
+//! resolve in this crate and in the libraries.
+#[path = "../ruwel/mod.rs"]
+#[allow(dead_code, unused_imports)]
+mod ruwel;
+#[path = "../../showcase/src/showcase/mod.rs"]
+#[allow(dead_code, unused_imports)]
+mod showcase;
+
+fn main() { showcase::run(); }

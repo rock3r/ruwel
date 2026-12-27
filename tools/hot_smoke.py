@@ -7,7 +7,7 @@ nightly macOS job runs it. It renders headless (--snap-on-patch), so it opens no
 
   python3 tools/hot_smoke.py [--log FILE (default out/hot-smoke.log)] [--timeout SECONDS]
 
-The script edits rune-intui/src/ruwel/showcase.rs in place, because rune-dev watches the checkout,
+The script edits rune-intui/showcase/src/showcase/mod.rs in place, because rune-dev watches the checkout,
 and always writes the original bytes back before it exits. Exit code 0 means every check passed.
 """
 import argparse
@@ -22,7 +22,7 @@ import tempfile
 import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-SHOWCASE = REPO / "rune-intui/src/ruwel/showcase.rs"
+SHOWCASE = REPO / "rune-intui/showcase/src/showcase/mod.rs"
 PIXELS = re.compile(r"rune-hot-pixels (\{.*\})")
 
 # A free-function body edit: patches in place.

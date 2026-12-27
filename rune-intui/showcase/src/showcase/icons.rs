@@ -1,8 +1,8 @@
 //! The showcase's Icons page: how a request picks its file. Each row shows the same icon asked
 //! for in different ways, with the file it resolved to underneath. The Icon patching page draws one
 //! icon through SVG patchers, and the Theme icons page draws icons through the theme's icon data.
-use super::super::icons::{AllIconsKeys, AnimationFrame, CustomLayer, DeferredIcon, DrawMode, IconKey, IconLoader, LayerCanvas};
-use super::super::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconShape, IconUnit, Icons, SizeVariantPolicy, SvgPatcher, Theme, Tint, Vertical};
+use crate::ruwel::icons::{AllIconsKeys, AnimationFrame, CustomLayer, DeferredIcon, DrawMode, IconKey, IconLoader, LayerCanvas};
+use crate::ruwel::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconShape, IconUnit, Icons, SizeVariantPolicy, SvgPatcher, Theme, Tint, Vertical};
 use rune::{El, col, el, row, text};
 
 struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool, key: Option<&'static str> }
