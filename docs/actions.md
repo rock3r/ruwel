@@ -3,8 +3,8 @@
 An action is something that the user can do in an app, such as Save. An app registers each action once, in
 `ruwel_app_core::actions`. This part needs neither Ruwel nor Rune.
 
-For now there are the list and the scopes. Menus, a keymap that the user can change and the command palette
-are to use them: see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
+For now there are the list, the scopes and the keymap that the user can change. The keys don't use that keymap
+yet: that is the rest of [#893](https://github.com/rock3r/ruwel/issues/893). Menus and the command palette come later: see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
 
 ```rust
 use ruwel_app_core::actions::{Action, Actions, Os};
@@ -22,10 +22,11 @@ actions.register(
 - **The id** must stay the same between versions of the app, because the user's keymap will name the action by it.
 - **The default shortcuts** are the same on every OS, unless the action has its own for one. Those replace the
   common ones, and an empty list leaves that OS without any.
-- `register` refuses an action whose id is taken, and one with a shortcut that can't be read. The error says which.
+- `register` refuses an id that is taken, empty or has a line break, and a shortcut that can't be read. The error
+  says which.
 - `iter` and `groups` keep the order of registration.
 
-Two actions can have the same shortcut: `register` doesn't check that.
+Two actions can have the same shortcut: `register` doesn't check that, and [the keymap](#the-keymap) reports it.
 
 ## What an action does
 
@@ -58,6 +59,31 @@ The view is built again when the answer changes. `Tx` has the same method.
 `can_run` doesn't know handlers added with Rune's own `El::on_action_id`. Its answer can also be wrong when the
 focus is in a disabled element and that element or one around it has a `Blocking` binding, because Rune skips the
 handlers of a disabled element but not its key context.
+
+## The keymap
+
+A `Keymap` has the shortcuts of each action on one OS: the defaults, with the user's changes on top.
+
+```rust
+use ruwel_app_core::actions::Shortcut;
+use ruwel_app_core::keymap::{Keymap, UserKeymap};
+
+let (mut user, errors) = UserKeymap::read(&saved_text);
+user.hide("file.save", Shortcut::parse("mod+s")?);
+user.add("file.save", Shortcut::parse("ctrl+k ctrl+s")?);
+let keymap = Keymap::new(&actions, &user, Os::Linux);
+```
+
+- **Changes.** `add` gives an action one more shortcut, `hide` takes one away, and `reset` forgets the changes to an
+  action. To replace a shortcut, hide the old one and add the new one.
+- **Saving.** `user.to_string()` has one change on each line, such as `add ctrl+k ctrl+s -> file.save`. The app
+  keeps that text where it likes.
+- **A line that can't be read**, for example because a newer version of the app wrote it, changes nothing.
+  `errors` says which line it is, and saving writes it again as it was.
+- **An action that no longer exists** keeps its lines in the user's keymap, and has no shortcut in `Keymap`.
+- **Conflicts.** `keymap.conflicts()` lists the pairs of shortcuts with the same keys, and the pairs where one
+  starts the other, such as `ctrl+k` and `ctrl+k ctrl+c`. They get in each other's way only where both actions can
+  run, so an app can have some on purpose.
 
 ## The text of a shortcut
 

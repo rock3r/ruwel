@@ -1,6 +1,8 @@
 //! The text of a shortcut, such as `mod+shift+s` or `ctrl+k ctrl+c`.
 use std::fmt;
 
+use crate::actions::Os;
+
 /// In the order that a shortcut is written in.
 const MODIFIERS: [&str; 5] = ["mod", "ctrl", "alt", "shift", "super"];
 
@@ -33,6 +35,17 @@ impl Shortcut {
     }
 
     pub fn as_str(&self) -> &str { &self.0 }
+
+    /// The keys of each stroke on `os`, to compare shortcuts: `mod+s` and `ctrl+s` are equal except on macOS.
+    pub(crate) fn keys(&self, os: Os) -> Vec<Vec<&str>> {
+        let primary = if os == Os::MacOs { "super" } else { "ctrl" };
+        self.0.split(' ').map(|stroke| {
+            let mut keys: Vec<_> = stroke.split('+').map(|key| if key == "mod" { primary } else { key }).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            keys
+        }).collect()
+    }
 }
 
 impl fmt::Display for Shortcut {

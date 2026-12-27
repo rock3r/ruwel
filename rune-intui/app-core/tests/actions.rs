@@ -55,3 +55,11 @@ fn a_shortcut_that_cannot_be_read_refuses_its_action() {
         assert!(actions.get("save").is_none());
     }
 }
+
+/// The saved keymap of a user has one line for each change, with the id in it.
+#[test]
+fn an_id_that_a_saved_keymap_cant_hold_is_refused() {
+    for id in ["", "file\nsave", "file.save\r"] {
+        assert_eq!(Actions::new().register(Action::new(id, "Save")), Err(ActionError::InvalidId(id.into())));
+    }
+}

@@ -69,6 +69,8 @@ impl Action {
 pub enum ActionError {
     /// Another action has this id.
     DuplicateId(String),
+    /// The id is empty or has a control character, such as a line break. A saved keymap can't hold it.
+    InvalidId(String),
     /// A default shortcut of the action with id `action` can't be read.
     Shortcut { action: String, error: ShortcutError },
 }
@@ -77,6 +79,7 @@ impl fmt::Display for ActionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::DuplicateId(id) => write!(f, "there is already an action `{id}`"),
+            Self::InvalidId(id) => write!(f, "{id:?} can't be the id of an action"),
             Self::Shortcut { action, error } => write!(f, "action `{action}`: {error}"),
         }
     }
@@ -95,8 +98,9 @@ pub struct Actions {
 impl Actions {
     pub fn new() -> Self { Self::default() }
 
-    /// Adds `action`, unless its id is taken or one of its shortcuts can't be read.
+    /// Adds `action`, unless its id is taken or invalid, or one of its shortcuts can't be read.
     pub fn register(&mut self, action: Action) -> Result<(), ActionError> {
+        if action.id.is_empty() || action.id.contains(char::is_control) { return Err(ActionError::InvalidId(action.id)); }
         if self.by_id.contains_key(&action.id) { return Err(ActionError::DuplicateId(action.id)); }
         if let Some(error) = action.unreadable { return Err(ActionError::Shortcut { action: action.id, error }); }
         self.by_id.insert(action.id.clone(), self.list.len());
