@@ -4,13 +4,20 @@ This page says where things are in the repository. The [README](../README.md) li
 
 ## Code
 
-`rune-intui/` is a Cargo workspace. It has three packages. All three build into
+`rune-intui/` is a Cargo workspace. It has five packages. They all build into
 `rune-intui/target/`, and a plain `cargo test` or `cargo clippy` in `rune-intui/` covers them all.
 
 - The library is the package in the folder itself.
 - The showcase is `ruwel-showcase`, in `rune-intui/showcase/`. It uses only what the library makes public.
 - The parity harness is `ruwel-parity`, in `rune-intui/parity/`. It uses only what the library and the showcase
   make public: two fixtures draw a page or an icon of the showcase.
+- `ruwel-app-core`, in `rune-intui/app-core/`, is for the parts of an app that draw nothing, such as its list of
+  actions. It must not depend on Ruwel, so that any Rune app can use it. `tools/test_app_crates.py` checks this.
+- `ruwel-app`, in `rune-intui/app/`, is for the parts of an app that draw with Ruwel's components. It uses the
+  library and `ruwel-app-core`.
+
+The two app packages are empty for now. Parts that matter for security, such as an updater, get packages of their
+own, so that an app cannot include them by accident.
 
 | Path | What it holds |
 | --- | --- |

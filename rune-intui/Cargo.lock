@@ -2495,6 +2495,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "ruwel-app"
+version = "0.0.1"
+dependencies = [
+ "rune",
+ "rune-intui",
+ "ruwel-app-core",
+]
+
+[[package]]
+name = "ruwel-app-core"
+version = "0.0.1"
+
+[[package]]
 name = "ruwel-parity"
 version = "0.0.1"
 dependencies = [

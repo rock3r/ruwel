@@ -1,0 +1,13 @@
+# The parts of an app that draw with Ruwel's components, on top of `ruwel-app-core`. See
+# ../../docs/REPOSITORY_LAYOUT.md.
+[package]
+name = "ruwel-app"
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+ruwel = { package = "rune-intui", path = ".." }
+ruwel-app-core = { path = "../app-core" }
+rune = { path = "../../vendor/rune/crates/rune" }

@@ -1,0 +1,13 @@
+# The parts of an app that draw nothing, such as its list of actions. It must not depend on Ruwel, so
+# that any Rune app can use it: tools/test_app_crates.py checks that. See ../../docs/REPOSITORY_LAYOUT.md.
+[package]
+name = "ruwel-app-core"
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+# Each part that needs Rune is behind a feature of its own, so the crate has no dependency by default.
+
+[dependencies]
