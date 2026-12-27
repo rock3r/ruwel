@@ -129,6 +129,9 @@ compiles `src/ruwel/` and `showcase/src/showcase/` as its own modules, so both a
 crate. The modules name each other with `crate::ruwel::…` paths, which work in the libraries and in this
 program.
 
+The Log viewer page is not in this program, which shows a line of text in its place. The log viewer is in
+`ruwel-app`, and that crate is built with the library's own `Theme`, not with this program's copy.
+
 The copy that `rune-dev` builds must hold only the `rune-intui` package. Dioxus CLI patches the package
 of the edited file and every workspace member that depends on it. It stops with "Missing rustc args for
 replay" for a member that it has not built. So `rune-intui/Cargo.toml` names each member in

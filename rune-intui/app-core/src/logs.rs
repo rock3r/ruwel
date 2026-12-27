@@ -7,6 +7,7 @@ use std::{
     io::{self, Write as _},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
+    thread::{self, ThreadId},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -106,7 +107,56 @@ pub struct Logs(Arc<Shared>);
 
 struct Shared { config: Config, state: Mutex<State> }
 
-struct State { next: u64, records: VecDeque<Arc<Record>>, bytes: usize, file: Option<LogFile>, file_error: Option<String> }
+struct State { next: u64, records: VecDeque<Arc<Record>>, bytes: usize, file: Option<LogFile>, file_error: Option<String>, watches: Vec<Watched> }
+
+/// Tells one view about new records, until it is dropped. Made by [`Logs::watch`].
+pub struct Watch { logs: Logs, id: Arc<()> }
+
+struct Watched {
+    id: Arc<()>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    /// There are records that [`Watch::take`] has not told about.
+    new: bool,
+    /// `wake` was called since the last [`Watch::take`].
+    awake: bool,
+    /// The thread that takes.
+    reader: Option<ThreadId>,
+    /// The last record came from that thread.
+    own: bool,
+}
+
+impl Watched {
+    /// Notes a record of this thread, and says whether to call `wake`.
+    fn record(&mut self) -> bool {
+        self.new = true;
+        let own = self.reader == Some(thread::current().id());
+        let wake = !self.awake && !(own && self.own);
+        self.own = own;
+        self.awake |= wake;
+        wake
+    }
+}
+
+impl Watch {
+    /// Whether there are new records since the last call. The first call says yes.
+    pub fn take(&self) -> bool {
+        let mut state = self.logs.state();
+        let Some(watched) = state.watches.iter_mut().find(|watched| Arc::ptr_eq(&watched.id, &self.id)) else { return false };
+        watched.awake = false;
+        watched.reader = Some(thread::current().id());
+        std::mem::take(&mut watched.new)
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        // The callback goes after the lock, because what it holds may log when it goes.
+        let mut state = self.logs.state();
+        let at = state.watches.iter().position(|watched| Arc::ptr_eq(&watched.id, &self.id));
+        let _watched = at.map(|at| state.watches.swap_remove(at));
+        drop(state);
+    }
+}
 
 impl Logs {
     /// Makes this the logger of the `log` crate, for the whole process. Call it once, first thing in `main`.
@@ -128,7 +178,7 @@ impl Logs {
             Some(Ok(file)) => (Some(file), None),
             Some(Err(error)) => (None, Some(error.to_string())),
         };
-        Self(Arc::new(Shared { config, state: Mutex::new(State { next: 0, records: VecDeque::new(), bytes: 0, file, file_error }) }))
+        Self(Arc::new(Shared { config, state: Mutex::new(State { next: 0, records: VecDeque::new(), bytes: 0, file, file_error, watches: Vec::new() }) }))
     }
 
     /// The records in memory, the oldest first, from the one with this number.
@@ -136,6 +186,23 @@ impl Logs {
         let state = self.state();
         let start = state.records.partition_point(|record| record.number < number);
         state.records.range(start..).cloned().collect()
+    }
+
+    /// The number of the oldest record in memory, or of the next one if there is none.
+    pub fn oldest(&self) -> u64 {
+        let state = self.state();
+        state.records.front().map_or(state.next, |record| record.number)
+    }
+
+    /// Calls `wake` when there is a new record, on the thread that logged it. It is not called again until
+    /// [`Watch::take`], so many records wake a view once.
+    ///
+    /// A view may log while it is built. If each record woke it, it would be built again without end. So the second
+    /// record in a row from the thread that takes does not call `wake`: the view shows it the next time it is built.
+    pub fn watch(&self, wake: impl Fn() + Send + Sync + 'static) -> Watch {
+        let id = Arc::new(());
+        self.state().watches.push(Watched { id: id.clone(), wake: Arc::new(wake), new: true, awake: false, reader: None, own: false });
+        Watch { logs: self.clone(), id }
     }
 
     /// The files, the newest first. Another running copy of the app has its own.
@@ -165,6 +232,10 @@ impl log::Log for Logs {
         state.bytes += record.bytes();
         state.records.push_back(record);
         while state.bytes > self.0.config.memory && let Some(old) = state.records.pop_front() { state.bytes -= old.bytes(); }
+        let wakes: Vec<_> = state.watches.iter_mut().filter_map(|watched| watched.record().then(|| watched.wake.clone())).collect();
+        // After the lock, because a callback may read the logs, and log.
+        drop(state);
+        for wake in wakes { wake() }
     }
 
     /// Each record is written at once.

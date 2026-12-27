@@ -11,4 +11,7 @@ mod ruwel;
 #[allow(dead_code, unused_imports)]
 mod showcase;
 
+#[path = "../../showcase/src/log_viewer_missing.rs"]
+mod log_viewer;
+
 fn main() { showcase::run(); }

@@ -2498,6 +2498,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 name = "ruwel-app"
 version = "0.0.1"
 dependencies = [
+ "log",
  "rune",
  "rune-intui",
  "ruwel-app-core",
@@ -2530,9 +2531,12 @@ name = "ruwel-showcase"
 version = "0.0.1"
 dependencies = [
  "image",
+ "log",
  "png 0.17.16",
  "rune",
  "rune-intui",
+ "ruwel-app",
+ "ruwel-app-core",
  "serde_json",
  "wasm-bindgen",
 ]

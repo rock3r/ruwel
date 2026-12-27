@@ -16,6 +16,7 @@ use crate::ruwel::menu_bar::{BarEntry, BarItem, BarMenu, MenuBarState};
 use crate::ruwel::text_field::{Outline, TextArea, TextField};
 use crate::ruwel::search_text_field::{SearchKeys, SearchTextField};
 use crate::ruwel::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
+use crate::log_viewer::{self, LogPage};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod animated_section;
@@ -28,7 +29,7 @@ pub mod media;
 pub mod media_web_check;
 pub mod typography;
 
-const SECTIONS: [&str; 35] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown"];
+const SECTIONS: [&str; 36] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -188,6 +189,7 @@ struct App {
     image_loading: image_loading::ImageLoadingState,
     images: images::ImagesState,
     markdown: markdown::MarkdownPage,
+    log_page: LogPage,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: crate::ruwel::inspector::Inspector,
 }
@@ -219,6 +221,7 @@ impl Default for App {
               image_loading: Default::default(),
               images: Default::default(),
               markdown: Default::default(),
+              log_page: Default::default(),
               inspector: crate::ruwel::inspector::Inspector::default() }
     }
 }
@@ -512,6 +515,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         IMAGE_LOADING => body.child(image_loading::page(s, &s.image_loading, t, |s: &mut App| &mut s.image_loading)),
         IMAGES => body.child(images::page(s, &s.images, t, icons, scale, |s: &mut App| &mut s.images)),
         MARKDOWN => body.child(markdown::page(s, cx, &s.markdown, t, |s: &mut App| &mut s.markdown)),
+        LOG_VIEWER => body.child(log_viewer::page(s, cx, t, icons, scale, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -606,7 +610,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -786,6 +790,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     // So does the Combo boxes page's list.
     if s.section == COMBO_BOXES && s.combo_open { return root.child(combo_box_popup(cx, t, COMBO, || weekday_rows(s, t))) }
     if s.section == COMBO_BOXES && s.fruit.open { return root.child(list_combo_box_popup(s, cx, t, FRUIT)) }
+    // And the Log viewer page's list of levels.
+    if s.section == LOG_VIEWER && let Some(levels) = log_viewer::popup(s, cx, t, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page) { return root.child(levels) }
     // And the Menus page's menu, with its open submenus.
     if let Some(menu) = edit_menu { return root.child(menu) }
     // And the Layout page's banner More menu.
@@ -1652,6 +1658,7 @@ const SCENES: &[Scene] = &[
     ("media-dark", |s| { s.section = MEDIA; s.mode = Mode::Dark }),
     ("images", |s| { s.section = IMAGES; s.images.stage(false) }),
     ("markdown", |s| s.section = MARKDOWN), ("markdown-dark", |s| { s.section = MARKDOWN; s.mode = Mode::Dark }),
+    ("log-viewer", |s| s.section = LOG_VIEWER), ("log-viewer-dark", |s| { s.section = LOG_VIEWER; s.mode = Mode::Dark }),
     ("images-loading", |s| { s.section = IMAGES; s.images.stage(true) }),
     ("images-dark", |s| { s.section = IMAGES; s.mode = Mode::Dark; s.images.stage(false) }),
     #[cfg(not(target_arch = "wasm32"))]
@@ -1804,6 +1811,9 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     if s.section == MARKDOWN {
         return s.markdown.poll(s.mode == Mode::Dark, clock, tx) || icons;
     }
+    if s.section == LOG_VIEWER {
+        return s.log_page.poll(tx) || icons;
+    }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
             if let Some(waker) = s.waker.clone() {
@@ -1833,6 +1843,8 @@ const ANIMATED_SECTION: usize = 32;
 const IMAGES: usize = 33;
 /// The Markdown page's section.
 const MARKDOWN: usize = 34;
+/// The Log viewer page's section.
+const LOG_VIEWER: usize = 35;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(
@@ -1862,6 +1874,7 @@ fn showcase_spec() -> AppSpec<App> {
             s.image_loading.register(waker.clone());
             s.images.register(waker.clone());
             s.markdown.set_waker(waker.clone());
+            s.log_page.set_waker(waker.clone());
             #[cfg(target_arch = "wasm32")]
             apply_url_scene(s);
             if s.section == MEDIA {
@@ -1998,6 +2011,29 @@ mod tests {
         assert_eq!(checked_now, checked_later, "the checkbox drew its end state in the first frame");
         let (section, content) = (find(&rt, "cb_reveal_section").unwrap(), find(&rt, "cb_reveal_content").unwrap());
         assert_eq!((section.rect[3], content.opacity), (content.rect[3], 1.0), "open: as tall as its content, and opaque");
+    }
+
+    /// The Log viewer page (#393): each button's record shows, also one from another thread.
+    #[test]
+    fn the_buttons_of_the_log_viewer_page_log() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: LOG_VIEWER, ..App::default() }, view, (900.0, 700.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let shown = |rt: &Runtime<App>, start: &str| rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|text| text.starts_with(start)));
+        assert!(shown(&rt, "Could not save"));
+        let mut press = |key: &str, record: &str| {
+            assert!(!shown(&rt, record), "{key}");
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+            let start = std::time::Instant::now();
+            while !shown(&rt, record) {
+                assert!(start.elapsed().as_secs() < 10, "{key}: no {record:?}");
+                rt.frame(1.0 / 60.0);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        for (key, record) in [("lv_error", "A record from the button ERROR"), ("lv_warn", "A record from the button WARN"), ("lv_info", "A record from the button INFO"),
+                              ("lv_debug", "A record from the button DEBUG"), ("lv_trace", "A record from the button TRACE"), ("lv_fast", "Step ")] { press(key, record) }
     }
 
     /// The Runtime list page (#527): its rows come from a `Vec<Task>` keyed by task id, so a row

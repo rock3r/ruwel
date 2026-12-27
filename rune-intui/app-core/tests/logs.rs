@@ -1,7 +1,7 @@
 //! The log files, the records in memory, and what is taken out of them.
 use log::{Level, LevelFilter, Log, Record};
-use ruwel_app_core::{logs::{Config, Files, Logs}, redact::Redactor};
-use std::{fmt, fs, path::{Path, PathBuf}};
+use ruwel_app_core::{logs::{Config, Files, Logs, Watch}, redact::Redactor};
+use std::{fmt, fs, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicUsize, Ordering::Relaxed}}};
 
 /// A folder that goes when the test ends.
 struct Folder(PathBuf);
@@ -199,4 +199,67 @@ fn records_from_many_threads_all_arrive_whole() {
     let lines: Vec<String> = logs.file_paths().iter().flat_map(|p| fs::read_to_string(p).unwrap().lines().map(str::to_owned).collect::<Vec<_>>()).collect();
     assert_eq!(lines.len(), 1600);
     assert!(lines.iter().all(|line| line.ends_with(" end")));
+}
+
+/// A watch that counts its calls.
+fn counted(logs: &Logs) -> (Watch, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    (logs.watch(move || { counter.fetch_add(1, Relaxed); }), calls)
+}
+
+fn from_a_thread(logs: &Logs, count: usize) { std::thread::scope(|scope| { scope.spawn(|| for n in 0..count { info(logs, n) }); }) }
+
+#[test]
+fn many_records_wake_a_view_once_until_it_takes_them() {
+    let logs = Logs::new(plain());
+    let (watch, calls) = counted(&logs);
+    assert!(watch.take(), "a new view reads what is there");
+    assert!(!watch.take());
+    from_a_thread(&logs, 1000);
+    assert_eq!(calls.load(Relaxed), 1);
+    assert!(watch.take());
+    assert!(!watch.take());
+    from_a_thread(&logs, 1000);
+    assert_eq!(calls.load(Relaxed), 2);
+    watch.take();
+    drop(watch);
+    from_a_thread(&logs, 1);
+    assert_eq!(calls.load(Relaxed), 2, "a dropped watch gets no calls");
+}
+
+#[test]
+fn a_view_that_logs_each_time_it_is_built_does_not_wake_itself_for_ever() {
+    let logs = Logs::new(plain());
+    let (watch, calls) = counted(&logs);
+    watch.take();
+    from_a_thread(&logs, 1);
+    let mut built = 0;
+    while calls.load(Relaxed) > built && built < 100 {
+        built += 1;
+        assert!(watch.take());
+        info(&logs, "built");
+    }
+    assert_eq!(built, 2);
+    from_a_thread(&logs, 1);
+    assert_eq!(calls.load(Relaxed), 3, "a record of another thread still wakes it");
+}
+
+#[test]
+fn a_callback_can_read_the_logs_and_log() {
+    let logs = Logs::new(plain());
+    let inner = logs.clone();
+    let watch = logs.watch(move || info(&inner, format!("{} records", inner.records_from(0).len())));
+    info(&logs, "first");
+    assert_eq!(messages(&logs), ["first", "1 records"]);
+    assert!(watch.take());
+}
+
+#[test]
+fn the_oldest_number_follows_what_is_in_memory() {
+    let logs = Logs::new(plain().memory(1000));
+    assert_eq!(logs.oldest(), 0);
+    for n in 0..100 { info(&logs, n); }
+    assert_eq!(logs.oldest(), logs.records_from(0)[0].number);
+    assert!(logs.oldest() > 80);
 }

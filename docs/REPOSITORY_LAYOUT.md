@@ -8,7 +8,8 @@ This page says where things are in the repository. The [README](../README.md) li
 `rune-intui/target/`, and a plain `cargo test` or `cargo clippy` in `rune-intui/` covers them all.
 
 - The library is the package in the folder itself.
-- The showcase is `ruwel-showcase`, in `rune-intui/showcase/`. It uses only what the library makes public.
+- The showcase is `ruwel-showcase`, in `rune-intui/showcase/`. It uses only what the library makes public. On the
+  desktop it also uses `ruwel-app` and `ruwel-app-core`, for its Log viewer page.
 - The parity harness is `ruwel-parity`, in `rune-intui/parity/`. It uses only what the library and the showcase
   make public: two fixtures draw a page or an icon of the showcase.
 - `ruwel-app-core`, in `rune-intui/app-core/`, is for the parts of an app that draw nothing, such as its list of
@@ -19,9 +20,9 @@ This page says where things are in the repository. The [README](../README.md) li
 An app outside this repository needs no `setup.sh`: the library has its icons and fonts in `rune-intui/embedded/`, and
 it gets the patched Rune from a fork. See "The fork" in [RUNE_PATCHES.md](RUNE_PATCHES.md).
 
-`ruwel-app-core` has the actions ([actions.md](actions.md)) and the logs ([logs.md](logs.md)), and `ruwel-app` is empty
-for now. Parts that matter for security, such as an updater, get packages of their own, so that an app cannot include
-them by accident.
+`ruwel-app-core` has the actions ([actions.md](actions.md)) and the logs ([logs.md](logs.md)). `ruwel-app` has
+the log viewer, which `logs.md` describes too. Parts that matter for security, such as an updater, get packages of
+their own, so that an app cannot include them by accident.
 
 | Path | What it holds |
 | --- | --- |

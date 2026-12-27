@@ -11,3 +11,6 @@ publish = false
 ruwel = { package = "rune-intui", path = ".." }
 ruwel-app-core = { path = "../app-core", features = ["logs", "scope"] }
 rune = { workspace = true }
+
+[dev-dependencies]
+log = { version = "0.4", features = ["std"] }
