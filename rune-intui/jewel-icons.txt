@@ -1,5 +1,5 @@
-# Jewel's checkbox and radio icons, embedded from Jewel's Int UI standalone JAR at build time
-# (setup.sh fetches it). One path per line, embedded as it is: these icons have no variant files.
+# Jewel's checkbox and radio icons, embedded from Jewel's Int UI standalone JAR. After a change, run
+# ./setup.sh and python3 tools/embed_assets.py. One path per line, embedded as it is: these icons have no variant files.
 # Int UI's theme icon data overrides the intellij/ and darcula/ paths with the themes/expUI ones.
 com/intellij/ide/ui/laf/icons/darcula/checkBox.svg
 com/intellij/ide/ui/laf/icons/darcula/checkBoxDisabled.svg

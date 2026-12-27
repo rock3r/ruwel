@@ -16,6 +16,9 @@ This page says where things are in the repository. The [README](../README.md) li
 - `ruwel-app`, in `rune-intui/app/`, is for the parts of an app that draw with Ruwel's components. It uses the
   library and `ruwel-app-core`.
 
+An app outside this repository needs no `setup.sh`: the library has its icons and fonts in `rune-intui/embedded/`, and
+it gets the patched Rune from a fork. See "The fork" in [RUNE_PATCHES.md](RUNE_PATCHES.md).
+
 The two app packages are empty for now. Parts that matter for security, such as an updater, get packages of their
 own, so that an app cannot include them by accident.
 
@@ -28,7 +31,8 @@ own, so that an app cannot include them by accident.
 | `rune-intui/parity/src/bin/parity.rs`, `parity/src/bin/parity/` | The comparator |
 | `rune-intui/parity/src/bin/popup_host_probe.rs`, `popup_touch_probe.rs` | Measure the native popups. See [POPUP_HOSTS.md](POPUP_HOSTS.md) |
 | `rune-intui/src/bin/showcase_hot.rs` | The showcase for hot reload. See [HOT_RELOAD.md](HOT_RELOAD.md) |
-| `rune-intui/icons.txt`, `jewel-icons.txt` | The icons that `build.rs` embeds at build time |
+| `rune-intui/icons.txt`, `jewel-icons.txt` | The lists of the icons that the library has built in |
+| `rune-intui/embedded/` | Those icons, Jewel's fonts and the icon keys. `tools/embed_assets.py` writes the folder from the JARs that `setup.sh` fetches, and `tools/test_embed_assets.py` checks that it matches them |
 | `jewel-oracle/` | The Jewel 0.45 oracle (built from source, `jewel.properties`): the fixtures (`src/main/kotlin/fixtures`), headless renders, semantics and behaviour, and the on-screen oracle (`src/main/kotlin/ring`) |
 | `assets/` | Images that both sides load, such as the Got It image |
 | `plugins/ruwel/` | The Rune and Ruwel skills for coding agents, packaged as one plugin. `.agents/skills/rune` and `.agents/skills/ruwel` link to its skill folders. See [AGENT_PLUGIN.md](AGENT_PLUGIN.md) |

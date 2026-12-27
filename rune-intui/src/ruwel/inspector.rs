@@ -1972,7 +1972,7 @@ pub fn handle_window_key<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx)
 }
 
 /// Escape cancels pick mode and closes the More menu, and is taken only while one of them is on.
-/// `wrap` runs it as a window key handler (`El::on_window_key`, rune-ruwel-input.patch), before a
+/// `wrap` runs it as a window key handler (`El::on_window_key`, rune-input-requests.patch), before a
 /// key layer, a modal's Escape and the focused control, so a modal of the inspected app stays open
 /// while Escape cancels the inspector's own mode first (#560), as an outside click does (#506).
 fn take_escape<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {

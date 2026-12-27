@@ -93,7 +93,7 @@ index 0000000000000000000000000000000000000000..3aeabc8da1c812f1e3fd07661d07bf75
 +mod tests {
 +    #[test]
 +    fn a_width_rounds_up_to_a_64th_or_to_a_whole_pixel() {
-+        // "Settings" in Jewel's Inter 13 at 2x: Compose sizes it 100 px.
++        // "Settings" in Inter 4.000 at 13 at 2x: Compose sizes it 100 px.
 +        assert_eq!(super::round_width(99.546_875, false), 99.546_875);
 +        assert_eq!(super::round_width(99.546_875, true), 100.0);
 +        assert_eq!(super::round_width(100.0005, true), 100.0);

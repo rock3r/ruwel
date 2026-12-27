@@ -485,11 +485,11 @@ For another theme, describe its icon data in a `ThemeIconData` and build the hin
 
 `Icons::new` reads from two places, in this order:
 
-1. **Embedded icons.** The build copies every icon listed in `rune-intui/icons.txt` into the
-   program, together with its variant files, and every file listed in
-   `rune-intui/jewel-icons.txt` from Jewel's Int UI standalone JAR (the checkbox and radio icons).
+1. **Embedded icons.** Ruwel has every icon listed in `rune-intui/icons.txt` built in, together
+   with its variant files, and every file listed in `rune-intui/jewel-icons.txt` from Jewel's Int UI
+   standalone JAR (the checkbox and radio icons). The files are in `rune-intui/embedded/icons/`.
    These icons work on every target, the web included. To embed another icon, add its path to the
-   file for its JAR.
+   list for its JAR. Then run `./setup.sh` and `python3 tools/embed_assets.py`.
 2. **The icons JAR.** On desktop, Ruwel reads every other icon from the JAR that `setup.sh`
    downloads.
 
@@ -522,7 +522,7 @@ Jewel name, such as `"General.Settings"`.
 `IconKey::path("app/logo.svg")` is a key with one path for both UIs, like Jewel's `PathIconKey`.
 Use it for your own icons.
 
-The build generates `AllIconsKeys` from the `AllIconsKeys.java` file in Jewel's `jewel-ui`
+`tools/embed_assets.py` generates `AllIconsKeys` from the `AllIconsKeys.java` file in Jewel's `jewel-ui`
 sources JAR. `setup.sh` builds that JAR from the same Jewel sources the oracle uses
 (`docs/PROVENANCE.md`, section "Which Jewel"). A test checks that every key's new-UI path is in the
 icons JAR. Two keys have no file there. `AllIconsKeys::Icon`, the product icon, is one, and Jewel

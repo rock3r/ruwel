@@ -50,6 +50,23 @@ Before every push, run the quality gate:
 `./run_parity.sh` takes no OS focus. `./run_parity.sh --focus-tests` does, so ask before you run
 it on a desktop that someone uses.
 
+## Use it in an app
+
+An app needs no `setup.sh`. Add both packages to its `Cargo.toml`:
+
+```toml
+[dependencies]
+ruwel = { package = "rune-intui", git = "https://github.com/rock3r/ruwel.git", rev = "<a commit of main>" }
+rune = { git = "https://github.com/rock3r/rune.git", rev = "<the commit that rune-intui/Cargo.toml names there>" }
+```
+
+- `rune` must name the same commit of the fork as Ruwel does. With another one, the app has two copies of Rune, and their
+  types don't match.
+- Copy `rust-toolchain.toml` to the app. Rune needs Rust 1.99 or later. An older Cargo only says
+  "no matching package named `rune` found".
+
+Measured on Linux with a small app outside this repository: it builds, reads the icons and lays out a frame.
+
 ## Guides
 
 Using the components:

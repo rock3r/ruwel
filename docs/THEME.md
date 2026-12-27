@@ -140,8 +140,8 @@ some of 4.000's kerning pairs. "Settings" at Inter 13, for example, is 50.09 poi
 Inter and 49.78 in Jewel's, which is a device pixel wider at 2x: enough to move every control to its
 right.
 
-`build.rs` extracts the Regular, Italic, Medium, SemiBold and Bold faces from the Jewel JAR that
-`setup.sh` fetches, so no font file is committed. `ruwel::fonts` holds them as `JEWEL_INTER`. Every
+`tools/embed_assets.py` copies the faces that Ruwel uses from the Jewel JAR that `setup.sh` fetches to
+`rune-intui/embedded/fonts/`. `ruwel::fonts` holds them as `JEWEL_INTER`. Every
 Rune app and runtime Ruwel creates gets them: the showcase's and the fixtures' `AppSpec` take
 `fonts: JEWEL_INTER`, and headless runtimes, in the parity run and in the tests, come from
 `ruwel::fonts::runtime`. Rune's text measuring follows the last text system made in the process, so

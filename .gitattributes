@@ -1,3 +1,6 @@
 # Rune keeps some files with CRLF line endings. A patch to one of them carries the CRs, so git
 # must store each patch byte for byte, whatever core.autocrlf says.
 *.patch -text
+
+# The embedded icons, fonts and keys must stay as in the JARs they come from.
+rune-intui/embedded/** -text

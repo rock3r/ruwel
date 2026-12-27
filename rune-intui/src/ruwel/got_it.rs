@@ -718,7 +718,7 @@ impl GotItState {
 /// Jewel's `GotItTooltip` does on the box around its content (J GT:259-269). Escape runs
 /// `on_escape`, if any, and then `on_dismiss`, and goes no further. The box sees the key before the
 /// anchor's controls do, as Jewel's `onPreviewKeyEvent` (`El::on_key_preview`,
-/// rune-ruwel-input.patch, #336): with a combo box's list open in the anchor, Escape dismisses the
+/// rune-input-requests.patch, #336): with a combo box's list open in the anchor, Escape dismisses the
 /// tooltip and leaves the list open.
 pub fn got_it_anchor<S: HasIx>(anchor: El, visible: bool, on_escape: Option<GotItAction<S>>, on_dismiss: impl Fn(&mut S) + 'static) -> El {
     // A box around the anchor, as Jewel's: the anchor's own key handlers, a button's activation
@@ -760,7 +760,7 @@ pub struct GotItTooltip<S> {
 /// pressed, and the timeout comes from the app's poll ([`GotItState::poll`]). `on_show` runs when
 /// the balloon mounts, in the frame of the commit that mounts it, as Jewel's `LaunchedEffect(Unit)`
 /// in the popup's content does once each time the tooltip appears (`El::on_mount`,
-/// rune-ruwel-input.patch, #337). As in Jewel, the tooltip never hides itself: `on_dismiss` must make
+/// rune-input-requests.patch, #337). As in Jewel, the tooltip never hides itself: `on_dismiss` must make
 /// `visible` false.
 #[allow(clippy::too_many_arguments)]
 pub fn got_it_tooltip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, visible: bool, tip: &GotItTooltip<S>,

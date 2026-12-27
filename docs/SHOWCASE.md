@@ -71,5 +71,5 @@ python3 -m http.server 8000 -d out/web    # then open http://localhost:8000 in C
 rustup that does not replace your `cargo`. `web.sh` uses it when it is there.
 
 The browser has no traffic lights, so the title bar content starts at the left edge. Icons that
-the program embeds at build time (`rune-intui/icons.txt`) also work on the web. See
+Ruwel has built in (`rune-intui/icons.txt`) also work on the web. See
 [icons.md](icons.md).

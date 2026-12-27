@@ -4,7 +4,7 @@
 //! - **Opening.** A secondary press in the area opens the menu at the press point, which the app
 //!   keeps in window points ([`context_menu_area`]), as the button goes down, as Compose's `contextMenuOpenDetector`
 //!   does (foundation-desktop 1.12.1): the area observes the press (`El::on_any_press_seen`,
-//!   rune-ruwel-input.patch), because Rune's `on_secondary_press` runs only as the button comes up.
+//!   rune-input-requests.patch), because Rune's `on_secondary_press` runs only as the button comes up.
 //!   So no key opens it either, as in Compose, where Rune's would with the Menu key and Shift+F10.
 //!   While a popup is open the press is the popup's, so it only closes it (`popup::popup_layer`).
 //! - **Placement.** Compose's `PopupPositionProviderAtPosition` with `MenuMetrics.offset`, as J

@@ -55,7 +55,7 @@ flowchart LR
 
 | Source | What it holds | Targets |
 | --- | --- | --- |
-| `Embedded` | The icons listed in `rune-intui/icons.txt`, each with its variant files (`_dark`, `@2x`, size variants, `_stroke` and `Selected`), and the Jewel icons in `jewel-icons.txt`. `build.rs` copies them from the JARs that `setup.sh` fetches. | All, the web included |
+| `Embedded` | The icons listed in `rune-intui/icons.txt`, each with its variant files (`_dark`, `@2x`, size variants, `_stroke` and `Selected`), and the Jewel icons in `jewel-icons.txt`. They are in `rune-intui/embedded/icons/`, where `tools/embed_assets.py` copies them from the JARs that `setup.sh` fetches. | All, the web included |
 | `Jar` | Any icon, read on demand from `vendor/icons/icons-263.7307.200.jar`. | Native only |
 
 An app adds its own sources in front of these with `Icons::with_app_sources`:
@@ -80,19 +80,20 @@ no class loaders, and the order of the sources replaces them.
 `IntelliJIconKey`, and `IconKey::path` is `PathIconKey`. Ruwel draws the new UI, so
 `Icons::icon_key` and `IconLayer::key` read the new-UI path, as Jewel's `iconKey(key)` does.
 
-`AllIconsKeys` is generated at build time, so it always matches the Jewel version the oracle uses:
+`AllIconsKeys` is generated and committed. A test fails when it doesn't match the Jewel version the
+oracle uses:
 
 ```mermaid
 flowchart LR
     gradle["jewel-oracle/jewel.properties<br/>Jewel version and commit"] --> setup["setup.sh<br/>jewel-ui sources JAR,<br/>built from that commit"]
-    setup --> build["build.rs<br/>reads AllIconsKeys.java"]
-    build --> gen["keys_gen.rs<br/>one module per class,<br/>one const per key"]
+    setup --> build["tools/embed_assets.py<br/>reads AllIconsKeys.java"]
+    build --> gen["embedded/keys.rs<br/>one module per class,<br/>one const per key"]
 ```
 
 Jewel generates `AllIconsKeys.java` from the platform's `AllIcons` class, by reflection. The
 icons JAR has no `AllIcons` class, and its own `AllIconDescriptors` uses other names. So Ruwel
-reads Jewel's generated file instead. `build.rs` reads one declaration per line and stops the
-build on any line it does not expect, so a change of format cannot drop keys without notice. The
+reads Jewel's generated file instead. The tool reads one declaration per line and stops
+at any line it does not expect, so a change of format cannot drop keys without notice. The
 module keeps Jewel's names, so `AllIconsKeys.General.Settings` becomes
 `AllIconsKeys::General::Settings`. A size comment becomes the key's doc comment, and
 `@Deprecated` becomes `#[deprecated]`.

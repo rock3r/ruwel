@@ -5,7 +5,7 @@
 # pointer move handlers that add up (rune-on_focus_change.patch, #488, #561),
 # centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), scrolled-out
 # children kept in the accessibility tree (rune-scroll-a11y.patch, #255), Ruwel's input requests
-# (rune-ruwel-input.patch: a text field's press sent to its drag handler as well, #285; an empty
+# (rune-input-requests.patch: a text field's press sent to its drag handler as well, #285; an empty
 # field focused on the release, #292; a press observed without being taken, #234; keys for a
 # popup while another element keeps the focus, #225), laid-out
 # text and clip axes on ElementInfo (rune-element-info.patch, #289), elements set in a text's
@@ -37,7 +37,7 @@ set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=fe9b5cfd
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-menu-foreign-tail rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners rune-layout-bounds rune-crop-origin rune-web-video-first-frame rune-unicode-line-breaks rune-strike rune-selection-radius rune-mono-features rune-mono-ligature-lines rune-styled-lines"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-input-requests rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-menu-foreign-tail rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners rune-layout-bounds rune-crop-origin rune-web-video-first-frame rune-unicode-line-breaks rune-strike rune-selection-radius rune-mono-features rune-mono-ligature-lines rune-styled-lines"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   # With CRLF conversion (Git for Windows turns it on by default) the checkout would differ from
   # Rune's own files, and tools/apply_rune_patches.sh would refuse it.

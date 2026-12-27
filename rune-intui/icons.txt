@@ -1,4 +1,5 @@
-# IntelliJ Platform (new UI) icons that Ruwel embeds from the official icons JAR at build time.
+# IntelliJ Platform (new UI) icons that Ruwel embeds from the official icons JAR. After a
+# change, run ./setup.sh and python3 tools/embed_assets.py, which copies them to embedded/icons.
 # One path per line. The variant files are embedded too when the JAR has them: `_dark`, `@2x`
 # (and its dark spellings), size variants such as `@20x20` and the stroke variant `_stroke`.
 expui/general/chevronDown.svg

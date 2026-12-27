@@ -48,14 +48,12 @@ if [ ! -x "$DX" ] || [ "$(cat "$DX_DIR/version" 2>/dev/null)" != "$DX_V-$DX_TARG
 fi
 
 # rune-dev builds a copy of the crate and its path dependencies under ~/.cache/rune-dev. The
-# vendored JARs and assets/ are not Cargo dependencies, so the copy has no ../vendor or ../assets:
+# vendored icons JAR and assets/ are not Cargo dependencies, so the copy has no ../vendor or ../assets:
 # name them here.
 RUNE_DX="$DX"
 RUWEL_ICONS_JAR="$H/vendor/icons/icons-263.7307.200.jar"
-RUWEL_JEWEL_JAR="$H/vendor/jewel/jewel-int-ui-standalone.jar"
-RUWEL_JEWEL_UI_SOURCES="$H/vendor/jewel/jewel-ui-sources.jar"
 RUWEL_GOT_IT_IMAGE="$H/assets/got_it_image.png"
-export RUNE_DX RUWEL_ICONS_JAR RUWEL_JEWEL_JAR RUWEL_JEWEL_UI_SOURCES RUWEL_GOT_IT_IMAGE
+export RUNE_DX RUWEL_ICONS_JAR RUWEL_GOT_IT_IMAGE
 
 # The copy is outside the repository, so rustup does not read rust-toolchain.toml there and would take
 # the machine's default Rust. Name the pinned one.

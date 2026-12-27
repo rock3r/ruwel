@@ -28,7 +28,7 @@
 //! - **Every key goes to the topmost focusable popup**: none reaches the content behind, not even
 //!   Tab. Jewel's popup windows never take the OS focus, and an AWT listener passes each key of the
 //!   main window to the topmost focusable popup's content. Keys come through the parent window on
-//!   every platform (docs/POPUP_HOSTS.md, "Input and grabs"), and a focusable popup is a Rune key layer (`El::key_layer`, rune-ruwel-input.patch,
+//!   every platform (docs/POPUP_HOSTS.md, "Input and grabs"), and a focusable popup is a Rune key layer (`El::key_layer`, rune-input-requests.patch,
 //!   #225): while the focus is outside it, every key goes to [`forward_keys`] and no further. While
 //!   a control in the popup has the focus, the popup's own `on_key` calls [`forward_keys`]. Escape
 //!   that the popup leaves dismisses it (P:423-436). On a native host Rune itself takes an Escape
@@ -426,7 +426,7 @@ pub(crate) fn shield<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, 
     // Rune sends a secondary press to the element that opens a menu for it (`on_secondary_press`, on
     // the release), and to a drag only where `pointer_buttons` asks for it. So the shield observes it
     // as it goes down instead
-    // (`El::on_any_press_seen`, rune-ruwel-input.patch), and a secondary press outside the popup and
+    // (`El::on_any_press_seen`, rune-input-requests.patch), and a secondary press outside the popup and
     // outside every popup over it dismisses it, as Compose's outside listener does (P:440-452).
     let (secondary_dismiss, panel_rect, covered_by) = (handlers.on_dismiss.clone(), cx.layout(key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
@@ -768,7 +768,7 @@ pub fn forward_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProper
 
 /// [`forward_keys`] for a modal popup's panel, with the focus inside the popup: a plain Tab or
 /// Shift+Tab that the popup's handlers leave goes on to Rune, which moves the focus to the popup's
-/// next or previous control and wraps at the ends (`El::key_layer`, rune-ruwel-input.patch). Every
+/// next or previous control and wraps at the ends (`El::key_layer`, rune-input-requests.patch). Every
 /// other key stays in the popup, as with [`forward_keys`].
 fn modal_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, handlers: &PopupHandlers<S>) -> bool {
     let previewed = PREVIEWED.with(|c| c.replace(false));

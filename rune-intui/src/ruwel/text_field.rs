@@ -277,7 +277,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         .compose_caret(t.default_text_style.line_height)
         .disabled(!enabled).w_full()
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from
-        // rune-ruwel-input.patch), which notes it as a control's press is (`note_press`): a press
+        // rune-input-requests.patch), which notes it as a control's press is (`note_press`): a press
         // in the field hides a tooltip around it (#285).
         .on_drag(|s: &mut S, d, tx| { tx.instant(); super::interaction::note_press(s, d.phase) }).input_press_drags()
         // An empty field focuses when the press comes up inside it, as Jewel's does: Compose's

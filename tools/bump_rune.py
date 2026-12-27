@@ -19,7 +19,7 @@ Run it from the repository, on a clean main, after ./setup.sh. It:
    setup.sh and applies the patches to vendor/rune as setup.sh does;
 4. runs clippy, cargo test and the headless parity run, and reports the checks that fail now but
    did not at the old pin (the baseline, run before vendor/rune moves);
-5. commits on a branch rune/<commit>, pushes it and opens a PR "Update Rune to <commit>" that lists
+5. pushes the patched Rune to its fork (tools/push_rune_fork.py), commits on a branch rune/<commit>, pushes it and opens a PR "Update Rune to <commit>" that lists
    the upstream commits. The on-screen gate is run on that PR, as on any other.
 
 See docs/RUNE_PATCHES.md for the daily routine.
@@ -452,6 +452,8 @@ def main(argv=None):
         state_file.unlink()
         print("--no-pr: the PR description is in out/bump_rune_pr.md")
         return 0
+    # An app that depends on Ruwel gets Rune from the fork (docs/RUNE_PATCHES.md, "The fork").
+    print(run([sys.executable, str(ROOT / "tools/push_rune_fork.py"), "--push"], ROOT).stdout.strip())
     branch = f"rune/{new}"
     git(ROOT, "switch", "-c", branch)
     files = commit_files(patches, state["redundant"])

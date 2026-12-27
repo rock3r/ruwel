@@ -10,4 +10,4 @@ publish = false
 [dependencies]
 ruwel = { package = "rune-intui", path = ".." }
 ruwel-app-core = { path = "../app-core" }
-rune = { path = "../../vendor/rune/crates/rune" }
+rune = { workspace = true }

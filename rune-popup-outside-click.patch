@@ -27,8 +27,8 @@ index 6dca55c9a7fce077f41bc23c0fb70e2658f49440..cda6341d58943e1062b7003691278363
 +    /// taking it: `f` gets a [`PressSeen`](crate::el::PressSeen) for the release, with its button
 +    /// and window point. `on_self` and `text_offset` are not computed for a release: they are
 +    /// `false` and `None`. The calls run in the frame after the release, after that frame's input,
-+    /// the topmost observer first: after the click and the focus change it made, as Jewel's native
-+    /// popups close in an `invokeLater` once a click outside them has reached what it landed on.
++    /// the topmost observer first: after the click and the focus change it made, as an AWT
++    /// popup closes in an `invokeLater` once a click outside them has reached what it landed on.
 +    /// An observer in an inert subtree, behind an open modal, on its way out, or gone by then isn't
 +    /// told. One whose unkeyed ancestors moved by then is found by its own key: key it.
 +    pub fn on_any_release<S: 'static>(mut self, f: impl Fn(&mut S, crate::el::PressSeen, &mut crate::Tx) + 'static) -> Self {
@@ -251,8 +251,8 @@ index 8d7087284d8ee7cf1aa51223a87adc250cdea646..c7dbdc148c21ef081a2aa7ef5ea65948
      /// Menus: the press that dismisses it (outside the popup) does not reach the window, and
      /// the app moves keyboard focus into the popup.
      Grab(InputToken),
-+    /// A popup that the app dismisses itself after a click outside it, as Jewel's native popups
-+    /// are (`JDialogRenderer`): a press in the parent window outside every popup neither
++    /// A popup that the app dismisses itself after a click outside it, as a popup in a `JDialog`
++    /// is: a press in the parent window outside every popup neither
 +    /// dismisses it nor stops there, so the click reaches what it lands on. Keys stay in the
 +    /// parent window, as with `None`. A press in another app still dismisses it.
 +    AfterClick,

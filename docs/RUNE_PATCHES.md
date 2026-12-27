@@ -11,7 +11,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-on_focus_change.patch` | Hover, focus, window focus and pointer move handlers that add up instead of replacing each other (#488, #561) |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
-| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press_seen` (#234); `El::key_layer` (#225); `El::on_window_key` (#560); `PressSeen::text_offset` and `rune::text::word_at`; `El::input_selection_unfocused`; `rune::window_blur_generation` |
+| `rune-input-requests.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press_seen` (#234); `El::key_layer` (#225); `El::on_window_key` (#560); `PressSeen::text_offset` and `rune::text::word_at`; `El::input_selection_unfocused`; `rune::window_blur_generation` |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
 | `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
@@ -69,7 +69,7 @@ Which patches share files, in the order they go on:
 - `rune-line-trim.patch`, `rune-line-boxes.patch` and `rune-compose-caret.patch` change the same
   text fields and the same places that draw, hit or report a text's lines (see their sections).
   `rune-text-baselines.patch` adds fields to the same record (`TextLineTuning`, below).
-- `rune-popup-api.patch` changes `rune-runtime/src/runtime.rs`, which `rune-ruwel-input.patch` and
+- `rune-popup-api.patch` changes `rune-runtime/src/runtime.rs`, which `rune-input-requests.patch` and
   `rune-line-trim.patch` change too, to declare its modules. Every popup patch changes
   `rune-host/src/window/native_popup.rs` in lines of its own, and `rune-popup-probe.patch` changes
   `rune-host/src/lib.rs` and `crates/rune/src/lib.rs`, to declare the probe. The popup hosts own their
@@ -270,7 +270,7 @@ no longer needs `accesskit_consumer` as a dev-dependency.
 `rune-intui/parity/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
 without the patch.
 
-## rune-ruwel-input.patch
+## rune-input-requests.patch
 
 Since Rune 3c430c61 (its #3147), `El::key_layer` and `El::key_layer_up` are Rune's own, and this
 patch no longer has them. The rest of this section is unchanged.
@@ -609,7 +609,7 @@ The helpers `trim_box`, `top_trim`, `text_height` and `height_to_line` are in
 `crates/rune-runtime/src/line_trim.rs` and take a `TextFlow`. They read `TextSpec` and so cannot
 live in `rune-text`. The setting is `TextCold::trim_lines` (`rune-el/src/el/text_spec/storage.rs`),
 compared in `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs` and
-`rune-el/src/memo/verify/diff.rs`. Several of these files are changed by `rune-ruwel-input.patch`
+`rune-el/src/memo/verify/diff.rs`. Several of these files are changed by `rune-input-requests.patch`
 too, so this patch must go on after it. Without the trim a text lays out exactly as before.
 
 With `El::rounded_lines`, a trimmed height rounds to the nearest device pixel, as Skia rounds a
@@ -1112,7 +1112,7 @@ request it opens, and merges it like any other once the gate passes.
    the patches to `vendor/rune` as `setup.sh` does (`tools/apply_rune_patches.sh`).
 6. It runs `cargo clippy --all-targets -- -D warnings`, `cargo test` and the headless parity run
    again. It reports the checks that fail now and did not before.
-7. It commits on a branch `rune/<commit>`, pushes it and opens a pull request "Update Rune to
+7. It pushes the patched Rune to its fork (see "The fork"), commits on a branch `rune/<commit>`, pushes it and opens a pull request "Update Rune to
    <commit>". The description lists the upstream commits, any removed patch and any new failure.
 
 With `--rev <commit>`, the script moves to that commit instead of the latest one. With `--no-pr`,
@@ -1120,6 +1120,21 @@ it stops before step 7 and leaves the pull request description in `out/bump_rune
 `--no-gate`, it skips the builds and both parity runs. To see which patches move cleanly to a
 commit without changing anything, run `tools/bump_rune.py --rev <commit> --no-gate --no-pr`: when a
 patch conflicts, the run stops at step 3.
+
+### The fork
+
+An app that depends on Ruwel cannot run `setup.sh`, so it gets the patched Rune from a fork,
+[rock3r/rune](https://github.com/rock3r/rune). `[workspace.dependencies]` in `rune-intui/Cargo.toml` names
+one commit there. Builds in this repository don't use it: the `[patch]` table in the same file points them to
+`vendor/rune`, and Cargo ignores that table in an app that depends on Ruwel.
+
+`python3 tools/push_rune_fork.py --push` makes the commit, pushes it with a tag and writes it in
+`rune-intui/Cargo.toml`. `tools/bump_rune.py` runs it. After you change a patch by hand, run it yourself:
+`tools/test_push_rune_fork.py` fails until you do. The same patches always make the same commit. Old tags
+stay, because apps may still name their commits.
+
+The fork is public. A patch must not name this project or Jewel, also in comments and file names, and the tool stops
+when one does.
 
 ### Rune's vendored crates
 
@@ -1224,7 +1239,7 @@ found as applied, or as not applied, by itself.
   `load_scaled_with_limits`, and a PNG over 8192 px a side loads scaled.
 - `rune-large-jpeg-scaled.patch`: removed on 2026-12-14, for the same reason as
   `rune-large-png-rows.patch` (Rune's f43095acd, #3439). A JPEG over 8192 px a side loads scaled.
-- From `rune-ruwel-input.patch`, on 2026-12-14: `El::key_layer`, `El::key_layer_up` and the patch's
+- From `rune-input-requests.patch`, on 2026-12-14: `El::key_layer`, `El::key_layer_up` and the patch's
   key routing, which Rune 3c430c61 has itself (its 1e4bd1e79, #3147).
 - From `rune-text-baselines.patch`, on 2026-12-14: `El::items_baseline` and `El::self_baseline`,
   which Rune 3c430c61 has itself (its 4c118ea1a, #4543). The patch keeps `El::first_baselines`,
@@ -1245,7 +1260,7 @@ found as applied, or as not applied, by itself.
   input, with the same behaviour (its #2056).
 - `rune-caret-follow.patch`: removed on 2026-11-26. Rune 4918969f follows the caret after an
   `on_input_key` edit itself, and has `El::reveal_caret_on_focus`, which Ruwel's text fields set.
-- From `rune-ruwel-input.patch`, on 2026-11-26: `El::on_key_preview`, `El::on_mount` and
+- From `rune-input-requests.patch`, on 2026-11-26: `El::on_key_preview`, `El::on_mount` and
   `PointerEvent::pressing`, which Rune 4918969f has itself (its #2010, #2003 and #2090). The
   patch's `El::on_any_press` is now `El::on_any_press_seen`, beside Rune's own `on_any_press`.
 - From `rune-on_focus_change.patch`, on 2026-11-26: `El::on_focus_change` itself, which Rune 4918969f
@@ -1318,7 +1333,7 @@ changes files that earlier patches change too, in lines of its own:
   change it made, as Jewel's `invokeLater`. A keyed observer is found again by its key, as an
   unkeyed ancestor may have moved by then (a second popup opened by the click). `released_press` now
   takes the release's point (`runtime/input/pointer/press.rs`, `gesture.rs`, `secondary.rs`), and
-  `runtime/frame/step.rs` runs the observers. `rune-ruwel-input.patch` owns these files. Test:
+  `runtime/frame/step.rs` runs the observers. `rune-input-requests.patch` owns these files. Test:
   `release_tests::an_observer_hears_a_release_after_its_click`.
 - `PopupInput::AfterClick` (`rune-runtime/src/runtime/popup_api.rs`, which `rune-popup-api.patch` owns, and its tests):
   `Runtime::popup_outside_press` leaves such a popup open and does not stop the press. A press in
@@ -1347,7 +1362,7 @@ On the web (`wasm32`), Rune decoded raster images through `createImageBitmap`, w
 frame 0 of animated GIF, WebP, APNG and AVIF files. This patch adds multi-frame decoding through
 the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`, `from_url.rs`,
 `animated.rs`, `lib.rs` and tests in `from_url_tests.rs`), and updates
-`crates/rune/src/runtime/paint/content.rs` (in lines of its own, after `rune-ruwel-input.patch` and
+`crates/rune/src/runtime/paint/content.rs` (in lines of its own, after `rune-input-requests.patch` and
 `rune-line-trim.patch`) to freeze animated images on frame 0 under reduced motion.
 
 - `decodeImageAnimated` in `from_url.js` copies the `wasm-bindgen` byte slice (`bytes.slice()`)
@@ -1696,7 +1711,7 @@ An element with no width of its own in a bounded row gets `Bounded` and a laid-o
 the layout has no width left in a row to give it. Compose gives it the width left, so Coil loads it
 there; Ruwel loads it at the source's width (docs/image-loading.md, differences from Coil).
 
-It changes files that `rune-ruwel-input.patch`, `rune-popup-probe.patch`, `rune-popup-api.patch`
+It changes files that `rune-input-requests.patch`, `rune-popup-probe.patch`, `rune-popup-api.patch`
 and `rune-sequence-end.patch` change too, in lines of its own, and goes on after them.
 
 ## rune-crop-origin.patch

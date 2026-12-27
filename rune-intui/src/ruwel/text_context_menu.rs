@@ -18,7 +18,7 @@
 //! The field keeps Rune's own field menu away with an `on_secondary_press` of its own, so Rune
 //! moves neither the focus nor the caret on the press. The area observes the press as it goes down
 //! (`El::on_any_press_seen`), as `context_menu_area` does, and reads the byte under it from
-//! `PressSeen::text_offset` (rune-ruwel-input.patch).
+//! `PressSeen::text_offset` (rune-input-requests.patch).
 //!
 //! Text that people can select and not edit has the same menu with only Copy
 //! ([`TextMenuTarget::Selection`], `markdown_with_menu`).

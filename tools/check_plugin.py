@@ -56,7 +56,6 @@ NOT_SHIPPED = ("evals", "babysit-pr")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 SOURCES = "rune-intui/src/ruwel"
 RUNE_SOURCES = "vendor/rune/crates/rune/src"
-BUILD_SCRIPT = "rune-intui/build.rs"
 # `crate::a::b`, `crate::a::{b, c}` or `crate::a::*`. `ruwel::f::<S>` matches as `ruwel::f`.
 RUWEL_PATH = re.compile(r"\bruwel::((?:\w+::)*(?:\w+|\{[^}]*\}|\*))")
 RUNE_PATH = re.compile(r"\brune::((?:\w+::)*(?:\w+|\{[^}]*\}|\*))")
@@ -145,8 +144,7 @@ def public_module_file(parent, name):
 
 def declares(root, file, name):
     """Whether a Rust file declares `name` with `pub`, or re-exports it with `pub use`, also through
-    `pub use child::*`. A file that includes build.rs output also declares each name that build.rs
-    writes as a string."""
+    `pub use child::*`, or in a file that it includes with `include!("path")`."""
     source = strip_comments(file.read_text(encoding="utf-8"))
     item = rf"\bpub\s+(?:unsafe\s+|async\s+|const\s+)*(?:fn|struct|enum|trait|const|static|type|mod)\s+{name}\b"
     if re.search(item, source) or name in pub_use_names(source):
@@ -158,8 +156,8 @@ def declares(root, file, name):
     for target in glob_crate_files(root, source):
         if declares(root, target, name):
             return True
-    build = root / BUILD_SCRIPT
-    return 'env!("OUT_DIR")' in source and build.is_file() and f'"{name}"' in build.read_text(encoding="utf-8")
+    included = (file.parent / path for path in re.findall(r'^\s*include!\("([^"]+\.rs)"\);', source, re.M))
+    return any(target.is_file() and declares(root, target, name) for target in included)
 
 
 def crate_module_file(root, crate, segments):

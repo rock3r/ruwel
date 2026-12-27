@@ -22,6 +22,16 @@ default-members = [".", "app", "app-core", "parity", "showcase"]
 exclude = ["app", "app-core", "parity", "showcase"]
 resolver = "3"
 
+[workspace.dependencies]
+# Rune with Ruwel's patches, for an app that depends on Ruwel. tools/push_rune_fork.py --push makes the
+# commit and writes it here.
+rune = { git = "https://github.com/rock3r/rune.git", rev = "1a286f188244cc89f3ad2062b9b518180b543682" }
+
+# Builds in this repository use the Rune that setup.sh patches. Cargo reads this table only from the
+# workspace it builds, so an app gets the commit above.
+[patch."https://github.com/rock3r/rune.git"]
+rune = { path = "../vendor/rune/crates/rune" }
+
 [features]
 # Turns on the parts of examples/chrome_spike.rs that need rune-window-chrome.patch applied to
 # vendor/rune. Off by default, because setup.sh does not apply that patch.
@@ -37,7 +47,7 @@ inspector = []
 [dependencies]
 png = "0.17"
 serde_json = "1"
-rune = { path = "../vendor/rune/crates/rune" }
+rune = { workspace = true }
 quick-xml = "0.42.0"
 # The Markdown parser (#422), CommonMark only. The version Rune's own rune-kit uses.
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -89,6 +99,3 @@ zip = { version = "=9.3.0", default-features = false, features = ["deflate"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "system-proxy", "gzip"] }
 hickory-resolver = "0.26.4"
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "time", "net", "sync", "macros"] }
-
-[build-dependencies]
-zip = { version = "=9.3.0", default-features = false, features = ["deflate"] }

@@ -14,7 +14,7 @@
 use rune::{El, Image, ImageCache, Waker, el};
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
-mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
+mod embedded { include!("../../embedded/icons.rs"); }
 pub mod analytic;
 pub mod animation;
 pub mod deferred;
@@ -43,8 +43,8 @@ pub use theme_data::{IconHints, ThemeIconData};
 /// Where icon bytes come from.
 pub trait IconSource { fn bytes(&self, path: &str) -> Option<Arc<[u8]>>; }
 
-/// The icons listed in `icons.txt` and their variant files, embedded at build time from the
-/// official JAR. Works on web.
+/// The icons listed in `icons.txt` and their variant files, from the official JAR, and those listed in
+/// `jewel-icons.txt` (`embedded/icons`). Works on web.
 pub struct Embedded;
 impl IconSource for Embedded {
     fn bytes(&self, path: &str) -> Option<Arc<[u8]>> {
@@ -787,17 +787,6 @@ mod tests {
 
     use super::*;
 
-    /// The build script names each input it watches by its absolute path, so a worktree sharing a
-    /// `CARGO_TARGET_DIR` with another runs it again and embeds its own icons and keys (#501):
-    /// Cargo's record of the script's last run, beside its `OUT_DIR`, holds only absolute paths.
-    #[test]
-    fn the_build_script_watches_its_inputs_by_absolute_path() {
-        let output = std::path::Path::new(env!("OUT_DIR")).parent().unwrap().join("output");
-        let text = std::fs::read_to_string(&output).unwrap_or_else(|e| panic!("{}: {e}", output.display()));
-        let watched: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("cargo:rerun-if-changed=")).collect();
-        assert!(watched.iter().any(|p| p.ends_with("icons.txt")) && watched.iter().any(|p| p.ends_with(".jar")), "{watched:?}");
-        for p in watched { assert!(std::path::Path::new(p).is_absolute(), "{p} is relative"); }
-    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn c(path: &str, dark: bool, scale: f32, sized: Option<(u32, u32)>) -> Vec<String> { candidates(path, dark, scale, sized) }

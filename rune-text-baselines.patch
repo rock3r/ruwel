@@ -515,13 +515,13 @@ index 0000000000000000000000000000000000000000..2918dbc7bed6ed24cb3b0f6677c06ccb
 +#[derive(Default)]
 +struct S { baseline: bool }
 +
-+/// One trimmed line on whole pixels, as Jewel's `Text` lays it out.
++/// One trimmed line on whole pixels, as Compose lays it out.
 +fn line(key: &'static str, s: &'static str, style: TextStyle) -> El {
 +    text(s).key(key).font(style).rounded_lines().trim_lines()
 +}
 +
 +fn view(s: &S, _: &mut Cx<S>) -> El {
-+    // Jewel's small, h0, default and h2 text styles: Inter at 11, 25, 13 and 18 on 14, 31, 17 and
++    // Four text styles: Inter at 11, 25, 13 and 18 on 14, 31, 17 and
 +    // 23 point lines. The last sits in a box with padding above it, which takes its baseline.
 +    let r = row().key("row").padding(12.0).gap(8.0)
 +        .child(line("a", "Small", TextStyle::new(11.0, 400.0).lh(14.0)))
@@ -541,8 +541,8 @@ index 0000000000000000000000000000000000000000..2918dbc7bed6ed24cb3b0f6677c06ccb
 +
 +#[test]
 +fn a_baseline_row_places_its_texts_where_compose_does() {
-+    // Where Jewel's `Row` with `Modifier.alignByBaseline()` puts the same four, measured from the
-+    // oracle's baseline_row fixture: Compose reports first baselines of 22, 48, 25 and 35 px at 2x.
++    // Where Compose's `Row` with `Modifier.alignByBaseline()` puts the same four, as measured:
++    // it reports first baselines of 22, 48, 25 and 35 px at 2x.
 +    assert_eq!(tops(true), [25.0, 12.0, 23.5, 12.5]);
 +    // At the start, every child's top is the row's.
 +    assert_eq!(tops(false), [12.0; 4]);

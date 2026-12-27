@@ -1,8 +1,8 @@
 //! The fonts Ruwel draws with: the Inter faces that Jewel's Int UI standalone ships, so Ruwel's
 //! text has Jewel's advances and kerning (#172), and the JetBrains Mono of its editor text style. Rune bundles a later Inter (4.001) whose advances
 //! are the same but which lacks some of the kerning pairs of Jewel's (4.000): "Settings" at Inter 13
-//! is 50.09 points in it and 49.78 in Jewel's, a device pixel wider at 2x. build.rs extracts the
-//! faces from the Jewel JAR that setup.sh fetches.
+//! is 50.09 points in it and 49.78 in Jewel's, a device pixel wider at 2x. The faces
+//! are in `embedded/fonts`, where `tools/embed_assets.py` puts them from the Jewel JAR.
 //!
 //! Give every Rune app and runtime these fonts: an `AppSpec` takes `fonts: JEWEL_INTER`, an app
 //! comes from [`app`] and a headless runtime from [`runtime`]. Both also set what Compose does and
@@ -16,7 +16,7 @@
 use rune::text::TextSystem;
 use rune::{Cx, El, Env, Runtime};
 
-include!(concat!(env!("OUT_DIR"), "/fonts_gen.rs"));
+include!("../../embedded/fonts.rs");
 
 /// The version string of the Inter that Jewel 0.42.0-263.7307.200 ships (its `name` table, ID 5).
 pub const JEWEL_INTER_VERSION: &str = "Version 4.000;git-a52131595";

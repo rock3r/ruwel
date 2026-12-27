@@ -374,8 +374,8 @@ index 0000000000000000000000000000000000000000..d08ff5c387dd82440adbf0915f45977d
 +    /// Its instances in `Runtime::instances`.
 +    pub range: Range<usize>,
 +    /// The popup root is leaving (its exit motion). `Split::window_instances` leaves it out, so
-+    /// a host can close its surface at once. Jewel's popups have no exit transition, as read in
-+    /// jewel-ui's source (`PopupContainer.kt`, `ComboBox.kt:473`); not measured against Jewel.
++    /// a host can close its surface at once, for popups that
++    /// have no exit transition.
 +    pub exiting: bool,
 +}
 +

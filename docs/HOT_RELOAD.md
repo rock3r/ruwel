@@ -136,14 +136,13 @@ replay" for a member that it has not built. So `rune-intui/Cargo.toml` names eac
 copy. Add a new member to both lists; `tools/test_hot_reload.py` checks it.
 
 `rune-dev` builds a copy of the crate and its Cargo path dependencies under
-`~/.cache/rune-dev/`. The vendored JARs are not Cargo dependencies, so the copy has no `../vendor`.
-`hot.sh` sets three variables to the JARs in this checkout:
+`~/.cache/rune-dev/`. The icons JAR and `assets/` are not Cargo dependencies, so the copy has no
+`../vendor` and no `../assets`. `hot.sh` sets two variables to the files in this checkout:
 
-| Variable | JAR | Read by |
+| Variable | File | Read by |
 | --- | --- | --- |
-| `RUWEL_ICONS_JAR` | `vendor/icons/icons-263.7307.200.jar` | `build.rs`, to embed icons, and `Icons::new`, to open the JAR at run time |
-| `RUWEL_JEWEL_JAR` | `vendor/jewel/jewel-int-ui-standalone.jar` | `build.rs`, to embed the checkbox and radio icons |
-| `RUWEL_JEWEL_UI_SOURCES` | `vendor/jewel/jewel-ui-sources.jar` | `build.rs`, to generate the icon keys |
+| `RUWEL_ICONS_JAR` | `vendor/icons/icons-263.7307.200.jar` | `Icons::new`, to open the JAR at run time |
+| `RUWEL_GOT_IT_IMAGE` | `assets/got_it_image.png` | `build.rs`, for the Got It page |
 
 An empty variable counts as not set. Other builds do not set them and use the paths relative to the
 crate.
