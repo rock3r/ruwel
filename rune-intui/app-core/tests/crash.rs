@@ -48,7 +48,13 @@ fn private(_: Crashes) {
     /// Its name is in the backtrace, as a path with the user's name can be.
     #[inline(never)]
     fn of_ann() { panic!("can't open /home/ann/diary.txt for Ann") }
-    thread::Builder::new().name("ann".into()).spawn(of_ann).unwrap().join().unwrap_or_else(|_| panic!("ann again"));
+    thread::Builder::new().name("ann".into()).spawn(of_ann).unwrap().join().unwrap_err();
+    // The app ends with the next panic, and a report that has no backtrace by then never gets one.
+    let dir = env::var_os("CHILD_DIR").unwrap();
+    let has_backtrace = || fs::read_dir(&dir).unwrap().any(|file| fs::read_to_string(file.unwrap().path()).is_ok_and(|text| text.contains("private::of_<user>")));
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(300);
+    while !has_backtrace() && std::time::Instant::now() < end { thread::sleep(std::time::Duration::from_millis(10)) }
+    panic!("ann again");
 }
 
 fn log(logs: &Logs, message: &str) { logs.log(&Record::builder().level(Level::Info).target("notes").args(format_args!("{message}")).build()); }
