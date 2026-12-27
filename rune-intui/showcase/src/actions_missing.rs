@@ -10,7 +10,7 @@ impl<S> Default for ActionsPage<S> {
 }
 
 impl<S> ActionsPage<S> {
-    pub fn poll(&mut self, _: &mut Tx) -> bool { false }
+    pub fn poll(&mut self, _: &Theme, _: f64, _: u32, _: &mut Tx) -> bool { false }
 }
 
 /// The showcase implements it for the real page too.

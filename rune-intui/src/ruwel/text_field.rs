@@ -193,19 +193,36 @@ type KeepSelection<S> = Rc<dyn Fn(&S) -> bool>;
 thread_local! {
     /// The key of the field that took the focus last.
     static FOCUSED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-    /// Collapses the selection of the field that kept it as it lost the focus while a menu bar's
-    /// menu was open: the field's key and a [`Collapse`] of the app's state.
-    static KEPT: std::cell::RefCell<Option<(String, Box<dyn std::any::Any>)>> = const { std::cell::RefCell::new(None) };
+    /// Collapses the selections of the fields that kept them as they lost the focus to a toolbar, or
+    /// while a menu bar's menu was open: each field's key and a [`Collapse`] of the app's state.
+    static KEPT: std::cell::RefCell<Vec<(String, Box<dyn std::any::Any>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The key context of a toolbar whose controls act on the content that had the focus before. A text field that loses
+/// the focus to one keeps its selection, as it does for a menu, until [`leave_toolbar`].
+pub const TOOLBAR: &str = "ruwel_toolbar";
+
+/// The focus left a toolbar with the [`TOOLBAR`] context: the text fields that kept their selections for it, except one
+/// that got the focus back, lose them now.
+pub fn leave_toolbar<S: 'static>(s: &mut S, tx: &Tx) {
+    if tx.has_key_context(TOOLBAR) { return }
+    KEPT.with(|k| k.borrow_mut().retain(|(key, _)| !tx.focus_within(key)));
+    collapse_kept(s);
+}
+
+/// The key of the text field that has the focus as the view is drawn. `Ix` knows the focus of Ruwel's other controls.
+pub fn focused_field<S>(cx: &rune::Cx<S>) -> Option<String> {
+    FOCUSED.with(|f| f.borrow().clone()).filter(|_| cx.has_key_context("text_field"))
 }
 
 /// Collapses a field's selection to its end.
 type Collapse<S> = Rc<dyn Fn(&mut S)>;
 
-/// The focus a field lost while a menu was open went to something else for good, so the field loses
-/// the selection it kept too.
+/// The focus went to something else for good, so the fields lose the selections they kept too.
 pub(crate) fn collapse_kept<S: 'static>(s: &mut S) {
-    let kept = KEPT.with(|k| k.borrow_mut().take()).and_then(|(_, k)| k.downcast::<Collapse<S>>().ok());
-    if let Some(collapse) = kept { collapse(s) }
+    for (_, collapse) in KEPT.with(|k| k.take()) {
+        if let Ok(collapse) = collapse.downcast::<Collapse<S>>() { collapse(s) }
+    }
 }
 
 /// The key of the field that has the focus. `Ix` knows the focus of Ruwel's controls only, and
@@ -304,11 +321,11 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
             if focused {
                 FOCUSED.with(|f| f.replace(Some(field_key.clone())));
                 // The focus came back, so there is nothing left to collapse.
-                KEPT.with(|k| k.borrow_mut().take_if(|(key, _)| *key == field_key));
+                KEPT.with(|k| k.borrow_mut().retain(|(key, _)| *key != field_key));
             }
             if focused || menu.as_ref().is_some_and(|open| open(s)) { return }
             // An open menu bar takes the focus as a native popup of Jewel's doesn't (`menu_bar`).
-            if super::menu_bar::is_open() { KEPT.with(|k| k.replace(Some((field_key.clone(), Box::new(collapse.clone()))))); } else { collapse(s) }
+            if super::menu_bar::is_open() || tx.has_key_context(TOOLBAR) { KEPT.with(|k| k.borrow_mut().push((field_key.clone(), Box::new(collapse.clone())))); } else { collapse(s) }
         });
     }
     match (read_only, access) {

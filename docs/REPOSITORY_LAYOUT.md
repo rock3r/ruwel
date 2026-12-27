@@ -22,8 +22,8 @@ it gets the patched Rune from a fork. See "The fork" in [RUNE_PATCHES.md](RUNE_P
 
 `ruwel-app-core` has the actions ([actions.md](actions.md)), the logs ([logs.md](logs.md)), the system info
 ([about.md](about.md)) and the data of a bug report ([report-data.md](report-data.md)). `ruwel-app` has the log viewer,
-the About dialog and the menus of actions, which the same guides describe. Parts that matter for security, such as an
-updater, get packages of their own, so that an app cannot include them by accident.
+the About dialog, and the menus and toolbar buttons of actions, which the same guides describe. Parts that matter for
+security, such as an updater, get packages of their own, so that an app cannot include them by accident.
 
 | Path | What it holds |
 | --- | --- |

@@ -3,8 +3,8 @@
 An action is something that the user can do in an app, such as Save. An app registers each action once, in
 `ruwel_app_core::actions`. This part needs neither Ruwel nor Rune.
 
-For now there are the list, the scopes, the keymap that the user can change, and menus. The command palette comes
-later: see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
+For now there are the list, the scopes, the keymap that the user can change, menus and toolbar buttons. The command
+palette comes later: see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
 
 ![The Actions page of the showcase, with its Edit menu open over two panes](img/actions.png)
 
@@ -84,6 +84,46 @@ let entries = vec![MenuEntry::Item(items.item("edit.copy")), MenuEntry::Item(ite
   keys of a disabled item from the window ([rune#12740](https://github.com/anomalyco/rune/issues/12740)), so Ruwel
   doesn't give them to it. These shortcuts work all the same.
 - **An id that isn't registered** panics as the menu is built.
+
+## Toolbar buttons
+
+`ruwel_app::toolbar` makes icon buttons from the ids of actions. A button has the action's title as its name, is enabled
+when the action can run, and has a tooltip with the title and the first shortcut.
+
+![A toolbar over two panes, with the tooltip of its first button open](img/action-toolbar.png)
+
+```rust
+use ruwel_app::toolbar::ActionToolbar;
+
+// In the app's state, one for each toolbar: `toolbar: ActionToolbar::new("toolbar")`.
+let b = s.toolbar.buttons(s, cx, &theme, &icons, &s.actions, &s.keymap, |s| &mut s.toolbar);
+let bar = b.bar(vec![
+    b.button("edit.copy", AllIconsKeys::Actions::Copy),
+    b.toggle("view.wrap", AllIconsKeys::Actions::ToggleSoftWrap, s.wrap),
+]);
+root.child(bar).child(editor).children(b.tooltip())
+```
+
+- **`toggle`** shows whether something is on, which the app says. The action turns it on and off.
+- **For the tooltips,** call `toolbar.poll(&theme.tooltip, clock, s.ix().presses)` from the app's poll. Wake at the time
+  that it returns.
+- **A click leaves the focus where it is,** on a disabled button too. So the action runs in the pane that the user is in.
+- **Tab moves the focus onto a button.** The buttons go on showing what the pane that the user came from can do. Space
+  or Return gives the focus back to that pane and runs the action there, and the focus stays in the pane. If the pane is
+  gone or disabled by then, the action runs from the button's own place.
+- **Other content in the toolbar,** such as a search field, is not a pane, and neither is another toolbar. From there the
+  buttons still act on the pane that had the focus before.
+- **A text field keeps its selection** while the focus is in a toolbar, so Cut and Copy work from a button. It loses the
+  selection when the focus goes somewhere else.
+- **A pane of your own** has to record its focus in `Ix::focused`, as Ruwel's controls do. Ruwel's text fields need
+  nothing. Otherwise the toolbar doesn't know where the user came from, and Space runs the action from the button's own
+  place.
+- **An id that isn't registered** panics as the toolbar is built.
+
+This is not what IntelliJ does, on purpose. Its toolbar buttons take the focus only while a screen reader is active. An
+action runs for the toolbar's `targetComponent`, or without one for the component with the focus, which is then the
+button itself. In Ruwel everyone can reach the buttons with the keyboard, so a button has to act on the pane that the
+user was in, and an app doesn't have to name it.
 
 ## The keymap
 

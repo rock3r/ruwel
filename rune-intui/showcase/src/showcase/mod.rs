@@ -1833,7 +1833,7 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
         return s.log_page.poll(tx) || icons;
     }
     if s.section == ACTIONS {
-        return s.actions_page.poll(tx) || icons;
+        return s.actions_page.poll(&theme(s.mode), clock, s.ix.presses, tx) || icons;
     }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
@@ -2106,6 +2106,10 @@ mod tests {
             assert!(shown(&rt, ran), "{binding}, with the menu");
             press(&mut rt, Key::Escape);
         }
+        click(&mut rt, "ac_enabled", PointerButton::Primary);
+        click(&mut rt, "ac_left", PointerButton::Primary);
+        click(&mut rt, "ac_toolbar.duplicate", PointerButton::Primary);
+        assert!(shown(&rt, "Ran: Duplicate, in the left pane"), "with the button");
         click(&mut rt, "ac_right", PointerButton::Primary);
         press(&mut rt, Key::Function(9));
         assert!(shown(&rt, "Ran: the claim of the right pane"));

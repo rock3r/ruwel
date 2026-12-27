@@ -1,4 +1,4 @@
-//! The showcase's Actions page (#894): menus made from actions, over two panes that bind the same ones. Jewel has no
+//! The showcase's Actions page (#894, #895): menus and buttons made from actions, over two panes that bind the same ones. Jewel has no
 //! list of actions. The page is not in `showcase/`, because hot reload has `actions_missing.rs` in its place.
 use ruwel::context_menu::{context_menu, context_menu_area};
 use ruwel::menu::{Dismiss, MenuEntry, MenuProps, MenuState};
@@ -7,7 +7,9 @@ use ruwel::menu_position::HorizontalAlignment;
 use ruwel::segmented_control::segmented_control;
 use ruwel::button::button_tx;
 use ruwel::{ButtonKind, HasIx, Icons, Theme, UiKey, popup};
+use ruwel::icons::AllIconsKeys;
 use ruwel_app::menu::ActionMenu;
+use ruwel_app::toolbar::ActionToolbar;
 use ruwel_app_core::actions::{Action, Actions, Os, Shortcut};
 use ruwel_app_core::keymap::{Keymap, UserKeymap};
 use ruwel_app_core::keys::{ClaimKey, Keys, UseKeys};
@@ -34,6 +36,8 @@ pub struct ActionsPage<S: 'static> {
     at: Option<(f32, f32)>,
     menu: MenuState,
     menu_actions: ActionMenu,
+    toolbar: ActionToolbar,
+    wrap: bool,
 }
 
 pub trait HasActionsPage: HasIx + Sized + 'static {
@@ -48,11 +52,13 @@ impl<S: 'static> Default for ActionsPage<S> {
             Action::new("duplicate", "Duplicate").with_shortcuts(&["f7"]),
             Action::new("comment", "Comment").with_shortcuts(&["f8 f8"]),
             Action::new("rename", "Rename").with_shortcuts(&["f9"]),
+            Action::new("wrap", "Wrap Lines"),
             Action::new("paste", "Paste"),
         ] { actions.register(action).expect("the page's actions are valid"); }
         let (keymap, keys) = keymap(&actions, false);
         Self { actions, keymap, keys, installed: false, chosen: false, left: 0, ran: None, bar: MenuBarState::default(), bar_actions: ActionMenu::new("ac_bar_item"),
-            at: None, menu: MenuState::default(), menu_actions: ActionMenu::new("ac_item") }
+            at: None, menu: MenuState::default(), menu_actions: ActionMenu::new("ac_item"),
+            toolbar: ActionToolbar::new("ac_toolbar"), wrap: false }
     }
 }
 
@@ -70,8 +76,10 @@ fn keymap(actions: &Actions, chosen: bool) -> (Keymap, Keys) {
 
 impl<S: 'static> ActionsPage<S> {
     /// An app gives its keymap to `rune::App::keymap`. The showcase has shortcuts only on this page, so the page does it.
-    pub fn poll(&mut self, tx: &mut Tx) -> bool {
-        if self.installed { return false }
+    pub fn poll(&mut self, t: &Theme, clock: f64, presses: u32, tx: &mut Tx) -> bool {
+        let (changed, next) = self.toolbar.poll(&t.tooltip, clock, presses);
+        if let Some(at) = next { tx.wake_at(at) }
+        if self.installed { return changed }
         self.installed = true;
         tx.set_keymap(self.keys.rune());
         true
@@ -112,19 +120,25 @@ pub fn page<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> E
     let right = bind::<S>(pane("ac_right", "Right", "It claims the key of Rename for itself."), "the right pane", Binding::Enabled)
         .claim_key("f9".parse().expect("a key"), |s: &mut S, _| s.actions_page_mut().ran = Some("the claim of the right pane".into()));
     let (bar, bar_menu) = bar(s, cx, t, icons);
+    let buttons = p.toolbar.buttons(s, cx, t, icons, &p.actions, &p.keymap, |s: &mut S| &mut s.actions_page_mut().toolbar);
+    let toolbar = buttons.bar(vec![buttons.button("duplicate", AllIconsKeys::Actions::Copy), buttons.button("rename", AllIconsKeys::Actions::Edit),
+        buttons.button("paste", AllIconsKeys::Actions::MenuPaste), buttons.toggle("wrap", AllIconsKeys::Actions::ToggleSoftWrap, p.wrap)]);
     let page = col().w_full().gap(12.0)
-        .child(caption("Click a pane, then use a shortcut, the Edit menu or a right-click. The menus show what would run in the pane with the focus."))
+        .child(caption("Click a pane, then use a shortcut, the Edit menu, a button or a right-click. The menus and the buttons show what would run in the pane with the focus."))
         .child(row().child(row().fill(t.title_bar.colors.background).padding(5.0).radius(6.0).child(bar)))
+        .child(toolbar)
+        .child(caption("Tab reaches the buttons too. Space then runs the action in the pane you came from."))
         .child(row().gap(12.0).center_y().child(line("Left binds them as".into(), t.content_color))
             .child(segmented_control(s, t, "ac_binding", &BINDING_BUTTONS, p.left, true, |s: &mut S, i| s.actions_page_mut().left = i)))
         .child(row().gap(12.0).child(left).child(right))
         .child(line(format!("Ran: {}", p.ran.as_deref().unwrap_or("nothing yet")), t.content_color))
         .child(row().child(button_tx(s, t, "ac_shortcut", if p.chosen { "Give Duplicate its own shortcut again" } else { "Change the shortcut of Duplicate" }, ButtonKind::Outlined, true,
             |s: &mut S, tx| s.actions_page_mut().change_shortcut(tx))))
-        .children(bar_menu);
+        .children(bar_menu).children(buttons.tooltip());
     // An app does this on the window's root.
     bind::<S>(page, "the page", Binding::Enabled)
         .bind_action("rename", Binding::Enabled, |s: &mut S, _| s.actions_page_mut().ran = Some("Rename, in the page".into()))
+        .bind_action("wrap", Binding::Enabled, |s: &mut S, _| { let p = s.actions_page_mut(); (p.wrap, p.ran) = (!p.wrap, Some("Wrap Lines, in the page".into())) })
         .use_keys::<S>(&p.keys)
 }
 

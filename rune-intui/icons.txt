@@ -42,3 +42,4 @@ expui/general/refreshAuto.svg
 expui/general/filter.svg
 expui/general/moreVertical.svg
 expui/general/hide.svg
+expui/general/softWrap.svg
