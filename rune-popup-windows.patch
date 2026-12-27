@@ -457,8 +457,8 @@ index 0000000000000000000000000000000000000000..e00ce2e44135dcaee03a06d63f8d9ea2
 +/// `displays` (physical desktop pixels, each with its scale) in the owner's points: every
 +/// coordinate divided by `owner`, the owner's scale. A point on a display at `scale` is then
 +/// `scale / owner` units of that space, which is the display's `size_scale` when it is not 1:
-+/// `place_in_window` sizes a popup on that display at the display's scale (section 2 of
-+/// `docs/POPUP_HOSTS.md` in Ruwel).
++/// `place_in_window` sizes a popup on that display at the display's
++/// scale.
 +pub fn monitors(displays: &[([i32; 4], f32)], owner: f32) -> Vec<Monitor> {
 +    displays.iter().map(|&(r, scale)| Monitor {
 +        work: r.map(|v| v as f32 / owner),

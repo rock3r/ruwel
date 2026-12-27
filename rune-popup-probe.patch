@@ -6,7 +6,7 @@ index 372322388615d78d829453114b3ff998184f24e4..4e530ff38a7d1a1c30f0d0ad4398f337
  #[doc(hidden)]
  pub mod web_image;
  pub mod window;
-+/// The native popup probe: what `popup_host_probe` measures of the native popup host.
++/// The native popup probe: what an app can measure of the native popup host.
 +#[doc(hidden)]
 +#[path = "window/native_popup/probe.rs"]
 +pub mod native_popup_probe;
@@ -19,7 +19,7 @@ index 0000000000000000000000000000000000000000..18c3ba2557f36de57d63a0f25154bbaa
 --- /dev/null
 +++ b/crates/rune-host/src/window/native_popup/probe.rs
 @@ -0,0 +1,455 @@
-+//! The native popup probe: what `rune-intui`'s `popup_host_probe` measures of the native popup
++//! The native popup probe: what an app can measure of the native popup
 +//! host, a patch of its own. Off until [`enable`]: then it watches the macOS host (its `WATCH`)
 +//! and logs what its panels do, with times in milliseconds from the first use of this module
 +//! ([`now_ms`]), and [`snapshot`] reads the live windows.
@@ -521,7 +521,7 @@ index 71875c40d1b70a73f191605e24d8f02138941275..30c97c119c6bd808868f2f364e733ff1
 +//! for each thing it does, with times from `native_popup_probe::now_ms`; with
  //! `RUNE_POPUP_TRACE=2` it also reads the screen under each new popup just before and after its
  //! map, and again 30 presents later, and says how many pixels changed. The lines go to the file
- //! that `RUNE_POPUP_TRACE_FILE` names, or to stderr. Ruwel's `popup_host_probe` reads them.
+ //! that `RUNE_POPUP_TRACE_FILE` names, or to stderr, for a probe to read.
 @@ -67,12 +67,6 @@ use winit::platform::x11::WindowExtX11;
  use winit::raw_window_handle::{HasWindowHandle, RawDisplayHandle, RawWindowHandle, XcbDisplayHandle, XcbWindowHandle};
  use winit::window::Window;

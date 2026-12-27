@@ -633,7 +633,7 @@ index 6f433ffa40b67abbe70a898f0d5420c32a349b35..551d5b680b88670cb0ebf0a35a14a2db
      }
  
      for scale in [1.0f32, 2.0] {
-+        // Ruwel puts a centred child on whole device pixels, as Compose does (rune-pixel-centring),
++        // A centred child goes on whole device pixels, as Compose does it,
 +        // which the row's baseline alignment doesn't see: baselines match within half a pixel.
 +        let tol = 0.5 / scale;
          let mut rt = Runtime::new((), view, (640.0, 320.0), Env::new(true, scale));
@@ -692,7 +692,7 @@ index 6f433ffa40b67abbe70a898f0d5420c32a349b35..551d5b680b88670cb0ebf0a35a14a2db
      for k in ["ct-a", "ct-b"] {
          let r = rect_of(&rt, k);
 -        let expected_y = rc[1] + (rc[3] - r[3]) * 0.5;
-+        // A centred child sits on a whole pixel, half up (rune-pixel-centring).
++        // A centred child sits on a whole pixel, half up.
 +        let expected_y = rc[1] + ((rc[3] - r[3]) * 0.5 + 0.5).floor();
          assert!((r[1] - expected_y).abs() <= 0.01, "{k}: y={} expected={expected_y}", r[1]);
      }

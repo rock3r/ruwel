@@ -251,7 +251,7 @@ index 0d3de3e24bbf226a5256aceedfdf792264ec1930..67f3e258a072b0cd44149ed982d9d492
      assert!(text.color_glyph(u32::MAX).rgba().is_empty(), "an index past the list is empty");
  }
 +
-+/// An underline sits where Skia's paragraph draws it (Ruwel #342): a band of the font's `post`
++/// An underline sits where Skia's paragraph draws it: a band of the font's `post`
 +/// underline thickness, centred its underline position below the baseline, at fractional pixels.
 +/// Inter's are -348 and 140 on 2048 units per em: at 13 pt and 2x, 26 px, the band is 1.777 px
 +/// thick and centred 4.418 px below the baseline.

@@ -608,7 +608,7 @@ index 0000000000000000000000000000000000000000..070f2b3012cd7077fbf8f99ab423d1d7
 +//!
 +//! A window draws each popup it paints (`El::native_popup`, `crate::runtime::popup_surface`) on
 +//! a native surface of its own through its platform's host. Each platform host lives in one file,
-+//! owned by one Ruwel patch, and provides `PopupHost` with the methods below. The window
++//! owned by one patch, and provides `PopupHost` with the methods below. The window
 +//! (`window/draw.rs`, `window/events.rs`) calls only this module's `PopupHost`:
 +//!
 +//! - `hosts(owner)`: it shows popups itself now. False: the window draws them, clipped
@@ -1141,7 +1141,7 @@ index 0000000000000000000000000000000000000000..216bdb8b52666e8445a80acfd7250777
 +//! a point in the popup's own points and calls [`Runtime::popup_input`], which hit-tests the
 +//! window's element tree there, so the popup's own handlers run as if it were in the window.
 +//! Keys always come through the parent window, whose focused element the app may move into the
-+//! popup (a grabbing popup does that). See `docs/POPUP_HOSTS.md` in Ruwel.
++//! popup (a grabbing popup does that).
 +
 +use super::*;
 +use crate::input::canvas_input::PointerButton;

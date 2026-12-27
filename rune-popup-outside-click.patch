@@ -79,7 +79,7 @@ index 9457bf4798c8fb4764b6115dfab558b5f588f879..4d19bab2827cb35142eab360c259cbb1
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -427,6 +427,10 @@ runtime_core_fields! {
      pub help_delay: f64,
-     /// Ruwel's input requests (`rune-ruwel-input.patch`).
+     /// The input requests.
      /// Presses `El::on_any_press_seen` observers are told of, before this frame's other input.
 +    /// Releases `El::on_any_release` observers are told of, noted since the last frame.
 +    #[doc(hidden)] pub observed_releases: Vec<(String, Option<String>, rune_el::el::PressSeen)>,

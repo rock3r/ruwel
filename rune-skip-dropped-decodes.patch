@@ -113,7 +113,7 @@ index 0000000000000000000000000000000000000000..c96c392f0c4fcd19028b5e756602fb3a
 --- /dev/null
 +++ b/crates/rune-image/src/skip_tests.rs
 @@ -0,0 +1,86 @@
-+//! `Image::wait_unless`: a wait that a cancelled request can end (#638).
++//! `Image::wait_unless`: a wait that a cancelled request can end.
 +use super::*;
 +use crate::decode::DECODERS;
 +use crate::image::WAITING;

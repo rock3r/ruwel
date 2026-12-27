@@ -656,7 +656,7 @@ index 0000000000000000000000000000000000000000..71875c40d1b70a73f191605e24d8f021
 +//! for each thing it does, with times from `now_ms`; with
 +//! `RUNE_POPUP_TRACE=2` it also reads the screen under each new popup just before and after its
 +//! map, and again 30 presents later, and says how many pixels changed. The lines go to the file
-+//! that `RUNE_POPUP_TRACE_FILE` names, or to stderr. Ruwel's `popup_host_probe` reads them.
++//! that `RUNE_POPUP_TRACE_FILE` names, or to stderr, for a probe to read.
 +
 +#![allow(unsafe_code)]
 +

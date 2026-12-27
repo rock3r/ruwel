@@ -339,7 +339,7 @@ index 0000000000000000000000000000000000000000..d08ff5c387dd82440adbf0915f45977d
 +//! window draw `window_instances` instead of the whole stream.
 +//!
 +//! Limits:
-+//! - The popup root must be a trailing child of the window root (Ruwel attaches popups there).
++//! - The popup root must be a trailing child of the window root (an app attaches popups there).
 +//!   Its instances are then one contiguous run of the stream (`Split::visit`).
 +//! - Input: the popup takes part in the window's hit test like any element. A native host
 +//!   hands the pointer events on the popup's surface to `Runtime::popup_input`

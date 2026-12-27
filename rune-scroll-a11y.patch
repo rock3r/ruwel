@@ -7,7 +7,7 @@ index db344fa7e2c740e000ae0e8d7225f537f5bfcad4..47ba84d7d5818d65d74574292f8ce460
      if let Some(parent) = node.filtered_parent(base_filter)
          && parent.clips_children()
 +        // A scroll viewport keeps every child, also those scrolled out of view: a reader can reach
-+        // them and scroll them in, as in Compose's tree (ruwel #255).
++        // them and scroll them in, as in Compose's tree.
 +        && parent.scroll_x().is_none()
 +        && parent.scroll_y().is_none()
          && let Some(bbox) = node.bounding_box()
@@ -34,7 +34,7 @@ index 9cf08507077f3171ae71c46249b96c10a809dedf..5a8c1bfe9ab362f4066eae5315ef7d84
 +    crate::col().child(crate::el().key("area").w(250.0).h(30.0).scroll_x().child(r))
 +}
 +
-+/// What a platform adapter shows of a scrolled row (#255): AccessKit's common filter, which the
++/// What a platform adapter shows of a scrolled row: AccessKit's common filter, which the
 +/// macOS, Windows and Unix adapters apply, keeps every button, also those scrolled far out of the
 +/// viewport, so a screen reader can reach them and scroll them into view, as Compose's tree does.
 +#[test]

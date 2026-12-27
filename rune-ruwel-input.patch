@@ -306,7 +306,7 @@ index b540a28a18492ef109a47cd07e6e30789f3ef555..7b668188e9aafd7294c11d565e155bb6
      /// AppKit's own tooltips, unless the view sets its own look (`Cx::help_look`), whose delay
      /// may replace this one.
      pub help_delay: f64,
-+    /// Ruwel's input requests (`rune-ruwel-input.patch`).
++    /// The input requests.
 +    /// Presses `El::on_any_press_seen` observers are told of, before this frame's other input.
 +    #[doc(hidden)] pub observed_presses: Vec<(String, rune_el::el::PressSeen, Option<String>)>,
 +    /// Each `El::on_any_press_seen` observer's rect, clipped by its ancestors as a hit target's is,
