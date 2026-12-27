@@ -599,14 +599,14 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
             button_tx(s, t, key, label.to_owned(), kind, enabled, move |s: &mut S, tx: &mut Tx| with(s, get_mut, |report| press(report, tx)));
         let stop = |key: &'static str, label: &str, kind| button_tx(s, t, key, label.to_owned(), kind, true, move |s: &mut S, tx: &mut Tx| leave(s, tx, get_mut));
         match &report.step {
-            _ if report.asking => vec![button_tx(s, t, "bug_report.discard", "Discard", normal, true, move |s: &mut S, tx: &mut Tx| close(s, tx, get_mut)), stop(KEEP, "Keep Editing", main).autofocus()],
-            Step::Write => vec![stop(CANCEL, "Cancel", normal), button(NEXT, "Next", main, report.has_input(), BugReport::collect)],
+            _ if report.asking => vec![button_tx(s, t, "bug_report.discard", "Discard", normal, true, move |s: &mut S, tx: &mut Tx| close(s, tx, get_mut)), stop(KEEP, "Keep Editing", main).autofocus().default_button()],
+            Step::Write => vec![stop(CANCEL, "Cancel", normal), button(NEXT, "Next", main, report.has_input(), BugReport::collect).default_button()],
             Step::Collect(_) => vec![stop(CANCEL, "Cancel", normal)],
             Step::Check(preview) => {
                 let (saving, saved) = (preview.saving.is_some(), preview.saved.is_some());
                 let save = button_tx(s, t, SAVE, if saving { "Saving…" } else { "Save Report…" }, if saved { normal } else { main }, !saving, move |s: &mut S, tx: &mut Tx| ask_where(s, tx, get, get_mut));
                 let back = button(BACK, "Back", normal, !saving, BugReport::back);
-                if saved { vec![back, save, stop(CANCEL, "Close", main)] } else { vec![back, stop(CANCEL, "Cancel", normal), save] }
+                if saved { vec![back, save, stop(CANCEL, "Close", main).default_button()] } else { vec![back, stop(CANCEL, "Cancel", normal), save.default_button()] }
             }
         }
     }

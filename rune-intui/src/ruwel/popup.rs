@@ -66,7 +66,7 @@
 //! after one that closed its menu (JEWEL-1482, still in 0.45); Ruwel's does not.
 use super::{HasIx, UiKey};
 use rune::runtime::popup_api::{self, Adjust, Anchor, DismissReason, Edge, PopupEvent, PopupInput, PopupPosition, PopupRequest, ScreenGeometry};
-use rune::{Cx, El, KeyEvent, Key, PointerButton, Tx, el};
+use rune::{Cx, El, KeyEvent, Key, Mods, PointerButton, Tx, el};
 use std::rc::Rc;
 
 /// How far the virtual screen of a headless run reaches past each edge of the window, in points:
@@ -783,8 +783,9 @@ pub fn forward_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProper
 
 /// [`forward_keys`] for a modal popup's panel, with the focus inside the popup: a plain Tab or
 /// Shift+Tab that the popup's handlers leave goes on to Rune, which moves the focus to the popup's
-/// next or previous control and wraps at the ends (`El::key_layer`, rune-input-requests.patch). Every
-/// other key stays in the popup, as with [`forward_keys`].
+/// next or previous control and wraps at the ends (`El::key_layer`, rune-input-requests.patch). Enter
+/// without modifiers goes on too, so that Rune presses the popup's `El::default_button`. Rune looks for
+/// it only in the popup. Every other key stays in the popup, as with [`forward_keys`].
 fn modal_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, handlers: &PopupHandlers<S>) -> bool {
     let previewed = PREVIEWED.with(|c| c.replace(false));
     let took = (!previewed && handlers.on_preview_key.as_ref().is_some_and(|f| f(s, ev, tx)))
@@ -792,6 +793,7 @@ fn modal_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, 
     if took { return true }
     let m = ev.mods;
     if ev.key == Key::Tab && !(m.cmd || m.ctrl || m.alt || m.logo) { return false }
+    if ev.key == Key::Enter && m == Mods::default() { return false }
     if ev.key == Key::Escape && props.dismiss_on_back_press { (handlers.on_dismiss)(s, tx) }
     true
 }

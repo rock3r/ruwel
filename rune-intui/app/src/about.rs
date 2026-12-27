@@ -88,6 +88,6 @@ pub fn about_dialog<S: HasIx + HasScrolls + 'static>(
     };
     let buttons = || vec![row().gap(BUTTON_GAP).on_key(on_key)
         .child(button_tx(s, t, format!("{ABOUT}.close"), "Close", ButtonKind::Outlined, true, close))
-        .child(button_tx(s, t, format!("{ABOUT}.copy"), "Copy and Close", ButtonKind::Default, true, copy).autofocus())];
+        .child(button_tx(s, t, format!("{ABOUT}.copy"), "Copy and Close", ButtonKind::Default, true, copy).autofocus().default_button())];
     Some(dialog(cx, t, DialogSpec::new(ABOUT, format!("About {}", info.app), WIDTH), close, body, buttons))
 }

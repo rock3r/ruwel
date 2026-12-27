@@ -124,7 +124,7 @@ fn a_screen_reader_gets_the_names() {
     let (rt, _) = start();
     let named: Vec<String> = rt.accessibility_tree().nodes.iter().filter_map(|(_, node)| Some(format!("{:?} {}", node.role(), node.label()?))).collect();
     // The app's icon ("Logo") says nothing that the name doesn't.
-    assert_eq!(named, ["Dialog About Notes", "Group About Notes", "Button Website", "Button Licenses", "Button Close", "Button Copy and Close"]);
+    assert_eq!(named, ["Dialog About Notes", "Group About Notes", "Button Website", "Button Licenses", "Button Close", "DefaultButton Copy and Close"]);
 }
 
 /// The lines of a text reach a little out of its place in the layout, half of this above and half below.

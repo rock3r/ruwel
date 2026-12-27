@@ -113,6 +113,7 @@ After Discard the window is still open, and the user closes it again.
 | Ctrl+V or ⌘V | The first step | Attaches a file or an image, or pastes text into the description |
 | Up, Down, Home, End | The list of files | Shows another file |
 | Up, Down, Page Up, Page Down, Home, End | The content of a file | Scrolls |
+| Enter | The list and the content of a file | Presses **Save Report…**, or **Close** after a save |
 | Escape | Everywhere | Cancels the collection, or closes the dialog, and asks first when needed |
 
 The focus starts in the description. The second step starts in the list, and after a save the button Close has the focus.

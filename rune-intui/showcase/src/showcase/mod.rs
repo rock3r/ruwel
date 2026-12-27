@@ -1170,7 +1170,7 @@ fn options_dialog(s: &App, cx: &Cx<App>, t: &Theme, root: El) -> El {
     let popups = || [s.options_list.open.then(|| crate::ruwel::list_combo_box_popup(s, cx, t, OPTIONS_LIST)), menu.menu].into_iter().flatten().collect::<Vec<_>>();
     root.child(crate::ruwel::dialog::dialog(cx, t, crate::ruwel::dialog::DialogSpec::new("sc_options", "Options", 260.0), close,
             || row().gap(8.0).center_y().child(field).child(menu.button),
-            || vec![crate::ruwel::button::button_tx(s, t, "sc_options_close", "Close", ButtonKind::Default, true, close).autofocus()]))
+            || vec![crate::ruwel::button::button_tx(s, t, "sc_options_close", "Close", ButtonKind::Default, true, close).autofocus().default_button()]))
         .child(crate::ruwel::dialog::dialog_popups(cx, "sc_options", popups))
 }
 
@@ -1188,7 +1188,7 @@ fn showcase_dialog(s: &App, cx: &Cx<App>, t: &Theme) -> El {
         || vec![
             action("sc_dialog_discard", "Don't Save", ButtonKind::Outlined, "Don't Save"),
             action("sc_dialog_cancel", "Cancel", ButtonKind::Outlined, "Cancel"),
-            action("sc_dialog_save", "Save", ButtonKind::Default, "Save").autofocus(),
+            action("sc_dialog_save", "Save", ButtonKind::Default, "Save").autofocus().default_button(),
         ])
 }
 

@@ -22,6 +22,8 @@
 //!   control. Tab and Shift+Tab move the focus among its controls and wrap at the ends, as Compose
 //!   moves the focus inside a popup's own focus owner. No key reaches the content behind.
 //! - **Escape closes it** (`dismissOnBackPress`), unless a control in it takes Escape.
+//! - **Enter presses the default button**, the one with Rune's `El::default_button`, from any
+//!   control that has no use for Enter itself, as in IntelliJ's dialogs. A focused button takes Enter.
 //! - **The focus goes back** to the control that had it before the dialog opened. That control
 //!   keeps its focus look while the dialog is open, as in Jewel, where the main window never loses
 //!   its focus to a popup.
@@ -95,7 +97,7 @@ impl DialogSpec {
 /// `buttons` builds, aligned to the end. Attach it at the window root, after everything it covers,
 /// and keep it mounted only while the dialog is open, between [`opened`] and [`closed`].
 /// `on_dismiss` runs on Escape; it should close the dialog and call [`closed`]. A button that
-/// closes the dialog does the same.
+/// closes the dialog does the same. Give `El::default_button` to the button that Enter should press.
 pub fn dialog<S: HasIx>(cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: impl Fn(&mut S, &mut Tx) + 'static,
                         body: impl FnOnce() -> El, buttons: impl FnOnce() -> Vec<El>) -> El {
     let DialogSpec { key, title, width, around } = spec;

@@ -28,6 +28,7 @@ The showcase's Dialogs page opens one from a button:
 | First focus | The dialog focuses the control marked with `El::autofocus`, or else its first control. | The fixture's `FocusRequester` on Save |
 | Focus trap | Tab and Shift+Tab move the focus among the dialog's controls, and wrap at the ends. No key reaches the content behind. | Compose moves the focus inside the popup's own focus owner |
 | Escape | Escape closes the dialog, unless a control in it takes Escape. | `dismissOnBackPress` |
+| Enter | Enter presses the button marked with `El::default_button`, from any control that has no use for Enter. A focused button takes Enter itself, and a text area makes a new line. | IntelliJ's dialogs. Jewel has no dialog |
 | Focus goes back | The control that had the focus before the dialog opened takes it back. It keeps its focus look while the dialog is open. | Jewel's main window never loses its focus to a popup |
 
 The oracle measured the focus rules: in `scenarios/dialogs/focus_and_escape.json`, Jewel focuses
@@ -68,7 +69,7 @@ if s.dialog_open {
         || body(s, t),
         || vec![
             button_tx(s, t, "cancel", "Cancel", ButtonKind::Outlined, true, close),
-            button_tx(s, t, "save", "Save", ButtonKind::Default, true, save_and_close).autofocus(),
+            button_tx(s, t, "save", "Save", ButtonKind::Default, true, save_and_close).autofocus().default_button(),
         ]));
 }
 ```
@@ -76,6 +77,8 @@ if s.dialog_open {
 - Call `dialog::opened` in the handler that opens the dialog, and `dialog::closed` in every handler
   that closes it. `closed` gives the focus back.
 - The `on_dismiss` handler runs on Escape. It closes the dialog in the same way.
+- Mark one button with `El::default_button`. Enter then presses it, for example from a text field, and a
+  screen reader knows it as the default one. `ButtonKind::Default` is only the look.
 - Use `button_tx` for a button that closes the dialog, because `closed` needs the `Tx`.
 - Build the body and the buttons inside the closures, so that their controls belong to the dialog's
   popup and take hover there.
@@ -191,7 +194,7 @@ flowchart TD
 ## How dialogs are tested
 
 - `rune-intui/src/ruwel/dialog_tests.rs` checks that the dialog is a native popup centred in the
-  window, its layout, the first focus, the focus trap with Tab and Shift+Tab, Escape, the focus
+  window, its layout, the first focus, the focus trap with Tab and Shift+Tab, Escape, Enter, the focus
   going back, and that the content behind takes no press, hover or wheel.
 - The `dialogs` parity fixture (`jewel-oracle/.../DialogsFixture.kt` and
   `rune-intui/parity/src/fixtures/dialogs.rs`) has three scenarios. `focus_and_escape` opens the dialog

@@ -300,6 +300,19 @@ fn one_control_looks_focused() {
     assert_eq!((focused(&rt).as_str(), &rt.state.ix.focused, rt.state.ix.focused_behind.as_deref()), ("bug_report.files", &None, Some("open")), "the button behind keeps its look, and Cancel has none");
 }
 
+/// Enter is a new line in the description. In the list of files it goes on, as the default button does.
+#[test]
+fn enter_goes_on_from_the_list_of_files() {
+    let mut rt = start();
+    write(&mut rt, "It stops.");
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(focused(&rt), "bug_report.description");
+    next(&mut rt);
+    assert_eq!((focused(&rt).as_str(), rt.file_dialog().is_none()), ("bug_report.files", true));
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.file_dialog().is_some_and(|(kind, _)| kind == FileDialogKind::Save));
+}
+
 /// Tab goes through all controls and around, and a tab is never typed.
 #[test]
 fn tab_reaches_every_control() {
@@ -611,12 +624,12 @@ fn a_screen_reader_gets_names() {
     let names = |rt: &Rt| { let mut found = vec![]; named(&rt.accessibility_value(), &mut found); found };
     let has = |found: &[(String, String)], role: &str, name: &str| assert!(found.iter().any(|(r, n)| r == role && n == name), "{role} {name} in {found:#?}");
     let found = names(&rt);
-    for (role, name) in [("dialog", "Report a Bug in Notes"), ("button", "Attach Files…"), ("button", "Remove a.txt"), ("list-item", "a.txt, 1 byte"), ("check-box", "Add data from Notes"), ("button", "Next"), ("multiline-text-input", "Description"), ("button", "Cancel")] { has(&found, role, name) }
+    for (role, name) in [("dialog", "Report a Bug in Notes"), ("button", "Attach Files…"), ("button", "Remove a.txt"), ("list-item", "a.txt, 1 byte"), ("check-box", "Add data from Notes"), ("default-button", "Next"), ("multiline-text-input", "Description"), ("button", "Cancel")] { has(&found, role, name) }
     said(&mut rt);
     next(&mut rt);
     assert_eq!(said(&mut rt).last().unwrap().0, "The report is ready. Check it before you save it.");
     let found = names(&rt);
-    for (role, name) in [("dialog", "Check the Report"), ("list-box", "Files in the report"), ("list-box-option", "description.txt, 9 bytes"), ("group", "Contents of report.txt"), ("button", "Save Report…")] { has(&found, role, name) }
+    for (role, name) in [("dialog", "Check the Report"), ("list-box", "Files in the report"), ("list-box-option", "description.txt, 9 bytes"), ("group", "Contents of report.txt"), ("default-button", "Save Report…")] { has(&found, role, name) }
 }
 
 type Rect = [f32; 4];

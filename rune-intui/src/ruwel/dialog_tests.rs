@@ -1,11 +1,11 @@
 //! The dialog shell's tests (#492). The headless runtime stands in for a native host
 //! (`fonts::runtime` calls `popup::headless_host`).
 use super::*;
-use crate::ruwel::{ButtonKind, Ix, Theme, button, button::button_tx};
-use rune::{Env, Key, KeyEvent, Mods, Runtime, col, row};
+use crate::ruwel::{ButtonKind, Ix, TextField, Theme, button, button::button_tx};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit, col, row};
 
 #[derive(Default)]
-struct St { ix: Ix, open: bool, behind: u32, saved: u32, dismissed: u32, wheel: u32 }
+struct St { ix: Ix, open: bool, behind: u32, saved: u32, dismissed: u32, wheel: u32, keys_behind: Vec<Key>, name: TextEdit, no_default: bool, off: bool }
 impl HasIx for St {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -18,16 +18,21 @@ fn close(s: &mut St, tx: &mut Tx) { s.open = false; closed(s, tx) }
 fn view(s: &St, cx: &mut Cx<St>) -> El {
     let t = &Theme::light();
     let mut root = col().w_full().h_full().padding(16.0).on_wheel(|s: &mut St, _, _| { s.wheel += 1; true })
+        .on_key(|s: &mut St, k, _| { s.keys_behind.push(k.key.clone()); false })
         .child(row().gap(100.0)
             .child(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; opened(s, "dlg") }))
             .child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |s: &mut St| s.behind += 1)));
     if s.open {
         root = root.child(dialog(cx, t, DialogSpec::new("dlg", "Save changes?", 300.0), |s: &mut St, tx| { s.dismissed += 1; close(s, tx) },
-            || col().key("dlg_body").w_full().h(20.0),
+            || col().key("dlg_body").w_full().child(TextField::new("dlg_name").on_edit(|s: &mut St| &mut s.name).view(t, &s.name))
+                .child(el().key("dlg_list").size(20.0, 20.0).focusable(true)),
             || vec![
                 button_tx(s, t, "dlg_discard", "Discard", ButtonKind::Outlined, true, close),
                 button_tx(s, t, "dlg_cancel", "Cancel", ButtonKind::Outlined, true, close),
-                button_tx(s, t, "dlg_save", "Save", ButtonKind::Default, true, |s: &mut St, tx: &mut Tx| { s.saved += 1; close(s, tx) }).autofocus(),
+                {
+                    let save = button_tx(s, t, "dlg_save", "Save", ButtonKind::Default, !s.off, |s: &mut St, tx: &mut Tx| { s.saved += 1; close(s, tx) }).autofocus();
+                    if s.no_default { save } else { save.default_button() }
+                },
             ]));
     }
     root
@@ -47,7 +52,11 @@ fn key(rt: &mut Runtime<St>, k: Key, shift: bool) {
     let mods = Mods { shift, ..Mods::default() };
     rt.key(KeyEvent { key: k.clone(), mods }); rt.key_up(KeyEvent { key: k, mods }); settle(rt);
 }
-fn focused(rt: &Runtime<St>) -> Option<String> { rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key) }
+/// In a text field, an element without a key has the focus.
+fn focused(rt: &Runtime<St>) -> Option<String> {
+    let focused = rt.elements().into_iter().find(|e| e.focused)?;
+    focused.key.or_else(|| focused.path.split('/').rfind(|part| part.starts_with("dlg_")).map(str::to_owned))
+}
 fn rect(rt: &Runtime<St>, k: &str) -> [f32; 4] { rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no element {k}")).rect }
 
 /// The dialog is a native popup window, centred in the window and rounded down to whole points,
@@ -96,13 +105,36 @@ fn the_dialog_traps_the_focus() {
     assert_eq!(focused(&rt).as_deref(), Some("dlg_save"), "the autofocus control");
     assert!(rt.state.ix.state("open", true).focused, "the Open button keeps its focus look");
     let mut seen = vec![];
-    for _ in 0..4 { key(&mut rt, Key::Tab, false); seen.push(focused(&rt).unwrap_or_default()); }
-    assert_eq!(seen, ["dlg_discard", "dlg_cancel", "dlg_save", "dlg_discard"], "Tab wraps inside the dialog");
+    for _ in 0..6 { key(&mut rt, Key::Tab, false); seen.push(focused(&rt).unwrap_or_default()); }
+    assert_eq!(seen, ["dlg_name", "dlg_list", "dlg_discard", "dlg_cancel", "dlg_save", "dlg_name"], "Tab wraps inside the dialog");
     key(&mut rt, Key::Tab, true);
     assert_eq!(focused(&rt).as_deref(), Some("dlg_save"), "Shift+Tab wraps back");
     key(&mut rt, Key::Tab, true);
     assert_eq!(focused(&rt).as_deref(), Some("dlg_cancel"));
     assert!(rt.state.open);
+}
+
+/// Enter in a text field, or in a control that has no use for it, presses the default button. A focused button takes Enter itself. Without a default button that
+/// can be pressed, Enter does nothing, and it never reaches the window behind.
+#[test]
+fn enter_presses_the_default_button() {
+    // The state, the control with the focus, the dialog after Enter: open or not, and how often it saved.
+    for (no_default, off, focus, open, saved) in [
+        (false, false, "dlg_name", false, 1), (false, false, "dlg_list", false, 1), (false, false, "dlg_save", false, 1), (false, false, "dlg_cancel", false, 0),
+        (true, false, "dlg_name", true, 0), (true, false, "dlg_list", true, 0), (false, true, "dlg_name", true, 0), (false, true, "dlg_list", true, 0),
+    ] {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        (rt.state.no_default, rt.state.off) = (no_default, off);
+        rt.update(|_, _| {});
+        settle(&mut rt);
+        for _ in 0..6 { if focused(&rt).as_deref() != Some(focus) { key(&mut rt, Key::Tab, false) } }
+        assert_eq!(focused(&rt).as_deref(), Some(focus));
+        rt.state.keys_behind.clear();
+        key(&mut rt, Key::Enter, false);
+        assert_eq!((rt.state.open, rt.state.saved, rt.state.behind), (open, saved, 0), "{focus}, no default {no_default}, off {off}");
+        assert!(rt.state.keys_behind.is_empty(), "{focus}: {:?}", rt.state.keys_behind);
+    }
 }
 
 /// Escape closes the dialog, once, and the focus goes back to the Open button.
