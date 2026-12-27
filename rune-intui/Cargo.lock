@@ -2506,6 +2506,9 @@ dependencies = [
 [[package]]
 name = "ruwel-app-core"
 version = "0.0.1"
+dependencies = [
+ "rune",
+]
 
 [[package]]
 name = "ruwel-parity"

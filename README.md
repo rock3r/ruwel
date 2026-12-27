@@ -84,6 +84,7 @@ Using the components:
 | [dropdown-links.md](docs/dropdown-links.md) | Dropdown links |
 | [menu-bar.md](docs/menu-bar.md) | The app's menu bar |
 | [split-buttons.md](docs/split-buttons.md) | Split buttons |
+| [actions.md](docs/actions.md) | The list of an app's actions and their default shortcuts |
 | [got-it-tooltip.md](docs/got-it-tooltip.md) | The Got It tooltip |
 | [markdown.md](docs/markdown.md) | Markdown text, headings, lists, quotes, code blocks, rules, HTML, strikethrough and autolinks |
 | [code-highlighting.md](docs/code-highlighting.md) | Colours for source code, and how to add a language |

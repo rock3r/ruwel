@@ -11,3 +11,7 @@ publish = false
 # Each part that needs Rune is behind a feature of its own, so the crate has no dependency by default.
 
 [dependencies]
+
+[dev-dependencies]
+# tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
+rune = { workspace = true }
