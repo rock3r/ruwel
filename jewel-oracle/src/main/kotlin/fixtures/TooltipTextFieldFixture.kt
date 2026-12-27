@@ -2,7 +2,7 @@
 // default. A press in the field hides the tooltip, as a press on any other content of the tooltip
 // area does. The field has a fixture of its own, apart from TooltipsFixture, because Ruwel's text
 // field does not yet match Jewel's (#6). The tooltip waits on the clock, so the fixture is timed
-// (#282). Rune side: rune-intui/src/fixtures/tooltip_text_field.rs.
+// (#282). Rune side: rune-intui/parity/src/fixtures/tooltip_text_field.rs.
 // Scenarios: scenarios/tooltip_text_field/.
 @file:OptIn(ExperimentalFoundationApi::class)
 

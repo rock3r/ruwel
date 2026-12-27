@@ -15,7 +15,7 @@
 // starts 40 dp down so it fits. An outlined button after the area is where Tab may go from the
 // input. A row takes no test tag (it merges its text into a node with no role), so each one has a
 // lazy derived key from its text, as in TreesFixture.
-// Rune side: rune-intui/src/fixtures/speed_search_trees.rs. Scenarios: scenarios/speed_search_trees/.
+// Rune side: rune-intui/parity/src/fixtures/speed_search_trees.rs. Scenarios: scenarios/speed_search_trees/.
 @file:OptIn(org.jetbrains.jewel.foundation.InternalJewelApi::class)
 
 package fixtures

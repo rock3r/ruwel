@@ -1,7 +1,7 @@
 // Banner "More": Jewel's banners with more than three link actions (#486), which show the first
 // two and a "More" dropdown link whose menu holds the rest. A light block and a dark block, each
 // with a default information banner with four link actions and an inline warning banner with five.
-// Rune side: rune-intui/src/fixtures/banner_more.rs. Scenarios: scenarios/banner_more/.
+// Rune side: rune-intui/parity/src/fixtures/banner_more.rs. Scenarios: scenarios/banner_more/.
 //
 // Jewel's banner actions and the More link take no test tag, so the fixture gives them derived keys
 // (#170), and the menus' items derived keys under their menus.

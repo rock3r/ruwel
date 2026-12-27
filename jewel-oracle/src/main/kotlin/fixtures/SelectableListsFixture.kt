@@ -1,7 +1,7 @@
 // Selectable lists: Jewel's SelectableLazyColumn (jewel-foundation) with SimpleListItem rows, a light
 // block and a dark block (#207). Each has a multiple-selection list of 40 rows, 168 dp tall so that
 // 7 rows show and Jewel's scrollToItem margins act, whose rows 5 and 9 can't be selected, and a
-// single-selection list of 10 rows, 96 dp tall. Rune side: rune-intui/src/fixtures/selectable_lists.rs.
+// single-selection list of 10 rows, 96 dp tall. Rune side: rune-intui/parity/src/fixtures/selectable_lists.rs.
 // Scenarios: scenarios/selectable_lists/.
 package fixtures
 

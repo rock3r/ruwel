@@ -4,7 +4,7 @@
 // labelled Debug and Export.
 // The chevron takes no modifier, so it has a derived key under its button, and the menu's items have
 // derived keys under the menu, whose first item marks it.
-// Rune side: rune-intui/src/fixtures/split_buttons.rs. Scenarios: scenarios/split_buttons/.
+// Rune side: rune-intui/parity/src/fixtures/split_buttons.rs. Scenarios: scenarios/split_buttons/.
 package fixtures
 
 import androidx.compose.foundation.background

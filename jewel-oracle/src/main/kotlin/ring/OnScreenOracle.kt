@@ -19,7 +19,7 @@
 //   the activation again. The oracle asks macOS to activate it, so it takes the front back even when
 //   a person switched to another app meanwhile (issue #88).
 // Usage: onScreenOracle <out> <scenarios> <jewel out>. Writes <out>/<fixture>/<snap>.png.
-// The system property `oracle.only` (`-PoracleOnly=a,b`, from `run_parity.sh --only`) limits the run
+// The system property `oracle.only` (`-PoracleOnly=a,b`, from tools/golden_cache.py) limits the run
 // to those fixtures. The provenance record then lists only them, so nothing takes the capture for a
 // full one.
 package ring
@@ -516,6 +516,14 @@ private const val SETTLE_INTERVAL_MS = 100L
 private const val SETTLE_TIMEOUT_MS = 3000L
 
 /**
+ * Whether the on-screen oracle plays the scenario [sc]: it has a frame to capture, and it doesn't say `"screen": false`.
+ * A scenario says so when where it ends depends on the time of each frame, which only the headless oracle's clock fixes.
+ * The comparator then takes its frames from the headless run.
+ */
+internal fun playsOnScreen(sc: JsonObject): Boolean =
+    sc["screen"]?.jsonPrimitive?.boolean != false && sc["steps"]!!.jsonArray.any { it.jsonObject.containsKey("snap") }
+
+/**
  * How long a step of kind [op] waits before its checks and its capture. An overlay scrollbar shows
  * while the content scrolls and stays for 700 ms after, then it fades out. After 500 ms the two
  * equal captures of [captureSettled] came before the fade in one run and after it in another. A wheel
@@ -761,7 +769,7 @@ fun main(args: Array<String>) {
         File(outRoot, fixture.name).mkdirs()
         scenarioFiles(scenarioRoot, fixture)
             .map { Json.parseToJsonElement(it.readText()).jsonObject }
-            .filter { sc -> sc["steps"]!!.jsonArray.any { it.jsonObject.containsKey("snap") } }
+            .filter(::playsOnScreen)
             .map { sc ->
                 // The headless run's focus after each step: both runs are Jewel, so they must agree.
                 val f = File(jewelOut, "${fixture.name}/steps_${sc["name"]!!.jsonPrimitive.content}.json").also { observations += it }
@@ -1045,7 +1053,7 @@ fun main(args: Array<String>) {
                             if (renderer == null) {
                                 renderer = JsonObject(rendererOf(window) + ("capture" to JsonPrimitive(CAPTURE)))
                                 scale = window.graphicsConfiguration.defaultTransform.scaleX
-                                iccSha256 = oracle.sha256(icc)
+                                iccSha256 = oracle.iccSha256(icc)
                             }
                             ImageIO.write(img, "png", File(out, "$snap.png"))
                             // Each native popup is a frame of its own (#388); a clocked scene draws its popups in its frame.

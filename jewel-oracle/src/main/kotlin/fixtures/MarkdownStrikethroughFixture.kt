@@ -1,5 +1,5 @@
 // Markdown with Jewel's GitHub strikethrough extension, and a disabled document. Rune side:
-// rune-intui/src/fixtures/markdown_strikethrough.rs. Scenarios: scenarios/markdown_strikethrough/.
+// rune-intui/parity/src/fixtures/markdown_strikethrough.rs. Scenarios: scenarios/markdown_strikethrough/.
 package fixtures
 
 import androidx.compose.runtime.Composable

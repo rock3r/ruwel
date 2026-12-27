@@ -1,7 +1,7 @@
 // Selectable and toggleable icon buttons: Jewel's SelectableIconButton and ToggleableIconButton (Int UI
 // standalone) with an Icon inside, a light block and a dark block. Each Icon is drawn as Jewel's showcase
 // sample draws it, with the Selected hint and a stroke in the selectable (or toggleable) foreground.
-// Rune side: rune-intui/src/fixtures/selectable_icon_buttons.rs. Scenarios: scenarios/selectable_icon_buttons/.
+// Rune side: rune-intui/parity/src/fixtures/selectable_icon_buttons.rs. Scenarios: scenarios/selectable_icon_buttons/.
 package fixtures
 
 import androidx.compose.foundation.background

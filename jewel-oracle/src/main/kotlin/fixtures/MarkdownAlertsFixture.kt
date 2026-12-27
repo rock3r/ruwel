@@ -1,5 +1,5 @@
 // Markdown with Jewel's GitHub alerts extension: an alert of each kind, a quote that is no alert, and a disabled
-// document. Rune side: rune-intui/src/fixtures/markdown_alerts.rs. Scenarios: scenarios/markdown_alerts/.
+// document. Rune side: rune-intui/parity/src/fixtures/markdown_alerts.rs. Scenarios: scenarios/markdown_alerts/.
 package fixtures
 
 import androidx.compose.runtime.Composable

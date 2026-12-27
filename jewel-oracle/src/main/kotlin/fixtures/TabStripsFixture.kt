@@ -1,6 +1,6 @@
 // Tab strips: Jewel's TabStrip (Int UI standalone), a light block and a dark block. Each has a
 // default tab strip 300 dp wide with six closable tabs, which overflow it, and an editor tab strip
-// with three tabs, the last not closable. Tab 2, File 1 and File 2 have icons. Rune side: rune-intui/src/fixtures/tab_strips.rs.
+// with three tabs, the last not closable. Tab 2, File 1 and File 2 have icons. Rune side: rune-intui/parity/src/fixtures/tab_strips.rs.
 // Scenarios: scenarios/tab_strips/.
 //
 // The scrollbar style is macOS's always visible one, set explicitly, so the system's "Show scroll

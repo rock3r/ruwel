@@ -1,7 +1,7 @@
 // Popups: the harness fixture for in-window popups (#206). A button opens Jewel's PopupContainer,
 // drawn inside the window as Jewel's popups are by default, with one keyed button inside. It checks
 // that the oracles dump, aim at and observe a popup's nodes; it is not a Jewel component of its own.
-// Rune side: rune-intui/src/fixtures/popups.rs. Scenarios: scenarios/popups/.
+// Rune side: rune-intui/parity/src/fixtures/popups.rs. Scenarios: scenarios/popups/.
 package fixtures
 
 import androidx.compose.foundation.background

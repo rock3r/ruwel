@@ -1,4 +1,4 @@
-// Markdown lists: numbers and bullets on every level, loose lists, one of them for a link definition, and numbers wider than their column. Rune side: rune-intui/src/fixtures/markdown_lists.rs. Scenarios: scenarios/markdown_lists/.
+// Markdown lists: numbers and bullets on every level, loose lists, one of them for a link definition, and numbers wider than their column. Rune side: rune-intui/parity/src/fixtures/markdown_lists.rs. Scenarios: scenarios/markdown_lists/.
 package fixtures
 
 import androidx.compose.runtime.Composable

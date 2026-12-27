@@ -4,7 +4,7 @@
 // does not move without minimums (docs/JEWEL_FINDINGS.md), so every split here has them. The dark
 // horizontal split starts at 0.1, below its first minimum, so the observations show the fraction
 // Jewel's layout writes back. Rune side:
-// rune-intui/src/fixtures/split_layouts.rs. Scenarios: scenarios/split_layouts/.
+// rune-intui/parity/src/fixtures/split_layouts.rs. Scenarios: scenarios/split_layouts/.
 package fixtures
 
 import androidx.compose.foundation.background

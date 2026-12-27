@@ -1,6 +1,6 @@
 // Badges: Jewel's Badge (Int UI standalone), a light block and a dark block, each with a clickable
 // badge in the default style (blueSecondary), one in each other style that is not clickable, and a
-// disabled clickable badge. Rune side: rune-intui/src/fixtures/badges.rs. Scenarios: scenarios/badges/.
+// disabled clickable badge. Rune side: rune-intui/parity/src/fixtures/badges.rs. Scenarios: scenarios/badges/.
 package fixtures
 
 import androidx.compose.foundation.background

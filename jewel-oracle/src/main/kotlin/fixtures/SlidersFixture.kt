@@ -1,5 +1,5 @@
 // Sliders: Jewel's Slider (Int UI standalone), a light block and a dark block, each with a continuous
-// slider, a slider with four steps and a disabled slider. Rune side: rune-intui/src/fixtures/sliders.rs.
+// slider, a slider with four steps and a disabled slider. Rune side: rune-intui/parity/src/fixtures/sliders.rs.
 // Scenarios: scenarios/sliders/.
 package fixtures
 

@@ -1,5 +1,5 @@
 // Info texts: Jewel's InfoText (Int UI standalone), a light block and a dark block, each with a short
-// info text and one that wraps in a 160 dp column. Rune side: rune-intui/src/fixtures/info_texts.rs.
+// info text and one that wraps in a 160 dp column. Rune side: rune-intui/parity/src/fixtures/info_texts.rs.
 package fixtures
 
 import androidx.compose.foundation.background

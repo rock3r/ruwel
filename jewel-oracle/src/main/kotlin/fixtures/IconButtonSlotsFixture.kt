@@ -2,7 +2,7 @@
 // (#516, #440): an icon beside a label in its content, a 20 dp icon, the text field's icon button
 // style, and a disabled one with an icon and a label, in a light block and a dark block. Compares
 // Ruwel's `IconButton` builder (`content`, `icon_size`, `style`) with Jewel's.
-// Rune side: rune-intui/src/fixtures/icon_button_slots.rs. Scenarios: scenarios/icon_button_slots/.
+// Rune side: rune-intui/parity/src/fixtures/icon_button_slots.rs. Scenarios: scenarios/icon_button_slots/.
 package fixtures
 
 import androidx.compose.foundation.background

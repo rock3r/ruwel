@@ -4,7 +4,7 @@
 // 328 dp for a body of five lines or more, and a set maximum width). Six buttons each open a tooltip
 // below them. A click on a tooltip's button or secondary action runs its action and dismisses it.
 // The tooltip's controls are built by Jewel, so they have derived keys under their popup.
-// Rune side: rune-intui/src/fixtures/got_it_content.rs. Scenarios: scenarios/got_it_content/.
+// Rune side: rune-intui/parity/src/fixtures/got_it_content.rs. Scenarios: scenarios/got_it_content/.
 package fixtures
 
 import androidx.compose.foundation.background

@@ -2,7 +2,7 @@
 // slot (#513, #440): an icon beside a label, 4 dp apart, enabled and disabled, in a light block
 // and a dark block. Compares the size, the alignment and the content colour of the slot with
 // Ruwel's `checkbox_with`, `tri_state_checkbox_with` and `radio_with`.
-// Rune side: rune-intui/src/fixtures/checkbox_slots.rs. Scenarios: scenarios/checkbox_slots/.
+// Rune side: rune-intui/parity/src/fixtures/checkbox_slots.rs. Scenarios: scenarios/checkbox_slots/.
 package fixtures
 
 import androidx.compose.foundation.background

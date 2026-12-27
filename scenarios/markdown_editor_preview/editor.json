@@ -1,6 +1,7 @@
 {
   "name": "editor",
   "doc": "The wheel over the editor, and the preview follows it: into a long line, into code, far down and back.",
+  "screen": false,
   "steps": [
     {"op": "wheel", "at": [100, 90], "dy": 3, "snap": "editor_a_little"},
     {"op": "wheel", "at": [100, 90], "dy": 2},

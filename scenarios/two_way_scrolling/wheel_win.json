@@ -1,8 +1,8 @@
 {
   "name": "wheel_win",
-  "doc": "The wheel scrolls the dark container in the style of Windows and Linux, and both its scrollbars change. It has a scenario of its own, as the scrollbars of a container scrolled before it would still be fading.",
+  "doc": "The wheel scrolls the dark container in the style of Windows and Linux, and both its scrollbars change. The thumbs are lighter while the container scrolls and for a moment after, so the snap comes a step later, when they have their own colour again. An on-screen capture right after the wheel can show either colour. It has a scenario of its own, as the scrollbars of a container scrolled before it would still be fading.",
   "steps": [
-    {"op": "wheel", "key": "dark_xy_win", "dy": 12, "snap": "both_show_win"},
-    {"op": "move", "at": [2, 2]}
+    {"op": "wheel", "key": "dark_xy_win", "dy": 12},
+    {"op": "move", "at": [2, 2], "snap": "both_show_win"}
   ]
 }

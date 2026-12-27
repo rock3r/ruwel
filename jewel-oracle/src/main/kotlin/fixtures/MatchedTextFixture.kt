@@ -3,7 +3,7 @@
 // checkbox whose label has one match, and a plain label with two. Each takes a match state of its
 // own, as a settings search would give it. Compares Ruwel's `search::matched_text` and
 // `Content::matched_text`.
-// Rune side: rune-intui/src/fixtures/matched_text.rs. Scenarios: scenarios/matched_text/.
+// Rune side: rune-intui/parity/src/fixtures/matched_text.rs. Scenarios: scenarios/matched_text/.
 @file:OptIn(ExperimentalJewelApi::class)
 
 package fixtures

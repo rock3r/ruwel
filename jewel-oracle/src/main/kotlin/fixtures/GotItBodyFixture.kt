@@ -3,7 +3,7 @@
 // action and are underlined while hovered. Two buttons each open a tooltip below them:
 // - rich: one line, with a bold word and a link;
 // - long: a body that wraps over three lines, with a bold phrase and a link.
-// Rune side: rune-intui/src/fixtures/got_it_body.rs. Scenarios: scenarios/got_it_body/.
+// Rune side: rune-intui/parity/src/fixtures/got_it_body.rs. Scenarios: scenarios/got_it_body/.
 package fixtures
 
 import androidx.compose.foundation.background

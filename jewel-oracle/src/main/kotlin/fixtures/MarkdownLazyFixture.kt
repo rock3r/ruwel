@@ -1,7 +1,7 @@
 // A long Markdown document that builds only the blocks in view (Jewel's LazyMarkdown), in a light pane and a dark
 // pane: 40 parts, each with a heading, a paragraph that wraps, a list, a quote and a code block, in a vertical
 // container with an always visible scrollbar. A press on the strip under a pane's document makes the document
-// narrower. Rune side: rune-intui/src/fixtures/markdown_lazy.rs. Scenarios: scenarios/markdown_lazy/.
+// narrower. Rune side: rune-intui/parity/src/fixtures/markdown_lazy.rs. Scenarios: scenarios/markdown_lazy/.
 package fixtures
 
 import androidx.compose.foundation.gestures.detectTapGestures

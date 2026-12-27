@@ -3,7 +3,7 @@
 // in macOS's style and one in the style of Windows and Linux, over the same ten rows. The page is
 // timed (#282), for how long a scrollbar stays after the pointer leaves it (#825). A wheel takes
 // time of its own, so the scroll_containers fixture scrolls one instead.
-// Rune side: rune-intui/src/fixtures/overlay_scrollbars.rs. Scenarios: scenarios/overlay_scrollbars/.
+// Rune side: rune-intui/parity/src/fixtures/overlay_scrollbars.rs. Scenarios: scenarios/overlay_scrollbars/.
 package fixtures
 
 import androidx.compose.foundation.background

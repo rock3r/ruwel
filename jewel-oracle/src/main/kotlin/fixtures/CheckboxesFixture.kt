@@ -1,6 +1,6 @@
 // Checkboxes: Jewel's CheckboxRow, TriStateCheckboxRow, Checkbox and TriStateCheckbox (Int UI
 // standalone), a light block and a dark block. The three-state checkboxes step off, indeterminate, on.
-// Rune side: rune-intui/src/fixtures/checkboxes.rs. Scenarios: scenarios/checkboxes/.
+// Rune side: rune-intui/parity/src/fixtures/checkboxes.rs. Scenarios: scenarios/checkboxes/.
 package fixtures
 
 import androidx.compose.foundation.background

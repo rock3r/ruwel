@@ -1,4 +1,4 @@
-// Markdown quotes: text, a list with a quote in it, a nested quote and headings in a quote. Rune side: rune-intui/src/fixtures/markdown_quotes.rs. Scenarios: scenarios/markdown_quotes/.
+// Markdown quotes: text, a list with a quote in it, a nested quote and headings in a quote. Rune side: rune-intui/parity/src/fixtures/markdown_quotes.rs. Scenarios: scenarios/markdown_quotes/.
 package fixtures
 
 import androidx.compose.runtime.Composable

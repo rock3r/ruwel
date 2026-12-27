@@ -1,5 +1,5 @@
 // Slim buttons: Jewel's DefaultSlimButton and OutlinedSlimButton (Int UI standalone), a light block and
-// a dark block. Rune side: rune-intui/src/fixtures/slim_buttons.rs. Scenarios: scenarios/slim_buttons/.
+// a dark block. Rune side: rune-intui/parity/src/fixtures/slim_buttons.rs. Scenarios: scenarios/slim_buttons/.
 package fixtures
 
 import androidx.compose.foundation.background

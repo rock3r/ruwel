@@ -2,7 +2,7 @@
 // three 104 by 64 dp areas: one with two lines of text, an empty one with a placeholder, and one with
 // Outline.Error (#444). Below them, a light area of the same size holds eight lines, more than fit, and
 // scrolls with macOS's always visible scrollbar, set explicitly so the system's setting can't change
-// it (#452). Rune side: rune-intui/src/fixtures/text_areas.rs. Scenarios: scenarios/text_areas/.
+// it (#452). Rune side: rune-intui/parity/src/fixtures/text_areas.rs. Scenarios: scenarios/text_areas/.
 package fixtures
 
 import androidx.compose.foundation.ScrollState

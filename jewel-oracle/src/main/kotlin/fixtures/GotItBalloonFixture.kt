@@ -5,7 +5,7 @@
 // button near the window's right edge, which Compose's clipPosition keeps inside the window. The
 // tooltip isn't focusable and a press outside doesn't close it, so a click on its button opens it
 // and the scenario's snap shows it.
-// Rune side: rune-intui/src/fixtures/got_it_balloon.rs. Scenarios: scenarios/got_it_balloon/.
+// Rune side: rune-intui/parity/src/fixtures/got_it_balloon.rs. Scenarios: scenarios/got_it_balloon/.
 package fixtures
 
 import androidx.compose.foundation.background

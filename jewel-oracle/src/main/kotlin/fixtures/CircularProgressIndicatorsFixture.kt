@@ -1,7 +1,7 @@
 // Circular progress indicators: Jewel's CircularProgressIndicator (16 dp) and
 // CircularProgressIndicatorBig (32 dp), Int UI standalone, in a light block and a dark block. They
 // turn without end, so the fixture is clocked (#168, Clock.kt): its scenario draws them at fixed
-// times. Rune side: rune-intui/src/fixtures/circular_progress_indicators.rs.
+// times. Rune side: rune-intui/parity/src/fixtures/circular_progress_indicators.rs.
 package fixtures
 
 import androidx.compose.foundation.background

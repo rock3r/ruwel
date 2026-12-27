@@ -3,7 +3,7 @@
 // text's baseline. The second holds components beside a text, as an app lines up a label with a
 // control: a button, a text field and a link, each giving the baseline of its text. The third holds
 // a checkbox beside a text.
-// Rune side: rune-intui/src/fixtures/baseline_row.rs.
+// Rune side: rune-intui/parity/src/fixtures/baseline_row.rs.
 package fixtures
 
 import androidx.compose.foundation.background

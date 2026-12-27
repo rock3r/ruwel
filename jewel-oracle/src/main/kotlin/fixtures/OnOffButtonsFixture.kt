@@ -1,6 +1,6 @@
 // On/off buttons: Jewel's OnOffButton (Jewel 0.43, Int UI standalone, #445), a light block and a
 // dark block, each with an on and an off button that toggle, and a disabled on and off one.
-// Rune side: rune-intui/src/fixtures/on_off_buttons.rs. Scenarios: scenarios/on_off_buttons/.
+// Rune side: rune-intui/parity/src/fixtures/on_off_buttons.rs. Scenarios: scenarios/on_off_buttons/.
 package fixtures
 
 import androidx.compose.foundation.background

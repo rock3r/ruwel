@@ -181,6 +181,25 @@ Measured headless on this Mac, against the comparator before the change: of 3,74
 the two-colour Got It bodies moved. `gii_mixed_body` went from 65 to 0, and `gib2_rich_body` from 1
 to 0.
 
+### Frames that don't come from the screen
+
+A scenario with `"screen": false` is not played on screen. The comparator takes its frames from the
+headless oracle, and the report says `"golden": "headless"` for each of them. These frames prove
+nothing about how Jewel looks on screen: Compose draws them in software, not on the GPU.
+
+Use the flag only when two on-screen captures of Jewel differ from each other, and the cause is the
+time of each frame. Never use it because Ruwel differs from Jewel. That difference is a bug, or an
+entry in the [allowed differences](#allowed-differences).
+
+One page uses it, `markdown_editor_preview`. The wheel scrolls one pane in several frames, and the other
+pane follows. Jewel doesn't move a pane that is one or two pixels off. So the time of the last
+frames decides where the other pane stops, and on a busy Mac two captures stopped a pixel apart. The
+headless oracle has a fixed clock, so it always stops at the same place. The page at rest is still
+captured on screen.
+
+Make these frames on macOS. On Linux one notch of the wheel scrolls Jewel by a different distance, so
+the headless oracle stops with an error at the first wheel step.
+
 ## Probing one behaviour
 
 `./probe.sh <fixture> <scenario.json>` runs one scenario on the headless Jewel oracle and prints
@@ -384,7 +403,7 @@ The tool has these guards. Each one is tested in `tools/test_allow.py`.
 - **Other entries stay as they are.** The tool adds entries and, with `--raise`, changes one number.
   It checks that the rewritten file equals the old file plus exactly those changes.
 - **Pixel limits come only from on-screen reports.** Limits are judged against on-screen goldens
-  (see "Loose limits"). The tool refuses a pixel check from a headless report, because headless
+  (see "Loose limits"). The tool refuses a pixel check from a headless report or frame, because headless
   values measure differently, and says so. The report's `provenance.jewel_screen.kind` tells the
   kind. A lint value is the same in every run kind, so lint entries come from any report.
 - **The tool exits with 1 when it refused something.** The other proposals still go through.

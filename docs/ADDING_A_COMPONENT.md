@@ -197,7 +197,11 @@ no modifiers. Two separate click steps are never a double click: every runner st
 `double_click` at least 600 ms after the last click ended, more than Jewel's 500 ms double-click
 delay. While a key from `key_down` is held, the headless oracle cannot wait without repeating the
 key, so it stops on a click that would come too soon. A step with `"snap": "<frame>"` is also captured as an image
-on both sides and compared. See `scenarios/buttons/press_and_hover.json`, and
+on both sides and compared. A scenario with `"screen": false` next to its `doc` is not played on
+screen: its frames come from the headless oracle. Use it only when where the scenario ends depends on
+the time of each frame, so that two on-screen captures differ. An example is
+`scenarios/markdown_editor_preview/`: Jewel leaves a pane that is one or two pixels off where it is, so
+the wheel's animation decides where the other pane stops. See `scenarios/buttons/press_and_hover.json`, and
 `scenarios/buttons/inactive_window.json` for `window` steps.
 
 Every runner takes the same key names. The Jewel oracles list them in

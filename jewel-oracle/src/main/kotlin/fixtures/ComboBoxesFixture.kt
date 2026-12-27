@@ -2,7 +2,7 @@
 // PopupContainer. A light block with an enabled and a disabled combo box, and a dark block with one
 // whose list opens below it and one near the window's bottom whose list opens above it. Each list
 // holds three keyed rows of text, which take no press, so a click on one closes the list.
-// Rune side: rune-intui/src/fixtures/combo_boxes.rs. Scenarios: scenarios/combo_boxes/.
+// Rune side: rune-intui/parity/src/fixtures/combo_boxes.rs. Scenarios: scenarios/combo_boxes/.
 package fixtures
 
 import androidx.compose.foundation.background

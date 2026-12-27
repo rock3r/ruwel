@@ -1,7 +1,7 @@
 // Tinted icons: Jewel's Icon(key, contentDescription, tint = ...) (#539), in a light block and a dark
 // block: Refresh tinted white on a blue square, Settings tinted red at 24 dp, Refresh tinted a
 // half-transparent red, and Add with no tint, which takes the theme's icon colours.
-// Rune side: rune-intui/src/fixtures/tinted_icons.rs. Scenarios: scenarios/tinted_icons/.
+// Rune side: rune-intui/parity/src/fixtures/tinted_icons.rs. Scenarios: scenarios/tinted_icons/.
 package fixtures
 
 import androidx.compose.foundation.background

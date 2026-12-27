@@ -4,7 +4,7 @@
 // which shows the history icon; then a field in the error style, a disabled field and a decorated
 // field (undecorated = false). Escape doesn't clear a field, only the clear button does, as in
 // Jewel. The history popup is out of scope here (it needs native popups, #389), so no step opens it.
-// Rune side: rune-intui/src/fixtures/search_text_fields.rs. Scenarios: scenarios/search_text_fields/.
+// Rune side: rune-intui/parity/src/fixtures/search_text_fields.rs. Scenarios: scenarios/search_text_fields/.
 @file:OptIn(ExperimentalJewelApi::class)
 
 package fixtures

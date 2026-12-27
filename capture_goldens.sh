@@ -6,7 +6,7 @@
 # (tools/focus_consent.sh) unless RUWEL_FOCUS_CONSENT=1.
 # With ORACLE_INTERFERE=1 (./run_parity.sh --interfere, which implies --focus-tests), intruder apps
 # come to the front during run b (OnScreenOracle.kt, Interference).
-# With ORACLE_ONLY=<fixture,...> (./run_parity.sh --only), both runs capture only those fixtures, and
+# With ORACLE_ONLY=<fixture,...> (tools/golden_cache.py), both runs capture only those fixtures, and
 # out/jewel_screen then holds only them. Its provenance.json lists them.
 # Stability is checked fixture by fixture (issue #690). A fixture with a frame that differs between
 # the runs is left out of out/jewel_screen and named in out/jewel_screen/unstable.json; the others

@@ -2,7 +2,7 @@
 // items in its popup, which isn't focusable. A light block with an enabled list combo box of the
 // twelve months, more than its popup's ten rows so that it scrolls, and a disabled one, and a dark
 // block with one near the window's bottom.
-// Rune side: rune-intui/src/fixtures/list_combo_boxes.rs. Scenarios: scenarios/list_combo_boxes/.
+// Rune side: rune-intui/parity/src/fixtures/list_combo_boxes.rs. Scenarios: scenarios/list_combo_boxes/.
 package fixtures
 
 import androidx.compose.foundation.background

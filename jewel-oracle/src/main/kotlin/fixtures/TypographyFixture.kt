@@ -4,7 +4,7 @@
 // style, both aligned by first baseline (#556); a divider, and InfoText. The page's scrollable
 // container is left out, and the window is tall enough for the long text. Each label is tagged
 // `ty_<style>_name` and each sample `ty_<style>`.
-// Rune side: rune-intui/src/fixtures/typography.rs. Scenarios: scenarios/typography/.
+// Rune side: rune-intui/parity/src/fixtures/typography.rs. Scenarios: scenarios/typography/.
 package fixtures
 
 import androidx.compose.foundation.background

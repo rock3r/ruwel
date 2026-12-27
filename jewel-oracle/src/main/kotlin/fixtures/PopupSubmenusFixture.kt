@@ -5,7 +5,7 @@
 // no room at the end of its item and goes to its start, and whose nested Format submenu goes at
 // Format's end, over the Tools menu. The items are built by the MenuScope DSL, which takes no modifier, so they
 // have derived keys under their popup, and each submenu's first item marks its popup.
-// Rune side: rune-intui/src/fixtures/popup_submenus.rs. Scenarios: scenarios/popup_submenus/.
+// Rune side: rune-intui/parity/src/fixtures/popup_submenus.rs. Scenarios: scenarios/popup_submenus/.
 package fixtures
 
 import androidx.compose.foundation.background

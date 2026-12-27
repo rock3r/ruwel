@@ -1,5 +1,5 @@
 // Markdown with Jewel's autolink extension, and a disabled document. Rune side:
-// rune-intui/src/fixtures/markdown_autolinks.rs. Scenarios: scenarios/markdown_autolinks/.
+// rune-intui/parity/src/fixtures/markdown_autolinks.rs. Scenarios: scenarios/markdown_autolinks/.
 package fixtures
 
 import androidx.compose.runtime.Composable

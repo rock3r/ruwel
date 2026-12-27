@@ -2,7 +2,7 @@
 // opens a menu, in-window as Jewel draws its popups by default. A light row holds an enabled
 // (Sort by) and a disabled (Group by) dropdown link; a dark row below holds the same, labelled
 // Filter and Show. The menu's items have derived keys under the menu, whose first item marks it.
-// Rune side: rune-intui/src/fixtures/dropdown_links.rs. Scenarios: scenarios/dropdown_links/.
+// Rune side: rune-intui/parity/src/fixtures/dropdown_links.rs. Scenarios: scenarios/dropdown_links/.
 package fixtures
 
 import androidx.compose.foundation.background

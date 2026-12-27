@@ -1,6 +1,6 @@
 // Dividers: Jewel's Divider (Int UI standalone), a light block and a dark block, each with a
 // horizontal divider, a vertical one, one with a start indent, and one with its own thickness and
-// colour. Rune side: rune-intui/src/fixtures/dividers.rs.
+// colour. Rune side: rune-intui/parity/src/fixtures/dividers.rs.
 //
 // Jewel hides a divider from accessibility tools, so each divider sits in a tagged Box that wraps
 // it exactly: the harness compares the box's bounds and pixels, and the divider has no node of its own.

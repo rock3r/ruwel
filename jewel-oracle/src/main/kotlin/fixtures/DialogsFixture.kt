@@ -8,7 +8,7 @@
 // end, with the metrics of Ruwel's shell (ruwel::dialog). Behind it: an Open button and an Other
 // button. An Options button opens a second dialog, built the same way, with a ListComboBox and a
 // button that opens a PopupMenu: Compose opens their popups over the dialog's, and they take the
-// pointer and the keys (#662). Rune side: rune-intui/src/fixtures/dialogs.rs. Scenarios: scenarios/dialogs/.
+// pointer and the keys (#662). Rune side: rune-intui/parity/src/fixtures/dialogs.rs. Scenarios: scenarios/dialogs/.
 package fixtures
 
 import androidx.compose.foundation.background

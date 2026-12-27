@@ -7,7 +7,7 @@
 // menu, which is marked by Select all. The field gets a clipboard of its own, empty at each reset:
 // Compose's desktop clipboard is the system's, which Cut and Copy would overwrite on the machine
 // that runs the oracle, and which would carry text from one scenario to the next.
-// Rune side: rune-intui/src/fixtures/text_context_menu.rs. Scenarios: scenarios/text_context_menu/.
+// Rune side: rune-intui/parity/src/fixtures/text_context_menu.rs. Scenarios: scenarios/text_context_menu/.
 @file:OptIn(ExperimentalFoundationApi::class)
 
 package fixtures

@@ -2,7 +2,7 @@
 // block and a dark block. Each block has three 104 dp fields: an empty search field with a search icon
 // before its placeholder, a field holding 12 with a "px" unit after it, and the same unit field
 // disabled, which shows the colour a slot's Text takes in a disabled field (#444).
-// Rune side: rune-intui/src/fixtures/text_field_slots.rs. Scenarios: scenarios/text_field_slots/.
+// Rune side: rune-intui/parity/src/fixtures/text_field_slots.rs. Scenarios: scenarios/text_field_slots/.
 package fixtures
 
 import androidx.compose.foundation.background

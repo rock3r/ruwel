@@ -3,7 +3,7 @@
 // decoded from bytes, a load that never ends (its placeholder), a load that fails (its error) and
 // no data (its fallback). Each painter is a plain colour. The loader runs its work on
 // Dispatchers.Unconfined, so the image is there when the test is idle.
-// Rune side: rune-intui/src/fixtures/async_image.rs. Scenarios: scenarios/async_image/.
+// Rune side: rune-intui/parity/src/fixtures/async_image.rs. Scenarios: scenarios/async_image/.
 // The image: assets/async_image.png, 96 by 96 px.
 package fixtures
 

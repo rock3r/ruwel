@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** Issue #190: `run_parity.sh --only` captures only the fixtures it names (`oracle.only`). */
+/** Issue #190: tools/golden_cache.py captures only the fixtures it names (`oracle.only`). */
 class SelectFixturesTest {
     @Test
     fun withoutASelectionEveryFixtureIsCaptured() {

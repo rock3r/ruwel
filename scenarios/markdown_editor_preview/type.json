@@ -1,6 +1,7 @@
 {
   "name": "type",
   "doc": "Return on an empty line of the editor, three times, and Backspace: the lines below move, the preview stays, and the editor goes to where the preview is.",
+  "screen": false,
   "steps": [
     {"op": "wheel", "at": [100, 90], "dy": 12},
     {"op": "click", "at": [60, 60]},

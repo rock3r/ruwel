@@ -482,8 +482,17 @@ class HeadlessTest(AllowTest):
         r = make_report(kind="headless")
         code, out, _ = self.run_tool(self.report_file(r), "--owner", "#7", "--reason", REASON, "--write")
         self.assertEqual(code, 1)
-        self.assertIn("headless report", out)
+        self.assertIn("headless frame", out)
         self.assertIn("on-screen", out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_headless_frame_of_an_on_screen_report_is_refused(self):
+        before = self.snapshot()
+        r = make_report(visual=[{"fixture": "buttons", "scene": "hovered", "golden": "headless",
+                                 "controls": [control("b_blue", chrome_ratio=0.03)]}])
+        code, out, _ = self.run_tool(self.report_file(r), "--owner", "#7", "--reason", REASON, "--write")
+        self.assertEqual(code, 1)
+        self.assertIn("headless frame", out)
         self.assertEqual(self.snapshot(), before)
 
     def test_a_jewel_internal_key_is_refused_and_nothing_is_written(self):

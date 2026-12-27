@@ -23,7 +23,7 @@ private fun op(name: String, value: String?, operation: Operation, expected: Str
     SvgPatchOperation(name, value, expected != null, negated, expected, operation)
 
 /**
- * The cells: the five of the icons fixture (rune-intui/src/fixtures/icons.rs, PATCHED), with the operations
+ * The cells: the five of the icons fixture (rune-intui/parity/src/fixtures/icons.rs, PATCHED), with the operations
  * DefaultSvgPatcherDesigner builds for them, and `remove_only`, a plain `remove("fill")`, which shows whether the root
  * element is patched.
  */

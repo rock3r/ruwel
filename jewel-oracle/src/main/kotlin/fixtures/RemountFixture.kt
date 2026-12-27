@@ -1,7 +1,7 @@
 // Remount: a focused button that leaves the composition and comes back (#555), in a light block. A
 // tap on the text "Toggle", which takes no focus, removes the button and adds it back. Compose drops
 // the focus of a node that leaves the composition, so the button comes back unfocused: no focus
-// outline, and Enter doesn't click it. Rune side: rune-intui/src/fixtures/remount.rs.
+// outline, and Enter doesn't click it. Rune side: rune-intui/parity/src/fixtures/remount.rs.
 // Scenarios: scenarios/remount/.
 package fixtures
 

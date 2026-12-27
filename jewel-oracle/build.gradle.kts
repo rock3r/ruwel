@@ -210,7 +210,7 @@ tasks.register<JavaExec>("onScreenOracle") {
     (project.findProperty("oracleInterfere") as String?)?.takeIf { it.isNotEmpty() }?.let { systemProperty("oracle.interfere", it) }
     // -PoracleTimeoutMinutes=N: the run ends with "bad golden" after N minutes (ring/FailFast.kt, default 15).
     (project.findProperty("oracleTimeoutMinutes") as String?)?.let { systemProperty("oracle.timeoutMinutes", it) }
-    // -PoracleOnly=a,b: capture only those fixtures (./run_parity.sh --only).
+    // -PoracleOnly=a,b: capture only those fixtures (tools/golden_cache.py).
     (project.findProperty("oracleOnly") as String?)?.takeIf { it.isNotEmpty() }?.let { systemProperty("oracle.only", it) }
     args((project.findProperty("oracleArgs") as String? ?: "").split(" ").filter { it.isNotEmpty() })
 }

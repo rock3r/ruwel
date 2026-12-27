@@ -1,5 +1,5 @@
 // Links: Jewel's ExternalLink and Link (Int UI standalone), a light block and a dark block, each with an
-// external link, a link and a disabled external link. Rune side: rune-intui/src/fixtures/links.rs.
+// external link, a link and a disabled external link. Rune side: rune-intui/parity/src/fixtures/links.rs.
 // Scenarios: scenarios/links/.
 package fixtures
 

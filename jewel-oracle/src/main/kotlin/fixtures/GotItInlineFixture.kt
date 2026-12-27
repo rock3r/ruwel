@@ -3,7 +3,7 @@
 // placeholder of a fixed size in em in the text's flow. One button opens a tooltip whose body has
 // all three; a second opens one whose code wraps onto its second line, and a third the same
 // two lines in plain text.
-// Rune side: rune-intui/src/fixtures/got_it_inline.rs. Scenarios: scenarios/got_it_inline/.
+// Rune side: rune-intui/parity/src/fixtures/got_it_inline.rs. Scenarios: scenarios/got_it_inline/.
 package fixtures
 
 import androidx.compose.foundation.background

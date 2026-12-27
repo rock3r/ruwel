@@ -1,7 +1,7 @@
 // Inline banners: Jewel's inline banners (Int UI standalone), a light block and a dark block, each
 // with an information banner with a title, two link actions and a close icon action, an error
 // banner with one link action, and a success banner without actions. Rune side:
-// rune-intui/src/fixtures/inline_banners.rs. Scenarios: scenarios/inline_banners/.
+// rune-intui/parity/src/fixtures/inline_banners.rs. Scenarios: scenarios/inline_banners/.
 //
 // Jewel's banner actions take no test tag, so the fixture gives them derived keys (#170).
 package fixtures

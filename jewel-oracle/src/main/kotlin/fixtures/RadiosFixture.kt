@@ -1,5 +1,5 @@
 // Radios: Jewel's RadioButtonRow and RadioButton (Int UI standalone), a light block and a dark block.
-// Rune side: rune-intui/src/fixtures/radios.rs. Scenarios: scenarios/radios/.
+// Rune side: rune-intui/parity/src/fixtures/radios.rs. Scenarios: scenarios/radios/.
 package fixtures
 
 import androidx.compose.foundation.background

@@ -5,7 +5,7 @@
 // scrollbar over eight columns. Below both blocks, so the scenarios' places stay where they were, a
 // light and a dark band each hold a vertical container over ten rows in Jewel's default style, which
 // follows the system's preferences (#193). Last, a light and a dark band with a horizontal and a vertical container in a
-// right-to-left layout, and one so low that the shortest thumb fills its track (#802). Rune side: rune-intui/src/fixtures/scroll_containers.rs.
+// right-to-left layout, and one so low that the shortest thumb fills its track (#802). Rune side: rune-intui/parity/src/fixtures/scroll_containers.rs.
 // Scenarios: scenarios/scroll_containers/.
 //
 // The scrollbar style is macOS's with each visibility and track click behaviour set explicitly (jump

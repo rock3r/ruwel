@@ -1,5 +1,5 @@
 // Icon buttons: Jewel's IconButton (Int UI standalone) with an Icon inside, a light block and a dark
-// block. Rune side: rune-intui/src/fixtures/icon_buttons.rs. Scenarios: scenarios/icon_buttons/.
+// block. Rune side: rune-intui/parity/src/fixtures/icon_buttons.rs. Scenarios: scenarios/icon_buttons/.
 package fixtures
 
 import androidx.compose.foundation.background

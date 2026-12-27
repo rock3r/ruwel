@@ -1,7 +1,7 @@
 // Button slots: Jewel's DefaultButton and OutlinedButton with more than a text in their content
 // (#512, #440): an icon beside a label, in a row 6 dp apart, enabled and disabled, in a light block
 // and a dark block. Compares the size, the alignment and the content colour of a button's content
-// slot with Ruwel's `button_with`. Rune side: rune-intui/src/fixtures/button_slots.rs.
+// slot with Ruwel's `button_with`. Rune side: rune-intui/parity/src/fixtures/button_slots.rs.
 // Scenarios: scenarios/button_slots/.
 package fixtures
 

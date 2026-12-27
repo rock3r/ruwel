@@ -1,5 +1,5 @@
 // Chips: Jewel's Chip, ToggleableChip and RadioButtonChip (Int UI standalone), a light block and a dark
-// block. Rune side: rune-intui/src/fixtures/chips.rs. Scenarios: scenarios/chips/.
+// block. Rune side: rune-intui/parity/src/fixtures/chips.rs. Scenarios: scenarios/chips/.
 package fixtures
 
 import androidx.compose.foundation.background

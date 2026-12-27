@@ -1,6 +1,6 @@
 // Progress bars: Jewel's HorizontalProgressBar (Int UI standalone), a light block and a dark block,
 // each with an empty bar, a bar at 30 % and a full bar, 120 dp wide. Rune side:
-// rune-intui/src/fixtures/progress_bars.rs. The indeterminate bar animates without end, so this
+// rune-intui/parity/src/fixtures/progress_bars.rs. The indeterminate bar animates without end, so this
 // fixture does not show it (#155).
 package fixtures
 

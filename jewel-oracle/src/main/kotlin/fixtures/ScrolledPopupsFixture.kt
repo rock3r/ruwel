@@ -8,7 +8,7 @@
 // scroll has moved: the menu 2 pt below the button as drawn, and the context menu at the press
 // point. The items are built by the MenuScope DSL, which takes no modifier, so they have derived
 // keys under their popup.
-// Rune side: rune-intui/src/fixtures/scrolled_popups.rs. Scenarios: scenarios/scrolled_popups/.
+// Rune side: rune-intui/parity/src/fixtures/scrolled_popups.rs. Scenarios: scenarios/scrolled_popups/.
 @file:OptIn(ExperimentalFoundationApi::class)
 
 package fixtures

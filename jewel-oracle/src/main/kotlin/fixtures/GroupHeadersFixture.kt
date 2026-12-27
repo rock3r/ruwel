@@ -1,6 +1,6 @@
 // Group headers: Jewel's GroupHeader (Int UI standalone), a light block and a dark block, each with
 // a header, a header with a start and an end component, and a disabled header. Rune side:
-// rune-intui/src/fixtures/group_headers.rs. The start and end components are plain coloured squares,
+// rune-intui/parity/src/fixtures/group_headers.rs. The start and end components are plain coloured squares,
 // the same on both sides, so the check is about the header's own layout.
 package fixtures
 

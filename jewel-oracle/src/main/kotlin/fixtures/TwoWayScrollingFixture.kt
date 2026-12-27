@@ -3,7 +3,7 @@
 // scrolls, and one in the style of Windows and Linux. Below them, all always visible: one whose
 // content is only too tall, one whose content is only too wide once the vertical scrollbar takes its
 // lane, and one in a right-to-left layout. The viewports end at whole cells, except the squeezed one's.
-// Rune side: rune-intui/src/fixtures/two_way_scrolling.rs. Scenarios: scenarios/two_way_scrolling/.
+// Rune side: rune-intui/parity/src/fixtures/two_way_scrolling.rs. Scenarios: scenarios/two_way_scrolling/.
 //
 // The macOS style's track click behaviour is set explicitly (jump to the spot in the light half, next
 // page in the dark one), so the system's preferences don't change the page.

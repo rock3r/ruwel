@@ -1,7 +1,7 @@
 // Tooltips: the harness fixture for Jewel's Tooltip (#280), in-window as Jewel draws its popups by
 // default. A light button and a dark one each have a tooltip, and so does a plain label beside the
 // light button; hovering one shows its tooltip after the show delay, at the pointer. The tooltip waits on the clock, so the fixture is timed (#282).
-// Rune side: rune-intui/src/fixtures/tooltips.rs. Scenarios: scenarios/tooltips/.
+// Rune side: rune-intui/parity/src/fixtures/tooltips.rs. Scenarios: scenarios/tooltips/.
 @file:OptIn(ExperimentalFoundationApi::class)
 
 package fixtures

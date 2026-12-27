@@ -1,6 +1,6 @@
 // Markdown text: Jewel's Markdown (jewel-markdown-core, with the Int UI standalone styling), a light
 // pane and a dark pane side by side. Each has a paragraph that wraps, emphasis and code, links, soft
-// and hard line breaks, and a disabled document. Rune side: rune-intui/src/fixtures/markdown_text.rs.
+// and hard line breaks, and a disabled document. Rune side: rune-intui/parity/src/fixtures/markdown_text.rs.
 // Scenarios: scenarios/markdown_text/.
 package fixtures
 

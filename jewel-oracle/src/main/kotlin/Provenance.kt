@@ -40,6 +40,17 @@ private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 fun sha256(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
 /**
+ * The sha256 of an ICC profile without its creation date (header bytes 24 to 35) and its profile ID (bytes 84 to 99, an
+ * MD5 that a profile may leave at zero). macOS writes a display's profile again, with a new date and the same colours,
+ * when the display connects again. The date changes no pixel, so it must not change a golden's cache key.
+ */
+fun iccSha256(icc: ByteArray): String {
+    val b = icc.copyOf()
+    if (b.size >= 128) { b.fill(0, 24, 36); b.fill(0, 84, 100) }
+    return sha256(b)
+}
+
+/**
  * Relative path to sha256 of every oracle input, sorted by path. Hidden files are skipped.
  * [scenarioRoot] is the scenario directory the run read; its files are listed under `scenarios/`,
  * so a run on other scenarios records their content, and the check against the repository's
@@ -199,7 +210,7 @@ fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?,
         put("os", osRecord())
         putJsonObject("display") {
             put("scale", scale); put("source", scaleSource)
-            // The on-screen oracle: the sha256 of the screen's ICC profile, which the goldens carry.
+            // The on-screen oracle: the sha256 of the screen's ICC profile, which the goldens carry, without its date ([iccSha256]).
             if (iccSha256 != null) put("icc_sha256", iccSha256)
         }
         put("renderer", renderer)

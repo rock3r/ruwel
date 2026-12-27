@@ -1,7 +1,7 @@
 // Popup submenus in a narrow window: a harness fixture for Jewel's PopupMenu (#256) whose submenu
 // fits on neither side of its item, so it is moved inside the window and covers its menu. A File
 // button opens a menu whose New item opens a submenu too wide to fit beside it, then Open and Close.
-// Rune side: rune-intui/src/fixtures/popup_submenus_narrow.rs. Scenarios: scenarios/popup_submenus_narrow/.
+// Rune side: rune-intui/parity/src/fixtures/popup_submenus_narrow.rs. Scenarios: scenarios/popup_submenus_narrow/.
 package fixtures
 
 import androidx.compose.foundation.background

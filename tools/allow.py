@@ -27,7 +27,7 @@ With --owner and --reason it proposes one new entry per uncovered check. Rules:
     well under 1.25.
   * Pixel checks are proposed only from on-screen reports (provenance jewel_screen kind
     "on_screen"): the limits are judged against on-screen goldens. A headless pixel check is
-    refused. Lint values do not depend on the run kind.
+    refused, also when it is a frame of a `"screen": false` scenario in an on-screen report. Lint values do not depend on the run kind.
   * An existing limit is raised only with --raise. The tool then prints the old and the new value.
   * Existing entries are never touched, except the limit of an entry raised with --raise.
   * A new pixel entry goes into the file of the fixture that has the control,
@@ -133,6 +133,11 @@ class Source:
     def on_screen(self):
         return self.kind == "on_screen"
 
+    def judges(self, visual):
+        """Whether the frame `visual` was compared with an on-screen golden. The frames of a scenario
+        with `"screen": false` come from the headless oracle in an on-screen report too."""
+        return self.on_screen and visual.get("golden") != "headless"
+
     def provenance_text(self):
         scale = f" at {self.scale:g}x" if isinstance(self.scale, (int, float)) else ""
         if self.run:
@@ -173,8 +178,8 @@ class Pixel:
 
 
 def read_pixels(sources):
-    """(measured, headless): {(component, scene, field): Pixel} from on-screen reports, and the
-    targets that fail only in headless reports."""
+    """(measured, headless): {(component, scene, field): Pixel} from on-screen frames, and the
+    targets that fail only in headless ones."""
     measured, headless = {}, {}
     for src in sources:
         budgets = src.budgets
@@ -185,7 +190,7 @@ def read_pixels(sources):
                     if not isinstance(value, (int, float)):
                         continue
                     key = (c.get("key", ""), v.get("scene", ""), field)
-                    if src.on_screen:
+                    if src.judges(v):
                         measured.setdefault(key, Pixel(*key)).add(float(value), v.get("fixture", ""), src)
                     elif value > budgets[BUDGET_OF[field]]:
                         headless.setdefault(key, Pixel(*key)).add(float(value), v.get("fixture", ""), src)
@@ -300,7 +305,7 @@ def plan(sources, diff_entries, lint_entries, diff_files=None):
         if key in pixel_by_target and headless[key].value <= (pixel_by_target[key].get("allow") or {}).get("max", math.inf):
             continue
         px = headless[key]
-        p.refused.append(f"pixels {px.component} {px.scene} {px.field} measures {fmt(px.value)} in a headless report "
+        p.refused.append(f"pixels {px.component} {px.scene} {px.field} measures {fmt(px.value)} in a headless frame "
                          f"({', '.join(s.label for s in px.sources)}); limits are judged against on-screen goldens, "
                          f"so give an on-screen report or run")
 

@@ -1,5 +1,5 @@
 // Markdown with Jewel's GitHub tables extension: a table that is narrower than its document, one that has to wrap its
-// cells, one in a quote, and a disabled one. Rune side: rune-intui/src/fixtures/markdown_tables.rs. Scenarios:
+// cells, one in a quote, and a disabled one. Rune side: rune-intui/parity/src/fixtures/markdown_tables.rs. Scenarios:
 // scenarios/markdown_tables/.
 package fixtures
 

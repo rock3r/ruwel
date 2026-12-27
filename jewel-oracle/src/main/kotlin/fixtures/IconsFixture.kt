@@ -1,5 +1,5 @@
 // Icons: Jewel's new-API Icon drawing IntelliJ Platform icons from the pinned icons JAR, in a light
-// row and a dark row. Rune side: rune-intui/src/fixtures/icons.rs. Scenarios: scenarios/icons/.
+// row and a dark row. Rune side: rune-intui/parity/src/fixtures/icons.rs. Scenarios: scenarios/icons/.
 //
 // Jewel reads _dark and @2x files, and the size variant of the exact size an icon is drawn at. The
 // "settings20" cell turns size variants off, as Ruwel's `Icons::icon` never uses them. Ruwel also

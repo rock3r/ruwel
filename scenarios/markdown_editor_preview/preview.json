@@ -1,6 +1,7 @@
 {
   "name": "preview",
   "doc": "The wheel over the preview, and the editor follows it: down and back. Jewel leaves a pane that is one or two pixels off where it is, so a short step inside the first block ends a pixel apart from Ruwel's, and these are longer.",
+  "screen": false,
   "steps": [
     {"op": "wheel", "at": [100, 260], "dy": 15, "snap": "preview_a_little"},
     {"op": "wheel", "at": [100, 260], "dy": 12, "snap": "preview_further"},

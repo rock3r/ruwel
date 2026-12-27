@@ -1,5 +1,5 @@
 // Markdown with Jewel's front matter extension: a document whose front matter has texts and lists, some too long for
-// their column, and a disabled one. Rune side: rune-intui/src/fixtures/markdown_front_matter.rs. Scenario:
+// their column, and a disabled one. Rune side: rune-intui/parity/src/fixtures/markdown_front_matter.rs. Scenario:
 // scenarios/markdown_front_matter/.
 package fixtures
 

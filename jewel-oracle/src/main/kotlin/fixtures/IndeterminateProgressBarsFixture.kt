@@ -1,7 +1,7 @@
 // Indeterminate progress bars: Jewel's IndeterminateHorizontalProgressBar (Int UI standalone), a
 // light block and a dark block, each with a bar 240 dp wide. The highlight moves without end, so
 // the fixture is clocked (#168, Clock.kt): its scenario draws the bars at fixed times. Rune side:
-// rune-intui/src/fixtures/indeterminate_progress_bars.rs.
+// rune-intui/parity/src/fixtures/indeterminate_progress_bars.rs.
 package fixtures
 
 import androidx.compose.foundation.background

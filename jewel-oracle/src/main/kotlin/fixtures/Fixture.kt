@@ -1,6 +1,6 @@
 // A component fixture for the oracles. Main.kt (renders, trees, scenario observations) and the
 // on-screen oracle (ring/OnScreenOracle.kt) read every fixture from Registry.kt. The Rune side
-// declares the same fixture in rune-intui/src/fixtures/. See docs/ADDING_A_COMPONENT.md.
+// declares the same fixture in rune-intui/parity/src/fixtures/. See docs/ADDING_A_COMPONENT.md.
 package fixtures
 
 import androidx.compose.runtime.Composable

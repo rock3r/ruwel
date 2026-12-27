@@ -3,7 +3,7 @@
 // visible indicator, one whose indicator shows while it scrolls and one in the style of Windows and
 // Linux; an always visible one in a right-to-left layout, one on a lazy list that shows while it scrolls
 // and a disabled one; two rows that scroll sideways, the second right to left; and a column whose content fits.
-// Rune side: rune-intui/src/fixtures/scroll_indicators.rs. Scenarios: scenarios/scroll_indicators/.
+// Rune side: rune-intui/parity/src/fixtures/scroll_indicators.rs. Scenarios: scenarios/scroll_indicators/.
 //
 // The macOS style's track click behaviour is set explicitly (jump to the spot in the light half, next
 // page in the dark one), so the system's preferences don't change the page.

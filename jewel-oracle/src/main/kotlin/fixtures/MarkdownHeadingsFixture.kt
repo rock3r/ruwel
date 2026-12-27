@@ -1,6 +1,6 @@
 // Markdown headings: Jewel's Markdown headings, H1 to H6, in a light pane and a dark pane side by
 // side. H2 has inline code and H3 a link, whose colours are the heading's own. Rune side:
-// rune-intui/src/fixtures/markdown_headings.rs.
+// rune-intui/parity/src/fixtures/markdown_headings.rs.
 package fixtures
 
 import androidx.compose.runtime.Composable

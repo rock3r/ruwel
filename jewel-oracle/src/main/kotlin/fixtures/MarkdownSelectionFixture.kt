@@ -2,7 +2,7 @@
 // a heading, a paragraph that wraps with styles, code and a link, a list, a quote and a code block. A right press
 // opens Jewel's text menu on it, which has only Copy. The documents get a clipboard in memory, as Copy would
 // overwrite the clipboard of the machine that runs the oracle. Rune side:
-// rune-intui/src/fixtures/markdown_selection.rs. Scenarios: scenarios/markdown_selection/.
+// rune-intui/parity/src/fixtures/markdown_selection.rs. Scenarios: scenarios/markdown_selection/.
 package fixtures
 
 import androidx.compose.runtime.Composable

@@ -47,7 +47,7 @@ therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
 | `git` | the repository commit, and `dirty`: whether the oracle sources or scenarios had uncommitted changes |
 | `inputs`, `inputs_sha256` | the sha256 of every oracle input, and one hash over all of them (see below) |
 | `jdk`, `os` | JDK version, vendor and VM; OS name, version and architecture |
-| `display` | the scale the pixels were made at, and where that number comes from; for the on-screen oracle also `icc_sha256`, the sha256 of the screen's ICC profile |
+| `display` | the scale the pixels were made at, and where that number comes from; for the on-screen oracle also `icc_sha256`, the sha256 of the screen's ICC profile without its creation date and profile ID |
 | `scrollbars` | on-screen oracle only: the two macOS settings that Jewel's theme follows for its scrollbar style. `overlay` is true when the system's preferred scroller style is overlay ("Show scroll bars" resolved by the system, which can depend on the pointing device). `jump_to_spot` is true when "Click in the scroll bar to" is "Jump to the spot that's clicked". The oracle reads both through Jewel's `ScrollbarHelper`, so they are the values that Jewel uses |
 | `popups` | how Jewel drew its popups (#388, [NATIVE_POPUPS.md](NATIVE_POPUPS.md)): `mode` is `native` when `JewelFlags.useCustomPopupRenderer` was on (each popup a window of its own) and `in_window` when it was off; `renderer` says what drew them (the headless oracle: Compose's in-window popup, placed as the native one; the on-screen oracle: Jewel's `JDialogRenderer`); `interop_blending` is the `compose.interop.blending` property, which `JDialogRenderer` needs on this JDK |
 | `renderer` | `api`: `SOFTWARE` for the headless runner, Compose's render API (`METAL` on macOS) for the on-screen oracle; `info`: Skiko's description of the GPU and backend, when the window offers one; `capture` (on-screen oracle only): how the pixels were read from the screen (see `docs/ON_SCREEN_CAPTURE.md`) |
@@ -109,7 +109,7 @@ The shared capture code in the key comes from `./gradlew captureInputs`, which w
 
 The machine facts in the key come from `./gradlew machineProbe` (`ring/MachineProbe.kt`). It reads
 `os` with the same code as the records, the scale of AWT's default screen, the sha256 of that
-screen's ICC profile (`ScreenCapture.primaryScreenIcc`), Skiko's render API and `scrollbars` with
+screen's ICC profile (`ScreenCapture.primaryScreenIcc`), without its creation date, Skiko's render API and `scrollbars` with
 the same code as the on-screen record (`scrollbarsRecord` in `Provenance.kt`). It opens no window.
 
 ## Which Jewel

@@ -16,7 +16,7 @@ on-screen goldens:
 | The shared capture code: the oracle source files that the on-screen oracle runs; the classpath of the `onScreenOracle` task (each library and its version); the task's JVM arguments, system properties and JDK; the Kotlin and Compose compiler settings; and `capture_goldens.sh` | `./gradlew captureInputs` (see below) and `capture_goldens.sh` |
 | The fixture's own oracle source, the oracle sources of other fixtures it uses, and `scenarios/<fixture>/*.json` | The files |
 | The headless semantics tree and steps of the fixture, which the on-screen oracle takes positions and focus from | `out/jewel/<fixture>/` |
-| The machine: OS name, version and architecture, display scale, the sha256 of the screen's ICC profile, the render API, and two macOS scrollbar settings: the scroller style ("Show scroll bars", as the system resolves it) and "Click in the scroll bar to" | `./gradlew machineProbe`, which reads them as the on-screen record does and opens no window. It reads the scrollbar settings through Jewel's own helper, so they are the values that Jewel's theme uses |
+| The machine: OS name, version and architecture, display scale, the sha256 of the screen's ICC profile without its creation date (macOS writes the same profile again with a new date when a display connects again), the render API, and two macOS scrollbar settings: the scroller style ("Show scroll bars", as the system resolves it) and "Click in the scroll bar to" | `./gradlew machineProbe`, which reads them as the on-screen record does and opens no window. It reads the scrollbar settings through Jewel's own helper, so they are the values that Jewel's theme uses |
 
 Ruwel's code is not in the key.
 

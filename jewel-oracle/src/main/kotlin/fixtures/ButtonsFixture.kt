@@ -1,5 +1,5 @@
 // Buttons: Jewel's DefaultButton and OutlinedButton (Int UI standalone, light).
-// Rune side: rune-intui/src/fixtures/buttons.rs. Scenarios: scenarios/buttons/.
+// Rune side: rune-intui/parity/src/fixtures/buttons.rs. Scenarios: scenarios/buttons/.
 package fixtures
 
 import androidx.compose.foundation.background

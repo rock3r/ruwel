@@ -1,6 +1,6 @@
 // Icon action buttons: Jewel's IconActionButton, SelectableIconActionButton and ToggleableIconActionButton
 // (Int UI standalone, the overloads without a tooltip), a light block and a dark block, in an active,
-// activation-tracking window. Rune side: rune-intui/src/fixtures/icon_action_buttons.rs.
+// activation-tracking window. Rune side: rune-intui/parity/src/fixtures/icon_action_buttons.rs.
 // Scenarios: scenarios/icon_action_buttons/.
 package fixtures
 

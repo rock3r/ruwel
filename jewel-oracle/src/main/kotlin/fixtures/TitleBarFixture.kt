@@ -1,6 +1,6 @@
 // Title bar: Jewel's decorated-window title bar (Int UI standalone, light theme with its dark
 // header), with a project-colour gradient and a centred title. It follows window activation.
-// Rune side: rune-intui/src/fixtures/title_bar.rs. Scenarios: scenarios/title_bar/.
+// Rune side: rune-intui/parity/src/fixtures/title_bar.rs. Scenarios: scenarios/title_bar/.
 package fixtures
 
 import androidx.compose.foundation.background

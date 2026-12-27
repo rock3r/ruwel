@@ -1,5 +1,5 @@
 // HTML in Markdown with Jewel's `parseEmbeddedHtml`: aligned blocks, lists in lists, code, inline tags, an
-// image and empty texts. Rune side: rune-intui/src/fixtures/markdown_embedded_html.rs. Scenarios:
+// image and empty texts. Rune side: rune-intui/parity/src/fixtures/markdown_embedded_html.rs. Scenarios:
 // scenarios/markdown_embedded_html/.
 package fixtures
 

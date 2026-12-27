@@ -9,7 +9,7 @@
 //
 // Compose's test clock draws a frame every 16 ms. A step must move it a whole number of frames, so
 // the last frame before the capture falls exactly N ms on. Rune's runner draws a clocked fixture at
-// 62.5 frames a second, one frame every 16 ms too (rune-intui/src/fixtures/mod.rs), and
+// 62.5 frames a second, one frame every 16 ms too (rune-intui/parity/src/fixtures/mod.rs), and
 // scenarios/to_rune_script.py puts the snap at the same time. The on-screen oracle cannot pause a
 // Compose window's clock, so it draws a paused test's scene instead (ring/ClockedScene.kt).
 //

@@ -1,7 +1,7 @@
 // Text fields: Jewel's TextField (Int UI standalone) in its states, a light block and a dark block.
 // Each block has two rows of three 104 dp fields: a field with text, an empty field with a
 // placeholder and a disabled field; then a read-only field, a field with Outline.Error and one with
-// Outline.Warning (#444). Return in a field with text counts a submit (onKeyboardAction, with ImeAction.Done). Rune side: rune-intui/src/fixtures/text_fields.rs.
+// Outline.Warning (#444). Return in a field with text counts a submit (onKeyboardAction, with ImeAction.Done). Rune side: rune-intui/parity/src/fixtures/text_fields.rs.
 // Scenarios: scenarios/text_fields/.
 package fixtures
 

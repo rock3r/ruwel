@@ -1,5 +1,5 @@
 // Markdown code blocks, with one wider than its pane, and rules, and a disabled document. Rune side:
-// rune-intui/src/fixtures/markdown_code.rs. Scenarios: scenarios/markdown_code/.
+// rune-intui/parity/src/fixtures/markdown_code.rs. Scenarios: scenarios/markdown_code/.
 package fixtures
 
 import androidx.compose.runtime.Composable

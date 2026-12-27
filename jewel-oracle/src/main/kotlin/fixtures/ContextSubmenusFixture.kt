@@ -4,7 +4,7 @@
 // Share submenu with Link, Email and a nested More submenu holding Print, and Select All. The
 // items are built by the MenuScope DSL, which takes no modifier, so they have derived keys under
 // their popup, and each popup is marked by its first item (#256).
-// Rune side: rune-intui/src/fixtures/context_submenus.rs. Scenarios: scenarios/context_submenus/.
+// Rune side: rune-intui/parity/src/fixtures/context_submenus.rs. Scenarios: scenarios/context_submenus/.
 @file:OptIn(ExperimentalFoundationApi::class)
 
 package fixtures

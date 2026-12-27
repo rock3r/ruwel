@@ -3,7 +3,7 @@
 // pushes down. The section is Compose's AnimatedVisibility on a tween, the nearest counterpart of
 // Ruwel's El::keeps_motion (#443): the checkbox draws its new state at once, and the section grows in.
 // The motion waits on the clock, so the fixture is timed (#282) and every snap shows it at a fixed time.
-// Rune side: rune-intui/src/fixtures/animated_section.rs. Scenarios: scenarios/animated_section/.
+// Rune side: rune-intui/parity/src/fixtures/animated_section.rs. Scenarios: scenarios/animated_section/.
 package fixtures
 
 import androidx.compose.animation.AnimatedVisibility

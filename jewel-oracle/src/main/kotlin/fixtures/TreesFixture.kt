@@ -9,7 +9,7 @@
 //
 // 18 rows show at the start, so the tree scrolls. A row takes no test tag (it merges its text into a
 // node with no role), so each one has a lazy derived key from its text. Rune side:
-// rune-intui/src/fixtures/trees.rs. Scenarios: scenarios/trees/.
+// rune-intui/parity/src/fixtures/trees.rs. Scenarios: scenarios/trees/.
 @file:OptIn(org.jetbrains.jewel.foundation.InternalJewelApi::class)
 
 package fixtures

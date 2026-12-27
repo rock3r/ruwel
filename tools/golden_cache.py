@@ -36,7 +36,7 @@ The key of a fixture is the sha256 of everything that decides its on-screen gold
   headless run only where such an entry names it and holds on screen, so they decide whether a
   capture passes. The other entries don't change the key;
 - the machine, from ring/MachineProbe.kt: OS name, version and architecture, display scale, the
-  sha256 of the screen's ICC profile, the render API, and the two system scrollbar settings that
+  sha256 of the screen's ICC profile without its date, the render API, and the two system scrollbar settings that
   Jewel's theme follows (`scrollbars`: `overlay`, the preferred scroller style, and `jump_to_spot`,
   "Click in the scroll bar to").
 Ruwel's code (rune-intui/) is not in the key: it does not change Jewel's pixels.

@@ -1,7 +1,7 @@
 // An editor and the preview of its Markdown that scroll together (Jewel's MarkdownMode.EditorPreview, with
 // ContinuousScrollingSynchronizer.syncScrolling), in a light pane and a dark pane: a text area over a LazyMarkdown in a
 // vertical container, both with an always visible scrollbar. Rune side:
-// rune-intui/src/fixtures/markdown_editor_preview.rs. Scenarios: scenarios/markdown_editor_preview/.
+// rune-intui/parity/src/fixtures/markdown_editor_preview.rs. Scenarios: scenarios/markdown_editor_preview/.
 package fixtures
 
 import androidx.compose.foundation.ScrollState

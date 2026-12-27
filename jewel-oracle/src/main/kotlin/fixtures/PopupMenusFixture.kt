@@ -3,7 +3,7 @@
 // with icons, keybindings, a separator and a disabled item. The dark menu's Copy is selected, so
 // it takes the focus when that menu opens. The items are built by the MenuScope
 // DSL, which takes no modifier, so they have derived keys under the menu's tag (#170).
-// Rune side: rune-intui/src/fixtures/popup_menus.rs. Scenarios: scenarios/popup_menus/.
+// Rune side: rune-intui/parity/src/fixtures/popup_menus.rs. Scenarios: scenarios/popup_menus/.
 package fixtures
 
 import androidx.compose.foundation.layout.*

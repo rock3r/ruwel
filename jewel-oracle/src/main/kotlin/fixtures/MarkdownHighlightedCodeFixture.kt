@@ -1,6 +1,6 @@
 // Markdown code in the colours of its language (#424), in a light pane and a dark pane: two languages, one
 // with more after its name, one that the highlighter doesn't know, indented code, and a disabled document.
-// The JSON is wider than its pane. Rune side: rune-intui/src/fixtures/markdown_highlighted_code.rs.
+// The JSON is wider than its pane. Rune side: rune-intui/parity/src/fixtures/markdown_highlighted_code.rs.
 // Scenarios: scenarios/markdown_highlighted_code/.
 package fixtures
 

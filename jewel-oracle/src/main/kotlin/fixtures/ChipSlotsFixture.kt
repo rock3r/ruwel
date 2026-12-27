@@ -2,7 +2,7 @@
 // beside a label in their content (#514, #440), enabled and disabled, in a light block and a dark
 // block. Compares the size, the alignment and the content colour of the slots with Ruwel's
 // `chip_with`, `toggleable_chip_with`, `radio_button_chip_with` and `segmented_control_with`.
-// Rune side: rune-intui/src/fixtures/chip_slots.rs. Scenarios: scenarios/chip_slots/.
+// Rune side: rune-intui/parity/src/fixtures/chip_slots.rs. Scenarios: scenarios/chip_slots/.
 package fixtures
 
 import androidx.compose.foundation.background

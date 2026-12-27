@@ -3,7 +3,7 @@
 // is never used on another OS version, display scale, screen colour profile, render API or system
 // scrollbar settings. The facts are read as the on-screen oracle's provenance record reads them
 // (Provenance.kt, OnScreenOracle.kt): the same `os` record, the scale of AWT's default screen, the
-// sha256 of that screen's ICC profile, the render API that Skiko picks, and the same `scrollbars`
+// sha256 of that screen's ICC profile without its creation date, the render API that Skiko picks, and the same `scrollbars`
 // record (the scroller style and the scroll bar click setting, read through Jewel's own helper). After a capture, golden_cache.py
 // checks that the record of the capture agrees, and does not store the goldens if it does not.
 // Usage: machineProbe <out.json>
@@ -18,7 +18,7 @@ fun machineFacts(): JsonObject {
         put("os", oracle.osRecord())
         putJsonObject("display") {
             put("scale", config.defaultTransform.scaleX)
-            put("icc_sha256", oracle.sha256(ScreenCapture.primaryScreenIcc()))
+            put("icc_sha256", oracle.iccSha256(ScreenCapture.primaryScreenIcc()))
         }
         putJsonObject("renderer") { put("api", org.jetbrains.skiko.SkikoProperties.renderApi.toString()) }
         put("scrollbars", oracle.scrollbarsRecord())

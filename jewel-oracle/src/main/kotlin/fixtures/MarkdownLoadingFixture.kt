@@ -3,7 +3,7 @@
 // `fixture://<colour>/<width>x<height>/<ms>`: an image of that colour with a dark quarter, which its load gives after that
 // time. One that starts with `fixture://bad` fails. The loads and Jewel's debounce wait on the test's
 // clock, so the fixture is timed (#282). It starts without images: on screen, nothing holds that clock.
-// Rune side: rune-intui/src/fixtures/markdown_loading.rs. Scenarios: scenarios/markdown_loading/.
+// Rune side: rune-intui/parity/src/fixtures/markdown_loading.rs. Scenarios: scenarios/markdown_loading/.
 package fixtures
 
 import androidx.compose.foundation.background

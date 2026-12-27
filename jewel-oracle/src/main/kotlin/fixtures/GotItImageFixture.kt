@@ -4,7 +4,7 @@
 // pixel size taken as dp; the content takes the image's width, which turns off maxWidth and the
 // widening. One button opens a tooltip with a bordered image and a maxWidth of 200 dp; a second one
 // without a border, whose body would widen the tooltip to 328 dp without the image.
-// Rune side: rune-intui/src/fixtures/got_it_image.rs. Scenarios: scenarios/got_it_image/.
+// Rune side: rune-intui/parity/src/fixtures/got_it_image.rs. Scenarios: scenarios/got_it_image/.
 // The image: assets/got_it_image.png, 300 by 140 px.
 package fixtures
 

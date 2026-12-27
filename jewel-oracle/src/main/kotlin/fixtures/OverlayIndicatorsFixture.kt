@@ -3,7 +3,7 @@
 // stays once it shows (keepVisible), and one in the style of Windows and Linux. The page is timed (#282),
 // for how long the pointer rests on a track before it expands, how long it stays expanded and how long
 // the thumb shows after. A wheel takes time of its own, so the scroll_indicators fixture scrolls instead.
-// Rune side: rune-intui/src/fixtures/overlay_indicators.rs. Scenarios: scenarios/overlay_indicators/.
+// Rune side: rune-intui/parity/src/fixtures/overlay_indicators.rs. Scenarios: scenarios/overlay_indicators/.
 package fixtures
 
 import androidx.compose.foundation.background

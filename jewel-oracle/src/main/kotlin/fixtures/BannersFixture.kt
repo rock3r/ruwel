@@ -1,7 +1,7 @@
 // Banners: Jewel's default banners (Int UI standalone), a light block and a dark block, each with an
 // information banner with two link actions and a close icon action, a success and a warning banner
 // without actions, and an error banner with one link action. Rune side:
-// rune-intui/src/fixtures/banners.rs. Scenarios: scenarios/banners/.
+// rune-intui/parity/src/fixtures/banners.rs. Scenarios: scenarios/banners/.
 //
 // Jewel's banner actions take no test tag, so the fixture gives them derived keys (#170).
 package fixtures

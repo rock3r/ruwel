@@ -4,7 +4,7 @@
 // land near each edge. The menu is drawn inside the window, as Jewel's popups are by default. Its
 // items are built by the MenuScope DSL, which takes no modifier, so they have derived keys under the
 // menu, and an item's key marks the menu's popup (#256).
-// Rune side: rune-intui/src/fixtures/context_menus.rs. Scenarios: scenarios/context_menus/.
+// Rune side: rune-intui/parity/src/fixtures/context_menus.rs. Scenarios: scenarios/context_menus/.
 @file:OptIn(ExperimentalFoundationApi::class)
 
 package fixtures

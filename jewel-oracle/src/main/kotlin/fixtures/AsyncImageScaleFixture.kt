@@ -7,7 +7,7 @@
 // shape (72 by 40 dp), one taller (40 by 72 dp) and one larger than the image (96 by 64 dp). A
 // fourth row shows Crop and None with the alignments at the corners, and None centred in a box of
 // 40.5 dp, which the image overflows by an odd number of pixels (79 by 15 at 2x).
-// Rune side: rune-intui/src/fixtures/async_image_scale.rs. Scenarios: scenarios/async_image_scale/.
+// Rune side: rune-intui/parity/src/fixtures/async_image_scale.rs. Scenarios: scenarios/async_image_scale/.
 package fixtures
 
 import androidx.compose.foundation.background

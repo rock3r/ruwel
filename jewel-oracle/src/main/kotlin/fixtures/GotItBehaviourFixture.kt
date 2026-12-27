@@ -5,7 +5,7 @@
 // - combo: a list combo box as the anchor, which a button beside it shows the tooltip for: Escape
 //   with the combo box's list open measures whose Escape it is.
 // The timeout waits on the clock, and a timed fixture takes no key steps, so it has a fixture of its
-// own (GotItTimeoutFixture). Rune side: rune-intui/src/fixtures/got_it_behaviour.rs.
+// own (GotItTimeoutFixture). Rune side: rune-intui/parity/src/fixtures/got_it_behaviour.rs.
 // Scenarios: scenarios/got_it_behaviour/.
 package fixtures
 

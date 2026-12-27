@@ -2,7 +2,7 @@
 // and a last item wider than the window, in-window as Jewel draws its popups by default. Compose
 // gives a popup's content the window's size as its maximum, so the menu is as wide as the window and
 // the last item's text wraps. The items have derived keys under the menu, whose first item marks it.
-// Rune side: rune-intui/src/fixtures/popup_wide.rs. Scenarios: scenarios/popup_wide/.
+// Rune side: rune-intui/parity/src/fixtures/popup_wide.rs. Scenarios: scenarios/popup_wide/.
 package fixtures
 
 import androidx.compose.foundation.background

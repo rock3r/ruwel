@@ -2,7 +2,7 @@
 // jewel-ui 0.42): it shows no buttons, and it is dismissed once it has shown that long. An outlined
 // button opens a tooltip with a 2 s timeout below it; onShow and onDismiss go into the log. The
 // tooltip waits on the clock, so the fixture is timed (#282).
-// Rune side: rune-intui/src/fixtures/got_it_timeout.rs. Scenarios: scenarios/got_it_timeout/.
+// Rune side: rune-intui/parity/src/fixtures/got_it_timeout.rs. Scenarios: scenarios/got_it_timeout/.
 package fixtures
 
 import androidx.compose.foundation.background

@@ -162,6 +162,17 @@ class ProvenanceTest {
         assertEquals(scrollbarsRecord(), rec["scrollbars"])
     }
 
+    /** macOS writes a display's profile again with a new date: that must not capture every fixture again. */
+    @Test
+    fun theProfileHashLeavesOutOnlyTheDateAndTheId() {
+        val profile = ByteArray(528) { (it % 251).toByte() }
+        fun changed(at: Int) = iccSha256(profile.copyOf().also { it[at] = (it[at] + 1).toByte() })
+        val hash = iccSha256(profile)
+        for (at in (24..35) + (84..99)) assertEquals(hash, changed(at), "byte $at is the date or the ID")
+        for (at in listOf(0, 23, 36, 83, 100, 127, 128, 527)) assertNotEquals(hash, changed(at), "byte $at is part of the profile")
+        assertEquals(sha256(ByteArray(100)), iccSha256(ByteArray(100)), "too short for a header: hashed as it is")
+    }
+
     /** The scrollbar settings that the golden cache key holds (#199): two booleans, read through Jewel. */
     @Test
     fun theScrollbarsRecordHoldsTheTwoSettings() {

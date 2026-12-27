@@ -1017,6 +1017,12 @@ fn unstable_goldens(record: &Value) -> Vec<String> {
     })
 }
 
+/// Whether the on-screen oracle plays the scenario `sc`, so its frames are captured on screen: unless it says
+/// `"screen": false` (docs/ADDING_A_COMPONENT.md). The oracle's `playsOnScreen` reads the same field.
+fn plays_on_screen(sc: &Value) -> bool {
+    match &sc["screen"] { Value::Null => true, Value::Bool(b) => *b, other => panic!("\"screen\" is true or false, not {other}") }
+}
+
 fn main() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = repo.join("out");
@@ -1063,15 +1069,18 @@ fn main() {
     let forced: Vec<String> = manifest["scenes"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
     let mut scenes = forced.clone();
     let mut snaps: Vec<String> = vec![];
+    let mut off_screen: Vec<String> = vec![];
     let scen_dir = root.join("../scenarios").join(fx);
     let mut scenarios: Vec<Value> = vec![];
     for e in std::fs::read_dir(&scen_dir).unwrap() {
         let p = e.unwrap().path();
         if p.extension().is_some_and(|x| x == "json") {
             let sc: Value = serde_json::from_reader(File::open(&p).unwrap()).unwrap();
+            let on_screen = plays_on_screen(&sc);
             for st in sc["steps"].as_array().unwrap() {
                 if let Some(n) = st["snap"].as_str() {
                     scenes.push(n.into());
+                    if !on_screen { off_screen.push(n.into()); }
                     if !snaps.iter().any(|x| x == n) { snaps.push(n.into()); }
                 }
             }
@@ -1086,12 +1095,15 @@ fn main() {
     // The keys of popup nodes already checked for uniqueness in this fixture (#206).
     let mut popup_keys_seen: Vec<String> = vec![];
     for s in scenes.iter().map(String::as_str) {
-        // Every visual golden is real Jewel as shown on screen (Compose's GPU path), captured by
-        // the on-screen oracle. The test runner's software render is not used for pixels. A
+        // A visual golden is real Jewel as shown on screen (Compose's GPU path), captured by the
+        // on-screen oracle. The test runner's software render is used for pixels only in a scenario
+        // that the on-screen oracle doesn't play (`plays_on_screen`). A
         // clocked fixture's golden is a paused test's scene drawn on the window's GPU canvas
         // (#247, docs/ADDING_A_COMPONENT.md, "Clocked fixtures").
         let clocked = manifest["clocked"] == true;
-        let golden = format!("jewel_screen/{fx}/{s}.png");
+        let headless_frame = off_screen.iter().any(|n| n == s);
+        let side = if headless_frame { "jewel" } else { "jewel_screen" };
+        let golden = format!("{side}/{fx}/{s}.png");
         let (a, b) = (load(&root.join(golden)), load(&root.join(format!("rune/{fx}/{s}.png"))));
         assert_eq!((a.w, a.h), (b.w, b.h), "{s}: size differs");
         let scale = a.w as f64 / manifest["width"].as_f64().unwrap();
@@ -1099,7 +1111,7 @@ fn main() {
         if let Some(g) = &own { tree.extend(popup_tree_checks(fx, s, g, &mut popup_keys_seen, &mut seen_keys, &mut ledger)); }
         // Native popups (#389): each side's popup frames over its main frame, on a canvas that holds
         // every popup, and the popups' rectangles against the oracle's.
-        let (jdir, rdir) = (root.join("jewel_screen").join(fx), root.join("rune").join(fx));
+        let (jdir, rdir) = (root.join(side).join(fx), root.join("rune").join(fx));
         let (jp, rp) = (popup_frames::read(&jdir, s), popup_frames::read(&rdir, s));
         tree.extend(popup_frames::rect_checks(fx, s, jp.as_ref(), rp.as_ref(), &mut ledger));
         let size = (manifest["width"].as_f64().unwrap(), manifest["height"].as_f64().unwrap());
@@ -1117,7 +1129,7 @@ fn main() {
         e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
         e.write_header().unwrap().write_image_data(&heat).unwrap();
         let all = a.px.iter().zip(&b.px).filter(|(x, y)| delta(**x, **y) > CHROME_TOL).count();
-        visual.push(json!({"fixture": fx, "scene": s, "golden": if clocked { "on_screen_scene" } else { "on_screen" }, "geometry": geometry,
+        visual.push(json!({"fixture": fx, "scene": s, "golden": if headless_frame { "headless" } else if clocked { "on_screen_scene" } else { "on_screen" }, "geometry": geometry,
             "px_over_tol": all, "px_total": a.w * a.h, "controls": controls}));
     }
 
@@ -2798,5 +2810,14 @@ mod lint_tests {
         std::fs::remove_dir_all(&out).unwrap();
         assert_eq!(missing_snap[0]["ok"], json!(true));
         assert_eq!(missing_snap[1]["ok"], json!(false));
+    }
+
+    /// A scenario is played on screen unless it says no, and a value that is not a boolean stops the run.
+    #[test]
+    fn a_scenario_says_whether_it_plays_on_screen() {
+        assert!(plays_on_screen(&json!({"steps": []})));
+        assert!(plays_on_screen(&json!({"screen": true})));
+        assert!(!plays_on_screen(&json!({"screen": false})));
+        assert!(std::panic::catch_unwind(|| plays_on_screen(&json!({"screen": "no"}))).is_err());
     }
 }

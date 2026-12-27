@@ -2,7 +2,7 @@
 // ToggleableIconActionButton with a tooltip (#280, step 3), a light half and a dark half, in an
 // active, activation-tracking window. Each button wraps itself in Jewel's Tooltip, placed 16 pt below
 // the pointer (the overloads' default FixedCursorPoint). The tooltip waits on the clock, so the
-// fixture is timed (#282). Rune side: rune-intui/src/fixtures/icon_action_tooltips.rs.
+// fixture is timed (#282). Rune side: rune-intui/parity/src/fixtures/icon_action_tooltips.rs.
 // Scenarios: scenarios/icon_action_tooltips/.
 @file:OptIn(ExperimentalFoundationApi::class)
 

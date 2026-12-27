@@ -1,5 +1,5 @@
 // Markdown with HTML tags and images, which Jewel shows as their source by default, and a disabled
-// document. Rune side: rune-intui/src/fixtures/markdown_html.rs. Scenarios: scenarios/markdown_html/.
+// document. Rune side: rune-intui/parity/src/fixtures/markdown_html.rs. Scenarios: scenarios/markdown_html/.
 package fixtures
 
 import androidx.compose.runtime.Composable

@@ -1,6 +1,6 @@
 // Segmented controls: Jewel's SegmentedControl (Int UI standalone), a light block and a dark block, each with
 // an enabled control of three buttons and a disabled one of two. Rune side:
-// rune-intui/src/fixtures/segmented_controls.rs. Scenarios: scenarios/segmented_controls/.
+// rune-intui/parity/src/fixtures/segmented_controls.rs. Scenarios: scenarios/segmented_controls/.
 package fixtures
 
 import androidx.compose.foundation.background

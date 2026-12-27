@@ -2,7 +2,7 @@
 // (#443), in a light block. "D" while a control in the fixture has the focus disables the button,
 // as an app's shortcut would, and a tap on the text "Enable", which takes no focus, enables it again.
 // Jewel's hoverable, clickable and focusable end their hover, press and focus when `enabled` turns
-// false. Rune side: rune-intui/src/fixtures/disable.rs. Scenarios: scenarios/disable/.
+// false. Rune side: rune-intui/parity/src/fixtures/disable.rs. Scenarios: scenarios/disable/.
 package fixtures
 
 import androidx.compose.foundation.background

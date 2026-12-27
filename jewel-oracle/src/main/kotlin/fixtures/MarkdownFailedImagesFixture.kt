@@ -1,5 +1,5 @@
 // Markdown images that can't be shown (#648), in a light pane and a dark pane: Jewel puts a link in the
-// place of each. Rune side: rune-intui/src/fixtures/markdown_failed_images.rs.
+// place of each. Rune side: rune-intui/parity/src/fixtures/markdown_failed_images.rs.
 package fixtures
 
 import androidx.compose.runtime.Composable

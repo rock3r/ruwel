@@ -1,6 +1,7 @@
 {
   "name": "ends",
   "doc": "The end of a pane is the other one's end too, and so is its start. A pane goes a little back before its frame is captured: right after a long way, Jewel's tree still has the blocks from before.",
+  "screen": false,
   "steps": [
     {"op": "wheel", "at": [100, 90], "dy": 490},
     {"op": "wheel", "at": [100, 90], "dy": 30, "snap": "editor_end"},

@@ -1,6 +1,6 @@
 // Images in Markdown paragraphs and headings, of known sizes and with nothing to load: how Jewel's
 // paragraph renderer places them in a line and scales the ones wider than their pane. Rune side:
-// rune-intui/src/fixtures/markdown_images.rs.
+// rune-intui/parity/src/fixtures/markdown_images.rs.
 package fixtures
 
 import androidx.compose.foundation.background

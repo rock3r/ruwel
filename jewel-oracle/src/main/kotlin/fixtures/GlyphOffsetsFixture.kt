@@ -1,6 +1,6 @@
 // Glyph offsets: plain body texts, one per row, chosen so that the letter r starts at many different
 // fractions of a pixel along the line (#449). Light theme only, rows on whole pixels.
-// Rune side: rune-intui/src/fixtures/glyph_offsets.rs.
+// Rune side: rune-intui/parity/src/fixtures/glyph_offsets.rs.
 package fixtures
 
 import androidx.compose.foundation.background

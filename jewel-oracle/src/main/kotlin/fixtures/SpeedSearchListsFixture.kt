@@ -3,7 +3,7 @@
 // is 240 dp tall, so 10 of its 40 rows show and a match can lie off screen. Typing shows the search
 // input, a popup that isn't focusable, above the area: the area starts 40 dp down so it fits. An
 // outlined button after the area is where Tab goes from the input.
-// Rune side: rune-intui/src/fixtures/speed_search_lists.rs. Scenarios: scenarios/speed_search_lists/.
+// Rune side: rune-intui/parity/src/fixtures/speed_search_lists.rs. Scenarios: scenarios/speed_search_lists/.
 package fixtures
 
 import androidx.compose.foundation.background
