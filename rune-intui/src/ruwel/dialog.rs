@@ -80,9 +80,14 @@ pub struct DialogSpec {
     pub key: UiKey,
     pub title: String,
     pub width: f32,
+    around: Option<Around>,
 }
+type Around = Box<dyn FnOnce(El) -> El>;
 impl DialogSpec {
-    pub fn new(key: impl Into<UiKey>, title: impl Into<String>, width: f32) -> DialogSpec { DialogSpec { key: key.into(), title: title.into(), width } }
+    pub fn new(key: impl Into<UiKey>, title: impl Into<String>, width: f32) -> DialogSpec { DialogSpec { key: key.into(), title: title.into(), width, around: None } }
+    /// Changes the element that holds everything in the dialog, its buttons too, for example to give it a key handler.
+    /// The element that [`dialog`] returns is outside the modal part, so it gets no keys.
+    pub fn around(self, change: impl FnOnce(El) -> El + 'static) -> DialogSpec { DialogSpec { around: Some(Box::new(change)), ..self } }
 }
 
 /// The dialog `spec.key`: a native popup window centred in the window, `spec.width` points wide,
@@ -93,7 +98,7 @@ impl DialogSpec {
 /// closes the dialog does the same.
 pub fn dialog<S: HasIx>(cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: impl Fn(&mut S, &mut Tx) + 'static,
                         body: impl FnOnce() -> El, buttons: impl FnOnce() -> Vec<El>) -> El {
-    let DialogSpec { key, title, width } = spec;
+    let DialogSpec { key, title, width, around } = spec;
     let style = &t.popup_container;
     let (m, c) = (&style.metrics, &style.colors);
     let corner = m.corner_size.resolve(width, 0.0);
@@ -103,12 +108,13 @@ pub fn dialog<S: HasIx>(cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: imp
     let content = move || {
         let title = col().key(title_key).label(title.clone())
             .child(super::wrapping::wrapping_text(&t.typography.h4_text_style, scale, title).color(t.content_color));
-        col().w(width).padding(PADDING).items_start().fill(c.background).radius(corner).border(border.0, border.1)
+        let content = col().w(width).padding(PADDING).items_start().fill(c.background).radius(corner).border(border.0, border.1)
             .child(title)
             .child(el().h(TITLE_GAP))
             .child(body())
             .child(el().h(BUTTONS_GAP))
-            .child(row().w_full().justify_end().gap(BUTTON_GAP).center_y().children(buttons()))
+            .child(row().w_full().justify_end().gap(BUTTON_GAP).center_y().children(buttons()));
+        match around { Some(change) => change(content), None => content }
     };
     // The anchor is the layer that fills the window under the popup (`popup::layer_key`): until it
     // is laid out, the dialog waits at the window's origin, and the view runs again in the same

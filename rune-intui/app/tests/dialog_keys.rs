@@ -17,15 +17,15 @@ impl HasIx for App {
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
     let t = Theme::light();
+    let keys = s.keys.clone();
     let part = |part: El| part
         .bind_action("short", Binding::Enabled, |s: &mut App, _| s.log.push("short"))
         .bind_action("sequence", Binding::Enabled, |s: &mut App, _| s.log.push("sequence"))
-        .claim_key("f8".parse().unwrap(), |s: &mut App, _| s.log.push("claim"))
-        .use_keys::<App>(&s.keys);
+        .claim_key("f8".parse().unwrap(), |s: &mut App, _| s.log.push("claim"));
     let menu = in_popup_scope("dialog", || MenuButton::new("more", "More", |s: &App| &s.menu, |s: &mut App| &mut s.menu)
         .entries(vec![MenuEntry::Item(MenuItem::new("item", "Item", |_: &mut App| {}))]).view(s, cx, &t));
     let field = el().key("field").size(40.0, 20.0).focusable(true).label("Field");
-    let dialog = dialog(cx, &t, DialogSpec::new("dialog", "Options", 200.0), |_: &mut App, _| {},
+    let dialog = dialog(cx, &t, DialogSpec::new("dialog", "Options", 200.0).around(move |content| content.use_keys::<App>(&keys)), |_: &mut App, _| {},
         || part(col().child(field).child(menu.button)),
         || vec![part(button(s, &t, "ok", "OK", ButtonKind::Default, true, |_: &mut App| {}))]);
     col().w_full().h_full().use_keys::<App>(&s.keys).child(dialog).child(dialog_popups(cx, "dialog", || menu.menu.into_iter().collect()))

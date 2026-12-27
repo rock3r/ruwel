@@ -104,8 +104,9 @@ list.claim_key("q".parse()?, |s: &mut App, _| s.close_preview());
   only where the short one's action can't run.
 - **Several windows** can share one `Keys`. Each window has its own sequence.
 - **Dialogs.** A modal element gets no keys from the window's root. There, shortcuts of one stroke still run, but
-  sequences and claims need `use_keys` inside it. For `ruwel::dialog`, call it on the body and on each button. On the
-  element that `dialog` returns, it does nothing.
+  sequences and claims need `use_keys` inside it. For `ruwel::dialog`, that is
+  `DialogSpec::new(…).around(move |content| content.use_keys::<App>(&keys))`, with a clone of the window's `Keys`. On
+  the element that `dialog` returns, it does nothing.
 - **Menus.** An open menu keeps every key, also over a dialog.
 - **Claims.** An element can claim a key while the focus is in it, whatever the keymap and a text field do with that
   key. The nearest claim runs, and it ends a sequence.

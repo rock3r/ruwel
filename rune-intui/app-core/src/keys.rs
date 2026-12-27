@@ -134,7 +134,7 @@ impl Shortcut {
 
 pub trait UseKeys {
     /// Makes the keys in this element, the window's root, follow `keys`. A modal element gets no keys from the root, so it
-    /// needs this too. For a Ruwel dialog, that is its body and each of its buttons.
+    /// needs this too. For a Ruwel dialog, `DialogSpec::around` is the place for it.
     fn use_keys<S: 'static>(self, keys: &Keys) -> Self;
 }
 

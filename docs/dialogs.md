@@ -78,6 +78,8 @@ if s.dialog_open {
 - Use `button_tx` for a button that closes the dialog, because `closed` needs the `Tx`.
 - Build the body and the buttons inside the closures, so that their controls belong to the dialog's
   popup and take hover there.
+- For something that must hold everything in the dialog, its buttons too, such as a key handler, use
+  `DialogSpec::around`. [Actions](actions.md#the-keys-of-a-window) need it for the window's keys.
 
 ### Popups inside a dialog
 
