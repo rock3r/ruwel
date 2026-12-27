@@ -11,6 +11,8 @@ publish = false
 # Each part that needs Rune is behind a feature of its own, so the crate has no dependency by default.
 # What an action does in each part of the window (`scope`).
 scope = ["dep:rune"]
+# The keys of a window follow the keymap (`keys`).
+keys = ["dep:rune"]
 # What the app logs, in files and in memory (`logs`). It needs only the `log` crate.
 logs = ["dep:log"]
 
@@ -25,6 +27,10 @@ rune = { workspace = true }
 [[test]]
 name = "scope"
 required-features = ["scope"]
+
+[[test]]
+name = "keys"
+required-features = ["keys", "scope"]
 
 [[test]]
 name = "logs"

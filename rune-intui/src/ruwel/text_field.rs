@@ -320,6 +320,13 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         // With no binding at all, Rune shows the text and reports the field read-only itself.
         (_, None) => {}
     }
+    // Which keys of an app's keymap the field keeps (`ruwel_app_core::keys`, docs/actions.md).
+    if enabled {
+        input = input.key_context("text_field");
+        if area { input = input.key_context("text_area"); }
+        if read_only { input = input.key_context("read_only"); }
+        if edit.preedit().is_some() { input = input.key_context("composing"); }
+    }
     // A disabled field takes no keys, so its hooks stay off.
     if enabled {
         if let Some(f) = submit { input = input.on_submit(move |s: &mut S, tx| f(s, tx)); }
@@ -339,7 +346,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
                 if let (rune::Key::Home | rune::Key::End, Some(access)) = (&k.key, &access) {
                     // On macOS, Compose's go to the ends of the line, or with Shift of the text, and it
                     // has no such keys with Ctrl or Alt. They leave a selection from its start or its end.
-                    if rune::KeyPlatform::current() == rune::KeyPlatform::Mac && (k.mods.ctrl || k.mods.alt) { return true }
+                    if tx.key_platform() == rune::KeyPlatform::Mac && (k.mods.ctrl || k.mods.alt) { return true }
                     let edit = access(s);
                     edit.set_line_home_end(!k.mods.shift);
                     if !k.mods.shift {
@@ -350,7 +357,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
                     return false
                 }
                 let Some(access) = &area_return else { return false };
-                let plain = !(k.mods.shift || k.mods.alt || k.mods.cmd || k.mods.ctrl);
+                let plain = !(k.mods.shift || k.mods.alt || k.mods.cmd || k.mods.ctrl || k.mods.logo);
                 // As Compose's multi-line field, Tab types a tab; Shift+Tab still moves the focus.
                 let typed = match k.key { rune::Key::Enter => "\n", rune::Key::Tab => "\t", _ => return false };
                 if !plain || access(s).preedit().is_some() { return false }

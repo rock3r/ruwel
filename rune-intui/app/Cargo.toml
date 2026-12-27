@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 ruwel = { package = "rune-intui", path = ".." }
-ruwel-app-core = { path = "../app-core", features = ["logs", "scope"] }
+ruwel-app-core = { path = "../app-core", features = ["keys", "logs", "scope"] }
 rune = { workspace = true }
 
 [dev-dependencies]

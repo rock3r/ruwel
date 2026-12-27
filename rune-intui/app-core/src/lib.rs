@@ -2,6 +2,8 @@
 //! `ruwel-app`.
 pub mod actions;
 pub mod keymap;
+#[cfg(feature = "keys")]
+pub mod keys;
 #[cfg(all(feature = "logs", not(target_family = "wasm")))]
 pub mod logs;
 #[cfg(all(feature = "logs", not(target_family = "wasm")))]

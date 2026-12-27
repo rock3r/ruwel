@@ -143,6 +143,12 @@ impl Keymap {
         Self { os, bindings }
     }
 
+    #[cfg(feature = "keys")]
+    pub(crate) fn os(&self) -> Os { self.os }
+
+    #[cfg(feature = "keys")]
+    pub(crate) fn bindings(&self) -> &[Binding] { &self.bindings }
+
     /// The shortcuts of `action`: the defaults that are left, then the user's.
     pub fn shortcuts(&self, action: &str) -> impl Iterator<Item = &Shortcut> {
         self.bindings.iter().filter(move |b| b.action == action).map(|b| &b.shortcut)

@@ -3,8 +3,8 @@
 An action is something that the user can do in an app, such as Save. An app registers each action once, in
 `ruwel_app_core::actions`. This part needs neither Ruwel nor Rune.
 
-For now there are the list, the scopes and the keymap that the user can change. The keys don't use that keymap
-yet: that is the rest of [#893](https://github.com/rock3r/ruwel/issues/893). Menus and the command palette come later: see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
+For now there are the list, the scopes and the keymap that the user can change. Menus and the command palette come
+later: see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
 
 ```rust
 use ruwel_app_core::actions::{Action, Actions, Os};
@@ -48,10 +48,7 @@ A shortcut and `Tx::dispatch_action` run the nearest enabled binding, from the e
 | `Disabled` | The next binding outward runs. If there is none, the key goes on to the focused element |
 | `Blocking` | Nothing runs, and the key does nothing else |
 
-**Keys that a text field needs.** Rune's keymap comes before the text field with the focus. So a shortcut such as
-`backspace` or `a` takes that key from every field inside an element with an `Enabled` or a `Blocking` binding of
-its action. Until the keymap of [#893](https://github.com/rock3r/ruwel/issues/893) prevents this, don't give an
-action such a key.
+The window's keymap has rules for sequences and for [the keys of a text field](#keys-that-a-text-field-keeps).
 
 `cx.can_run("edit.copy")` says in a view whether something would run, for a menu or a button that shows the action.
 The view is built again when the answer changes. `Tx` has the same method.
@@ -84,6 +81,68 @@ let keymap = Keymap::new(&actions, &user, Os::Linux);
 - **Conflicts.** `keymap.conflicts()` lists the pairs of shortcuts with the same keys, and the pairs where one
   starts the other, such as `ctrl+k` and `ctrl+k ctrl+c`. They get in each other's way only where both actions can
   run, so an app can have some on purpose.
+
+## The keys of a window
+
+`Keys` makes a window follow a keymap. It needs the crate's `keys` feature, which brings in Rune.
+
+```rust
+use ruwel_app_core::keys::{ClaimKey, Keys, UseKeys};
+
+let keys = Keys::new(&keymap);
+app.keymap(keys.rune());                   // and `tx.set_keymap(keys.rune())` when the user changes a shortcut
+root.use_keys::<App>(&s.keys);             // on the window's root element, in the view
+list.claim_key("q".parse()?, |s: &mut App, _| s.close_preview());
+```
+
+- **Sequences.** After the first stroke of `ctrl+k ctrl+c`, the next one has two seconds. A stroke that doesn't go on
+  with the sequence ends it and does nothing else. Escape and a press of the pointer end it too, and so does a
+  stroke that comes when the focus is on another element than after the last one.
+- **A stroke starts a sequence, or goes on with it,** only towards an action that can run or that is `Blocking`.
+  Where there is none, the first stroke goes to the focused element.
+- **A short shortcut that starts a longer one** runs at once, also when it is a sequence itself. The longer one works
+  only where the short one's action can't run.
+- **Several windows** can share one `Keys`. Each window has its own sequence.
+- **Dialogs.** A modal element gets no keys from the window's root. There, shortcuts of one stroke still run, but
+  sequences and claims need `use_keys` inside it. For `ruwel::dialog`, call it on the body and on each button. On the
+  element that `dialog` returns, it does nothing.
+- **Menus.** An open menu keeps every key, also over a dialog.
+- **Claims.** An element can claim a key while the focus is in it, whatever the keymap and a text field do with that
+  key. The nearest claim runs, and it ends a sequence.
+- **Input methods.** While an input method is composing in a Ruwel field, the field gets every key.
+
+### Keys that a text field keeps
+
+A shortcut doesn't take a key that the text field with the focus uses, also when the user chose it. Any other
+key, such as `f5` or `escape`, goes to the keymap first, and reaches the field when no action can use it.
+
+`x` in the first column is any character. *Editable* is a field that isn't read-only, and *area* is a field of
+several lines.
+
+| Keys | Field | macOS | Windows | Linux |
+| --- | --- | --- | --- | --- |
+| `x` | editable | alone, `shift`, `alt`, `alt+shift` | alone, `shift`, `ctrl+alt`, `ctrl+alt+shift` | alone, `shift`, `ctrl+alt`, `ctrl+alt+shift` |
+| `left` `right` | any | alone, `shift`, `alt`, `alt+shift`, `mod`, `mod+shift` | alone, `shift`, `mod`, `mod+shift` | alone, `shift`, `mod`, `mod+shift` |
+| `up` `down` | area | alone, `shift`, `alt`, `alt+shift`, `mod`, `mod+shift` | alone, `shift`, `mod`, `mod+shift` | alone, `shift`, `mod`, `mod+shift` |
+| `home` `end` | any | alone, `shift`, `mod`, `mod+shift` | alone, `shift`, `mod`, `mod+shift` | alone, `shift`, `mod`, `mod+shift` |
+| `backspace` `delete` | editable | alone, `shift`, `alt`, `alt+shift`, `mod`, `mod+shift` | alone, `shift`, `mod`, `mod+shift` | alone, `shift`, `mod`, `mod+shift` |
+| `enter` | editable area | alone, `shift` | alone, `shift` | alone, `shift` |
+| `tab` | editable area | alone | alone | alone |
+| `a` `c` | any | `mod` | `mod` | `mod` |
+| `v` `x` | editable | `mod` | `mod` | `mod` |
+| `z` | editable | `mod`, `mod+shift` | `mod`, `mod+shift` | `mod`, `mod+shift` |
+| `y` | editable | | `mod` | `mod` |
+| `insert` | any | | `mod` | `mod` |
+| `insert` | editable | | `shift` | `shift` |
+| `a` `b` `e` `f` `n` `p` | any | `ctrl`, `ctrl+shift` | | |
+| `d` `h` `k` | editable | `ctrl`, `ctrl+shift` | | |
+
+- **Ctrl+Alt with a character** can be AltGr on Windows and Linux. The field keeps it only when it types a character.
+  Otherwise a shortcut of one stroke runs. A sequence that starts so can't be used in a field.
+- **On macOS, `ctrl+k`** deletes to the end of the line, so a sequence that starts with it can't be used in a field.
+- **A field that isn't Ruwel's** needs the key context itself: see `TEXT_FIELD` and the constants after it in `keys`.
+- **Not measured:** which events AltGr and dead keys send with a real keyboard, on any OS. That is part of
+  [#896](https://github.com/rock3r/ruwel/issues/896).
 
 ## The text of a shortcut
 
