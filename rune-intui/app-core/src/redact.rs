@@ -1,5 +1,6 @@
-//! Takes the user's name and home folder out of text, before the app keeps or sends it. See `docs/logs.md` and `docs/about.md`.
-use std::{borrow::Cow, env, path::Path};
+//! Takes the user's name and home folder out of text, before the app keeps or sends it. See `docs/logs.md`, `docs/about.md` and
+//! `docs/report-data.md`.
+use std::{borrow::Cow, env, ops::Range, path::Path};
 
 /// What to take out of text, and what to write instead.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -35,25 +36,41 @@ impl Redactor {
         self.0.sort_by_key(|(text, _)| std::cmp::Reverse(text.len()));
     }
 
-    pub fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
+    pub fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> { self.redact_part(text, 0..text.len()) }
+
+    /// One part of `text`, without a word that is only partly in it.
+    pub(crate) fn redact_part<'a>(&self, text: &'a str, part: Range<usize>) -> Cow<'a, str> {
         let mut out = String::new();
-        // `text` up to `copied` is in `out`.
-        let (mut copied, mut at) = (0, 0);
-        while let Some(next) = text[at..].chars().next() {
-            let found = self.0.iter().find(|(hidden, _)| is_word_at(text, at, hidden));
+        // `text` from the start of the part up to `copied` is in `out`.
+        let (mut copied, mut at) = (part.start, 0);
+        while at < part.end && let Some(next) = text[at..].chars().next() {
+            let found = self.0.iter().find(|(hidden, instead)| is_word_at(text, at, hidden) && !is_in(text, at, hidden, instead));
             if let Some((hidden, instead)) = found {
-                out.push_str(&text[copied..at]);
-                out.push_str(instead);
-                at += hidden.len();
-                copied = at;
+                let end = at + hidden.len();
+                if end > part.start {
+                    out.push_str(&text[copied..at.max(copied)]);
+                    out.push_str(instead);
+                    copied = end;
+                }
+                at = end;
             } else {
                 at += next.len_utf8();
             }
         }
-        if copied == 0 { return Cow::Borrowed(text) }
-        out.push_str(&text[copied..]);
+        if copied == part.start { return Cow::Borrowed(&text[part]) }
+        out.push_str(&text[copied..part.end.max(copied)]);
         Cow::Owned(out)
     }
+
+    /// The bytes of the longest text that it hides.
+    #[cfg(feature = "report")]
+    pub(crate) fn longest(&self) -> usize { self.0.first().map_or(0, |(hidden, _)| hidden.len()) }
+}
+
+/// Text that was redacted before stays as it is. If not, the name `user` makes `<<user>>` of `<user>`.
+fn is_in(text: &str, at: usize, hidden: &str, instead: &str) -> bool {
+    let before = instead.to_ascii_lowercase().find(&hidden.to_ascii_lowercase());
+    before.and_then(|before| text.as_bytes().get(at.checked_sub(before)?..)).is_some_and(|there| there.starts_with(instead.as_bytes()))
 }
 
 /// `/Users/ann` is not in `/Users/anna`, and `ann` is not in `planner`.
@@ -109,6 +126,23 @@ mod tests {
         r.hide("ann", "<user>");
         r.hide("ann smith", "<full name>");
         assert_eq!(r.redact("ann smith is ann"), "<full name> is <user>");
+    }
+
+    #[test]
+    fn text_that_was_redacted_before_stays() {
+        let mut r = Redactor::none();
+        r.hide("User", "<user>");
+        assert_eq!(r.redact("the user of /x/user"), "the <user> of /x/<user>");
+        assert_eq!(r.redact("the <user> of /x/<user>"), "the <user> of /x/<user>");
+    }
+
+    #[test]
+    fn a_part_has_no_piece_of_a_hidden_word() {
+        let r = redactor("/Users/ann");
+        let text = "a /Users/ann/x ann b";
+        for (part, clean) in [(0..20, "a ~/x <user> b"), (0..5, "a ~"), (5..14, "~/x"), (12..16, "/x <user>"), (3..11, "~"), (18..20, " b"), (13..15, "x ")] {
+            assert_eq!(r.redact_part(text, part.clone()), clean, "{part:?}");
+        }
     }
 
     #[test]

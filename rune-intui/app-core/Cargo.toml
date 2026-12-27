@@ -17,10 +17,14 @@ keys = ["dep:rune"]
 logs = ["dep:log"]
 # What a bug report must say about the app and the computer (`system`).
 system = ["dep:rune", "dep:libc", "dep:windows-sys"]
+# What a bug report has, in a zip on this computer (`report`). `logs` and `system` add their sources to it.
+report = ["dep:zip"]
 
 [dependencies]
 log = { version = "0.4", optional = true, features = ["std"] }
 rune = { workspace = true, optional = true }
+# The version that the library has too. This feature is only what it needs to compress.
+zip = { version = "=9.3.0", optional = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = { version = "0.2", optional = true }
@@ -31,6 +35,8 @@ windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_Syste
 [dev-dependencies]
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
+# No other package turns `report` on yet, and `cargo test` must run its tests.
+ruwel-app-core = { path = ".", features = ["report"] }
 
 [[test]]
 name = "scope"
@@ -47,6 +53,14 @@ required-features = ["logs"]
 [[test]]
 name = "system"
 required-features = ["system"]
+
+[[test]]
+name = "report"
+required-features = ["report", "logs"]
+
+[[example]]
+name = "report"
+required-features = ["report", "logs", "system"]
 
 [[example]]
 name = "system_info"

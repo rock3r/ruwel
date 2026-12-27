@@ -208,7 +208,15 @@ impl Logs {
     /// The files, the newest first. Another running copy of the app has its own.
     pub fn file_paths(&self) -> Vec<PathBuf> {
         let state = self.state();
-        state.file.iter().flat_map(|file| (0..file.files.max_files.max(1)).map(|n| file.path(n))).filter(|path| path.exists()).collect()
+        state.file.iter().flat_map(LogFile::paths).collect()
+    }
+
+    /// The names of the files and the open files, the newest first. The lock keeps them from getting new names meanwhile.
+    #[cfg(feature = "report")]
+    pub(crate) fn open_files(&self) -> Vec<(String, io::Result<File>)> {
+        let state = self.state();
+        let paths = state.file.iter().flat_map(LogFile::paths);
+        paths.map(|path| (path.file_name().unwrap_or_default().to_string_lossy().into_owned(), File::open(&path))).collect()
     }
 
     /// Why the last record is not in a file, if it should be.
@@ -279,6 +287,8 @@ impl LogFile {
     fn path(&self, n: usize) -> PathBuf {
         self.files.dir.join(if n == 0 { format!("{}.log", self.name) } else { format!("{}.{n}.log", self.name) })
     }
+
+    fn paths(&self) -> impl Iterator<Item = PathBuf> { (0..self.files.max_files.max(1)).map(|n| self.path(n)).filter(|path| path.exists()) }
 
     fn reopen(&mut self) -> io::Result<&mut File> {
         let file = File::options().create(true).append(true).open(self.path(0))?;

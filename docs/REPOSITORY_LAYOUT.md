@@ -20,10 +20,10 @@ This page says where things are in the repository. The [README](../README.md) li
 An app outside this repository needs no `setup.sh`: the library has its icons and fonts in `rune-intui/embedded/`, and
 it gets the patched Rune from a fork. See "The fork" in [RUNE_PATCHES.md](RUNE_PATCHES.md).
 
-`ruwel-app-core` has the actions ([actions.md](actions.md)), the logs ([logs.md](logs.md)) and the system info
-([about.md](about.md)). `ruwel-app` has the log viewer and the About dialog, which `logs.md` and `about.md` describe
-too. Parts that matter for security, such as an updater, get packages of
-their own, so that an app cannot include them by accident.
+`ruwel-app-core` has the actions ([actions.md](actions.md)), the logs ([logs.md](logs.md)), the system info
+([about.md](about.md)) and the data of a bug report ([report-data.md](report-data.md)). `ruwel-app` has the log viewer
+and the About dialog, which `logs.md` and `about.md` describe too. Parts that matter for security, such as an updater,
+get packages of their own, so that an app cannot include them by accident.
 
 | Path | What it holds |
 | --- | --- |
