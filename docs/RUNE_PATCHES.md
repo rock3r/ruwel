@@ -16,7 +16,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
 | `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
-| `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436) |
+| `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
 | `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |

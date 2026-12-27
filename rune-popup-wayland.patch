@@ -102,10 +102,10 @@ index 0743f38d794ddb92e57e8bd752e5454e400b2f39..69f2adeb8f7168646902e48725ccf0a5
          }
 diff --git a/crates/rune-host/src/window/native_popup/wayland.rs b/crates/rune-host/src/window/native_popup/wayland.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e5fa42898
+index 0000000000000000000000000000000000000000..d8a9f4f415500996ebe540d202b079fa493823ed
 --- /dev/null
 +++ b/crates/rune-host/src/window/native_popup/wayland.rs
-@@ -0,0 +1,974 @@
+@@ -0,0 +1,996 @@
 +//! The Wayland popup host: one `xdg_popup` per popup, on the parent window's `xdg_surface`
 +//! (from winit, with `winit-popup.patch`), in a private event queue on winit's own display
 +//! connection, as `platform/layer_shell.rs` does for overlays. Each popup has its own
@@ -255,7 +255,9 @@ index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e
 +
 +/// A Wayland serial as a token's native value: bit 32 says there is one (a serial may be 0).
 +#[doc(hidden)] pub fn native_of(serial: u32) -> u64 { (1 << 32) | u64::from(serial) }
-+fn serial_of(native: u64) -> Option<u32> { (native >> 32 == 1).then_some(native as u32) }
++/// [`native_of`] for a touch down's serial: bit 33 says so.
++#[doc(hidden)] pub fn native_of_touch(serial: u32) -> u64 { native_of(serial) | (1 << 33) }
++fn serial_of(native: u64) -> Option<u32> { (native & (1 << 32) != 0).then_some(native as u32) }
 +
 +fn anchor_of(e: Edge) -> xdg_positioner::Anchor {
 +    use xdg_positioner::Anchor as A;
@@ -311,6 +313,8 @@ index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e
 +    /// The latest press (pointer button, key or touch down) on any surface of the app: its
 +    /// serial, and whether it was on one of the popups.
 +    #[doc(hidden)] pub serial: Option<(u32, bool)>,
++    /// Whether that press was a touch.
++    touched: bool,
 +    /// Pointer axis values since the last frame, in logical px, and in wheel clicks (`value120`).
 +    axis: [f64; 2],
 +    clicks: [i32; 2],
@@ -431,6 +435,7 @@ index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e
 +                    let on_popup = state.seen.iter().rev().find_map(|e| match e { Seen::Enter(s, ..) => Some(s.clone()), _ => None });
 +                    let popup = on_popup.is_some_and(|s| state.is_popup(&s));
 +                    state.serial = Some((serial, popup));
++                    state.touched = false;
 +                    trace!("serial pointer-button serial={serial} on-popup={popup}");
 +                }
 +                state.seen.push(Seen::Button(button, down, serial));
@@ -483,6 +488,7 @@ index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e
 +                let pressed = pressed == wl_keyboard::KeyState::Pressed;
 +                if pressed {
 +                    state.serial = Some((serial, state.keyboard_on_popup));
++                    state.touched = false;
 +                    trace!("serial key key={key} serial={serial} on-popup={}", state.keyboard_on_popup);
 +                }
 +                // Keys on winit's surface are winit's; only a popup's are the host's to send.
@@ -529,6 +535,21 @@ index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e
 +}
 +
 +impl State {
++    /// The latest press as a token's native value.
++    #[doc(hidden)] pub fn latest_native(&self) -> Option<u64> {
++        self.serial.map(|(serial, _)| if self.touched { native_of_touch(serial) } else { native_of(serial) })
++    }
++
++    /// The serial a popup grabs with: of the press or key that opened it (`token`), else of the
++    /// latest one. None for a touch on a seat without a keyboard (`keyboard`): mutter 50 crashes on
++    /// that grab, as it looks for the serial in the keyboard's pressed keys before it asks the
++    /// touchscreen.
++    #[doc(hidden)] pub fn grab_serial(&self, token: u64, keyboard: bool) -> Option<u32> {
++        let native = if serial_of(token).is_some() { token } else { self.latest_native()? };
++        let touch = native & (1 << 33) != 0;
++        serial_of(native).filter(|_| keyboard || !touch)
++    }
++
 +    /// One `wl_touch` event: a down is the latest press (its serial, for a grab), and every event
 +    /// waits in `touches` for the next `take_input`.
 +    #[doc(hidden)] pub fn touch_event(&mut self, event: TouchIn) {
@@ -538,8 +559,9 @@ index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e
 +        let touch = match event {
 +            TouchIn::Down { serial, time, id, x, y, popup } => {
 +                self.serial = Some((serial, popup.is_some()));
++                self.touched = true;
 +                trace!("serial touch-down serial={serial} id={id} on-popup={} at={x:.1},{y:.1}", popup.is_some());
-+                BatchedTouch::Down { id: finger(id), popup, at: [x as f32, y as f32], time: secs(time), native: native_of(serial) }
++                BatchedTouch::Down { id: finger(id), popup, at: [x as f32, y as f32], time: secs(time), native: native_of_touch(serial) }
 +            }
 +            TouchIn::Motion { time, id, x, y } => BatchedTouch::Motion { id: finger(id), at: [x as f32, y as f32], time: secs(time) },
 +            TouchIn::Up { time, id } => {
@@ -727,7 +749,7 @@ index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e
 +    pub fn native_stamp(&mut self, _: &Window) -> Option<u64> {
 +        let wl = self.wl.as_mut()?;
 +        wl.turn();
-+        wl.state.serial.map(|(serial, _)| native_of(serial))
++        wl.state.latest_native()
 +    }
 +
 +    /// The keyboard is on one of the popups, or a grabbing popup is about to take it.
@@ -1000,15 +1022,15 @@ index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e
 +        let popup = xdg.get_popup(Some(&parent), &pos, &qh, surface.clone());
 +        pos.destroy();
 +        if let Some(token) = token {
-+            // The serial of the press or key that opened it (its token), else the latest one.
-+            let serial = serial_of(token.native).or(wl.state.serial.map(|(s, _)| s));
++            let keyboard = wl.state.caps.is_some_and(|c| c.contains(wl_seat::Capability::Keyboard));
++            let serial = wl.state.grab_serial(token.native, keyboard);
 +            match (&wl.seat, serial) {
 +                (Some(seat), Some(serial)) => {
 +                    popup.grab(seat, serial);
 +                    wl.state.grab_pending = true;
 +                    trace!("grab name={name} serial={serial} from-token={}", serial_of(token.native).is_some());
 +                }
-+                _ => trace!("grab name={name} no-serial"),
++                _ => trace!("grab name={name} no-serial keyboard={keyboard}"),
 +            }
 +        }
 +        surface.commit();
@@ -1082,16 +1104,16 @@ index 0000000000000000000000000000000000000000..4d6d73211693d7b78482d93b51cb210e
 +}
 diff --git a/crates/rune/src/native_popup/wayland_touch_tests.rs b/crates/rune/src/native_popup/wayland_touch_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..06e2c6ee24b3a4d068f3696ad0d443ef6d799748
+index 0000000000000000000000000000000000000000..f7789a1c79ccd12df291ae86c47e65454f8e7995
 --- /dev/null
 +++ b/crates/rune/src/native_popup/wayland_touch_tests.rs
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,98 @@
 +//! The Wayland host's touch path, from its `wl_touch` handling to the runtime, without a
 +//! compositor: `State::touch_event` gets what `Dispatch<WlTouch>` makes of each event (the down's
 +//! surface already resolved to its popup), `State::take_touches` makes the host's events, and
 +//! `native_popup::apply` hands them to a runtime whose view shows a menu as a native popup.
 +use crate::runtime::popup_api::ScreenGeometry;
-+use crate::window::native_popup::wayland::{State, TouchIn, native_of};
++use crate::window::native_popup::wayland::{State, TouchIn, native_of, native_of_touch};
 +use crate::window::native_popup::{BatchTouch, apply};
 +use crate::runtime::popup_api::{self, Anchor, InputToken, Monitor, PopupPosition, PopupRequest};
 +use crate::runtime::{Env, Runtime};
@@ -1149,7 +1171,7 @@ index 0000000000000000000000000000000000000000..06e2c6ee24b3a4d068f3696ad0d443ef
 +    assert!(rt.state.picked.is_empty(), "nothing is picked while the finger is down");
 +    host_turn(&mut state, &mut fingers, &mut rt, vec![TouchIn::Up { time: 1060, id: 5 }], 2.0 / 60.0);
 +    assert_eq!(rt.state.picked, [1], "the tap picked the item under it");
-+    assert_eq!(rt.state.token.map(|t| t.native), Some(native_of(42)), "on_press runs at the lift with the down's serial");
++    assert_eq!(rt.state.token.map(|t| t.native), Some(native_of_touch(42)), "on_press runs at the lift with the down's serial");
 +    assert!(!rt.touching());
 +}
 +
@@ -1170,6 +1192,19 @@ index 0000000000000000000000000000000000000000..06e2c6ee24b3a4d068f3696ad0d443ef
 +    host_turn(&mut state, &mut fingers, &mut rt, vec![down(9, None, 60.0), TouchIn::Up { time: 1050, id: 5 }], 1.0 / 60.0);
 +    assert_eq!(state.serial, Some((9, false)), "its serial is still the latest press");
 +    assert!(rt.state.picked.is_empty() && !rt.touching(), "the host routes nothing: winit's own touch events handle it");
++}
++
++/// Mutter 50 crashes on a grab from a touch when the seat has no keyboard.
++#[test]
++fn a_touch_grabs_only_on_a_seat_with_a_keyboard() {
++    let mut state = State::default();
++    state.touch_event(down(42, None, 60.0));
++    let window = state.latest_native().expect("the window's touch is the latest press");
++    for (what, token) in [("a tap on the window", window), ("a tap on a popup", native_of_touch(42)), ("no token", 0)] {
++        assert_eq!(state.grab_serial(token, true), Some(42), "{what}, with a keyboard");
++        assert_eq!(state.grab_serial(token, false), None, "{what}, without a keyboard");
++    }
++    assert_eq!(state.grab_serial(native_of(41), false), Some(41), "a click grabs without a keyboard");
 +}
 diff --git a/crates/rune/src/native_popup/wayland_wheel_tests.rs b/crates/rune/src/native_popup/wayland_wheel_tests.rs
 new file mode 100644
