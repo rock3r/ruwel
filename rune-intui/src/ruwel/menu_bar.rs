@@ -573,6 +573,24 @@ mod tests {
         assert_eq!(rt.state.picked, ["New", "New"]);
     }
 
+    #[test]
+    fn return_runs_an_item_of_a_submenu_after_the_arrows_changed_menu() {
+        let mut rt = win();
+        click(&mut rt, "field");
+        for changes in [0, 2] {
+            plain(&mut rt, Key::Function(10));
+            for _ in 0..changes { plain(&mut rt, Key::Right) }
+            assert_eq!(rt.state.bar.open, Some(0));
+            plain(&mut rt, Key::Down);
+            plain(&mut rt, Key::Down);
+            plain(&mut rt, Key::Right);
+            plain(&mut rt, Key::Down);
+            assert_eq!((rt.state.bar.menu.path.len(), rt.state.ix.focused.as_deref()), (1, Some("recent")), "after {changes} changes");
+            plain(&mut rt, Key::Enter);
+            assert_eq!((std::mem::take(&mut rt.state.picked), rt.state.bar.open), (vec!["ruwel"], None), "after {changes} changes");
+        }
+    }
+
     /// The open title and the hovered one look like the title bar's dropdown under the pointer.
     #[test]
     fn a_title_has_the_colours_of_the_title_bar() {
