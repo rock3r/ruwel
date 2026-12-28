@@ -17,34 +17,6 @@
       "owner": "#349"
     },
     {
-      "id": "showcase-balloons-cover-the-page-text",
-      "scope": "showcase",
-      "rule": "text-overlap",
-      "target": {
-        "scene": "scene:notifications*",
-        "key": "nt_*"
-      },
-      "allow": {
-        "max_overflow_pt": 14.5
-      },
-      "reason": "The balloons of the notifications lie over the content in the corner of the window, as in IntelliJ. In a window of 420 pt, two of them cover a part of the page.",
-      "owner": "#399"
-    },
-    {
-      "id": "showcase-balloons-cover-the-page-control",
-      "scope": "showcase",
-      "rule": "control-overlap",
-      "target": {
-        "scene": "scene:notifications*",
-        "key": "nt_*"
-      },
-      "allow": {
-        "max_overflow_pt": 2.0
-      },
-      "reason": "The balloons of the notifications lie over the content in the corner of the window, as in IntelliJ. In a window of 420 pt, two of them cover a part of the page.",
-      "owner": "#399"
-    },
-    {
       "id": "got-it-image-pixel-size-as-points",
       "scope": "fixture",
       "rule": "icon-raster-mismatch",
