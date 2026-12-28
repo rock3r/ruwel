@@ -17,18 +17,23 @@ skills from there, through a manifest or through a symbolic link. This check mak
      (Claude Code) and .agents/plugins/marketplace.json (Codex) all name the plugin "ruwel", the two
      plugin manifests have the same description, and both marketplaces point at ./plugins/ruwel;
   6. every file that each skill's evals (plugins/rune-evals/, plugins/ruwel-evals/) name exists;
-  7. every `ruwel::` path in the skills' Markdown files names an item that Ruwel's sources declare
-     or re-export with `pub` (rune-intui/src/ruwel/), and every `rune::` path names an item that
-     the patched vendored Rune declares or re-exports with `pub` (vendor/rune/crates/rune/src/),
-     skipping either check cleanly when its source folder is absent. The check follows public
-     modules down to the first segment that is not a module, such as a type, and stops there. It
-     also follows `pub use rune_host::render::*;` and `pub use rune_core::color;` re-exports into the
-     sibling crates under vendor/rune/crates/.
+  7. every `ruwel::`, `ruwel_app::`, `ruwel_app_core::`, `ruwel_test::` and `rune::` path in the
+     skills' Markdown files names an item that the sources of that crate (CRATES) declare or
+     re-export with `pub`, skipping a crate cleanly when its source folder is absent. The check follows
+     public modules down to the first segment that is not a module, such as a type, and stops there.
+     It also follows `pub use rune_host::render::*;` and `pub use rune_core::color;` re-exports into
+     the sibling crates under vendor/rune/crates/;
+  8. the ruwel skill's catalogue (CATALOGUE) names every public component: each `pub fn` that returns
+     an element, and each type with a `pub fn view`, in Ruwel and ruwel-app. NOT_IN_CATALOGUE lists the
+     exceptions, each with its reason.
+
+`cargo test -p ruwel-agent-pack` compiles the Rust examples of the ruwel skill.
 
 Usage: python3 tools/check_plugin.py [--root DIR]
 Exits 1 and prints each problem; exits 0 when the plugin is consistent.
 """
 import argparse
+import functools
 import json
 import os
 import pathlib
@@ -54,13 +59,50 @@ CODEX_MARKETPLACE = ".agents/plugins/marketplace.json"
 # Files and folders that must never be part of the installed plugin.
 NOT_SHIPPED = ("evals", "babysit-pr")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
-SOURCES = "rune-intui/src/ruwel"
 RUNE_SOURCES = "vendor/rune/crates/rune/src"
+# Each crate that the skills name, with the file that its paths start from.
+CRATES = {
+    "ruwel": "rune-intui/src/ruwel/mod.rs",
+    "ruwel_app": "rune-intui/app/src/lib.rs",
+    "ruwel_app_core": "rune-intui/app-core/src/lib.rs",
+    "ruwel_test": "rune-intui/test/src/lib.rs",
+    "rune": f"{RUNE_SOURCES}/lib.rs",
+}
 # `crate::a::b`, `crate::a::{b, c}` or `crate::a::*`. `ruwel::f::<S>` matches as `ruwel::f`.
-RUWEL_PATH = re.compile(r"\bruwel::((?:\w+::)*(?:\w+|\{[^}]*\}|\*))")
-RUNE_PATH = re.compile(r"\brune::((?:\w+::)*(?:\w+|\{[^}]*\}|\*))")
+CRATE_PATH = re.compile(rf"\b({'|'.join(CRATES)})::((?:\w+::)*(?:\w+|\{{[^}}]*\}}|\*))")
+CATALOGUE = ("components.md", "app-parts.md")
+COMPONENT_CRATES = ("ruwel", "ruwel_app")
+AT = "stands still at a given time, for the parity runs"
+PART = "a part that the component in the catalogue draws itself"
+WIRING = "wires an element and draws nothing"
+NOT_IN_CATALOGUE = {
+    "circular_progress_indicator_at": AT,
+    "circular_progress_indicator_big_at": AT,
+    "indeterminate_horizontal_progress_bar_at": AT,
+    "caret": PART,
+    "got_it_anchor": PART,
+    "got_it_balloon": PART,
+    "got_it_content": PART,
+    "text_menu_area": PART,
+    "wrapping": PART,
+    "wrapping_boxed": PART,
+    "wrapping_on_bottom": PART,
+    "button_opener": WIRING,
+    "interactive": WIRING,
+    "menu_opener_with": WIRING,
+    "track_hover": WIRING,
+    "track_window_activation": WIRING,
+    "child_popups": "`dialog_popups` is the one for apps",
+    "in_window_popup_layer": "SKILL.md says why not to use it",
+    "popup_menu_at_least": "the menu of `MenuButton` and `split_button`",
+    "popup_menu_placed": "places a menu for `context_menu` and the notifications",
+    "KeyIcon": "`icons.of(..)` gives it, and the catalogue has that",
+    "canary": "belongs to the performance warnings",
+    "wrap": "belongs to the inspector",
+}
 
 
+@functools.lru_cache(maxsize=None)  # each path reads the same files again
 def strip_comments(source):
     source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
     return re.sub(r"//.*", "", source)
@@ -207,10 +249,13 @@ def reexported_module_file(root, file, name):
     return None
 
 
-def missing_rust_item(root, path, entry=f"{SOURCES}/mod.rs"):
+def missing_rust_item(root, path, entry=CRATES["ruwel"]):
     """The first name in `path` that the crate at `entry` does not declare with `pub`, or None."""
-    *modules, last = path.split("::")
-    names = [n.strip() for n in last.strip("{}").split(",") if n.strip()]
+    if path.endswith("}"):
+        prefix, names = path[:-1].split("{")
+        missing = (missing_rust_item(root, prefix + name.strip(), entry) for name in names.split(",") if name.strip() not in ("", "self"))
+        return next(filter(None, missing), None)
+    *modules, name = path.split("::")
     module = root / entry
     for seg in modules:
         if not declares(root, module, seg):
@@ -218,10 +263,7 @@ def missing_rust_item(root, path, entry=f"{SOURCES}/mod.rs"):
         module = public_module_file(module, seg) or reexported_module_file(root, module, seg)
         if module is None:
             return None
-    for name in names:
-        if name != "*" and not declares(root, module, name):
-            return name
-    return None
+    return name if name != "*" and not declares(root, module, name) else None
 
 
 def load(root, rel, problems):
@@ -279,11 +321,6 @@ def check_skill(root, skills_dir, skill_name, problems):
         if not meta.get("description"):
             problems.append(f"{skill_rel}/SKILL.md: no description")
 
-    ruwel_entry = f"{SOURCES}/mod.rs"
-    rune_entry = f"{RUNE_SOURCES}/lib.rs"
-    has_ruwel = (root / ruwel_entry).is_file()
-    has_rune = (root / rune_entry).is_file()
-
     for md in sorted(skill.rglob("*.md")):
         text = md.read_text(encoding="utf-8")
         for target in LINK.findall(text):
@@ -292,16 +329,39 @@ def check_skill(root, skills_dir, skill_name, problems):
             dest = (md.parent / target.split("#")[0]).resolve()
             if not dest.is_relative_to(skills_dir) or not dest.exists():
                 problems.append(f"{md.relative_to(root)}: link {target} does not point to a file in the skill or a sibling skill")
-        if has_ruwel:
-            for path in sorted(set(RUWEL_PATH.findall(text))):
-                name = missing_rust_item(root, path, ruwel_entry)
-                if name is not None:
-                    problems.append(f"{md.relative_to(root)}: ruwel::{path} names {name}, which {SOURCES} does not declare")
-        if has_rune:
-            for path in sorted(set(RUNE_PATH.findall(text))):
-                name = missing_rust_item(root, path, rune_entry)
-                if name is not None:
-                    problems.append(f"{md.relative_to(root)}: rune::{path} names {name}, which {RUNE_SOURCES} does not declare")
+        for crate, path in sorted(set(CRATE_PATH.findall(text))):
+            entry = CRATES[crate]
+            name = missing_rust_item(root, path, entry) if (root / entry).is_file() else None
+            if name is not None:
+                problems.append(f"{md.relative_to(root)}: {crate}::{path} names {name}, which {posixpath.dirname(entry)} does not declare")
+
+
+def components(folder):
+    """The public components in the sources in `folder`: functions that return an element, and types with a `view`."""
+    names = set()
+    for file in folder.rglob("*.rs"):
+        source = strip_comments(file.read_text(encoding="utf-8")).split("#[cfg(test)]\nmod ")[0]
+        names |= {name for name, returns in re.findall(r"^pub fn (\w+)[^{;]*->([^{;]*)\{", source, re.M) if re.search(r"\bEl\b", returns)}
+        for header, body in re.findall(r"^impl([^\n]*)\n(.*?)^\}", source, re.M | re.S):
+            if re.search(r"^    pub fn view\b", body, re.M):
+                header = header.replace("->", "")
+                while "<" in header:
+                    header = re.sub(r"<[^<>]*>", "", header)
+                names.add(re.search(r"\w+", header).group())
+    return names
+
+
+def check_catalogue(root, problems):
+    text = "".join((root / SKILL / "references" / name).read_text(encoding="utf-8") for name in CATALOGUE)
+    found = {crate: components(root / posixpath.dirname(CRATES[crate])) for crate in COMPONENT_CRATES}
+    if not all(found.values()):
+        return  # an installed copy has no sources
+    for crate, names in found.items():
+        for name in sorted(names - NOT_IN_CATALOGUE.keys()):
+            if not re.search(rf"\b{name}\b", text):
+                problems.append(f"{SKILL}/references/{CATALOGUE[0]}: does not name the component {name} of {crate}")
+    for name in sorted(NOT_IN_CATALOGUE.keys() - set().union(*found.values())):
+        problems.append(f"NOT_IN_CATALOGUE: {name} is not a component")
 
 
 def check_evals(root, skill_name, problems):
@@ -345,6 +405,7 @@ def check(root):
     skills_dir = skills_root.resolve()
     for skill_name in SKILLS:
         check_skill(root, skills_dir, skill_name, problems)
+    check_catalogue(root, problems)
 
     manifest = load(root, MANIFEST, problems)
     claude = load(root, CLAUDE_MANIFEST, problems)

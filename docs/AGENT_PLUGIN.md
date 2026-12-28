@@ -1,9 +1,9 @@
 # The Ruwel agent plugin
 
 The Ruwel plugin ships two skills for coding agents: `ruwel` and `rune`. The `ruwel` skill covers
-Jewel-parity Int UI controls, `Theme` tokens, `Ix` interaction state and `ruwel::layout_lint`. The
-`rune` skill covers element keys, `El`, `Cx`, `Tx`, layout, handlers, linear sRGB colour, headless
-`Runtime` tests and Ruwel's Rune patches.
+how to start an app, the components by task, the parts of `ruwel-app` and `ruwel-app-core`, tests with
+`ruwel-test`, the layout linter and the inspector. The `rune` skill covers element keys, `El`, `Cx`,
+`Tx`, layout, handlers, colour, headless `Runtime` tests and Ruwel's Rune patches.
 
 Both skills link to each other. Install the plugin once in your agent, and the agent loads the
 skill that fits your task. This page shows how to install and update the plugin in Claude Code,
@@ -114,10 +114,33 @@ also fails when the plugin folder holds evals or another skill, or when a relati
 points outside `plugins/ruwel/skills/`. An installed copy has only that skills folder, so a link
 outside it breaks.
 
-The script also checks every `ruwel::` path in the skills against `rune-intui/src/ruwel/`, and
-every `rune::` path against the patched vendored Rune in `vendor/rune/crates/rune/src/`. It skips
-either Rust path check when its source folder is absent, such as before `./setup.sh` runs.
-`tools/test_check_plugin.py` tests the script and runs it on the repository.
+The script also checks each path of `ruwel::`, `ruwel_app::`, `ruwel_app_core::`, `ruwel_test::` and
+`rune::` in the skills against the source of that crate. It skips a crate when its source is absent,
+such as Rune before `./setup.sh` runs. `tools/test_check_plugin.py` tests the script and runs it on
+the repository.
+
+**Each public component must be in `components.md` or `app-parts.md`.** The script finds the functions
+that return an `El` and the types with a `view`. When you add a component, give it a line there that
+says when to use it. If an app never calls it, add it to `NOT_IN_CATALOGUE` in the script, with the reason.
+
+### The examples compile
+
+`cargo test -p ruwel-agent-pack` compiles each `rust` block of `plugins/ruwel/skills/ruwel/references/`.
+It opens each example in a window, in the light and the dark theme, checks its layout, clicks its
+buttons, and checks that its icons are in the program. `rune-intui/agent-pack/build.rs` takes the blocks
+from the Markdown files, so there is no copy to keep up to date. The first word of a block says what it is:
+
+| A block that starts with | Is |
+| --- | --- |
+| `use`, and has a `fn main` | A whole program. Its own tests run too |
+| `use`, without a `fn main` | The imports for the examples after it in the file |
+| `fn`, `const` or `impl` | Code that the examples of the same file use |
+| Anything else | An example: code that ends in an `El`, an `Option`, a `Vec` or a tuple of them |
+
+An example can use `s` (the state), `cx`, `t` (the theme), `icons` and `scale`. A line
+`// State: name: Type = value` gives the state a field. The examples of a file share one state, so a
+field needs a name that no other example of the file has. The name of the test in a failure has the
+file, and its output has the line of the example.
 
 To check the manifests, run the validator of each agent:
 

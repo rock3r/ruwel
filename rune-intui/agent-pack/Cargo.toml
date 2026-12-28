@@ -1,0 +1,17 @@
+# Compiles and draws the examples of the agent pack, which are in ../../plugins/ruwel/skills/ruwel/references/.
+# It has only tests. See ../../docs/AGENT_PLUGIN.md.
+[package]
+name = "ruwel-agent-pack"
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+build = "build.rs"
+
+[dev-dependencies]
+ruwel = { package = "rune-intui", path = ".." }
+ruwel-app = { path = "../app" }
+ruwel-app-core = { path = "../app-core" }
+ruwel-test = { path = "../test" }
+log = "0.4"
+rune = { workspace = true }

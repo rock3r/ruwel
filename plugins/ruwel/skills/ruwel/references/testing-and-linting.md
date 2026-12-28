@@ -1,71 +1,86 @@
-# Headless Testing, Motion Verification, and `ruwel::layout_lint`
+# Test, lint and inspect an app
 
 ## Contents
-- [Test an App with `ruwel-test`](#test-an-app-with-ruwel-test)
-- [Headless `Runtime` Setup and Multi-Frame Stepping](#headless-runtime-setup-and-multi-frame-stepping)
-- [Verifying Wakes and Animations Accurately](#verifying-wakes-and-animations-accurately)
-- [Running and Fixing `ruwel::layout_lint` Checks](#running-and-fixing-ruwellayout_lint-checks)
-- [Runtime Inspector Setup](#runtime-inspector-setup)
+- [Test an app with `ruwel-test`](#test-an-app-with-ruwel-test)
+- [The layout linter](#the-layout-linter)
+- [Tests with the `Runtime`](#tests-with-the-runtime)
+- [The inspector](#the-inspector)
 
----
+## Test an app with `ruwel-test`
 
-## Test an App with `ruwel-test`
+Take `ruwel-test` as a dev-dependency. [start.md](start.md#the-smallest-complete-app) and
+[app-parts.md](app-parts.md#commands-tasks-and-notifications) have apps with tests. `TestWindow::new(w, h)` opens a view
+with `.open(state, view)`, or a whole app with its poll and its keymap with `.open_app(app)`. Before that, `.dark()` and
+`.scale(1.0)` change the window. It needs no display.
 
-Start here for an app's tests. Add `ruwel-test` as a dev-dependency, from the same commit as Ruwel. It opens a view without a window, settles after each action, runs `layout_lint` on each state, and finds elements in popups and menus too:
+| Do | With |
+| --- | --- |
+| Act | `ui.click(..)`, `right_click`, `double_click`, `hover`, `drag`, `wheel`, `ui.type_text("Ada")`, `ui.press("shift+tab")`, `ui.press("mod+c")` |
+| Find | `"save"` (a key), `key("note*")`, `role("button", "Save")`, `text("Saved")`, and `.inside("dialog")`. Popups and menus are found too |
+| Check | `ui.has(..)`, `ui.get(..).is("checked")`, `.value`, `.name`, `ui.all(..)`, `ui.focused()`, `ui.clipboard()`, `ui.rt.state` |
+| Compare all of it | `ui.assert_snapshot("name")`. `RUWEL_UPDATE_SNAPSHOTS=1` writes the file |
+| Change the state | `ui.update(\|s, tx\| ..)` |
+| Let time pass | `ui.advance(seconds)`, for a tooltip, a balloon or a timer |
 
-```rust
-let mut ui = ruwel_test::TestWindow::new(420.0, 320.0).open(state, view); // or .open_app(ruwel::fonts::app(spec))
-ui.click("new");                                                         // a key, role(..), text(..) or a point
-ui.type_text("Call Ada");
-ui.press("enter");                                                       // "shift+tab", "mod+c"
-assert!(ui.get(role("checkbox", "Call Ada")).is("unchecked"));
-ui.assert_snapshot("two_tasks");                                         // RUWEL_UPDATE_SNAPSHOTS=1 writes the file
+- **A lookup fails?** The message lists what is there. `println!("{}", ui.tree())` shows all roles, names and keys.
+- **The roles** are the ARIA names: `button`, `checkbox`, `radio`, `combobox`, `tab`, `slider`, `switch`, `textbox`. A link is a
+  `button`. A row of a list and an item of a menu are a `group`. No state says that a row is selected: read `selected_keys()` from
+  `ui.rt.state`.
+- **The text of a field** is `ui.get(role("textbox", "Name")).value`. The key of the field is on a box around it, without a value.
+- **`.is(..)` knows** `enabled`, `disabled`, `focused`, `checked`, `unchecked`, `mixed`, `expanded`, `collapsed`, `selected`, `busy`,
+  `read-only`, `invalid` and `modal`.
+- **A spinner never rests:** call `ui.allow_endless_motion(true)` before it shows.
+- **A thread of the app** does not follow the clock of the test. Wait for it as in `app-parts.md`, or give the app its result
+  with `ui.update`.
+
+## The layout linter
+
+`ruwel-test` runs `ruwel::layout_lint` after each step, and a finding fails the test. Correct the layout first. For a finding that
+is there on purpose, `TestWindow::allowed_lint("tests/allowed_lint.json")` takes a file. You need it for a balloon of
+`ruwel_app::notifications` over a list, where nothing is wrong:
+
+```json
+{ "version": 1, "entries": [{
+    "id": "balloon-over-the-list", "scope": "app", "rule": "control-overlap",
+    "target": { "key": "files" }, "allow": { "max_overflow_pt": 30 },
+    "reason": "A balloon covers the list for a moment.", "owner": "the app" }] }
 ```
 
-- `println!("{}", ui.tree())` shows all roles, names and keys. A failed lookup lists what is there.
-- `ui.rt` is the `Runtime`: `ui.rt.state` is the app's state. Call `ui.settle()` after a direct change.
-- A spinner never rests: call `ui.allow_endless_motion(true)` before it shows. For a tooltip or a timer, call `ui.advance(seconds)`.
-- An app's allowed layout problems go in its own file, with `"scope": "app"`: `.allowed_lint("tests/allowed_lint.json")`. Correct the layout first.
+The message of the finding has the key, the path and the points. For a text in a row with the key `file3`, write
+`"target": { "path": "*/file3/*" }`. `allow` is `{}` for a rule without points, such as `duplicate-key`.
 
-The full guide is `docs/testing-apps.md` in the Ruwel repository, and `rune-intui/test/examples/todo.rs` is an app with its tests to copy. The sections below are for tests that use the `Runtime` directly.
+| Rule | Common cause | Correction |
+| --- | --- | --- |
+| `text-overflow`, `unnecessary-ellipsis` | A label with a small fixed width, or `.truncate()` where the row can grow | `.grow(1.0).min_w(0.0)`, or no fixed width |
+| `clip`, `escape`, `offscreen` | A child wider than its place | Let the row shrink or wrap. Use Ruwel's popups |
+| `text-overlap`, `control-overlap` | No space between two elements, or a `.pin(..)` over a row | Use `gap` |
+| `text-hygiene` | A `{}` that was not filled in, a control character, or a space at the end | Format and trim the text |
+| `duplicate-key` | Two elements with one key | Make the key from the item's id |
+| `focus-occluded` | The parent cuts the focus outline | Padding of `t.global_metrics.outline_width` around the control |
+| `caret-clipped` | A field that is too low | No height below `t.global_metrics.row_height` |
+| `border-overpaint` | A border over the text in it | `.padding(..)` inside the border |
+| `a11y-unnamed-control`, `a11y-input-role` | A control without a name or a role | `.label(..)`, `.role(..)`. `.a11y_hidden()` for decoration |
+| `tiny-hit-target` | A control below 12 × 12 points | A larger box around the same icon |
+| `icon-raster-mismatch`, `icon-pixel-grid` | An icon at the wrong scale, or between two pixels | `icons.of(key).view(cx, t)`, or pass `cx.env().scale` |
+| `invisible-text-contrast` | Text with almost the colour of its background | Colours of the `Theme` |
+| `hover-shift` | A border or an element that appears on hover | Reserve its space, with a transparent border |
+| `stale-image` | A picture in `memo_pure` without the revision of its slot in the props | Add `slot.revision()` to the props |
 
-## Headless `Runtime` Setup and Multi-Frame Stepping
+## Tests with the `Runtime`
 
-- **Initialize Jewel fonts and active `Ix`:** Build headless test runtimes with `ruwel::fonts::runtime(state, view, (width, height), Env::new(dark, scale))` so Rune measures text with `JEWEL_FONTS` (`FAMILIES = ("Inter", "JetBrains Mono")`), and initialize state with `Ix::tracking_activation()` so components start active without needing a native window-focus event. Remember that Rune text measurement reads the last `TextSystem` created in the process.
-- **Snapshots from the command line:** an app built on `rune::App` takes `--snap out.png --scene NAME --scale 2 --theme light|dark` (and `--size WxH`): it renders headless, without a window, and writes the image. `NAME` is one of `AppSpec::scenes`, a list of `(name, fn(&mut S))` pairs that each change the initial state, such as an open menu or a filled form. It renders on the GPU, so it needs a GPU device (Metal on macOS): inside a sandbox that hides the GPU it fails, so run it outside one, and use a headless `Runtime` test for anything that doesn't need pixels.
-- **Step multiple frames before reading results:**
-  1. Run initial settle frames (`rt.frame(1.0 / 60.0)`) before reading hit bounds (`rt.find(key)`).
-  2. Drive full pointer and key sequences (`rt.pointer_move`, `rt.pointer_down`, `rt.pointer_up`, `rt.key`, `rt.key_up`) with settle frames in between.
-  3. Test both light and dark `Env` values at default and minimum window widths.
+Use it only for what `ruwel-test` can't do. `ruwel::fonts::runtime(state, view, (w, h), Env::new(dark, scale))` has Jewel's
+fonts and a stand-in for native popups.
 
-## Verifying Wakes and Animations Accurately
+- Call `rt.frame(1.0 / 60.0)` before you read a position, and after each input.
+- Step the frames only while the last `rt.frame(..)` returned true or `rt.wake_deadline()` is some. A loop with a fixed number of
+  frames hides a missing `tx.wake_after(..)`.
+- See [../../rune/references/color-and-testing.md](../../rune/references/color-and-testing.md).
 
-- **Do not run unconditional `rt.frame` loops:** Stepping `rt.frame(1.0 / 60.0)` unconditionally in a fixed `for` loop masks missing `tx.wake_after(...)` calls because each call forces a redraw.
-- **Match window wake scheduling:** Advance frames only while the previous `rt.frame(...)` returned `moving == true` or `rt.wake_deadline().is_some()`. This checks that spinners, progress bars, and delayed transitions actually schedule their next frame (see [../../rune/references/color-and-testing.md](../../rune/references/color-and-testing.md)).
+## The inspector
 
-## Running and Fixing `ruwel::layout_lint` Checks
+An app that starts with `ruwel::inspector::attach` has it in debug builds. It shows the tree, the sizes and the lint findings.
 
-Run `ruwel::layout_lint` against key views and states (empty, populated, long strings, narrow window, open popups, open modals, error states). All 19 rule names below match `ruwel::layout_lint::RULES`:
-
-| Rule | Common Cause | Fix |
-|---|---|---|
-| `text-overflow` / `unnecessary-ellipsis` | Tight fixed width on label, or `.truncate()` where the row can grow | Set `.grow(1.0).min_w(0.0)`, widen the row, or remove the fixed width |
-| `clip` / `escape` / `offscreen` | Child wider than viewport, or fixed overlay offset outside bounds | Let containers shrink or wrap, and position popups with Ruwel popup APIs |
-| `text-overlap` / `control-overlap` | Missing spacing or pinned overlay overlapping row elements | Use row/column gaps instead of overlapping `.pin(...)` elements |
-| `text-hygiene` | Visible text with `U+FFFD`, a control character, an unformatted `{}` or `{:?}` placeholder, or trailing whitespace | Format the value before you show it, and trim the text. The rule skips editable fields. Text with the `code` role may contain placeholders and trailing whitespace |
-| `duplicate-key` | Two mounted elements in one frame share a key: a literal reused across rows or branches, or a run-time `UiKey` built the same way twice | Give each visible item its own key, such as `("row", i)` or `format!("row_{id}")` |
-| `focus-occluded` | Focus outline clipped by parent padding | Add outer padding equal to `t.global_metrics.outline_width` |
-| `caret-clipped` | Input box too short or border stroke overlaps text area | Match `TextField` / `t.global_metrics.row_height` padding and place borders outside padding |
-| `border-overpaint` | Pinned border overlay overlaps child text | Inset child text past the border width or render the border outside content padding |
-| `a11y-unnamed-control` / `a11y-input-role` | Focusable control lacks `.label(...)`, single-line input lacks single-line role, or scrim lacks `.a11y_hidden()` | Set `.role(...)` and `.label(...)` on controls; mark decorative scrims `.a11y_hidden()` |
-| `tiny-hit-target` | Icon trigger smaller than `12x12 pt` | Increase interactive wrapper size/padding while keeping the visual icon centered |
-| `icon-raster-mismatch` / `icon-pixel-grid` | Icon stretched across DPI scale or placed off the pixel grid | Pass window `scale` to `Icons` and align icon sizes to integer pixels |
-| `invisible-text-contrast` | Low-contrast text or low-alpha overlay shifting under linear-light headless blending (`rt.srgb_blend() == false`) | Use opaque `&Theme` tokens; check `rune::theme::for_blend` or `rt.set_srgb_blend(...)` when comparing with on-screen windows |
-| `hover-shift` | Hover state changes border thickness or adds elements without reserving space | Keep rest and hover dimensions identical (`choose_border` with constant width) |
-
-Do not silence lint rules or loosen test assertions to hide clipping, focus occlusion, or low contrast.
-
-## Runtime Inspector Setup
-
-- **Shortcuts the inspector takes:** While the inspector is enabled (debug builds have it unless `RUWEL_INSPECTOR=0` is set), it handles these keys at window level: `F12`, `Ctrl+Shift+I` or `Cmd+Option+I` open and close it, `Ctrl+Shift+C` or `Cmd+Shift+C` start and stop picking an element while it is open (a closed inspector leaves them to the app), and `Escape` cancels picking. `Ctrl+Alt+Click` also opens it on an element. To keep one of these keys for the app, remap or turn the shortcut off with `inspector.shortcuts`, an `InspectorShortcuts` of `rune::Chord`s (an empty list turns a shortcut off, `click_pick: None` turns off the click), or test in a build with the inspector off.
-- In release builds that expose the layout inspector, call `ruwel::inspector::enable_in_release()` once at startup or gate it with `ruwel::inspector::inspector_enabled(is_debug, feature_on, app_opt_in, cli_flag, env_value)`.
+- **F12**, or Ctrl+Shift+I (Cmd+Option+I on macOS), opens it. **Ctrl+Alt+click** opens it on an element. While it is open,
+  Ctrl+Shift+C (Cmd+Shift+C) picks an element.
+- It takes these keys before the app. `inspector.shortcuts` changes them, and `RUWEL_INSPECTOR=0` turns the inspector off.
+- For a release build, call `ruwel::inspector::enable_in_release()` once before the window opens.

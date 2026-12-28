@@ -8,7 +8,7 @@ import unittest
 
 RUNE_INTUI = pathlib.Path(__file__).resolve().parent.parent / "rune-intui"
 # Every package here that has Ruwel's components in it or depends on them.
-RUWEL = {"rune-intui", "ruwel-app", "ruwel-parity", "ruwel-showcase", "ruwel-test"}
+RUWEL = {"rune-intui", "ruwel-agent-pack", "ruwel-app", "ruwel-parity", "ruwel-showcase", "ruwel-test"}
 
 
 def dependencies(manifest):

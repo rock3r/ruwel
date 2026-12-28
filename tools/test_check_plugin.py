@@ -140,6 +140,30 @@ class CheckPluginTest(unittest.TestCase):
         self.assertProblem("ruwel::dropdown_link names dropdown_link")
         self.assertProblem("ruwel::inspector::{attach, nope} names nope")
 
+    def test_paths_of_the_other_crates_must_exist(self):
+        os.symlink(REPO / "rune-intui", self.root / "rune-intui")
+        path = self.root / cp.SKILL / "SKILL.md"
+        text = path.read_text()
+        # `self` and a path in the braces resolve too.
+        path.write_text(text + "\n`ruwel_app::tasks::{self, TaskList}`, `ruwel_app_core::{tasks::connect, keys::Keys}`, `ruwel_test::TestWindow`.\n")
+        self.assertEqual(cp.check(self.root), [])
+        path.write_text(text + "\n`ruwel_app::Toast`, `ruwel_app_core::{tasks::no_task, keys::Keys}`, `ruwel_test::nope`.\n")
+        self.assertProblem("ruwel_app::Toast names Toast")
+        self.assertProblem("ruwel_app_core::{tasks::no_task, keys::Keys} names no_task")
+        self.assertProblem("ruwel_test::nope names nope")
+
+    def test_each_component_is_in_the_catalogue(self):
+        os.symlink(REPO / "rune-intui", self.root / "rune-intui")
+        path = self.root / cp.SKILL / "references" / cp.CATALOGUE[0]
+        # A function and a type with a `view`.
+        path.write_text(path.read_text().replace("on_off_button", "").replace("SearchTextField", ""))
+        self.assertProblem("does not name the component on_off_button of ruwel")
+        self.assertProblem("does not name the component SearchTextField of ruwel")
+        with mock.patch.dict(cp.NOT_IN_CATALOGUE, {"on_off_button": "a reason", "gone": "a reason"}):
+            problems = cp.check(self.root)
+        self.assertFalse(any("on_off_button" in p for p in problems), problems)
+        self.assertIn("NOT_IN_CATALOGUE: gone is not a component", problems)
+
     def test_ruwel_paths_are_skipped_without_sources(self):
         path = self.root / cp.SKILL / "SKILL.md"
         path.write_text(path.read_text() + "\n`ruwel::no_such_item`\n")

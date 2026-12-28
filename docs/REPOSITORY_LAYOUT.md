@@ -4,7 +4,7 @@ This page says where things are in the repository. The [README](../README.md) li
 
 ## Code
 
-`rune-intui/` is a Cargo workspace. It has six packages. They all build into
+`rune-intui/` is a Cargo workspace. It has seven packages. They all build into
 `rune-intui/target/`, and a plain `cargo test` or `cargo clippy` in `rune-intui/` covers them all.
 
 - The library is the package in the folder itself.
@@ -18,6 +18,8 @@ This page says where things are in the repository. The [README](../README.md) li
   library and `ruwel-app-core`.
 - `ruwel-test`, in `rune-intui/test/`, is the test driver for apps that use Ruwel. An app takes it as a
   dev-dependency, and so does `ruwel-app`. See [testing-apps.md](testing-apps.md).
+- `ruwel-agent-pack`, in `rune-intui/agent-pack/`, has only tests. It compiles and opens the examples of the
+  agent plugin. See [AGENT_PLUGIN.md](AGENT_PLUGIN.md).
 
 An app outside this repository needs no `setup.sh`: the library has its icons and fonts in `rune-intui/embedded/`, and
 it gets the patched Rune from a fork. See "The fork" in [RUNE_PATCHES.md](RUNE_PATCHES.md).
