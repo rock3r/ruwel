@@ -10,7 +10,7 @@ build = "build.rs"
 
 [dependencies]
 ruwel = { package = "rune-intui", path = ".." }
-ruwel-app-core = { path = "../app-core", features = ["crash", "flags", "keys", "logs", "report", "scope", "system", "tasks"] }
+ruwel-app-core = { path = "../app-core", features = ["crash", "flags", "keys", "logs", "notifications", "report", "scope", "system", "tasks"] }
 rune = { workspace = true }
 
 # The bug report opens the file dialogs of the OS. Without this feature, Rune only answers with an error.

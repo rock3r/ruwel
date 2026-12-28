@@ -7,6 +7,7 @@ pub mod bug_report;
 pub mod log_viewer;
 pub mod command_palette;
 pub mod menu;
+pub mod notifications;
 mod pane;
 pub mod shortcut_field;
 #[cfg(not(target_family = "wasm"))]

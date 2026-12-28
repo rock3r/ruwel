@@ -21,6 +21,7 @@ use crate::actions::{self, ActionsPage, HasActionsPage};
 use crate::background_tasks::{self, TasksPage};
 use crate::bug_report::{self, BugReportPage};
 use crate::log_viewer::{self, LogPage};
+use crate::notifications::{self, NotificationsPage};
 use crate::registry::{self, RegistryPage};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
@@ -34,7 +35,7 @@ pub mod media;
 pub mod media_web_check;
 pub mod typography;
 
-const SECTIONS: [&str; 41] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry"];
+const SECTIONS: [&str; 42] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry", "Notifications"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -200,6 +201,7 @@ pub(crate) struct App {
     bug_report: BugReportPage,
     tasks_page: TasksPage<App>,
     registry_page: RegistryPage,
+    notifications_page: NotificationsPage<App>,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: crate::ruwel::inspector::Inspector,
 }
@@ -237,6 +239,7 @@ impl Default for App {
               bug_report: Default::default(),
               tasks_page: Default::default(),
               registry_page: Default::default(),
+              notifications_page: Default::default(),
               inspector: crate::ruwel::inspector::Inspector::default() }
     }
 }
@@ -540,6 +543,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         BUG_REPORT => body.child(bug_report::page(s, t, |s: &mut App| &mut s.bug_report)),
         BACKGROUND_TASKS => body.child(background_tasks::page(s, cx, t, icons, |s: &App| &s.tasks_page, |s: &mut App| &mut s.tasks_page)),
         REGISTRY => body.child(registry::page(s, cx, t, icons, |s: &App| &s.registry_page, |s: &mut App| &mut s.registry_page)),
+        NOTIFICATIONS => body.child(notifications::page(s, cx, t, |s: &App| &s.notifications_page, |s: &mut App| &mut s.notifications_page)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -634,7 +638,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40", "nav41"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -808,6 +812,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
             .child(nav)
             .child(el().w(1.0).h_full().fill(t.global_colors.borders.normal))
             .child(content))
+        // On each page, as in an app.
+        .children(notifications::popup(s, cx, t, icons, |s: &App| &s.notifications_page, |s: &mut App| &mut s.notifications_page))
         .children(menu_bar_menu)
         .children(sample_menu);
     // The Popups page's popup sits at the window root, after everything it covers.
@@ -1702,6 +1708,8 @@ const SCENES: &[Scene] = &[
     ("background-tasks-dark", |s| { s.section = BACKGROUND_TASKS; s.mode = Mode::Dark }),
     ("registry", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::sample() }),
     ("registry-dark", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::sample(); s.mode = Mode::Dark }),
+    ("notifications", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(|s: &mut App| &mut s.notifications_page) }),
+    ("notifications-dark", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(|s: &mut App| &mut s.notifications_page); s.mode = Mode::Dark }),
     ("images-loading", |s| { s.section = IMAGES; s.images.stage(true) }),
     ("images-dark", |s| { s.section = IMAGES; s.mode = Mode::Dark; s.images.stage(false) }),
     #[cfg(not(target_arch = "wasm32"))]
@@ -1823,6 +1831,8 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     let icons = s.bug_report.poll(tx) || icons || reveal || animated;
     // On each page too, because the tasks go on.
     let icons = background_tasks::poll(s, tx, |s| &mut s.tasks_page) || icons;
+    // And their time goes on.
+    let icons = notifications::poll(s, tx, |s| &mut s.notifications_page) || icons;
     // Pause any active Media playback before section-specific early returns so navigating directly
     // from Media to Tooltips or Got It never leaves the player decoding in the background.
     if s.section != MEDIA && let Some(m) = &s.media && m.player.is_playing() {
@@ -1907,6 +1917,8 @@ const BUG_REPORT: usize = 38;
 const BACKGROUND_TASKS: usize = 39;
 /// The Registry page's section.
 const REGISTRY: usize = 40;
+/// The Notifications page's section.
+const NOTIFICATIONS: usize = 41;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(
@@ -2256,6 +2268,34 @@ mod tests {
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
         for _ in 0..10 { rt.frame(1.0 / 60.0); }
         assert!(used(&rt).starts_with("The app uses now: lines wrap off, tab 4,"), "{}", used(&rt));
+    }
+
+    /// The Notifications page (#399): its balloons stay on the other pages.
+    #[test]
+    fn the_notifications_page_shows_balloons_and_the_history() {
+        let app = App { section: NOTIFICATIONS, icons: Some(app_icons(std::sync::Arc::new(|| {})).blocking()), ..App::default() };
+        let mut rt = crate::ruwel::fonts::runtime(app, view, (900.0, 700.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let press = |rt: &mut Runtime<App>, key: &str| {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        };
+        let says = |rt: &Runtime<App>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text).unwrap();
+        for key in ["nt_indexed", "nt_conflict", "nt_finished"] { press(&mut rt, key) }
+        assert_eq!(says(&rt, "nt_history"), "In the history: 3. Not read: 3.");
+        assert!(rt.find("notifications.0").is_none() && rt.find("notifications.2").is_some());
+        press(&mut rt, "notifications.1.action.0");
+        assert_eq!((says(&rt, "nt_last").as_str(), says(&rt, "nt_history").as_str()), ("Keep Mine ran, and closed the balloon.", "In the history: 3. Not read: 2."));
+        rt.update(|s, _| s.section = 0);
+        // The other balloon moved under the pointer.
+        rt.pointer_move(10.0, 100.0);
+        rt.frame(0.0);
+        assert!(rt.find("notifications.2").is_some());
+        rt.frame(20.0);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        assert!(rt.find("notifications.2").is_none());
     }
 
     /// The banner of a crash (#404) is on each page, and opens the dialog there.

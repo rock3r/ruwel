@@ -25,6 +25,8 @@ crash = []
 tasks = ["dep:rune"]
 # Typed settings that the command line, the environment, the user or a file can change (`flags`).
 flags = []
+# What the app tells its user, with a history (`notifications`).
+notifications = ["dep:rune"]
 
 [dependencies]
 log = { version = "0.4", optional = true, features = ["std"] }
@@ -41,8 +43,8 @@ windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_Syste
 [dev-dependencies]
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
-# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `report` and `tasks`, also without the packages that turn them on.
-ruwel-app-core = { path = ".", features = ["crash", "flags", "logs", "report", "tasks"] }
+# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `notifications`, `report` and `tasks`, also without the packages that turn them on.
+ruwel-app-core = { path = ".", features = ["crash", "flags", "logs", "notifications", "report", "tasks"] }
 
 [[test]]
 name = "scope"
@@ -75,6 +77,10 @@ required-features = ["crash", "tasks"]
 [[test]]
 name = "flags"
 required-features = ["flags"]
+
+[[test]]
+name = "notifications"
+required-features = ["notifications"]
 
 [[example]]
 name = "report"

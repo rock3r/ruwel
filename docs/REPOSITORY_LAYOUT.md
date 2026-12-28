@@ -22,9 +22,9 @@ it gets the patched Rune from a fork. See "The fork" in [RUNE_PATCHES.md](RUNE_P
 
 `ruwel-app-core` has the actions ([actions.md](actions.md)), the logs ([logs.md](logs.md)), the system info
 ([about.md](about.md)), the data of a bug report ([report-data.md](report-data.md)), the panic hook that writes crash
-reports ([crash-reports.md](crash-reports.md)), the background tasks ([background-tasks.md](background-tasks.md)) and the feature flags
-([feature-flags.md](feature-flags.md)). `ruwel-app` has the log viewer, the About dialog, and the menus and
-toolbar buttons of actions, which the same guides describe, the list of background tasks, the registry of the feature flags, and the bug report dialog ([bug-report.md](bug-report.md)). Parts that matter for security, such as an updater, get packages of their own, so that
+reports ([crash-reports.md](crash-reports.md)), the background tasks ([background-tasks.md](background-tasks.md)), the feature flags
+([feature-flags.md](feature-flags.md)) and the notifications ([notifications.md](notifications.md)). `ruwel-app` has the log viewer, the About dialog, and the menus and
+toolbar buttons of actions, which the same guides describe, the list of background tasks, the registry of the feature flags, the balloons of the notifications, and the bug report dialog ([bug-report.md](bug-report.md)). Parts that matter for security, such as an updater, get packages of their own, so that
 an app cannot include them by accident.
 
 | Path | What it holds |

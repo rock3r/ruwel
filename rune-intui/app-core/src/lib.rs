@@ -12,6 +12,8 @@ pub mod keymap;
 pub mod keys;
 #[cfg(all(feature = "logs", not(target_family = "wasm")))]
 pub mod logs;
+#[cfg(feature = "notifications")]
+pub mod notifications;
 pub mod palette;
 #[cfg(all(any(feature = "crash", feature = "logs"), not(target_family = "wasm")))]
 mod place;

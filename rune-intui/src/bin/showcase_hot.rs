@@ -21,6 +21,8 @@ mod background_tasks;
 mod bug_report;
 #[path = "../../showcase/src/log_viewer_missing.rs"]
 mod log_viewer;
+#[path = "../../showcase/src/notifications_missing.rs"]
+mod notifications;
 #[path = "../../showcase/src/registry_missing.rs"]
 mod registry;
 
