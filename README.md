@@ -21,7 +21,8 @@ context menus, dialogs and the Got It tooltip. The showcase has a page for each.
 The roadmap is [issue #1](https://github.com/rock3r/ruwel/issues/1). Each epic is a sub-issue.
 
 The harness runs on macOS only, because the pixel goldens are real Jewel windows on screen. Ruwel
-itself also runs in the browser. Windows and Linux have not been run.
+itself also runs on Linux, on Windows and in the browser. On Linux and Windows, its tests and some checks
+in real windows have run, but nothing compares its pixels with Jewel's there.
 
 ## Requirements
 
