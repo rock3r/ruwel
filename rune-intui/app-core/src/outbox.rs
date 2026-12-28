@@ -260,6 +260,9 @@ impl Shared {
         let mut changed = false;
         for (path, start, added, id) in found(dir) {
             if now.entry(&id).is_some() { continue }
+            // An `add` can be between the new file and its lock. If one runs, the next `look` takes what is left.
+            let adding = (start == UNFINISHED).then(|| private().write(true).create(true).truncate(false).open(dir.join(LOCK)).ok()).flatten();
+            if adding.as_ref().is_some_and(|lock| matches!(lock.try_lock(), Err(TryLockError::WouldBlock))) { continue }
             let Ok(file) = OpenOptions::new().read(true).write(true).open(&path) else { continue };
             // Without locks on this disk two processes can send the same file. The server knows the id.
             if matches!(file.try_lock(), Err(TryLockError::WouldBlock)) { continue }

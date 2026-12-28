@@ -1,6 +1,6 @@
 //! The outbox with a real server on this computer and real folders.
 use ruwel_app_core::{outbox::{AddError, Config, Item, Outbox, State}, upload::{UploadError, UploadId, Uploader}};
-use std::{fs, path::PathBuf, process::Command, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::SeqCst}}, thread, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{fs, path::PathBuf, process::{self, Command}, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::SeqCst}}, thread, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use upload_server::{Does, start};
 
 #[allow(dead_code)]
@@ -229,6 +229,20 @@ fn an_add_waits_for_the_one_of_another_process() {
     });
 }
 
+/// An `add` makes its file and then locks it. Another outbox must not take the file for one that a crash left (#968).
+#[test]
+fn a_file_that_an_add_writes_now_stays() {
+    let (folder, server) = (Folder::new("adding"), start([]));
+    folder.leave("unfinished", 0);
+    let adding = fs::File::create(folder.0.join("lock")).unwrap();
+    adding.lock().unwrap();
+    let _outbox = folder.open(&server.address);
+    thread::sleep(10 * SHORT);
+    assert_eq!(folder.names(), ["unfinished"]);
+    adding.unlock().unwrap();
+    wait("end of the file", || folder.names().is_empty());
+}
+
 /// Each thread writes its file while the others count.
 #[test]
 fn many_threads_do_not_get_past_the_limit() {
@@ -270,7 +284,8 @@ fn an_old_file_fails_first_and_goes_later() {
 #[test]
 fn a_file_gets_old_while_the_app_runs() {
     let (folder, server) = (Folder::new("aging"), start([NO].into_iter().chain([LATER; 200])));
-    let outbox = Outbox::open(folder.config(&server.address).max_age(Duration::from_millis(600)), || {}).unwrap();
+    // The state after the last try stays for the same time again. One slow upload must not hide it.
+    let outbox = Outbox::open(folder.config(&server.address).max_age(Duration::from_millis(1500)), || {}).unwrap();
     let refused = outbox.add(b"refused").unwrap();
     wait("refusal", || matches!(outbox.item(&refused).unwrap().state, State::Failed(Some(_))));
     let waits = outbox.add(b"a report").unwrap();
@@ -293,7 +308,11 @@ fn child() {
 #[test]
 fn a_file_belongs_to_one_process_until_that_ends() {
     let (folder, busy, server) = (Folder::new("processes"), start([LATER]), start([]));
-    let mut child = Command::new(std::env::current_exe().unwrap()).args(["--exact", "child"]).env("CHILD_DIR", &folder.0).env("CHILD_ADDRESS", &busy.address).spawn().unwrap();
+    /// It ends with the test, also after a failure. `cargo test` would wait for its output.
+    struct Child(process::Child);
+    impl Child { fn end(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); } }
+    impl Drop for Child { fn drop(&mut self) { self.end() } }
+    let mut child = Child(Command::new(std::env::current_exe().unwrap()).args(["--exact", "child"]).env("CHILD_DIR", &folder.0).env("CHILD_ADDRESS", &busy.address).spawn().unwrap());
     wait("child", || folder.0.join("ready").exists());
     let outbox = folder.open(&server.address);
     let own = outbox.add(b"own").unwrap();
@@ -301,8 +320,7 @@ fn a_file_belongs_to_one_process_until_that_ends() {
     thread::sleep(10 * SHORT);
     assert_eq!(outbox.items().len(), 1);
     // As after a crash.
-    child.kill().unwrap();
-    child.wait().unwrap();
+    child.end();
     wait("file of the child", || states(&outbox).iter().filter(|state| matches!(state, State::Sent(_))).count() == 2);
     assert!(server.seen.lock().unwrap().files.values().any(|file| file == b"of the child"));
 }
