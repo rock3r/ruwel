@@ -5,6 +5,7 @@
 //! what a headless window draws.
 use super::dispatch::{Rig, eventually};
 use super::*;
+use crate::ruwel::AccessibilityValue;
 use rune::{Cx, El, Env, Runtime, el, text};
 
 const URL: &str = "https://example.com/a.png";
@@ -131,6 +132,7 @@ fn an_image_fades_in_over_the_placeholder() {
     assert_eq!((layer(&rt, 0, ".to"), layer(&rt, 0, ".from")), (Some(0.25), Some(0.75)));
     run(&mut rt, 50);
     assert_eq!((layer(&rt, 0, ".to"), layer(&rt, 0, ".from")), (Some(0.5), Some(0.5)));
+    assert!(!rt.accessibility_value().to_string().contains(".to\""), "a screen reader gets no image of the fade's own");
     idle(&mut rt, 0.5);
     assert_eq!(drawn(&rt), ["image"], "the placeholder is gone after the fade");
     assert_eq!(layer(&rt, 0, ".from"), None);

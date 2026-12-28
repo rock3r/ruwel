@@ -316,7 +316,7 @@ fn values_that_cannot_be_used_are_shown_until_the_user_closes_the_message() {
 fn a_screen_reader_gets_the_names_and_the_states() {
     let mut rt = open();
     let names = |rt: &Rt, role: &str| nodes(rt, role).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
-    assert_eq!(names(&rt, "check-box"), ["Long logs", "Wrap lines", "Long logs"], "in the rows, and in the part below");
+    assert_eq!(names(&rt, "check-box"), ["Long logs", "Wrap lines", "Long logs: Enabled"], "in the rows, and in the part below, where the box says Enabled");
     assert_eq!(names(&rt, "text-input"), ["Search"]);
     click(&mut rt, &row_key("editor.tab-size"));
     assert_eq!(names(&rt, "text-input"), ["Search", "Tab size"], "{}", rt.accessibility_value());

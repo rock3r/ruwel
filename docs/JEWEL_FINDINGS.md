@@ -1270,7 +1270,7 @@ scenario has to run in a real window with the default dispatcher.
 
 **Minimal repro.** A `LazyTree` of a few open nodes in `IntUiTheme`. Press Tab, then Tab again, and read the focused semantics node: the first node's chevron, 16 by 16 points. The scenario is `scenarios/trees/keyboard.json`.
 
-**Effect on Ruwel.** Ruwel follows Jewel: each chevron is a Tab stop with no ring, and Space or Enter on it toggles and reports a double click (`rune-intui/src/ruwel/lazy_tree.rs`). Rune's Tab reaches only the rows it has built (the viewport and up to two viewports either side), while Jewel's lazy column composes rows further on to find the next chevron. docs/lists.md says so, and the scenario's Tab steps stay on rows that show.
+**Effect on Ruwel.** Ruwel follows Jewel: each chevron is a Tab stop with no ring, and Space or Enter on it toggles and reports a double click (`rune-intui/src/ruwel/lazy_tree.rs`). Jewel's chevron has no name, so a screen reader says nothing useful there. Ruwel's is called "Expand" or "Collapse" (#410). Rune's Tab reaches only the rows it has built (the viewport and up to two viewports either side), while Jewel's lazy column composes rows further on to find the next chevron. docs/lists.md says so, and the scenario's Tab steps stay on rows that show.
 
 ### A selectable list's key actions can index past the end after its rows change
 

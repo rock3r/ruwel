@@ -701,15 +701,16 @@ impl AsyncImage {
 fn crossfade(e: El, fade: &Fade, image: &Image, draw: &dyn Fn(El, &Image) -> El, placeholder: Option<El>, presentation: Weak<Presentation>) -> El {
     let layer = |name: &str, ramp: Ramp| {
         let beats = Sequence::new(beats(fade.millis, ramp)).from_first_draw();
+        // The element has the image's name. The layers are only how it comes in.
         el().key(format!("crossfade{}.{name}", fade.id)).absolute(0.0, 0.0).w_full().h_full().sequence(beats)
     };
     let from = match &fade.from {
         FadeFrom::Placeholder => placeholder.map(|p| layer("from", Ramp::Out).center().child(p)),
-        FadeFrom::Cached(p) => Some(draw(layer("from", Ramp::Hold), p)),
-        FadeFrom::Shown(p) => Some(draw(layer("from", Ramp::Out), p)),
+        FadeFrom::Cached(p) => Some(draw(layer("from", Ramp::Hold), p).a11y_hidden()),
+        FadeFrom::Shown(p) => Some(draw(layer("from", Ramp::Out), p).a11y_hidden()),
     };
     let id = fade.id;
-    let to = draw(layer("to", Ramp::In), image).on_sequence_end_any(move |_| {
+    let to = draw(layer("to", Ramp::In), image).a11y_hidden().on_sequence_end_any(move |_| {
         if let Some(p) = presentation.upgrade() {
             p.end_fade(id);
         }

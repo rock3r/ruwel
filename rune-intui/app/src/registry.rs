@@ -421,7 +421,7 @@ fn details<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons:
             parts = parts.key(format!("registry.details.{}", info.id)).child(wrapping_text(&bold(t), scale, info.title).color(t.content_color).selectable(true));
             if !info.description.is_empty() { parts = parts.child(body(info.description.to_owned()).color(t.content_color).selectable(true)) }
             let editor = match (info.kind, choices(page, get, get_mut)) {
-                (Kind::Bool(_), _) => checkbox(s, t, icons, scale, EDITOR, "Enabled", *state.setting() == Value::Bool(true), true, move |s: &mut S| { get_mut(s).toggle(info.id); }).label(info.title),
+                (Kind::Bool(_), _) => checkbox(s, t, icons, scale, EDITOR, "Enabled", *state.setting() == Value::Bool(true), true, move |s: &mut S| { get_mut(s).toggle(info.id); }).label(format!("{}: Enabled", info.title)),
                 (Kind::Choice { .. }, Some(choices)) => list_combo_box(s, t, Some(icons), scale, choices).label(info.title).w(200.0),
                 _ => {
                     let width = if matches!(info.kind, Kind::Integer { .. }) { 120.0 } else { 320.0 };

@@ -195,6 +195,10 @@ docs/JEWEL_FINDINGS.md records this as a probable bug in Jewel.
 
 ### Where Ruwel differs from Jewel
 
+A chevron has a name for screen readers, "Expand" or "Collapse", because Tab gets to it. Jewel's has
+none. The comparison with Jewel doesn't see this: it knows an element by its key, and a chevron has
+none.
+
 Rune's Tab reaches only the rows that `virtual_rows` has built, the viewport and up to two
 viewports beyond it. Jewel's lazy column composes rows further on to find the next chevron, so in a
 long tree Jewel's Tab can reach a chevron that Ruwel's skips.

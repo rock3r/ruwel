@@ -16,7 +16,7 @@ fn cell(icons: Option<&Icons>, t: &Theme, w: f32, a: Ask) -> El {
         ),
         None => (el().size(a.size, a.size), String::new()),
     };
-    if let Some(k) = a.key { image = image.key(k); }
+    if let Some(k) = a.key { image = image.key(k).a11y_hidden(); }
     col().w(w).gap(2.0)
         .child(row().h(24.0).center_y().child(image))
         .child(text(a.label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal))
@@ -342,7 +342,7 @@ pub fn keys_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
     };
     let shown = |path: &str, dark: bool, what: &str, key: Option<&'static str>| {
         let mut image = match icons { Some(i) => i.icon(path, dark, 16.0, scale), None => el().size(16.0, 16.0) };
-        if let Some(k) = key { image = image.key(k); }
+        if let Some(k) = key { image = image.key(k).a11y_hidden(); }
         let file = icons.and_then(|i| i.resolve(path, dark, 16.0, scale, false)).map_or_else(|| "missing".to_string(), |r| short(&r.path));
         col().w(158.0).gap(2.0).child(row().h(24.0).center_y().child(image)).child(label(what.to_string(), false)).child(label(file, true))
     };

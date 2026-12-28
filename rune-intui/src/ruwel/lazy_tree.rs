@@ -397,8 +397,8 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
         // each node's chevron in turn, with no ring (`indication = null`), and Space or Enter does
         // what a click does. The other keys go on to the tree. See docs/JEWEL_FINDINGS.md.
         // An image, as Ruwel's icon buttons keep their icon: Jewel's chevron is an unnamed node with
-        // no role, which the parity check reads the same, and its pixels are then judged as a glyph.
-        let chevron = el().role("image").size(16.0, 16.0).focusable(true).no_focus_ring()
+        // no role, and its pixels are judged as a glyph. It has a name because Tab gets to it.
+        let chevron = el().role("image").label(if r.open { "Collapse" } else { "Expand" }).size(16.0, 16.0).focusable(true).no_focus_ring()
             .on_key(move |s: &mut S, k, tx| {
                 let activates = match &k.key { Key::Enter => true, Key::Text(t) => t == " ", _ => false };
                 if !activates { return false }
@@ -591,18 +591,21 @@ mod tests {
     }
 
     /// Tab goes from the tree to each node's chevron, and Space on one opens or closes its node
-    /// and reports a double click; the arrows still move the selection.
+    /// and reports a double click; the arrows still move the selection. A screen reader says what
+    /// Space does.
     #[test]
     fn tab_reaches_the_chevrons_and_space_toggles() {
         let mut rt = runtime();
         key(&mut rt, Key::Tab);
         assert!(rt.state.tree.focused);
         key(&mut rt, Key::Tab);
-        let focused = rt.elements().into_iter().find(|e| e.focused).map(|e| e.rect).unwrap();
-        assert_eq!(focused, [12.0 + 4.0, rect(&rt, "a")[1], 16.0, 16.0], "a's chevron");
+        let focused = |rt: &Runtime<St>| rt.elements().into_iter().find(|e| e.focused).unwrap();
+        assert_eq!(focused(&rt).accessible_name.as_deref(), Some("Collapse"));
+        assert_eq!(focused(&rt).rect, [12.0 + 4.0, rect(&rt, "a")[1], 16.0, 16.0], "a's chevron");
         assert!(!rt.state.tree.focused, "the tree draws inactive while a chevron has focus");
         key(&mut rt, Key::Text(" ".into()));
         assert_eq!((rt.state.tree.is_open("a"), rt.state.doubles.clone()), (false, vec!["a".to_string()]));
+        assert_eq!(focused(&rt).accessible_name.as_deref(), Some("Expand"));
         key(&mut rt, Key::Down);
         assert_eq!(selected(&rt), ["f"], "Down goes on to the tree: from the anchor, a, to the next row that shows");
     }

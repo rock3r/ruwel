@@ -490,9 +490,9 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         TEXT_FIELDS => body
             .child(row().w(240.0).child(crate::ruwel::text_field::text_field_with_menu::<App>(cx, s, t, NAME_KEYS, &s.name, "Your name", true, name_edit)))
             .child(caption(t, "Right-click the first field for its menu".into()))
-            .child(row().w(240.0).child(text_field::<App>(t, "tf_locked", &s.locked, "", false, locked_edit)))
+            .child(row().w(240.0).child(TextField::new("tf_locked").label("A disabled field").enabled(false).on_edit(locked_edit).view(t, &s.locked)))
             .child(caption(t, "A disabled field".into()))
-            .child(row().w(240.0).child(TextField::new("tf_read_only").read_only(true).on_edit(|s: &mut App| &mut s.read_only).view(t, &s.read_only)))
+            .child(row().w(240.0).child(TextField::new("tf_read_only").label("A read-only field").read_only(true).on_edit(|s: &mut App| &mut s.read_only).view(t, &s.read_only)))
             .child(caption(t, "A read-only field: it takes the focus and you can select its text".into()))
             .child(row().w(240.0).child(TextField::new("tf_email").placeholder("Email")
                 .outline(if s.email.text.contains('@') { Outline::None } else { Outline::Error })
@@ -503,7 +503,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
                 Some(sent) => format!("Return sent {sent}"),
                 None => "The error outline shows while the address has no @. Return sends a valid one".into(),
             }))
-            .child(row().w(240.0).child(TextField::new("tf_warned").outline(Outline::Warning).on_edit(|s: &mut App| &mut s.warned).view(t, &s.warned)))
+            .child(row().w(240.0).child(TextField::new("tf_warned").label("A field with a warning").outline(Outline::Warning).on_edit(|s: &mut App| &mut s.warned).view(t, &s.warned)))
             .child(caption(t, "A field with the warning outline".into()))
             .child(row().w(240.0).child(filter_field(s, t, scale)))
             .child(caption(t, "Text field slots: a search icon, and a clear button. Escape clears it too".into()))
@@ -3467,6 +3467,32 @@ mod tests {
                 .find(|e| e.text.as_deref() == Some(needle))
                 .unwrap_or_else(|| panic!("missing caption {needle:?}"));
             assert!(cap.rect[3] < 20.0, "at 960x640 {needle:?} should sit on one line, got rect {:?}", cap.rect);
+        }
+    }
+
+    /// The names that a screen reader gets on two pages (#410): a field without a placeholder has a label, and an icon
+    /// that only shows what the loader does is not there.
+    #[test]
+    fn fields_have_names_and_sample_icons_are_hidden() {
+        fn node(v: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
+            if v["key"] == key { return Some(v.clone()) }
+            v["children"].as_array()?.iter().find_map(|c| node(c, key))
+        }
+        let page = |name: &str| {
+            let section = SECTIONS.iter().position(|s| *s == name).unwrap();
+            let mut rt = crate::ruwel::fonts::runtime(App { section, ..App::default() }, view, (960.0, 640.0), Env::new(false, 2.0));
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            rt
+        };
+        let fields = page("Text fields").accessibility_value();
+        for (key, name) in [("tf_locked", "A disabled field"), ("tf_read_only", "A read-only field"), ("tf_warned", "A field with a warning")] {
+            let field = node(&fields, key).unwrap_or_else(|| panic!("{key} is on the page"));
+            assert!(field.to_string().contains(&format!("\"name\":\"{name}\"")), "{key}: {field}");
+        }
+        for (name, key) in [("Icons", "icons_bitmap_1x"), ("Icon keys", "icons_ppm_1x")] {
+            let icons = page(name);
+            assert!(icons.elements().iter().any(|e| e.key.as_deref() == Some(key)), "{key} is on the page");
+            assert_eq!(node(&icons.accessibility_value(), key), None, "{key} is hidden");
         }
     }
 
