@@ -90,10 +90,11 @@ Without this banner, nobody hears about it.
 A stopped report can still be on the server, because the last bytes can be out already. The dialog says so. If the user sends it again,
 the server gets a second report.
 
-## After a crash
+## After a crash or a freeze
 
 `BugReport::crashes` and `crash_banner` offer this dialog at the next start after a crash, with the report of the crash attached.
-[crash-reports.md](crash-reports.md) explains that.
+[crash-reports.md](crash-reports.md) explains that. [freeze-reports.md](freeze-reports.md) does the same for a window
+that hangs.
 
 ## The first step: write
 

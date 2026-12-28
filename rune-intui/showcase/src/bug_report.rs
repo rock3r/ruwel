@@ -4,7 +4,7 @@
 use log::{Level, Log, Record};
 use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button, segmented_control};
 use ruwel_app::{about::system_info, bug_report::{self, BugReport, bug_report_dialog}};
-use ruwel_app_core::{crash::{self, Crashes, crash_dir}, logs::{Config, Logs}, outbox::{self, Outbox}, report::Source, upload::Uploader};
+use ruwel_app_core::{crash::{self, Crashes, crash_dir}, freeze::Freezes, logs::{Config, Logs}, outbox::{self, Outbox}, report::Source, upload::Uploader};
 use rune::{Cx, El, Tx, col, row, text};
 use std::{
     io::{self, BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::PathBuf,
@@ -14,6 +14,7 @@ use std::{
 const APP: &str = "Ruwel showcase";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 static CRASHES: OnceLock<Crashes> = OnceLock::new();
+static FREEZES: OnceLock<Freezes> = OnceLock::new();
 static LOGS: LazyLock<Logs> = LazyLock::new(|| {
     let logs = Logs::new(Config::default());
     for (level, message) in [(Level::Info, "Notes 1.4 started"), (Level::Warn, "The server is slow: it took 4.2 s to answer"), (Level::Error, "Could not save \"Shopping\"")] {
@@ -27,6 +28,11 @@ static LOGS: LazyLock<Logs> = LazyLock::new(|| {
 pub fn keep_crashes() {
     if std::env::args().any(|arg| arg == "--snap") { return }
     if let Some(dir) = crash_dir("dev.ruwel.showcase") { CRASHES.get_or_init(|| Crashes::install(crash::Config::new(dir, format!("{APP} {VERSION}")).logs(&LOGS))); }
+}
+
+/// Keeps a report of each freeze too (#407), where it keeps those of the crashes.
+pub fn watch<S: 'static>(app: rune::App<S>) -> rune::App<S> {
+    match CRASHES.get() { Some(crashes) => FREEZES.get_or_init(|| Freezes::new(crashes)).watch(app), None => app }
 }
 
 /// The dialog, how many more polls give the crash reports the system info, and what the server does.
@@ -118,6 +124,9 @@ pub fn page<S: HasIx>(s: &S, t: &Theme, get: impl Fn(&S) -> &BugReportPage, get_
         .child(text("A crash leaves a report on this computer. When you start the showcase again after a crash, it offers to open the dialog with that report.")
             .font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
         .child(row().child(button(s, t, "br_crash", "Crash the Showcase", ButtonKind::Outlined, true, |_: &mut S| panic!("The button \"Crash the Showcase\" was pressed"))))
+        .child(text("If the showcase doesn't respond for five seconds, that leaves a report too. End the showcase in that time, and it offers the report when you start it again.")
+            .font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
+        .child(row().child(button(s, t, "br_freeze", "Freeze the Showcase for 15 Seconds", ButtonKind::Outlined, true, |_: &mut S| thread::sleep(Duration::from_secs(15)))))
 }
 
 /// For the top of each page, after a crash, or when a report could not be sent.

@@ -2007,7 +2007,7 @@ pub fn run() {
     let app = about::watch_gpu(crate::ruwel::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark));
     crate::ruwel::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
     background_tasks::connect(&app, |s| s.tasks_page.tasks());
-    app.chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
+    bug_report::watch(app).chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
         .run();
 }
 

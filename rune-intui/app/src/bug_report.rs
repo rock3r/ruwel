@@ -176,7 +176,7 @@ impl BugReport {
     /// What to take out of text and names, in place of [`Redactor::for_this_user`].
     pub fn redactor(mut self, redactor: Redactor) -> Self { self.setup.redactor = Some(redactor); self }
 
-    /// Offers the reports of the crashes that the user doesn't know about yet, in [`crash_banner`].
+    /// Offers the reports of the crashes and freezes that the user doesn't know about yet, in [`crash_banner`].
     pub fn crashes(mut self, crashes: &Crashes) -> Self { self.crashes.reports = crashes.found(); self }
 
     /// `wake` must make the app call [`poll`](Self::poll) soon, from any thread, such as the waker of `AppSpec::setup`.
@@ -202,7 +202,7 @@ impl BugReport {
         if self.crashes.shown.get() && !self.crashes.offered {
             self.crashes.offered = true;
             for report in &mut self.crashes.reports { report.offered() }
-            tx.announce(crash_text(&self.setup.app), LiveRegion::Polite);
+            tx.announce(crash_text(self), LiveRegion::Polite);
         }
         let unsent = self.poll_unsent(tx);
         let done = match &mut self.step {
@@ -627,7 +627,7 @@ pub fn open<S: HasIx>(s: &mut S, get_mut: impl Fn(&mut S) -> &mut BugReport) {
     dialog::opened(s, BUG_REPORT);
 }
 
-/// Says that the app closed unexpectedly the last time, or `None` if it didn't. It has a link that opens the dialog with
+/// Says that the app closed unexpectedly or stopped responding the last time, or `None` if it didn't. It has a link that opens the dialog with
 /// the crash reports attached. For the top of the window, on each page of the app, because it is offered only once.
 pub fn crash_banner<S: HasIx + 'static>(
     s: &S, t: &Theme, icons: &Icons, scale: f32, get: impl Fn(&S) -> &BugReport, get_mut: impl Fn(&mut S) -> &mut BugReport + Copy + 'static,
@@ -641,7 +641,7 @@ pub fn crash_banner<S: HasIx + 'static>(
         get_mut(s).attach_crashes(tx);
     })];
     let dismiss = [BannerIcon::new("bug_report.crash.dismiss", "Dismiss", AllIconsKeys::General::Close, move |s: &mut S| get_mut(s).crashes.reports.clear())];
-    Some(default_banner(s, t, icons, scale, BannerKind::Error, crash_text(&report.setup.app), &link, None, &dismiss).key("bug_report.crash").w_full())
+    Some(default_banner(s, t, icons, scale, BannerKind::Error, crash_text(report), &link, None, &dismiss).key("bug_report.crash").w_full())
 }
 
 /// Says that the outbox gave up a report, and lets the user save or delete it, or `None` if there is none. For the top of the window,
@@ -676,7 +676,10 @@ fn capital(text: &str) -> String {
     chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
-fn crash_text(app: &str) -> String { format!("{app} closed unexpectedly the last time.") }
+fn crash_text(report: &BugReport) -> String {
+    let hung = report.crashes.reports.last().is_some_and(CrashReport::is_freeze);
+    format!("{} {} the last time.", report.setup.app, if hung { "stopped responding" } else { "closed unexpectedly" })
+}
 
 /// A function that gives the state of the dialog, in the app's state.
 trait Get<S>: Fn(&S) -> &BugReport + Copy + 'static {}

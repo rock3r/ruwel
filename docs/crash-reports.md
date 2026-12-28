@@ -55,6 +55,8 @@ The redactor finds only the words that it knows. A message must not have a passw
 A backtrace also has the paths of the computer that built the app. Those can have the name of the developer in them. To
 take them out, build with `--remap-path-prefix`.
 
+A window that hangs is no panic. [freeze-reports.md](freeze-reports.md) has the reports for that, in the same folder.
+
 There is no minidump. So a crash that is not a panic leaves no report, such as a stack overflow or a crash in a
 library written in C.
 
@@ -110,7 +112,7 @@ still room for a crash.
 
 ## The offer
 
-`crash_banner` shows "Notes closed unexpectedly the last time." with two actions:
+`crash_banner` shows "Notes closed unexpectedly the last time." with two actions. After [a freeze](freeze-reports.md) it says "Notes stopped responding the last time."
 
 - **See Details and Report** opens the bug report dialog, with the crash reports attached. The user can remove them, add a
   description, and read them in the second step.

@@ -12,6 +12,8 @@ impl BugReportPage {
 
 pub fn keep_crashes() {}
 
+pub fn watch<S>(app: rune::App<S>) -> rune::App<S> { app }
+
 pub fn banners<S>(_: &S, _: &Theme, _: &Icons, _: f32, _: impl Fn(&S) -> &BugReportPage, _: impl Fn(&mut S) -> &mut BugReportPage) -> Vec<El> { vec![] }
 
 pub fn open<S>(_: &mut S, _: impl Fn(&mut S) -> &mut BugReportPage) {}

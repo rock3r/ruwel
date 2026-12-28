@@ -36,6 +36,13 @@ const CANNOT_UNWIND: [&str; 2] = ["panic in a function that cannot unwind", "pan
 const STOPPED: &str = "crash-";
 const OFFERED: &str = "offered-";
 const WENT_ON: &str = "panic-";
+/// The UI thread hangs, or hung until something ended the app (`freeze`).
+#[cfg(feature = "freeze")]
+pub(crate) const HANGS: &str = "freeze-";
+#[cfg(feature = "freeze")]
+pub(crate) const HUNG: &str = "unfroze-";
+/// The starts of the reports that the next start of the app offers.
+const TO_OFFER: &[&str] = &[STOPPED, #[cfg(feature = "freeze")] HANGS];
 
 thread_local! {
     /// This thread writes a report. A panic there must not start another one.
@@ -78,10 +85,10 @@ impl Config {
 
 /// The panic hook of this app. A clone is the same one.
 #[derive(Clone)]
-pub struct Crashes(Arc<Shared>);
+pub struct Crashes(pub(crate) Arc<Shared>);
 
-struct Shared {
-    config: Config,
+pub(crate) struct Shared {
+    pub(crate) config: Config,
     /// The thread that installed the hook. A panic there stops the app, unless something catches it.
     main: ThreadId,
     system: Mutex<Option<String>>,
@@ -104,8 +111,12 @@ impl CrashReport {
     /// The name of its file when it was written, such as `crash-2026-12-27T08-15-02.123Z-4711-0.txt`.
     pub fn name(&self) -> &str { &self.name }
 
+    /// The app didn't crash: it hung, and something ended it. See `freeze`.
+    #[cfg(feature = "freeze")]
+    pub fn is_freeze(&self) -> bool { self.name.starts_with(HANGS) }
+
     /// Notes that the user knows about it, so [`Crashes::found`] doesn't give it again. The file stays, with another name.
-    pub fn offered(&mut self) { rename(&mut self.path, STOPPED, OFFERED) }
+    pub fn offered(&mut self) { for start in TO_OFFER { rename(&mut self.path, start, OFFERED) } }
 }
 
 impl Crashes {
@@ -141,8 +152,9 @@ impl Crashes {
     /// The reports of earlier runs that stopped, which the user doesn't know about yet, the oldest first.
     pub fn found(&self) -> Vec<CrashReport> {
         let own: Vec<PathBuf> = lock_soon(&self.0.written).iter().flat_map(|written| written.iter().map(|(_, path)| path.clone())).collect();
-        let files = files(&self.0.config.dir, STOPPED).into_iter().filter(|path| !own.contains(path));
-        files.map(|path| CrashReport { name: name(&path).to_owned(), path }).collect()
+        let mut files: Vec<_> = TO_OFFER.iter().flat_map(|start| files(&self.0.config.dir, start)).filter(|path| !own.contains(path)).collect();
+        files.sort_by(|a, b| age(a).cmp(age(b)));
+        files.into_iter().map(|path| CrashReport { name: name(&path).to_owned(), path }).collect()
     }
 }
 
@@ -205,17 +217,8 @@ impl Shared {
     /// Writes the report without the backtrace, and gives its path and its text. To read the names of the functions can take
     /// many seconds in a debug build of a large app, and the user may end the app before that.
     fn write(&self, panic: &Panic) -> io::Result<(PathBuf, String)> {
-        let text = self.text(panic);
-        let dir = &self.config.dir;
-        let mut folder = DirBuilder::new();
-        folder.recursive(true);
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
-        folder.create(dir)?;
-        let time = Utc(panic.time).to_string().replace(':', "-");
-        let start = if panic.stops { STOPPED } else { WENT_ON };
-        let path = dir.join(format!("{start}{time}-{}-{}.txt", process::id(), self.next.fetch_add(1, Relaxed)));
-        write_private(&path, &format!("{text}{NO_BACKTRACE}\n"))?;
+        let text = self.text(panic.time, &panic.thread_name, Some(&panic.place), &panic.message);
+        let path = self.new_file(if panic.stops { STOPPED } else { WENT_ON }, panic.time, &format!("{text}{NO_BACKTRACE}\n"))?;
         if let Some(mut written) = lock_soon(&self.written) {
             // The panic before this one is the cause, and it did stop the app.
             if panic.cannot_unwind && let Some((_, cause)) = written.iter_mut().rfind(|(thread, _)| *thread == panic.thread) { rename(cause, WENT_ON, STOPPED) }
@@ -225,11 +228,25 @@ impl Shared {
         Ok((path, text))
     }
 
+    /// Writes a report with this start of its name, and gives its path.
+    pub(crate) fn new_file(&self, start: &str, time: SystemTime, text: &str) -> io::Result<PathBuf> {
+        let dir = &self.config.dir;
+        let mut folder = DirBuilder::new();
+        folder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+        folder.create(dir)?;
+        let time = Utc(time).to_string().replace(':', "-");
+        let path = dir.join(format!("{start}{time}-{}-{}.txt", process::id(), self.next.fetch_add(1, Relaxed)));
+        write_private(&path, text)?;
+        Ok(path)
+    }
+
     /// Writes the report again, with the backtrace.
     fn add_backtrace(&self, panic: &Panic, path: &Path, text: &str) {
         #[cfg(test)]
         let _slow = self.slow.lock().unwrap_or_else(PoisonError::into_inner);
-        let backtrace = part(&self.config.redactor, BACKTRACE_BYTES, || Ok(panic.backtrace.to_string()));
+        let backtrace = self.backtrace(|| panic.backtrace.to_string());
         // `went_on` can give it another name. The lock keeps the name until the end.
         let Some(written) = lock_soon(&self.written) else { return };
         let end = |path: &Path| name(path).split_once('-').map(|(_, end)| end.to_owned());
@@ -238,16 +255,19 @@ impl Shared {
         if path.exists() { let _ = write_private(path, &format!("{text}{}\n", backtrace.trim_end())); }
     }
 
+    pub(crate) fn backtrace(&self, read: impl FnOnce() -> String) -> String { part(&self.config.redactor, BACKTRACE_BYTES, || Ok(read())) }
+
     /// All but the backtrace. Everything in it is redacted. A part that fails says so, and the others are still there.
-    fn text(&self, panic: &Panic) -> String {
+    pub(crate) fn text(&self, time: SystemTime, thread: &str, place: Option<&str>, message: &str) -> String {
         let redactor = &self.config.redactor;
         let mut text = String::new();
-        for (name, value) in [("App", &self.config.app), ("Time", &Utc(panic.time).to_string()), ("Thread", &panic.thread_name), ("Place", &panic.place)] {
-            let value = part(redactor, LINE_BYTES, || Ok(value.clone()));
+        for (name, value) in [("App", Some(&*self.config.app)), ("Time", Some(&*Utc(time).to_string())), ("Thread", Some(thread)), ("Place", place)] {
+            let Some(value) = value else { continue };
+            let value = part(redactor, LINE_BYTES, || Ok(value.to_owned()));
             let _ = writeln!(text, "{name}: {}", value.replace(char::is_control, " "));
         }
         let mut add = |title: &str, body: String| { let _ = write!(text, "\n{title}\n{}\n", body.trim_end()); };
-        add("Message:", part(redactor, MESSAGE_BYTES, || Ok(panic.message.clone())));
+        add("Message:", part(redactor, MESSAGE_BYTES, || Ok(message.to_owned())));
         #[cfg(feature = "logs")]
         if let Some(logs) = &self.config.logs {
             add("The last lines of the log:", part(redactor, usize::MAX, || {
@@ -263,11 +283,12 @@ impl Shared {
         text
     }
 
-    /// Removes the reports that are too many: first those of panics that didn't stop the app, then those that the user knows
+    /// Removes the reports that are too many: first those of panics and freezes that didn't stop the app, then those that the user knows
     /// about, and the oldest first. So a crash at each start doesn't fill the disk, and its last reports stay.
-    fn prune(&self) {
+    pub(crate) fn prune(&self) {
         let dir = &self.config.dir;
-        let reports: Vec<PathBuf> = [WENT_ON, OFFERED, STOPPED].iter().flat_map(|start| files(dir, start)).collect();
+        let by_age = |starts: &[&str]| { let mut all: Vec<_> = starts.iter().flat_map(|start| files(dir, start)).collect(); all.sort_by(|a, b| age(a).cmp(age(b))); all };
+        let reports: Vec<PathBuf> = [&[WENT_ON, #[cfg(feature = "freeze")] HUNG][..], &[OFFERED], TO_OFFER].into_iter().flat_map(by_age).collect();
         for path in reports.iter().take(reports.len().saturating_sub(self.config.max_reports)) { let _ = fs::remove_file(path); }
         // What a process left that ended while it wrote. A new one can be of a process that writes now.
         let old = |path: &PathBuf| fs::metadata(path).and_then(|about| about.modified()).is_ok_and(|time| time.elapsed().is_ok_and(|age| age.as_secs() > 60));
@@ -304,7 +325,7 @@ pub(crate) fn lock_soon<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
 
 /// Writes a file that only this user can read, where the OS has that. On Windows the folder of the user already says so.
 /// It gets its name when all of it is on the disk.
-fn write_private(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write_private(path: &Path, text: &str) -> io::Result<()> {
     let unfinished = path.with_file_name(format!(".{}.tmp", name(path)));
     // A crash of a process with the same number left it.
     let _ = fs::remove_file(&unfinished);
@@ -317,6 +338,9 @@ fn write_private(path: &Path, text: &str) -> io::Result<()> {
     written
 }
 
+/// The time in the name of a report, and what follows.
+fn age(path: &Path) -> &str { name(path).split_once('-').map_or("", |(_, age)| age) }
+
 fn name(path: &Path) -> &str { path.file_name().and_then(|name| name.to_str()).unwrap_or_default() }
 
 /// The files whose name has this start, the oldest first.
@@ -327,7 +351,7 @@ fn files(dir: &Path, start: &str) -> Vec<PathBuf> {
 }
 
 /// Gives a report another start of its name. If that fails, it keeps its name, and is offered once more.
-fn rename(path: &mut PathBuf, from: &str, to: &str) {
+pub(crate) fn rename(path: &mut PathBuf, from: &str, to: &str) {
     let Some(rest) = name(path).strip_prefix(from) else { return };
     let new = path.with_file_name(format!("{to}{rest}"));
     if fs::rename(&*path, &new).is_ok() { *path = new }

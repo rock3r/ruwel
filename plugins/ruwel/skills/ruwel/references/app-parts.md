@@ -13,7 +13,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | A page where the user changes the shortcuts | `ruwel_app::keymap_page::{KeymapPage, view}` | `docs/actions.md` in Ruwel's repository |
 | A field that records a shortcut | `ruwel_app::shortcut_field::ShortcutField` | `docs/actions.md` in Ruwel's repository |
 | Log files, and a viewer for them | `ruwel_app_core::logs`, `ruwel_app::log_viewer` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
-| A report after a crash, and a bug report dialog | `ruwel_app_core::{crash, report}`, `ruwel_app::bug_report` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
+| A report after a crash or a freeze, and a bug report dialog | `ruwel_app_core::{crash, freeze, report}`, `ruwel_app::bug_report` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | A Send button in the bug report dialog, for an app with a server | `BugReport::set_outbox`, `ruwel_app::bug_report::unsent_banner` | `docs/bug-report.md` in Ruwel's repository |
 | An About dialog | `ruwel_app::about` | [About](#about) |
 | How much memory and CPU the app uses, in the status bar | `ruwel_app_core::usage`, `ruwel_app::usage::{UsageIndicator, usage_indicator, usage_tooltip}` | `docs/usage.md` in Ruwel's repository |
@@ -195,6 +195,7 @@ use ruwel_app::settings::{self, Settings, settings_dialog, settings_popups};
 use ruwel_app_core::actions::{Action, Actions, Os};
 use ruwel_app_core::crash::{self, Crashes, crash_dir};
 use ruwel_app_core::flags::{Flag, Flags, Info, Sources};
+use ruwel_app_core::freeze::Freezes;
 use ruwel_app_core::keymap::{Keymap, UserKeymap};
 use ruwel_app_core::logs::{Config, Files, Logs, log_dir};
 use ruwel_app_core::report::Source;
@@ -250,6 +251,17 @@ let root = [
 ].into_iter().flatten().collect::<Vec<_>>();
 (after_crash, open, viewer, root)
 ```
+
+A window that hangs leaves a report too, with the `freeze` feature. Keep the `Freezes` until the app ends:
+
+```rust
+fn watch(app: rune::App<App>, crashes: &Crashes) -> (rune::App<App>, Freezes) {
+    let freezes = Freezes::new(crashes);
+    (freezes.watch(app), freezes)
+}
+```
+
+Around a wait that the app wants on its UI thread, hold `freezes.expected_wait()`.
 
 Add `.crashes(&crashes)` to the `BugReport`, and `Source::logs(&logs)` to its sources. Both parts need a waker and a poll:
 

@@ -7,6 +7,8 @@ pub mod crash;
 mod file;
 #[cfg(all(feature = "flags", not(target_family = "wasm")))]
 pub mod flags;
+#[cfg(all(feature = "freeze", not(target_family = "wasm")))]
+pub mod freeze;
 pub mod keymap;
 #[cfg(feature = "keys")]
 pub mod keys;

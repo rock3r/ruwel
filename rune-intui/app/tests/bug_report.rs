@@ -776,6 +776,22 @@ fn a_crash_is_offered_at_the_next_start_and_saved() {
     assert!(!rt.state.report.is_open() && !says(&rt, CRASHED), "it is reported");
 }
 
+/// The user had to end it, so it didn't close by itself.
+#[test]
+fn the_banner_tells_a_freeze_from_a_crash() {
+    const HUNG: &str = "Notes stopped responding the last time.";
+    let folder = Folder::new("freeze");
+    crash(&folder);
+    // What the detector leaves is in the tests of `freeze`.
+    std::fs::write(folder.0.join("freeze-9999-01-01T00-00-00.000Z-1-0.txt"), "It hung").unwrap();
+    let mut rt = start_after(&folder);
+    settle(&mut rt);
+    assert!(says(&rt, HUNG) && !says(&rt, CRASHED), "the last time: {:?}", texts(&rt));
+    assert!(said(&mut rt).contains(&(HUNG.to_owned(), LiveRegion::Polite)));
+    click(&mut rt, "bug_report.crash.open");
+    assert_eq!(attachments(&rt).len(), 2, "{:?}", texts(&rt));
+}
+
 #[test]
 fn a_crash_is_offered_once_but_not_before_the_user_sees_it() {
     let folder = Folder::new("once");
