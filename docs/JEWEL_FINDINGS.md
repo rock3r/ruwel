@@ -66,6 +66,28 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A banner doesn't tell a screen reader which kind it is
+
+- **Status:** open
+- **Found:** 2026-12-28, while working on [#410](https://github.com/rock3r/ruwel/issues/410)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/DefaultBanner.kt` and `InlineBanner.kt`, the default
+  value of `icon`: `Icon(AllIconsKeys.General.BalloonError, null)` and its siblings
+- **Certainty:** measured with a headless Compose test
+
+**What happens.** The icon of a default or an inline banner has no content description. The semantics nodes of an error
+banner have its message and nothing else, as those of an information banner.
+
+**What should happen.** The icon says "Error", "Warning", "Success" or "Information". Without it, the kind is only to
+see: "The download stopped" sounds the same as an error and as information.
+
+**How we found it.** The accessibility check of #410 reported the icons in Ruwel's banners, which had no name either.
+
+**Minimal repro.** `BannerFindingsTest.aBannerDoesNotSayItsKind` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/59-banner-kind.txt`.
+
+**Effect on Ruwel.** A difference: the icon in Ruwel's banners has the kind as its name.
+
 ### Two blocks on one source line send a Markdown editor far away
 
 - **Status:** open

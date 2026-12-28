@@ -1,0 +1,16 @@
+# Finding: a banner does not tell a screen reader which kind of message it is
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+An information, a success, a warning and an error banner, first as default banners and then as
+inline ones. All that their semantics nodes say:
+  text "one"
+  text "two"
+  text "three"
+  text "four"
+  text "five"
+  text "six"
+  text "seven"
+  text "eight"
+
+Result: only the messages. Nothing says information, success, warning or error. Reproduced.

@@ -234,6 +234,9 @@ be reached. Inline banners take a `BannerMore` the same way.
 Jewel also hides link actions that do not fit the banner's width, and moves them into its More
 menu. Ruwel lets them overflow.
 
+The icon has a name for screen readers: "Information", "Success", "Warning" or "Error". Jewel's has
+none, so there the kind of a message is only to see. This holds for inline banners too.
+
 ### How default banners are tested
 
 The `banners` parity fixture shows the banners in the image above, in a light block and a dark

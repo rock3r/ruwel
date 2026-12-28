@@ -38,6 +38,16 @@ impl BannerKind {
             BannerKind::Error => AllIconsKeys::General::BalloonError,
         }
     }
+    /// What a screen reader says for the icon. Jewel's has no description, so there the kind is only to see. An app
+    /// can't translate it yet (#984).
+    fn name(self) -> &'static str {
+        match self {
+            BannerKind::Information => "Information",
+            BannerKind::Success => "Success",
+            BannerKind::Warning => "Warning",
+            BannerKind::Error => "Error",
+        }
+    }
     fn style(self, styles: &super::theme::BannerStyles) -> &BannerStyle {
         match self {
             BannerKind::Information => &styles.information,
@@ -156,7 +166,7 @@ pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kin
     let style = kind.style(&t.default_banner);
     let (c, m) = (&style.colors, &style.metrics);
     let line = || divider_with(t, Orientation::Horizontal, DividerLook { color: Some(c.border), ..Default::default() }).w_full();
-    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image");
+    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image").label(kind.name());
     let mut body = row().w_full().fill(c.background)
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom).center_y()
         .child(row().size(16.0, 16.0).center().child(icon))
@@ -198,7 +208,7 @@ pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind
                                message: impl Into<super::Label>, links: &[BannerLink<S>], more: Option<&BannerMore<S>>, icon_actions: &[BannerIcon<S>]) -> El {
     let style = kind.style(&t.inline_banner);
     let (c, m) = (&style.colors, &style.metrics);
-    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image");
+    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image").label(kind.name());
     // Icon action buttons are 24 points square, 2 apart.
     let n = icon_actions.len() as f32;
     let icons_width = if icon_actions.is_empty() { 0.0 } else { n * 24.0 + (n - 1.0) * 2.0 };
@@ -239,6 +249,7 @@ pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::AccessibilityValue;
 
     #[test]
     fn each_kind_takes_its_own_colours_and_icon() {
@@ -288,6 +299,26 @@ mod tests {
             rt.frame(t0 + 0.1);
         }
         assert_eq!((rt.state.resumed, rt.state.closed), ([0, 1], [1, 0]));
+    }
+
+    /// The icon alone says what kind of message it is, so a screen reader gets its name (#410).
+    #[test]
+    fn the_icon_says_the_kind_to_a_screen_reader() {
+        fn view(s: &Rows, _: &mut rune::Cx<Rows>) -> El {
+            let t = Theme::light();
+            let kinds = [BannerKind::Information, BannerKind::Success, BannerKind::Warning, BannerKind::Error];
+            rune::col().w_full()
+                .children(kinds.map(|kind| default_banner(s, &t, &s.icons, 2.0, kind, "Paused.", &[], None, &[]).w_full()))
+                .children(kinds.map(|kind| inline_banner(s, &t, &s.icons, 2.0, kind, None, "Paused.", &[], None, &[]).w_full()))
+        }
+        let s = Rows { ix: crate::ruwel::Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), resumed: [0; 2], closed: [0; 2] };
+        let mut rt = crate::ruwel::fonts::runtime(s, view, (400.0, 500.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        fn images(node: &serde_json::Value) -> Vec<String> {
+            let own = (node["role"] == "image").then(|| node["name"].as_str().unwrap_or("").to_owned());
+            own.into_iter().chain(node["children"].as_array().into_iter().flatten().flat_map(images)).collect()
+        }
+        assert_eq!(images(&rt.accessibility_value()), ["Information", "Success", "Warning", "Error", "Information", "Success", "Warning", "Error"]);
     }
 
     /// Jewel's default banner cuts a long message on its one line (#965), so it stays clear of the links.
