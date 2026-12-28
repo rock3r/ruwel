@@ -38,7 +38,7 @@ index 287de978a0e7ff8c123bc82cf9595134689227fc..52741f4e82646a83767ac767556af46a
      use crate::render::{Gpu, Instance};
 diff --git a/crates/rune-host/src/window/native_popup/macos.rs b/crates/rune-host/src/window/native_popup/macos.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..f19518f6fc02954d35b7909da1d443bdb0402ddc
+index 0000000000000000000000000000000000000000..a9d567a836693f263a5caf227e44d300ba544001
 --- /dev/null
 +++ b/crates/rune-host/src/window/native_popup/macos.rs
 @@ -0,0 +1,583 @@
@@ -626,10 +626,10 @@ index 0000000000000000000000000000000000000000..f19518f6fc02954d35b7909da1d443bd
 +    }
 +}
 diff --git a/crates/rune-host/src/window/surface.rs b/crates/rune-host/src/window/surface.rs
-index a38fdffbc0586e1ae402aa8c61db0875fa1d0af4..3130637ef1f46a4cab9dd84cca8501bcf946049b 100644
+index 21bcda1b5a7e1c8449871d62478894c199aa58e2..0cd823ad3883c9874d8292c68b1da11fded8c2d7 100644
 --- a/crates/rune-host/src/window/surface.rs
 +++ b/crates/rune-host/src/window/surface.rs
-@@ -283,7 +283,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
+@@ -288,7 +288,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
  /// when the surface paces every frame on Wayland's `wl_surface.frame` callback so
  /// [`present_mode`] can pick `Mailbox` when offered instead of stacking a `wp_fifo_v1` barrier on
  /// top of it.
@@ -638,7 +638,7 @@ index a38fdffbc0586e1ae402aa8c61db0875fa1d0af4..3130637ef1f46a4cab9dd84cca8501bc
  #[doc(hidden)] pub fn surface_config(
      surface: &rune_gpu::Surface,
      adapter: &rune_gpu::Adapter,
-@@ -303,7 +303,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
+@@ -308,7 +308,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
  /// `vsync == false` selects `PresentMode::AutoNoVsync` (resolving `Immediate -> Mailbox -> Fifo`
  /// per surface capabilities, and disabling `CAMetalLayer.displaySyncEnabled` on macOS). Mobile
  /// platforms and the web keep default vsync pacing.
@@ -647,7 +647,7 @@ index a38fdffbc0586e1ae402aa8c61db0875fa1d0af4..3130637ef1f46a4cab9dd84cca8501bc
  #[doc(hidden)] pub fn surface_config_with(
      surface: &rune_gpu::Surface,
      adapter: &rune_gpu::Adapter,
-@@ -528,7 +528,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
+@@ -533,7 +533,7 @@ pub use wide_color::{WideColorBlend, WideColorDepth};
  
  /// Like [`surface_config_with`], selecting `ExtendedSrgb` when `wide_color` is set and
  /// `wide_color_blend == WideColorBlend::Srgb` (honouring `srgb_blend`).

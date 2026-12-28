@@ -42,10 +42,10 @@ index b4a877a62ada6bef50c93fc989a6f2acb4a2f4f3..6b067c6a91b66e431c05a3a2475b0222
              obj.push(("f".into(), Value::String(fit.into())));
          }
 diff --git a/crates/rune-image/src/cache/load.rs b/crates/rune-image/src/cache/load.rs
-index 05c957c9b5dd254d84ee00b1a38e243462d9cd93..94122eae459bb4f8616a6f37928cbad71b81b82f 100644
+index 8e2951dd53294558fdaea549697437a5af577878..9a04587f152981d5c2467315b6528112868cedc6 100644
 --- a/crates/rune-image/src/cache/load.rs
 +++ b/crates/rune-image/src/cache/load.rs
-@@ -24,6 +24,9 @@ const fn fit_tag(fit: SurfaceFit) -> u8 {
+@@ -36,6 +36,9 @@ const fn fit_tag(fit: SurfaceFit) -> u8 {
          SurfaceFit::Fit => 0,
          SurfaceFit::Fill => 1,
          SurfaceFit::Stretch => 2,
@@ -56,7 +56,7 @@ index 05c957c9b5dd254d84ee00b1a38e243462d9cd93..94122eae459bb4f8616a6f37928cbad7
  }
  
 diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
-index 5eb2885496783e4097d1f6bf43329d93382a3807..3f61fb771796e1c7e0c1d774bda1926f14d79a17 100644
+index fd4e75528d0ea403bfd8be70a9b4bc570402c2f8..19f93734be26e4d685ae0a54dc4cf68180994299 100644
 --- a/crates/rune-image/src/decode.rs
 +++ b/crates/rune-image/src/decode.rs
 @@ -77,12 +77,6 @@ use crate::from_url;
@@ -110,7 +110,7 @@ index b9d77910bcd7dd2ced9c2cac5ec72dd923a4ec92..ba500835a2c7601be5c673d105156c15
              tx.send(()).ok();
          }
 diff --git a/crates/rune-image/src/mips.rs b/crates/rune-image/src/mips.rs
-index 1caa9cf327b72099be7df5c4f5d7ba47d328acb9..c2ab98fea041ce1d58e5592ebddab57e0f77d042 100644
+index 8443f05ed9ab7a3765460d606c081ad1ab38d84e..0c05eb2c97cb3b0acd7e497dc33ec1b77507e0c4 100644
 --- a/crates/rune-image/src/mips.rs
 +++ b/crates/rune-image/src/mips.rs
 @@ -334,7 +334,8 @@ pub(crate) fn resized_dimensions(
@@ -146,7 +146,7 @@ index 1caa9cf327b72099be7df5c4f5d7ba47d328acb9..c2ab98fea041ce1d58e5592ebddab57e
  }
  
 diff --git a/crates/rune-image/src/place.rs b/crates/rune-image/src/place.rs
-index c6aad81ca49486d60253b6f68f5153d08ec96ea9..1257e603d8a2323aa3109bdab932bcf0152bd37a 100644
+index afd51cfd52c126a5eaaddc4516a4493821160af1..13b841b0bb5799311df08761af44cf7d81877bc6 100644
 --- a/crates/rune-image/src/place.rs
 +++ b/crates/rune-image/src/place.rs
 @@ -24,6 +24,32 @@ pub enum SurfaceFit {
@@ -285,7 +285,7 @@ index c6aad81ca49486d60253b6f68f5153d08ec96ea9..1257e603d8a2323aa3109bdab932bcf0
      if !(scale > 0.0 && scale.is_finite()) {
          return empty;
 diff --git a/crates/rune-image/src/place_tests.rs b/crates/rune-image/src/place_tests.rs
-index 76c35f703212d5e1c03d656428412d42c8da0ec3..e48749069dd487f014bfc7d2409172680dc47dce 100644
+index 76c35f703212d5e1c03d656428412d42c8da0ec3..ae04dbc0554b8edaeffe1646c489aa20b736824c 100644
 --- a/crates/rune-image/src/place_tests.rs
 +++ b/crates/rune-image/src/place_tests.rs
 @@ -767,4 +767,36 @@ fn image_rect_guards_zero_source_non_positive_non_finite_and_overflow() {
@@ -295,7 +295,7 @@ index 76c35f703212d5e1c03d656428412d42c8da0ec3..e48749069dd487f014bfc7d240917268
 -}
 \ No newline at end of file
 +}
-+}
++
 +/// Compose's content scales (`ContentScale.FillWidth`, `FillHeight` and `Inside`), and the whole
 +/// device pixels Compose rounds a scaled image's size and offset to, for `Fill` as for `Fit`. The
 +/// image is 160 by 96 texels.

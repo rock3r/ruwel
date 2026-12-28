@@ -100,7 +100,7 @@ index 472e53301251302dfb8966a28eb2395750d839e0..cae5ecfd9e436602c4b6afb40c4e9685
 +        .unwrap_or_else(|e| die(&format!("{}: {e}", path.display())));
 +}
 diff --git a/crates/rune-devtools/src/tooling/headless/frame/host.rs b/crates/rune-devtools/src/tooling/headless/frame/host.rs
-index 466db5dd5a399d3f62778d2844971a0be7a0808d..c7ffcce87f2497cd151b97b4273d59dbed4cc58b 100644
+index 6d7d8c6c89fc11ed712e6f4d4c67de9206257c76..384604363fd561269d735f5f25f7d08480decf91 100644
 --- a/crates/rune-devtools/src/tooling/headless/frame/host.rs
 +++ b/crates/rune-devtools/src/tooling/headless/frame/host.rs
 @@ -391,6 +391,14 @@ impl ErasedFrame<'_, '_, '_> {
@@ -126,7 +126,7 @@ index 466db5dd5a399d3f62778d2844971a0be7a0808d..c7ffcce87f2497cd151b97b4273d59db
                  false
              };
              if let Some((ov, ui)) = g.overlay.as_mut() {
-@@ -622,6 +631,11 @@ impl ErasedFrame<'_, '_, '_> {
+@@ -624,6 +633,11 @@ impl ErasedFrame<'_, '_, '_> {
          {
              report_traffic_light_overlaps(self.app.rt(), &lights);
          }
@@ -193,7 +193,7 @@ index 484ff75ee4b6a8fd6bb3fcfeed58b1f67b897227..0f49b5195b8b850d2a65821d5546413c
              at: None,
              size: None,
 diff --git a/crates/rune-host/src/app/flags.rs b/crates/rune-host/src/app/flags.rs
-index 5148c4e9b0458e7df2c13340f2c6999fe191f9da..1d458ac165c061f623350f6459a03e06b01abecd 100644
+index b214ed2a58c512986cf32e28f7eee09bb63e4b92..c2f486397e44ef619972d81a450dfe54c19ef633 100644
 --- a/crates/rune-host/src/app/flags.rs
 +++ b/crates/rune-host/src/app/flags.rs
 @@ -157,6 +157,11 @@ define_flags! {
@@ -209,10 +209,10 @@ index 5148c4e9b0458e7df2c13340f2c6999fe191f9da..1d458ac165c061f623350f6459a03e06
          name: "--scene",
          value: FlagValue::Required("NAME"),
 diff --git a/crates/rune-runtime/src/runtime/driver.rs b/crates/rune-runtime/src/runtime/driver.rs
-index 604e43a3c9a1d2091e013e5cdafbccffa629d0fa..4471f8f169766bc3df248a88efdd4c82991216a3 100644
+index afe8560e463935d7810fad800cf8bed73d903680..9af50fa36720bb6254488c545dbf06bd8907f5c3 100644
 --- a/crates/rune-runtime/src/runtime/driver.rs
 +++ b/crates/rune-runtime/src/runtime/driver.rs
-@@ -174,6 +174,9 @@ use crate::states::{States, StatesRef};
+@@ -177,6 +177,9 @@ use crate::states::{States, StatesRef};
      fn on_field_menu(&mut self, req: crate::FieldMenuRequest, tx: &mut Tx);
      fn has_on_popup_menu(&self) -> bool;
      fn on_popup_menu(&mut self, req: crate::PopupMenuRequest, tx: &mut Tx);
@@ -222,7 +222,7 @@ index 604e43a3c9a1d2091e013e5cdafbccffa629d0fa..4471f8f169766bc3df248a88efdd4c82
      #[cfg(feature = "hot")]
      fn has_hot_setup(&self) -> bool;
      #[cfg(feature = "hot")]
-@@ -634,6 +637,12 @@ impl<S: 'static> AppDriver for AppRefMut<'_, S> {
+@@ -649,6 +652,12 @@ impl<S: 'static> AppDriver for AppRefMut<'_, S> {
          }
      }
  
@@ -236,10 +236,10 @@ index 604e43a3c9a1d2091e013e5cdafbccffa629d0fa..4471f8f169766bc3df248a88efdd4c82
      fn has_hot_setup(&self) -> bool {
          #[cfg(not(target_arch = "wasm32"))]
 diff --git a/crates/rune-runtime/src/runtime/hot/mod.rs b/crates/rune-runtime/src/runtime/hot/mod.rs
-index 142633fec4ab3f59358348acc4b6c6a031bce9e5..ad8f5afa3e0eb549285142d87e0aff81b42c4e4a 100644
+index 731bf7095837c853a3aa8c465f67ecb7a80ea117..25aeac815be625361df58fdffbea279e94e9125c 100644
 --- a/crates/rune-runtime/src/runtime/hot/mod.rs
 +++ b/crates/rune-runtime/src/runtime/hot/mod.rs
-@@ -131,6 +131,16 @@ impl<T: Clone> HotCloneArg for HotArg<T> {
+@@ -133,6 +133,16 @@ impl<T: Clone> HotCloneArg for HotArg<T> {
  ) -> (HotArg<A0>, HotArg<A1>, HotArg<A2>) {
      (HotArg(a0), HotArg(a1), HotArg(a2))
  }
@@ -256,7 +256,7 @@ index 142633fec4ab3f59358348acc4b6c6a031bce9e5..ad8f5afa3e0eb549285142d87e0aff81
  
  /// Calls `f` through the patch table; if the patched code panics, calls the startup `f` once
  /// instead, as a panicking view renders the original. Side effects of the panicked call stay.
-@@ -150,6 +160,9 @@ macro_rules! patched_or_original {
+@@ -152,6 +162,9 @@ macro_rules! patched_or_original {
      ($what:literal, $f:expr, $a0:expr, $a1:expr, $a2:expr $(,)?) => {
          $crate::runtime::hot::patched_or_original!(@invoke $what, $f, wrap_args_3, (a0, a1, a2), ($a0, $a1, $a2))
      };
@@ -388,7 +388,7 @@ index 8b5946fe14679e15cc23e32191ca2ddeb32c3a56..a61f0dccd11b279c611d9cf3d2392c7c
      }
  
 diff --git a/crates/rune/src/tooling/args_tests.rs b/crates/rune/src/tooling/args_tests.rs
-index 7fbce677bad26348e18c0789949da6b20f979111..9d68b73e8ab3e4bc1b3122d3cdd0a394557452d9 100644
+index d4dcaf122f78f2e8d7345ed9a34c3af0ddda199b..b8f117885a2d65826501fd3e465fc537f2613ee6 100644
 --- a/crates/rune/src/tooling/args_tests.rs
 +++ b/crates/rune/src/tooling/args_tests.rs
 @@ -188,6 +188,7 @@ fn flags_and_parser_stay_synchronized() {

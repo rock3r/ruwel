@@ -1,9 +1,9 @@
 diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
-index 65cebc562a66237f63986ddbdfc3923bc215c6c3..09535d6c60c0b134273080707814d3325b1302b2 100644
+index 7153064c343aeefdd0878336e0a794c90edcd2c4..b7a9fd683ec85ebddb0f8f2c00a05c385e2bc2e3 100644
 --- a/crates/rune-el/src/el.rs
 +++ b/crates/rune-el/src/el.rs
 @@ -91,7 +91,7 @@ pub use direction::Direction;
- pub use drop::{DropDescription, DropDescriptionKind, DropFeedback, DropInfo, FileDragId};
+ pub use drop::{DropDescription, DropDescriptionKind, DropFeedback, DropInfo, DropOffer, DropReadError, DropReadRequest, FileDragId};
  #[doc(hidden)] pub use drop::{DropHoverFn, DropSpec};
  pub use focus::{FocusGroupAxis, FocusGroupMove};
 -#[doc(hidden)] pub use focus::{FocusFollows, FocusSpec, ModalSpec, PressFocus};
@@ -21,7 +21,7 @@ index 65cebc562a66237f63986ddbdfc3923bc215c6c3..09535d6c60c0b134273080707814d332
      ScrollSnapHandler, SecretEditLens, SelectionChangeHandler, SelectionMenuBuildHandler,
      SelectionMenuPickHandler, SmartMagnifyHandler, SpellcheckLanguagesHandler, StepHandler,
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 2ad48a052296de5b3c63697730b6e2b212d9a0ea..b513c6aa71b864f4e2c6605b37ab1d21351f292d 100644
+index 7af62a6a848c7b8e431aa173cd6a77e62f258e40..53e9121d7b504005df68230ed1daf7385d289669 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
 @@ -16,6 +16,10 @@ use crate::el::{BoolHandler, El, InputKeyFn, KeyHandler, Outline, PressFn,
@@ -219,10 +219,10 @@ index 1c57faaae44994862295e50c81f0aa093f90c9fb..3fd9185e87af58cdf17cecc62ab91675
              submit: None,
              key: None,
 diff --git a/crates/rune-el/src/lib.rs b/crates/rune-el/src/lib.rs
-index c269491d24bab5660316a02e6c2aeaa8ef2752f3..f0cdc69b292e1382995f2e0cf3d2a8b8396a6754 100644
+index 2571a5042c12bd6b3c710db2435c8550c57bf445..b098870ce52ad6c20c2622bcbb0003511216b7ae 100644
 --- a/crates/rune-el/src/lib.rs
 +++ b/crates/rune-el/src/lib.rs
-@@ -319,7 +319,7 @@ pub use runtime::{
+@@ -325,7 +325,7 @@ pub use runtime::{
      VirtualDocumentEndpoint, VirtualEndpointGeometry, VirtualEndpointState, VirtualRangeGeometry,
      VirtualSelectionAffinity, VirtualSelectionEndpoint, VirtualSelectionHit, VirtualSelectionQuery,
      VirtualSelectionRange, VirtualSelectionRect, WheelCurve, commit_generation, gesture_arena,
@@ -232,7 +232,7 @@ index c269491d24bab5660316a02e6c2aeaa8ef2752f3..f0cdc69b292e1382995f2e0cf3d2a8b8
  #[doc(hidden)] pub use runtime::{child_path, path_segment, scroll_watch_state};
  pub use share::{Share, ShareError, ShareResult};
 diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index 05a7712e2a4f679563e4019fa9b1f6cf3765e586..f3ff8c09311f223a02ae157218d72caee2853f9c 100644
+index e1a2ee38b9ec19d9afd20b9d69075a9e495c9c6e..5d1d63d1134e4182911d982d6ad252f5a77f0571 100644
 --- a/crates/rune-el/src/memo/verify/diff/handlers.rs
 +++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
 @@ -10,6 +10,8 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
@@ -254,7 +254,7 @@ index 05a7712e2a4f679563e4019fa9b1f6cf3765e586..f3ff8c09311f223a02ae157218d72cae
          && a.opt_out == *opt_out
          && a.disabled == *disabled
 diff --git a/crates/rune-el/src/runtime/cx.rs b/crates/rune-el/src/runtime/cx.rs
-index 92b2b1b0a4ee0715c4dd61762345a0446759c465..cfeec2cb8903e4c57e08be09b3d3f5f787f668a0 100644
+index 74af513c4c94dfab048aad42b6b4d6087454505b..027d04b37218c59fbd31adfa01bfe76cabceb989 100644
 --- a/crates/rune-el/src/runtime/cx.rs
 +++ b/crates/rune-el/src/runtime/cx.rs
 @@ -57,6 +57,14 @@ pub use rune_core::Waker;
@@ -273,7 +273,7 @@ index 92b2b1b0a4ee0715c4dd61762345a0446759c465..cfeec2cb8903e4c57e08be09b3d3f5f7
  
  /// How many commits (runs of a view that go on to the screen) have started on this thread,
 diff --git a/crates/rune-el/src/runtime/mod.rs b/crates/rune-el/src/runtime/mod.rs
-index cf992a3ed9d54abc147d56d0b056acdaa9bf2b4f..0a851807b7b026feded7842d13950a2f5c50c3a0 100644
+index adbe97605330e5646d32e220eb891537e37918b1..3eadb6bab8d5019c7d632dab32e6f4d1108b354b 100644
 --- a/crates/rune-el/src/runtime/mod.rs
 +++ b/crates/rune-el/src/runtime/mod.rs
 @@ -33,10 +33,10 @@
@@ -290,7 +290,7 @@ index cf992a3ed9d54abc147d56d0b056acdaa9bf2b4f..0a851807b7b026feded7842d13950a2f
      note_shader_read, safe_area_insets, with_provided,
  };
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 34ed632220cd1ae60a310df7b58b1cf1b829c155..4daf16e66862560de8c9eeca81cfc3a995b1517f 100644
+index 63d427fd5d9eaab4eafa208d9add251c07825ed0..1fce4012c692a245292a2505c759881858895a7d 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -282,7 +282,7 @@ pub use web::export::{
@@ -316,7 +316,7 @@ index 34ed632220cd1ae60a310df7b58b1cf1b829c155..4daf16e66862560de8c9eeca81cfc3a9
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index 470ad51a349b3b78a021e1526973dd79df36f684..ef74cb8b6854531f78dbcb96d1fb4efec4fb1297 100644
+index e5edaf844ccb6328cd4dd6b789bee8b56d6f4bc4..0f07f5ed8e6d8315f0d91c82df648c453f148042 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 @@ -12,6 +12,8 @@ use super::*;
@@ -338,7 +338,7 @@ index 470ad51a349b3b78a021e1526973dd79df36f684..ef74cb8b6854531f78dbcb96d1fb4efe
          && a.opt_out == *opt_out
          && a.disabled == *disabled
 diff --git a/crates/rune-runtime/src/runtime/cx.rs b/crates/rune-runtime/src/runtime/cx.rs
-index 117d98a6fce9605762b353637dfa13f47bf21451..d607f6d265dfef33afbbcf5fe21007694821e5d4 100644
+index 8ce1b2d8da2b9da24ea3371869efa17f0f123e8f..df7bc3752e6c058418ef7e854e18176ed0d3e145 100644
 --- a/crates/rune-runtime/src/runtime/cx.rs
 +++ b/crates/rune-runtime/src/runtime/cx.rs
 @@ -1,7 +1,7 @@
@@ -352,10 +352,10 @@ index 117d98a6fce9605762b353637dfa13f47bf21451..d607f6d265dfef33afbbcf5fe2100769
  #[cfg(any(test, feature = "test-helpers"))]
  #[doc(hidden)] pub use rune_el::runtime::cx::{
 diff --git a/crates/rune-runtime/src/runtime/frame/step.rs b/crates/rune-runtime/src/runtime/frame/step.rs
-index bdd1a0e68c447fe481aae6d7559a5eecddffb435..fbf2aba371010a1d851914fb3bd4475412e17c2b 100644
+index af5a3e6e51354fc02a563fbe250c384db3aaad2e..f25cd21f97307b496ba040f79905cb4a96246220 100644
 --- a/crates/rune-runtime/src/runtime/frame/step.rs
 +++ b/crates/rune-runtime/src/runtime/frame/step.rs
-@@ -187,6 +187,8 @@ impl RuntimeCore {
+@@ -190,6 +190,8 @@ impl RuntimeCore {
          {
              self.commit(app, &Tx::default());
          }
@@ -365,7 +365,7 @@ index bdd1a0e68c447fe481aae6d7559a5eecddffb435..fbf2aba371010a1d851914fb3bd44754
          if !self.commit.virtuals.is_empty() {
              let _commit = stage_if(self.commit.commits != commits0, FrameStage::Commit);
 diff --git a/crates/rune-runtime/src/runtime/frame/wakes.rs b/crates/rune-runtime/src/runtime/frame/wakes.rs
-index 56b6cae904970329c0997ee9bf4aca2743d11ed6..62e7a09b736474ba43958d79f4bf643cb442cebf 100644
+index c4ebc55ac885bffc15184194af3108b7de8768f9..8a97143acdba375e305cc8816f46e7beb539a1cc 100644
 --- a/crates/rune-runtime/src/runtime/frame/wakes.rs
 +++ b/crates/rune-runtime/src/runtime/frame/wakes.rs
 @@ -195,6 +195,7 @@ impl RuntimeCore {
@@ -377,7 +377,7 @@ index 56b6cae904970329c0997ee9bf4aca2743d11ed6..62e7a09b736474ba43958d79f4bf643c
                  let (mut one, stall) = self.begin_update(app);
                  if self.panic_recovery_enabled() {
 diff --git a/crates/rune-runtime/src/runtime/hooks/edit.rs b/crates/rune-runtime/src/runtime/hooks/edit.rs
-index 0ca0b6a8f698b8fecf67f1651b82ed863e0e3262..42c211e16ce0343bf29ed14c428aee0e96ce8a5c 100644
+index 76bc8a09c090f2c776c3c2ef699725fda7306c24..b104fcf96ec13218925c6e40844256df49646edf 100644
 --- a/crates/rune-runtime/src/runtime/hooks/edit.rs
 +++ b/crates/rune-runtime/src/runtime/hooks/edit.rs
 @@ -154,6 +154,7 @@ pub const DEFAULT_EDIT_PAINT_HOOKS: EditPaintHooks = EditPaintHooks {
@@ -416,7 +416,7 @@ index 9466306af1d7cf95f167486dddd66131c3be9959..55882b5b3f4e07bdb5520e0fc3c2aa8b
      #[doc(hidden)] pub fn input_touch_down(
          &mut self,
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 38762158c8415bc1c4d04769ad433c71b5bc57a7..b3cfc50bb0ac2f70ed4f26ab26baf65cd7723c3e 100644
+index f076025807e38dc42ab9adad17c87259b789ec6c..10b642ab76d881049a752588326149a9bc4a66eb 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
 @@ -88,6 +88,8 @@ impl RuntimeCore {
@@ -441,10 +441,10 @@ index 3e6b9ae08aca242ece730a7b25698933562d192e..1f2ab32819d286c554e2590f06544504
  #[doc(hidden)] pub mod press_run;
  #[cfg(any(target_os = "linux", any(test, feature = "test-helpers")))]
 diff --git a/crates/rune-runtime/src/runtime/input/focus/query.rs b/crates/rune-runtime/src/runtime/input/focus/query.rs
-index 8748ceebbd3cdb5a040b524de8ac6ecfc56af730..230b304f046db2713d8cc749df514dc4433e4f99 100644
+index 7733cdef512a4d7c26bed3dbf433b054acb934ef..622679670c538a311b6de21a043b6c807339b799 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/query.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/query.rs
-@@ -664,11 +664,13 @@ impl RuntimeCore {
+@@ -672,11 +672,13 @@ impl RuntimeCore {
              .then_some(i)
      }
  
@@ -461,7 +461,7 @@ index 8748ceebbd3cdb5a040b524de8ac6ecfc56af730..230b304f046db2713d8cc749df514dc4
  }
  
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index 2eac1832a464e70409ff1677cb231e3bc4b93dcd..e04fa13e685e94f53b6aa7bce096e233959b5b10 100644
+index 2dcf676bc8162f2d8ff367baa9dc8146f7983458..2e8393f63712668a7f5b7364d71d2be3aefe7c43 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
 @@ -700,6 +700,9 @@ impl RuntimeCore {
@@ -475,7 +475,7 @@ index 2eac1832a464e70409ff1677cb231e3bc4b93dcd..e04fa13e685e94f53b6aa7bce096e233
          if self.pointer.autoscroll_press(button) { let _ = self.disarm_space_for_pointer(None); self.pointer.clear_press_clicks(); self.pointer.pos = Some((x, y)); return; }
          if self.pointer.press.is_held() { self.pointer.clear_press_clicks(); return; }
 diff --git a/crates/rune-runtime/src/runtime/input/hit/register.rs b/crates/rune-runtime/src/runtime/input/hit/register.rs
-index 3517df80d8445f0b9ed4a21255829d3050261f0a..aacb6b42abf0a61a64ca33cc0de1021fa23d8adf 100644
+index d71d0ebd1d3963d1e54333f39b0a85571f7b33fe..2e3a4dab0b4f4372b186063fbf57ea59a25eac31 100644
 --- a/crates/rune-runtime/src/runtime/input/hit/register.rs
 +++ b/crates/rune-runtime/src/runtime/input/hit/register.rs
 @@ -11,6 +11,16 @@ impl RuntimeCore {
@@ -496,7 +496,7 @@ index 3517df80d8445f0b9ed4a21255829d3050261f0a..aacb6b42abf0a61a64ca33cc0de1021f
              return;
          }
 diff --git a/crates/rune-runtime/src/runtime/input/keys.rs b/crates/rune-runtime/src/runtime/input/keys.rs
-index 4d616f87a8e5f6e13e88d83b47a00ac56fdeb153..66da81635b9b4a20013f2c480332b90ae8fd83fa 100644
+index f8249e4e3ee38cc91fff56f8562235f50cdab709..59e77b21059cde60b175bc3e420c7ee667e9a295 100644
 --- a/crates/rune-runtime/src/runtime/input/keys.rs
 +++ b/crates/rune-runtime/src/runtime/input/keys.rs
 @@ -107,6 +107,17 @@ impl RuntimeCore {
@@ -782,10 +782,10 @@ index 0000000000000000000000000000000000000000..7b24532ec9a0d95fc083174cac52e8b4
 +    assert!(selection_rects(true) > 0);
 +}
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index b3c3f319ffdfa51e960ff93d14be7295c5c076d4..ed8661e9511ae088fd696cd046ac1f04c39c3d15 100644
+index 2235ebcdaf159bf3390c983248a2b3e5876d59c2..1cec78204eba62194ce2466ff43fa2ebfebc7b22 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -978,7 +978,7 @@ pub use runtime::{
+@@ -984,7 +984,7 @@ pub use runtime::{
      VirtualSelectionRange, VirtualSelectionRect, Waker, WheelCurve, commit_generation,
      gesture_arena, is_live_commit, panic_boundary, provided, register_thread_rest_hook, register_thread_trim_hook,
      runtime_commit_generation, runtime_slot, runtime_slot_with_trim, scene_clock, scene_focus,

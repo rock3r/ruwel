@@ -1,8 +1,8 @@
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index dc08dee9c0c1e185fd8c139e31ac98400f835a5c..52e97d23fc26052b51e4c11f15fe569200a22bb8 100644
+index abe4a48782d5adf3b2608282739d4751ad441713..096ccaa4d7820e1fedb3ea6f51cd96ec410d8a14 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -257,6 +257,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line, content_bottom, con
+@@ -274,6 +274,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line, content_bottom, con
  pub use crate::layout::line_metrics::stream_height_lag;
  #[doc(hidden)]
  pub use crate::layout::line_metrics::text_width;
@@ -11,10 +11,10 @@ index dc08dee9c0c1e185fd8c139e31ac98400f835a5c..52e97d23fc26052b51e4c11f15fe5692
  #[doc(hidden)]
  pub use crate::layout::pill_chips::{PillIcon, bare_icons, bare_icons_in_lines, pill_chip_boxes, pill_chips};
 diff --git a/crates/rune-text/src/layout/line_metrics.rs b/crates/rune-text/src/layout/line_metrics.rs
-index 5bca18230c92f82c962b7e27cd7a6d9751a9550f..e3fcd9d57579a792317d21585a36e98dba2898ce 100644
+index 8e26efcad9db3a8b6c63f1c3cdc43ae805bcf8f1..12194f3df6d6186c41e87713bd793f157692247e 100644
 --- a/crates/rune-text/src/layout/line_metrics.rs
 +++ b/crates/rune-text/src/layout/line_metrics.rs
-@@ -5,10 +5,12 @@ use rune_core::tok::TextStyle;
+@@ -6,10 +6,12 @@ use rune_text_types::engine_types::FontMetrics;
  
  /// `px` device pixels rounded up to a 64th of one, the unit Chromium's layout keeps a text
  /// run's width in (`LayoutUnit`): a label is as wide as its glyphs, so what follows it sits
@@ -30,7 +30,7 @@ index 5bca18230c92f82c962b7e27cd7a6d9751a9550f..e3fcd9d57579a792317d21585a36e98d
  
  /// Whether `l` carries text bytes or inline boxes rather than Parley's synthetic empty-string
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index 7f6d5af25ea05f1eb6e1d34e0fb9bfa43c395907..88d898c7c7a607e43e7561736f52d2fa17642065 100644
+index d2a7d846690306866679d43ec96fc0ce4268d0b0..22c9f43ae7aa77998e082ebd3ae3fa41fb852cb5 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
 @@ -77,6 +77,9 @@ mod system;
@@ -44,12 +44,12 @@ index 7f6d5af25ea05f1eb6e1d34e0fb9bfa43c395907..88d898c7c7a607e43e7561736f52d2fa
  #[cfg(feature = "text-full")]
  pub use exports::*;
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index 78726ba1ead0e48c0ad02f62559be4fc974b370c..ebc0b0cd20ba2b4bdd6d52292bdf32269985d632 100644
+index 809050c8e6fdc5d2344a77131f8312fdba021582..848e21b72de2e8c289f2a7057dfe6e32c76b5c1e 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
-@@ -190,6 +190,7 @@ pub use fonts::{
-     normalize_feature_list, parse_script_families, register_lazy_pua_fonts, resolved_family_of,
-     set_all_family_features, set_family_features, set_language, set_script_fonts,
+@@ -195,6 +195,7 @@ pub use fonts::{
+     register_lazy_pua_fonts, resolved_family_of, set_all_family_features, set_family_features,
+     set_family_size_adjust, set_language, set_script_fonts,
  };
 +pub use crate::whole_pixel_widths::set_whole_pixel_widths;
  pub use hash::{

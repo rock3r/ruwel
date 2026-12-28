@@ -113,6 +113,14 @@ fn a_popup_is_found_clicked_and_read_also_below_the_window() {
     }
 }
 
+/// Rune dithers gradients by default since 58ba90da. Compose does not, and a title bar's gradient was then
+/// off Jewel's in three pixels of four.
+#[test]
+fn gradients_are_not_dithered() {
+    let app = || ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, view));
+    for ui in [open(), TestWindow::new(SIZE.0, SIZE.1).open_app(app())] { assert!(!ui.rt.dither()) }
+}
+
 #[test]
 fn the_pointer_does_not_reach_what_is_scrolled_away() {
     let mut ui = open();

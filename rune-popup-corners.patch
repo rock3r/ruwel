@@ -23,10 +23,10 @@ index 22dab913c4669baf0ddc748d44a1bbef34dc14ee..db6b4bbff69c725ac8de77725085dc77
 -#[doc(hidden)] pub use rune_render_core::surface_alpha::straight_alpha;
 +#[doc(hidden)] pub use rune_render_core::surface_alpha::{straight_alpha, straight_alpha_encoded};
 diff --git a/crates/rune-paint/src/subtree_capture.rs b/crates/rune-paint/src/subtree_capture.rs
-index da3bdb702149fe57f0861315221cb76e05986913..1ea8b4e8e5bd5f26fd9a4c1143a229e204f5e4c9 100644
+index 4053b0b547523e7619ca96741bb90362b07f41ce..7c1459a6b23ba071ddea7593081d3534f5817f8e 100644
 --- a/crates/rune-paint/src/subtree_capture.rs
 +++ b/crates/rune-paint/src/subtree_capture.rs
-@@ -19,7 +19,7 @@ mod rgba;
+@@ -20,7 +20,7 @@ mod rgba;
  
  #[doc(hidden)]
  pub use cull::SubtreeTileCuller;

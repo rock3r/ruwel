@@ -168,16 +168,17 @@ mod tests {
         crate::ruwel::layout_lint::window_instances(rt).iter().filter(|q| q.kind() == Some(rune::render::Kind::Glyph) && q.fill[3] > 0.0).map(|q| (q.rect, if q.fill[3] > 0.995 { 1.0 } else { q.fill[3] })).collect()
     }
 
-    /// Two views of an empty document, the second one with a fade.
-    fn streaming(whole: bool) -> [Runtime<Pane>; 2] {
+    /// Two views of an empty document, the second one with a fade. In boxes, because a debug build copies a runtime on the
+    /// stack each time it moves, and a test has a stack of only 2 MB.
+    fn streaming(whole: bool) -> [Box<Runtime<Pane>>; 2] {
         [false, true].map(|fade_in| {
-            let mut rt = show("", whole).0;
+            let mut rt = Box::new(show("", whole).0);
             rt.update(|s, _| s.fade_in = fade_in);
             rt
         })
     }
 
-    fn append(views: &mut [Runtime<Pane>; 2], text: &str) {
+    fn append(views: &mut [Box<Runtime<Pane>>; 2], text: &str) {
         for rt in views { rt.update(|s, _| s.doc.append(text)); rt.frame(0.02); }
     }
 

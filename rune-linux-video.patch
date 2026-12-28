@@ -1,8 +1,8 @@
 diff --git a/crates/rune-media-av/src/video/linux/mod.rs b/crates/rune-media-av/src/video/linux/mod.rs
-index f6169effc0477e834d2b6015b7aac4f157fd97a3..299c6e2ed6387ccc12afc1cb28d9f5e4f20a7afd 100644
+index aa740bb3d9d0f29292448eab224f44352dbfb9ca..f52f8fb111373153d49dfea4499b94de913b4b3a 100644
 --- a/crates/rune-media-av/src/video/linux/mod.rs
 +++ b/crates/rune-media-av/src/video/linux/mod.rs
-@@ -55,7 +55,7 @@ mod pool_tests;
+@@ -56,7 +56,7 @@ mod pool_tests;
  mod preroll_tests;
  pub(crate) mod state;
  #[cfg(target_os = "linux")]
@@ -192,10 +192,10 @@ index c14d61abe437e08aada7c25f84b1745a116636e5..f8a3d0c2e351a90cb1852ec0517f1212
 +    }
 +}
 diff --git a/crates/rune-media-av/src/video/mod.rs b/crates/rune-media-av/src/video/mod.rs
-index bb611b2a5fc95e07110c585beaca599bfd3dbc66..689236fd675d9b634c8dbfcf02d24ef41afcb12c 100644
+index 9b1bc2f1908c11a98980eabfb9c267b8ae48a1b8..3dcddb636fa09dc9cab972aac0d960d4ce6688f3 100644
 --- a/crates/rune-media-av/src/video/mod.rs
 +++ b/crates/rune-media-av/src/video/mod.rs
-@@ -73,7 +73,7 @@ use self::linux as backend;
+@@ -75,7 +75,7 @@ use self::linux as backend;
  mod macos;
  #[cfg(any(all(target_os = "macos", feature = "macos-media"), all(target_os = "ios", feature = "ios-media")))]
  use macos as backend;

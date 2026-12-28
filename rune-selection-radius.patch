@@ -56,7 +56,7 @@ index 99e7824462a00a83a10b02e407589377b0215bce..915a26b0f6ecfa55e88fb9edd2b6ca22
      #[doc(hidden)] pub fn pick(&self, active: bool) -> (Color, Option<Color>) {
          if active { (self.active, self.active_ink) } else { (self.inactive, self.inactive_ink) }
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
-index 445deb35ac26f11073322ebd6ed608175edf8366..0c8117f3ad2b5bb0b99468db47e57a4a4b4b075a 100644
+index ae87a3f896c99d083b136f00daa6acd1571128e6..5f80a1041902b69330a5c628cfb3c36bbac55eed 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
 @@ -210,7 +210,7 @@ fn push_snapshot_selection_box(
@@ -131,7 +131,7 @@ index 445deb35ac26f11073322ebd6ed608175edf8366..0c8117f3ad2b5bb0b99468db47e57a4a
              if let Some(c) = ink {
                  *selected_ink = Some((a, b, c));
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
-index 25b6c338a2caa4c4e6737ebeff2ce2c801f961d3..f51c48b138a669749d2f39edf2b749da663f23d4 100644
+index 98e11605b7346e9c442d63986d41b6ccbae421aa..d856688944f82318b0c4f0f6b53319b9e4e282ac 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
 @@ -396,7 +396,8 @@ impl PaintContentTextFieldCoreExt for RuntimeCore {
@@ -144,7 +144,7 @@ index 25b6c338a2caa4c4e6737ebeff2ce2c801f961d3..f51c48b138a669749d2f39edf2b749da
                      );
                  },
              ) {
-@@ -750,6 +751,7 @@ impl PaintSelectableTextInner for RuntimeCore {
+@@ -752,6 +753,7 @@ impl PaintSelectableTextInner for RuntimeCore {
                  tk,
                  premul(highlight, o, srgb),
                  s,
@@ -153,10 +153,10 @@ index 25b6c338a2caa4c4e6737ebeff2ce2c801f961d3..f51c48b138a669749d2f39edf2b749da
                  fade,
                  if text_fades { text_start } else { 0 },
 diff --git a/crates/rune-runtime/src/runtime/selection/positioned.rs b/crates/rune-runtime/src/runtime/selection/positioned.rs
-index e167c83e3165b33f29e785e95ac1c759c8aee0c4..4848cf54bbf737f2ea872d257548c5d7f0295c0b 100644
+index 074de221167158b5099ba33b8215e128b647b668..867d4033a0212ad159e15e7b930db0208224772d 100644
 --- a/crates/rune-runtime/src/runtime/selection/positioned.rs
 +++ b/crates/rune-runtime/src/runtime/selection/positioned.rs
-@@ -249,7 +249,7 @@ impl RuntimeCore {
+@@ -264,7 +264,7 @@ impl RuntimeCore {
          if let Some((a, end)) = range_in(sel_ranges, i) {
              let (highlight, _) = spec.cold.selection_style.map_or((spec.cold.selection, None), |st| st.pick(focused));
              let fill = premul(highlight, b.o, srgb);
@@ -166,7 +166,7 @@ index e167c83e3165b33f29e785e95ac1c759c8aee0c4..4848cf54bbf737f2ea872d257548c5d7
              pt.for_each_range_box(a, end, |r| {
                  let mut pr = tf.pixel_rect(r);
 diff --git a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
-index 32b098cb85bab9865dd8526aeb31ca000ad663a3..ef8797bf0e5088b74c8450a469e373cce8b0db6f 100644
+index 256825d0e47c3ad1a3b27294e633805387ec3426..ccde11ef6d6b8c488cc6baf01d831cb11f3e24ee 100644
 --- a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
 +++ b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
 @@ -63,7 +63,7 @@ fn clamp_vertical_overlap_excluding(
@@ -204,7 +204,7 @@ index 32b098cb85bab9865dd8526aeb31ca000ad663a3..ef8797bf0e5088b74c8450a469e373cc
      }
  }
  
-@@ -110,6 +110,7 @@ fn clamp_vertical_overlap_excluding(
+@@ -109,6 +109,7 @@ fn clamp_vertical_overlap_excluding(
      k: f32,
      fill: [f32; 4],
      s: f32,
@@ -212,7 +212,7 @@ index 32b098cb85bab9865dd8526aeb31ca000ad663a3..ef8797bf0e5088b74c8450a469e373cc
      clip: [f32; 4],
      fade: [f32; 4],
  ) {
-@@ -120,7 +121,7 @@ fn clamp_vertical_overlap_excluding(
+@@ -119,7 +120,7 @@ fn clamp_vertical_overlap_excluding(
          clamp_vertical_overlap(out, sel_rects, &mut rect, fill, clip);
          if rect[3] <= 0.0 { continue; }
          let idx = out.len();
@@ -222,10 +222,10 @@ index 32b098cb85bab9865dd8526aeb31ca000ad663a3..ef8797bf0e5088b74c8450a469e373cc
      }
  }
 diff --git a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
-index 8c2b7acc9633b3d41d0ae7c6dd7a92dd35c13027..e02e2c7dc1b3ba91e34776d45b1e835512ade19c 100644
+index 3af7e1009221093eb7b510cf3b686008b5e57cc5..425da5c28c88066ef72ba1041851e5fc5b91d998 100644
 --- a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
 +++ b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
-@@ -740,7 +740,7 @@ impl RuntimeCore {
+@@ -747,7 +747,7 @@ impl RuntimeCore {
          #[inline] #[doc(hidden)] pub fn range_in(self, i: usize) -> Option<(usize, usize)> { range_in_sorted(self.0, i) }
      }
      stub_voids! {

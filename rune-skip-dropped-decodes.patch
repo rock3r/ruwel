@@ -1,5 +1,5 @@
 diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
-index 3f61fb771796e1c7e0c1d774bda1926f14d79a17..5eb2885496783e4097d1f6bf43329d93382a3807 100644
+index 19f93734be26e4d685ae0a54dc4cf68180994299..fd4e75528d0ea403bfd8be70a9b4bc570402c2f8 100644
 --- a/crates/rune-image/src/decode.rs
 +++ b/crates/rune-image/src/decode.rs
 @@ -77,6 +77,12 @@ use crate::from_url;
@@ -64,7 +64,7 @@ index 9d53d17a7e1ceff363cf47cf4861944d3e9a3ea2..31b785a5fe6419c239b55766a562bd53
      Encoded(Arc<[u8]>),
      EncodedLimited(Arc<[u8]>, Box<ImageLimits>),
 diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
-index 45e4203abaca54ca6b9e03b155334132aa774afb..2dc8fbf17894d277f68cec7727f97db029981b91 100644
+index f68b7338dad80dfa36478ded45bcfd11c5a1b0a6..a13706bfc1594e0c83167fd9d85dd6163b2c769e 100644
 --- a/crates/rune-image/src/lib.rs
 +++ b/crates/rune-image/src/lib.rs
 @@ -331,6 +331,8 @@ mod webp {
@@ -76,7 +76,7 @@ index 45e4203abaca54ca6b9e03b155334132aa774afb..2dc8fbf17894d277f68cec7727f97db0
  
  pub use animated::AnimationControl;
  pub use app_icon::app_icon_rgba;
-@@ -759,6 +761,13 @@ impl State {
+@@ -767,6 +769,13 @@ impl State {
          }
          #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
          {

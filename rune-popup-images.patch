@@ -20,10 +20,10 @@ index cae5ecfd9e436602c4b6afb40c4e9685c0e66e25..5801493a20b044e0e51be35b115ba7e4
          let file = format!("{stem}.popup.{}.png", p.name);
          let path = dir.join(&file);
 diff --git a/crates/rune-devtools/src/tooling/headless/frame/host.rs b/crates/rune-devtools/src/tooling/headless/frame/host.rs
-index c7ffcce87f2497cd151b97b4273d59dbed4cc58b..dfc5fcc7108870864ce62ce11644384aab1e0c21 100644
+index 384604363fd561269d735f5f25f7d08480decf91..afc1c1761f5fc2a20de4f7ab734ec10d5f2d5c22 100644
 --- a/crates/rune-devtools/src/tooling/headless/frame/host.rs
 +++ b/crates/rune-devtools/src/tooling/headless/frame/host.rs
-@@ -634,7 +634,8 @@ impl ErasedFrame<'_, '_, '_> {
+@@ -636,7 +636,8 @@ impl ErasedFrame<'_, '_, '_> {
          // Native popup hosts and their offscreen surfaces exist only off the web.
          #[cfg(not(target_arch = "wasm32"))]
          if self.k == s.snap_frame && self.app.rt().popups_hosted() && let Some(path) = &s.args.snap {
@@ -132,10 +132,10 @@ index 5fa1e70f68b49999313410520cc391db383a2cdc..d2d396c5d22f9d55b6b8233a65f50b5b
      popups.submit(&gpu.queue, encoder);
      (target.read(&gpu.device), size)
 diff --git a/crates/rune-host/src/window/host/draw/frame.rs b/crates/rune-host/src/window/host/draw/frame.rs
-index fa66a5f76fd4b9c841700304852ba68fbea32a11..cf87aa6b6e05efc62f94c275a2eef4a3873f8378 100644
+index 200fb9de9510e09719da35e35a77d7177fd01e3f..c53c4799bc21d7fbe690f6a905a4446f9daee404 100644
 --- a/crates/rune-host/src/window/host/draw/frame.rs
 +++ b/crates/rune-host/src/window/host/draw/frame.rs
-@@ -735,9 +735,9 @@ impl FrameHost for WindowFrame<'_> {
+@@ -771,9 +771,9 @@ impl FrameHost for WindowFrame<'_> {
          self.host.restore_popup_stream();
          let host = &mut *self.host;
          if host.popups_hosted
@@ -190,7 +190,7 @@ index 85c9d53c72841125b9dae24dd4c0c61c72fdd0aa..f89fe72ee75c5a2cb45d18c6816ccca6
          pub fn owner_moved(&self, owner: &Arc<Window>) { each!(self, h => h.owner_moved(owner), ()) }
          pub fn take_input(&mut self) -> Vec<HostEvent> { each!(self, h => h.take_input(), Vec::new()) }
 diff --git a/crates/rune-host/src/window/native_popup/macos.rs b/crates/rune-host/src/window/native_popup/macos.rs
-index f19518f6fc02954d35b7909da1d443bdb0402ddc..c4df6730156cad7282a5537c57d1f0713a1626c0 100644
+index a9d567a836693f263a5caf227e44d300ba544001..c0afea8123b14f2eea7b6b2bb9c9644d887d313d 100644
 --- a/crates/rune-host/src/window/native_popup/macos.rs
 +++ b/crates/rune-host/src/window/native_popup/macos.rs
 @@ -26,7 +26,7 @@ use crate::input::canvas_input::PointerButton;
@@ -231,10 +231,10 @@ index f19518f6fc02954d35b7909da1d443bdb0402ddc..c4df6730156cad7282a5537c57d1f071
              panel.popup.submit(&gpu.queue, enc);
              gpu.queue.present(texture);
 diff --git a/crates/rune-host/src/window/native_popup/wayland.rs b/crates/rune-host/src/window/native_popup/wayland.rs
-index 9370bd8c73a4254405517bb04a35300c1dc866c0..8bad056a833dec892ba292b371278baf30363cbd 100644
+index c96c62c3532e63e2cb7ad08b4f2ca64073939335..093d4834782eab3b9d6a7c68450cd03bcc210670 100644
 --- a/crates/rune-host/src/window/native_popup/wayland.rs
 +++ b/crates/rune-host/src/window/native_popup/wayland.rs
-@@ -66,7 +66,7 @@
+@@ -70,7 +70,7 @@
  use super::{BatchPointer, BatchTouch, Batched, BatchedTouch, HostEvent};
  use crate::popup_surface::PopupRenderer;
  use crate::input::canvas_input::PointerButton;
@@ -243,7 +243,7 @@ index 9370bd8c73a4254405517bb04a35300c1dc866c0..8bad056a833dec892ba292b371278baf
  use crate::runtime::popup_api::{Adjust, AskedPopup, DismissReason, Edge, Placement, PopupInput, ScreenGeometry};
  use crate::runtime::popup_surface::{PopupPaint, Split, surface_pixels};
  use std::os::fd::AsRawFd;
-@@ -714,7 +714,7 @@ impl PopupHost {
+@@ -765,7 +765,7 @@ impl PopupHost {
          std::mem::take(&mut self.queue)
      }
  
@@ -252,7 +252,7 @@ index 9370bd8c73a4254405517bb04a35300c1dc866c0..8bad056a833dec892ba292b371278baf
          if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
          let Some(wl) = self.wl.as_mut() else { return };
          self.owner = Arc::downgrade(owner);
-@@ -734,6 +734,7 @@ impl PopupHost {
+@@ -785,6 +785,7 @@ impl PopupHost {
              (p.name.clone(), preferred.unwrap_or(scale))
          }).collect();
          rt.paint_popups_at(&wants);
@@ -260,7 +260,7 @@ index 9370bd8c73a4254405517bb04a35300c1dc866c0..8bad056a833dec892ba292b371278baf
          let rt = &*rt;
          let mut popups: Vec<&PopupPaint> = rt.popup_runs.popups().iter().filter(|p| !p.exiting).collect();
          // Close what left. xdg-shell lets a client destroy only its topmost popup (else the
-@@ -847,8 +848,8 @@ impl PopupHost {
+@@ -898,8 +899,8 @@ impl PopupHost {
              let view = texture.texture.create_view(&rune_gpu::TextureViewDescriptor { format: (target != p.config.format).then_some(target), ..Default::default() });
              let mut enc = gpu.device.create_command_encoder(&Default::default());
              match scaled {
@@ -458,7 +458,7 @@ index dc62b57e46422c03f5d714a7555f316348706b68..77b1b124eeddb2837b06ae44148ec193
      fn upload_images_inner(&mut self, device: &rune_gpu::Device, queue: &rune_gpu::Queue, images: &mut ImageAtlas, retain_cpu: bool) {
          super::hooks::upload_images_dispatch(self, device, queue, images, retain_cpu);
 diff --git a/crates/rune-runtime/src/runtime/popup_surface.rs b/crates/rune-runtime/src/runtime/popup_surface.rs
-index 646b5c53741ff856d6d960aa2210b1438f0bfc63..2c6975b19588e0fa13967372b63d9fd033818ba5 100644
+index f324519218a4be3c86bff15f5cbe637ee38a202b..c797a246053f4d37925c8b74a10c6ab4430bd083 100644
 --- a/crates/rune-runtime/src/runtime/popup_surface.rs
 +++ b/crates/rune-runtime/src/runtime/popup_surface.rs
 @@ -18,14 +18,14 @@
@@ -478,7 +478,7 @@ index 646b5c53741ff856d6d960aa2210b1438f0bfc63..2c6975b19588e0fa13967372b63d9fd0
  use crate::runtime::RuntimeCore;
  use crate::runtime::paint::state::PixelSnapSlot;
  use crate::text::{ATLAS_SIZE, Atlas};
-@@ -251,6 +251,11 @@ pub fn shifted(mut i: Instance, dx: f32, dy: f32) -> Instance {
+@@ -267,6 +267,11 @@ pub fn shifted(mut i: Instance, dx: f32, dy: f32) -> Instance {
          i.radii[0] += dx;
          i.radii[1] += dy;
      }

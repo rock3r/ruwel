@@ -1391,13 +1391,13 @@ index 0000000000000000000000000000000000000000..ac645b821f84ac6ffbf791e4e8bb1468
 +    match button { 4 => Some((0.0, line)), 5 => Some((0.0, -line)), 6 => Some((line, 0.0)), 7 => Some((-line, 0.0)), _ => None }
 +}
 diff --git a/crates/rune-window/src/platform/x11.rs b/crates/rune-window/src/platform/x11.rs
-index d7164d423a35bc2ae4f28c2e1ece305df4322c0e..e8cc3961749acd0c29ecc359173fc23f88d7ee98 100644
+index 132b6d21b2fad3700140c0d45c050d3f4b9d18c2..ad5078beefa58d78b341c164b537deb79c3bd912 100644
 --- a/crates/rune-window/src/platform/x11.rs
 +++ b/crates/rune-window/src/platform/x11.rs
-@@ -228,6 +228,10 @@ pub trait WindowExtX11 {
-     fn x11_dnd_hover_root_position(&self) -> Option<(i32, i32)>;
-     /// Returns the latched root-window coordinates `(x, y)` of an accepted promised XDND drop.
-     fn x11_dnd_drop_root_position(&self) -> Option<(i32, i32)>;
+@@ -245,6 +245,10 @@ pub trait WindowExtX11 {
+     fn cancel_x11_dnd_offer_read(&self);
+     /// Finishes (with `Some(action)`) or rejects (`None`) the open XDND MIME-offer drop.
+     fn finish_x11_dnd_offer(&self, action: Option<X11DndAction>);
 +    /// The latest X server timestamp of an event that this window's connection read, or
 +    /// [`None`] if the window is not an X11 window. A pointer grab made in answer to an input
 +    /// event uses it.
@@ -1405,9 +1405,9 @@ index d7164d423a35bc2ae4f28c2e1ece305df4322c0e..e8cc3961749acd0c29ecc359173fc23f
  }
  
  impl WindowExtX11 for Window {
-@@ -335,6 +339,9 @@ impl WindowExtX11 for Window {
-     fn x11_dnd_drop_root_position(&self) -> Option<(i32, i32)> {
-         if_x11!(as_x11_window(self).and_then(|w| w.inner.dnd_drop_root_position()), else None)
+@@ -367,6 +371,9 @@ impl WindowExtX11 for Window {
+     fn finish_x11_dnd_offer(&self, action: Option<X11DndAction>) {
+         if_x11!(if let Some(w) = as_x11_window(self) { w.inner.finish_dnd_offer(action); }, else { let _ = action; })
      }
 +    fn x11_timestamp(&self) -> Option<u32> {
 +        if_x11!(as_x11_window(self).map(|w| w.inner.xconn.timestamp()), else None)

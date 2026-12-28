@@ -104,8 +104,11 @@ field laid out by paragraph does without them (see each section).
 
 This patch draws a text's underline where Skia's paragraph draws Jewel's, from the font.
 
-Rune drew every underline 2 points below the baseline, rounded to a device pixel, and 1 point
-thick. Skia takes both from the font's `post` table (`Decorations::calculateThickness` and
+Since Rune 58ba90da (its #12914), Rune takes an underline's place and thickness from the font size, as
+Chromium does: a tenth of the size, in whole device pixels. It also leaves a gap where a letter such as
+"g" crosses the line. For Inter 13 at 2x, its line is 2 pixels thick and its centre is 3 pixels below the
+baseline. Before that, Rune drew every underline 2 points below the baseline, rounded to a device pixel,
+and 1 point thick. Skia takes both from the font's `post` table (`Decorations::calculateThickness` and
 `calculatePosition` in `modules/skparagraph/src/Decorations.cpp`). It draws a solid underline as a
 filled band of the font's underline thickness, centred the underline position below the baseline,
 at fractional pixels. Inter's values are -348 and 140 on 2048 units per em. For Inter 13 at 2x,
@@ -117,11 +120,15 @@ which Parley fills from the same table. A font without them gets Skia's fallback
 the font size for the thickness, and the thickness for the position. Two places use it: a span's
 underline (`decorations_into` in `crates/rune-text/src/layout/decorations.rs`), and a link's
 underline while it is hovered, focused or pressed (`crates/rune-runtime/src/runtime/selection/link_decos.rs`,
-where the link's first run on the line gives the metrics). A Rune test in
+where the link's first run on the line gives the metrics). Both draw the line whole, with no gap at a
+letter, as Skia does by default. A `LinkPaint` that sets `underline_thickness` or `underline_offset`
+keeps Rune's own geometry, and `underline_skip_ink(true)` turns the gaps on. `El::text_decoration` is
+unchanged. A Rune test in
 `crates/rune-text/src/quality_tests.rs` checks the band for Inter's values and for the fallback. The
 patch also updates Rune's own tests that compare with the underline's place:
-`rune-text/src/layout/decorations_tests.rs`, `rune-text/src/layout/line_height_mode_tests.rs`,
-`crates/rune/src/runtime/selection/links_tests.rs` and `crates/rune/src/text/runtime_tests.rs`.
+`rune-text/src/layout/decorations_tests.rs`, `rune-text/src/layout/decorations/skip_ink_tests.rs`,
+`rune-text/src/layout/line_height_mode_tests.rs`, `crates/rune/src/runtime/selection/links_tests.rs`,
+`crates/rune/src/runtime/tests/text_decorations.rs` and `crates/rune/src/text/runtime_tests.rs`.
 
 Measured headless, fixture `got_it_body`, snap `gib2_rich_link_hovered`, in the column at x 516:
 Jewel's underline covers device row 164 by 74 %, row 165 fully and row 166 by 3 %. Rune's covered
@@ -599,6 +606,11 @@ live in `rune-text`. The setting is `TextCold::trim_lines` (`rune-el/src/el/text
 compared in `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs` and
 `rune-el/src/memo/verify/diff.rs`. Several of these files are changed by `rune-input-requests.patch`
 too, so this patch must go on after it. Without the trim a text lays out exactly as before.
+
+Since Rune 58ba90da (its #12810), Rune has `El::text_box_trim`, which trims the same leading. The patch
+stays, because the heights differ. For Rune's default font in 8 pairs of size and line height at 1x, 1.25x, 1.5x and 2x, one line
+differs in 13 of 32 cases, by up to 0.94 device pixels, and a wrapped text by up to 1.44. With
+`El::rounded_lines`, 9 of 32 cases differ, each by 1 pixel or less.
 
 With `El::rounded_lines`, a trimmed height rounds to the nearest device pixel, as Skia rounds a
 line, and not up. One line of Inter then has Compose's height at every common scale (see

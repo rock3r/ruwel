@@ -103,10 +103,10 @@ index 534a5b1f07a18f8bcdd1be313af7b38ee09970e4..fcb32ac9e3a38d4018af07cfad37dc52
      /// Whether any beat moves the element (a translate or a rotate), so the runtime drives
      /// its offset and rotation from this sequence.
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs b/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
-index d31bfc7ab50d6a76793845644e637225e93e0edb..a1cc6dd0da578aa28013da58ac10e59ae74bfdcd 100644
+index c1357789607806c05271596921b1ad73d3f7dd14..864074b865ab4493317ca7c0c855a1628e7e43f7 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
-@@ -702,6 +702,9 @@ pub(super) fn eval_loop_visibility_and_wake_cold(rt: &mut RuntimeCore, a: &LoopW
+@@ -709,6 +709,9 @@ pub(super) fn eval_loop_visibility_and_wake_cold(rt: &mut RuntimeCore, a: &LoopW
      };
      let loop_vis = pose::loop_visible_in(&rt.tree, &rt.scene, a.i, a.counter_slide_parent, a.r, lc, lp, a.node_vp, a.filter_margin, a.s, a.node_turn, a.flags[3]);
      if a.flags[1] && rt.frame.live.visible() && a.base_opacity >= 1.0 / 255.0 && !a.flags[2] && loop_vis {
@@ -254,10 +254,10 @@ index 0000000000000000000000000000000000000000..6b89bb6bc7c28ab91d5d23c8fbd4f80f
 +    assert_eq!(after(&mut rt, 100), 0.5);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 4350a983f1e5ac2a6435d1934a5737184f95f591..e1cad942163e1efec60c50f9b787c109340434d8 100644
+index 630c38befb21dd9be5a8bcd4d014950081054f8a..5337b7be7ac05ac6bf9c8e476ddb054a0f8dd87e 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -111,6 +111,7 @@ mod shimmer;
+@@ -114,6 +114,7 @@ mod shimmer;
  mod span_box_overline;
  mod span_styles;
  mod springs;

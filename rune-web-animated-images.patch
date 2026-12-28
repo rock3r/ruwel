@@ -1,8 +1,8 @@
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
-index c224e136f131303068e33c7950197ef8fdb7f6ad..a5357246166485651e0a0d837750388f579b05e4 100644
+index 2dfff4ee0b8ba3fecde57afa1999336f046df10a..19c68a9eceb74144942416645c487431bab1bbff 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/shape.rs
-@@ -425,7 +425,7 @@ impl PaintContentShapeCoreExt for RuntimeCore {
+@@ -434,7 +434,7 @@ impl PaintContentShapeCoreExt for RuntimeCore {
                  };
              let mut span = [crop[2] - crop[0], crop[3] - crop[1]];
              let mut placed = if rect[2] > 0.0 && rect[3] > 0.0 && span[0] > 0.0 && span[1] > 0.0 {
@@ -12,7 +12,7 @@ index c224e136f131303068e33c7950197ef8fdb7f6ad..a5357246166485651e0a0d837750388f
                  None
              };
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/text/deco.rs b/crates/rune-runtime-paint/src/runtime/paint/content/text/deco.rs
-index 183b7616edbe6dbf295f58283b89dd601869352a..6c9f1b3d93f11a8197edc6351ad5e3aba33ee405 100644
+index a507442cb46c5b4e72afaa6349250f984f7c7a91..d48b42c542364b708d23717eb6968d399bdfa9c4 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/text/deco.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/text/deco.rs
 @@ -30,7 +30,7 @@ fn inline_image_rect(at: [f32; 2], glide: [f32; 2], drawn: [f32; 2], size: [f32;
@@ -33,7 +33,7 @@ index 183b7616edbe6dbf295f58283b89dd601869352a..6c9f1b3d93f11a8197edc6351ad5e3ab
              if let Some(at) = next {
                  paint.fast.or_insert().had_unkeepable_image = true;
                  *inline_image_wake = Some(inline_image_wake.map_or(at, |prev| prev.min(at)));
-@@ -555,7 +555,7 @@ impl PaintContentTextDecoCoreExt for RuntimeCore {
+@@ -709,7 +709,7 @@ impl PaintContentTextDecoCoreExt for RuntimeCore {
              }
              let mut rect = inline_image_rect(at, glide, [drawn, drawn], [w as f32, h as f32], resting_image);
              let img_o = inline(img_byte, &mut rect);
@@ -42,7 +42,7 @@ index 183b7616edbe6dbf295f58283b89dd601869352a..6c9f1b3d93f11a8197edc6351ad5e3ab
          }
          self.paint.pill_images_scratch = pill_images;
          for idx in 0..self.paint.bare_all_scratch.len() {
-@@ -579,7 +579,7 @@ impl PaintContentTextDecoCoreExt for RuntimeCore {
+@@ -733,7 +733,7 @@ impl PaintContentTextDecoCoreExt for RuntimeCore {
                      let mut rect = inline_image_rect(at, glide, drawn, [w as f32, h as f32], resting_image);
                      let radii = [(b.radius * s * tk).min(rect[2].min(rect[3]) * 0.5); 4];
                      let bare_o = inline(pill.start, &mut rect);

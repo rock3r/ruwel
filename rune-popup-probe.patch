@@ -1,5 +1,5 @@
 diff --git a/crates/rune-host/src/lib.rs b/crates/rune-host/src/lib.rs
-index 821e6f914f8b2b3cab014ab8c2fa341714255c01..ced5890861e34f321976c93d2bce9f3269de88bc 100644
+index c40c8d2e8e0349f2465bcf73127a27346512977d..7c903b07d33a0d3a795a3d5bc3a207c22ebcec8b 100644
 --- a/crates/rune-host/src/lib.rs
 +++ b/crates/rune-host/src/lib.rs
 @@ -85,6 +85,10 @@ pub mod watchdog;
@@ -475,10 +475,10 @@ index 0000000000000000000000000000000000000000..2df95a13b7a44f804f9d66d53270ad59
 +    }
 +}
 diff --git a/crates/rune-host/src/window/native_popup/wayland.rs b/crates/rune-host/src/window/native_popup/wayland.rs
-index d8a9f4f415500996ebe540d202b079fa493823ed..9370bd8c73a4254405517bb04a35300c1dc866c0 100644
+index c9b15cbcd74ba0f441efed01bdaca7afbacb07b3..c96c62c3532e63e2cb7ad08b4f2ca64073939335 100644
 --- a/crates/rune-host/src/window/native_popup/wayland.rs
 +++ b/crates/rune-host/src/window/native_popup/wayland.rs
-@@ -94,12 +94,6 @@ use winit::platform::wayland::WindowExtWayland;
+@@ -100,12 +100,6 @@ use winit::platform::wayland::WindowExtWayland;
  use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle};
  use winit::window::Window;
  
@@ -491,7 +491,7 @@ index d8a9f4f415500996ebe540d202b079fa493823ed..9370bd8c73a4254405517bb04a35300c
  fn trace_level() -> u8 {
      static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
      *LEVEL.get_or_init(|| std::env::var("RUNE_POPUP_TRACE").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
-@@ -111,7 +105,7 @@ fn trace_line(line: std::fmt::Arguments<'_>) {
+@@ -117,7 +111,7 @@ fn trace_line(line: std::fmt::Arguments<'_>) {
      static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
      let file = FILE.get_or_init(|| std::env::var_os("RUNE_POPUP_TRACE_FILE")
          .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(std::sync::Mutex::new));
@@ -500,7 +500,7 @@ index d8a9f4f415500996ebe540d202b079fa493823ed..9370bd8c73a4254405517bb04a35300c
      match file {
          Some(f) => { let _ = f.lock().map(|mut f| f.write_all(text.as_bytes())); }
          None => eprint!("{text}"),
-@@ -787,7 +781,7 @@ impl PopupHost {
+@@ -838,7 +832,7 @@ impl PopupHost {
                              let target = if srgb { config.format.remove_srgb_suffix() } else { config.format };
                              let renderer = PopupRenderer::new(&gpu.device, target, srgb);
                              self.popups.push(Popup { name: popup.name.clone(), surface: std::mem::ManuallyDrop::new(surface), config, renderer, asked,
@@ -574,10 +574,10 @@ index ac645b821f84ac6ffbf791e4e8bb14684c4303c8..cce573fc1df6b42a58fb5aa9daae1ed5
                      let first = conn.sample(p.root);
                      trace!("sample name={} at=map changed-from-under={} of={}", p.name, changed(&under, &first), first.len());
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index ed8661e9511ae088fd696cd046ac1f04c39c3d15..57b8961e3317c5e6b5a496226e25d1eec36709d3 100644
+index 1cec78204eba62194ce2466ff43fa2ebfebc7b22..e4738bfa91e2da6f8ef9609aa2546ea3ba6ca3da 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -147,6 +147,9 @@ pub mod motion_gate;
+@@ -144,6 +144,9 @@ pub mod motion_gate;
  #[allow(unused_imports)]
  pub use rune_devtools::motion_gate;
  #[cfg(feature = "full-runtime")]

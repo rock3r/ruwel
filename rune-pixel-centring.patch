@@ -1,5 +1,5 @@
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-index 12abb0c3545f98cecb19aa299628b6e090d002da..ceabb695fa95c7dc5ba54d3f1e0e4ce21f2ad172 100644
+index 491ec1f88a3d43b9454015220133ff2010ef6e0a..04741e0a20505e9c78655d637f882f32863d04fd 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
 @@ -350,9 +350,9 @@ impl PaintNodeBoxInner for RuntimeCore {
@@ -24,10 +24,10 @@ index 12abb0c3545f98cecb19aa299628b6e090d002da..ceabb695fa95c7dc5ba54d3f1e0e4ce2
              } else {
                  contain_shift
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
-index a6f0bf865e8550533a808fdefff7f9a33d02a177..bc7484f7235458760e027d79c8bc265d05794a6a 100644
+index d18aa0afb7818eabc5a4b210351c0b43b5f002e4..c1b5d1f76f18464229054010098e4f0b8254c942 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
-@@ -687,12 +687,14 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
+@@ -688,12 +688,14 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
          } else {
              match snap_rest.filter(|_| unscaled) {
                  Some(p) => {
@@ -43,7 +43,7 @@ index a6f0bf865e8550533a808fdefff7f9a33d02a177..bc7484f7235458760e027d79c8bc265d
                          let q = pixel_snap::quantize_px(r_exact[a] + off_d[a] - rigid[a]) + rigid[a];
                          q - r[a] + rigid_shift[a]
                      })
-@@ -763,7 +765,11 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
+@@ -764,7 +766,11 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
                  ]
              } else {
                  let x0 = pixel_snap::quantize_px(still_exact[0] - rigid[0]) + rigid[0] + rigid_shift[0];
@@ -366,7 +366,7 @@ index f555dc7dcc5e4635769d5388f1cb08ca6ed68756..8b7edc1246e9306ceef5a490cc3093ac
                  [parent_origin[0] + l.x, parent_origin[1] + l.y]
              };
 diff --git a/crates/rune-runtime/src/runtime/commit/eager_scroll_cull/materialize.rs b/crates/rune-runtime/src/runtime/commit/eager_scroll_cull/materialize.rs
-index 91cc2f9190a5e53d41f2405abe5a17bd119fe936..2d98fd013c8130c888b13f60071acfa3ba995644 100644
+index fd9c0b9ddf00bd711a5c54db00a08cc6095f1074..9d2fb7c0eaddf339bf5494267e2d916cb62283ee 100644
 --- a/crates/rune-runtime/src/runtime/commit/eager_scroll_cull/materialize.rs
 +++ b/crates/rune-runtime/src/runtime/commit/eager_scroll_cull/materialize.rs
 @@ -132,6 +132,7 @@ fn place_row_descendants(
@@ -418,10 +418,10 @@ index 5fef1cd0b7d0f7b31e719bd7429f78975a4fd87d..19e72efbb5a6ada2fa460fcd43194e96
          root_origins[i] = [px + l.x, py + l.y];
      }
 diff --git a/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs b/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs
-index 1604d1f287e812cfb651effbd8f0c50780ff02ac..ff9a08becb57b55b9f248ca63987e933d1a47287 100644
+index f50def0e872de148cbb8c64b0125e82b0b6430ce..2dda23878a664e1aaa3e4711294507bbd13d134a 100644
 --- a/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs
 +++ b/crates/rune-runtime/src/runtime/commit/live_size/reflow/pass.rs
-@@ -354,7 +354,7 @@ impl RuntimeCore {
+@@ -355,7 +355,7 @@ impl RuntimeCore {
              return None;
          }
          self.stats.layout_nodes = taffy.last_computed_nodes();
