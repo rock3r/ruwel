@@ -275,6 +275,15 @@ pub(crate) fn is_picking_active() -> bool {
 #[cfg(test)]
 pub(crate) fn set_picking_active_for_test(picking: bool) { PICKING_ACTIVE.set(picking) }
 
+/// Tells the inspector that the element with this key is a component of the app: its name, and what it was made with. The panel shows
+/// them, with the line that called your function, as for Ruwel's components. Your function needs `#[track_caller]` for that line.
+///
+/// `props` runs only while the inspector collects data.
+#[track_caller]
+pub fn component(key: &str, name: &'static str, props: impl FnOnce() -> Vec<(&'static str, String)>) {
+    record_component(key, name, Location::caller(), None, props);
+}
+
 /// Records component metadata for `key` when an inspected view pass is running. Zero-cost (`Cell`
 /// read; `props` is not called) when the inspector is idle or disabled.
 #[inline]
@@ -622,6 +631,8 @@ struct BridgeInner {
     snapshot: Arc<InspectorSnapshot>,
     memo_totals: HashMap<String, MemoStats>,
     last_meta: HashMap<ScopedMetaKey, InspectMeta>,
+    /// The one that has the data in place of this one.
+    moved: Option<InspectorBridge>,
 }
 
 /// Shared state linking the inspected runtime's `on_frame_drawn` hook to the docked or windowed UI.
@@ -639,7 +650,10 @@ impl std::fmt::Debug for InspectorBridge {
 
 impl InspectorBridge {
     pub fn snapshot(&self) -> Arc<InspectorSnapshot> {
-        self.inner.lock().expect("inspector bridge lock").snapshot.clone()
+        let inner = self.inner.lock().expect("inspector bridge lock");
+        let Some(next) = inner.moved.clone() else { return inner.snapshot.clone() };
+        drop(inner);
+        next.snapshot()
     }
 
     /// The snapshot after the app changed again, and its number. `after` is the number of the last one that the caller knows, or 0.
@@ -647,8 +661,13 @@ impl InspectorBridge {
     ///
     /// The app must collect the data: the inspector is open, or [`Inspector::collect`] is on.
     pub fn changed(&self, after: u64, most: Duration) -> Option<(u64, Arc<InspectorSnapshot>)> {
+        let start = std::time::Instant::now();
         let inner = self.inner.lock().expect("inspector bridge lock");
-        let (inner, _) = self.news.wait_timeout_while(inner, most, |inner| inner.revision <= after).expect("inspector bridge lock");
+        let (inner, _) = self.news.wait_timeout_while(inner, most, |inner| inner.revision <= after && inner.moved.is_none()).expect("inspector bridge lock");
+        if let Some(next) = inner.moved.clone() {
+            drop(inner);
+            return next.changed(after, most.saturating_sub(start.elapsed()));
+        }
         (inner.revision > after).then(|| (inner.revision, inner.snapshot.clone()))
     }
 
@@ -684,11 +703,14 @@ impl InspectorBridge {
         }
     }
 
+    /// Takes the place of `other`. Who has a clone of `other` gets the data of this one.
     fn absorb(&self, other: &InspectorBridge) {
         if Arc::ptr_eq(&self.inner, &other.inner) {
             return;
         }
-        let src = other.inner.lock().expect("inspector bridge lock");
+        let mut src = other.inner.lock().expect("inspector bridge lock");
+        src.moved = Some(self.clone());
+        other.news.notify_all();
         let mut dst = self.inner.lock().expect("inspector bridge lock");
         for (k, v) in &src.last_meta {
             dst.last_meta.insert(k.clone(), v.clone());
@@ -4320,6 +4342,20 @@ mod tests {
         assert_eq!((&ok["component"], &ok["role"]), (&"DefaultButton".into(), &"button".into()), "{ok}");
         let source = &snap.node_json(snap.find("btn_ok").unwrap())["source"];
         assert!(source["file"].as_str().unwrap().ends_with("inspector.rs") && source["line"].as_u64().unwrap() > 0, "{source}");
+    }
+
+    /// `attach` gives the app another bridge after the first frame. An app can take a clone of its own one before.
+    #[test]
+    fn a_clone_of_the_apps_first_bridge_gets_the_data_too() {
+        let mut state = Demo::default();
+        state.insp.collect = true;
+        let (early, attached) = (state.insp.bridge.clone(), InspectorBridge::default());
+        let waits = std::thread::spawn({ let early = early.clone(); move || early.changed(0, Duration::from_secs(60)).unwrap().1 });
+        let mut rt = open_demo(state);
+        attached.absorb(&early);
+        rt.state.insp.bridge = attached;
+        sync_runtime(&mut rt);
+        assert!(waits.join().unwrap().find("btn_ok").is_some() && early.snapshot().find("btn_ok").is_some());
     }
 
     /// Without the panel, the app has the same elements as without the inspector, and the data still comes.

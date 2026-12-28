@@ -77,6 +77,30 @@ On Wayland no app can know or choose where its windows are. So there the window 
 `attach` uses `App::on_placement`. An app that sets its own after `attach` must also call `inspector().app_window_placed(&placement)`
 there.
 
+## The components of your app
+
+Ruwel's components tell the inspector their name, the line that made them, and what they were made with. A component of your app
+does the same with one call:
+
+```rust
+#[track_caller]
+fn guest_row(app: &Guests, theme: &Theme, i: usize) -> El {
+    let person = &app.people[i];
+    let key = format!("guest{i}");
+    inspector::component(&key, "GuestRow", || vec![("name", person.name.to_owned()), ("invited", person.invited.to_string())]);
+    row().key(key) // …
+}
+```
+
+- The element needs a key, and the call takes the same one.
+- **`#[track_caller]` on your function** gives the line that called it. Without it, the inspector shows the line of `inspector::component`.
+- While the inspector collects nothing, the call costs one check, and the closure doesn't run.
+
+![The inspector with a component of the app. It has the name GuestRow, its properties, and the line that made it.](img/inspector-own-component.png)
+
+`rune-intui/test/examples/inspected.rs` is the whole app. `cargo run -p ruwel-test --example inspected` opens it, and with
+`-- --watch` it prints each change as a line of JSON.
+
 ## The same data for a test or an agent
 
 All that the panel shows is also there as data, as values in Rust or as JSON. The panel draws its rows from the same function,

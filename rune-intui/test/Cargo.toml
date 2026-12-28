@@ -15,3 +15,8 @@ serde_json = "1"
 [[example]]
 name = "todo"
 test = true
+
+# A sample app with the inspector.
+[[example]]
+name = "inspected"
+test = true

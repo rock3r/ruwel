@@ -39,11 +39,12 @@ Instead of `path`, all of Ruwel's crates can have `git` and one same `rev`. Use 
 ```rust
 use ruwel::{ButtonKind, HasInspector, HasIx, Icons, Inspector, Ix, TextField, Theme, button, checkbox, icons::Embedded, inspector, track_window_activation};
 use rune::{App, AppSpec, Cx, El, TextEdit, col, row};
-use std::sync::Arc;
+use std::{cell::Cell, sync::Arc};
 
 struct Note { id: u32, title: String, done: bool }
 
-struct Notes { ix: Ix, inspector: Inspector, icons: Icons, title: TextEdit, notes: Vec<Note>, next_id: u32 }
+// `dark` is the theme of the last frame, for the inspector's own window.
+struct Notes { ix: Ix, dark: Cell<bool>, inspector: Inspector, icons: Icons, title: TextEdit, notes: Vec<Note>, next_id: u32 }
 
 impl HasIx for Notes {
     fn ix(&self) -> &Ix { &self.ix }
@@ -59,7 +60,7 @@ impl Notes {
     fn new() -> Self {
         // The icons of `Embedded` are in the program, so they can load before the first frame.
         let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
-        Self { ix: Ix::tracking_activation(), inspector: Inspector::default(), icons, title: TextEdit::new(""), notes: Vec::new(), next_id: 0 }
+        Self { ix: Ix::tracking_activation(), dark: Cell::default(), inspector: Inspector::default(), icons, title: TextEdit::new(""), notes: Vec::new(), next_id: 0 }
     }
 
     fn add(&mut self) {
@@ -72,13 +73,19 @@ impl Notes {
 
 fn view(s: &Notes, cx: &mut Cx<Notes>) -> El {
     let env = cx.env();
-    let (t, scale) = (if env.system_dark { Theme::dark() } else { Theme::light() }, env.scale);
+    s.dark.set(env.system_dark);
+    let t = if env.system_dark { Theme::dark() } else { Theme::light() };
+    // The inspector stands next to the content while it is open, and else this adds nothing.
+    inspector::wrap(s, cx, &t, |s, _| content(s, &t, env.scale))
+}
+
+fn content(s: &Notes, t: &Theme, scale: f32) -> El {
     let field = TextField::new("title").label("New note").placeholder("New note")
-        .on_edit(|s: &mut Notes| &mut s.title).on_submit(|s: &mut Notes, _| s.add()).view(&t, &s.title);
-    let add = button(s, &t, "add", "Add", ButtonKind::Default, !s.title.text.trim().is_empty(), |s: &mut Notes| s.add());
+        .on_edit(|s: &mut Notes| &mut s.title).on_submit(|s: &mut Notes, _| s.add()).view(t, &s.title);
+    let add = button(s, t, "add", "Add", ButtonKind::Default, !s.title.text.trim().is_empty(), |s: &mut Notes| s.add());
     let rows = s.notes.iter().map(|note| {
         let id = note.id; // the key and the callback use the id, because the place of a row changes
-        row().key(format!("note{id}")).child(checkbox(s, &t, &s.icons, scale, format!("note{id}_done"), note.title.clone(), note.done, true, move |s: &mut Notes| {
+        row().key(format!("note{id}")).child(checkbox(s, t, &s.icons, scale, format!("note{id}_done"), note.title.clone(), note.done, true, move |s: &mut Notes| {
             if let Some(note) = s.notes.iter_mut().find(|note| note.id == id) { note.done = !note.done }
         }))
     });
@@ -96,7 +103,7 @@ fn app() -> App<Notes> {
         scenes: &[("notes", with_notes)], // states for `--snap`
         ..AppSpec::new("Notes", (480.0, 360.0), Notes::new, view)
     };
-    inspector::attach(spec, |_| false) // F12 opens the inspector. The function says if the inspector is dark.
+    inspector::attach(spec, |s| s.dark.get()) // F12 opens the inspector. The function says if its own window is dark.
 }
 
 fn main() { app().run() }
@@ -104,7 +111,7 @@ fn main() { app().run() }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ruwel_test::{TestWindow, role};
+    use ruwel_test::{TestWindow, role, text};
 
     #[test]
     fn a_note_can_be_added_and_done() {
@@ -115,6 +122,13 @@ mod tests {
         ui.press("enter");
         ui.click(role("checkbox", "Buy bread"));
         assert!(ui.rt.state.notes[0].done);
+    }
+
+    #[test]
+    fn f12_opens_the_inspector() {
+        let mut ui = TestWindow::new(900.0, 520.0).open_app(app());
+        ui.press("f12");
+        assert!(ui.has(text("Inspector")));
     }
 
     #[test]
@@ -136,7 +150,7 @@ A component says in its bounds what it needs from the state. Each trait has one 
 | `HasIx` | `ix: Ix`, from `Ix::tracking_activation()` | Every control. The root needs `track_window_activation` |
 | `HasScrolls` | `scrolls: Scrolls`, with only `fn scrolls(&self) -> &Scrolls` | Scroll containers, `TextArea`, tabs, Markdown, the history of notifications, the log viewer |
 | `HasTextMenu` | `text_menu: TextMenuState<App>` | Text fields with a Cut, Copy and Paste menu |
-| `HasInspector` | `inspector: Inspector` | `inspector::attach` |
+| `HasInspector` | `inspector: Inspector` | `inspector::attach`, and `inspector::wrap` in the view |
 | `HasCommandPalette` | the palette, the actions and the keymap | The command palette |
 
 - **Start the app** with `inspector::attach(spec, is_dark)` or `ruwel::fonts::app(spec)`, never with `rune::App::new`.
