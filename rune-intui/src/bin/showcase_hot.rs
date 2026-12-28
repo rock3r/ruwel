@@ -27,5 +27,7 @@ mod notifications;
 mod registry;
 #[path = "../../showcase/src/usage_missing.rs"]
 mod usage;
+#[path = "../../showcase/src/settings_missing.rs"]
+mod settings;
 
 fn main() { showcase::run(); }

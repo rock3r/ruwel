@@ -16,6 +16,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | A report after a crash, and a bug report dialog | `ruwel_app_core::{crash, report}`, `ruwel_app::bug_report` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | An About dialog | `ruwel_app::about` | [About](#about) |
 | How much memory and CPU the app uses, in the status bar | `ruwel_app_core::usage`, `ruwel_app::usage::{UsageIndicator, usage_indicator, usage_tooltip}` | `docs/usage.md` in Ruwel's repository |
+| A settings dialog with pages and a search | `ruwel_app_core::settings`, `ruwel_app::settings` | [Settings](#settings) |
 | Advanced settings and feature flags | `ruwel_app_core::flags`, `ruwel_app::registry` | [Flags](#flags) |
 
 Most parts need a line in three places: in the state, in `AppSpec::poll`, and as a popup at the window's root. **When a part does
@@ -23,7 +24,7 @@ nothing, look first for the missing line in the poll.** On the web only the acti
 toolbar, the command palette, the page with the shortcuts and the shortcut field work.
 
 **These keys belong to the parts:** `about`, `bug_report`, `command_palette`, `keymap_page`, `log_viewer`, `notifications`, `notification_history`,
-`registry`, `tasks` and `usage`, also with a dot and more after them. An element of yours with such a key breaks the part.
+`registry`, `settings`, `tasks` and `usage`, also with a dot and more after them. An element of yours with such a key breaks the part.
 
 ## Commands, tasks and notifications
 
@@ -187,12 +188,14 @@ use ruwel_app::bug_report::{self, BugReport, bug_report_dialog, crash_banner};
 use ruwel_app::log_viewer::{LogViewer, log_viewer, log_viewer_popup};
 use ruwel_app::menu::ActionMenu;
 use ruwel_app::registry::{Registry, registry, registry_popup};
+use ruwel_app::settings::{self, Settings, settings_dialog, settings_popups};
 use ruwel_app_core::actions::{Action, Actions, Os};
 use ruwel_app_core::crash::{self, Crashes, crash_dir};
 use ruwel_app_core::flags::{Flag, Flags, Info, Sources};
 use ruwel_app_core::keymap::{Keymap, UserKeymap};
 use ruwel_app_core::logs::{Config, Files, Logs, log_dir};
 use ruwel_app_core::report::Source;
+use ruwel_app_core::settings::{Page, PageOption, Pages};
 use rune::{Tx, Waker, col};
 ```
 
@@ -291,3 +294,24 @@ let page = col().w(600.0).h(300.0).child(registry(s, cx, t, icons, |s: &App| &s.
 let root = registry_popup(s, cx, t, |s: &App| &s.settings, |s: &mut App| &mut s.settings);
 (wraps.then_some(page), root)
 ```
+
+## Settings
+
+Each setting is a flag. The dialog changes a copy, and the app gets the new values after Apply or OK. The search finds the words of the
+titles, the descriptions and the keywords. Don't put a flag in the settings and in a registry: each has a copy of its values.
+
+```rust
+// State: preferences: Settings<App> = Settings::new(load(), Pages::new([Page::new("editor", "Editor").option(WRAP.info()), Page::new("editor.tabs", "Tabs").parent("editor").option(PageOption::from(TAB.info()).keywords("indent"))]))
+let open = button(s, t, "open_settings", "Settings…", ButtonKind::Outlined, true, |s: &mut App| settings::open(s, |s| &mut s.preferences));
+let root = [
+    settings_dialog(s, cx, t, icons, |s: &App| &s.preferences, |s: &mut App| &mut s.preferences, |ui, page| ui.options(page)),
+    settings_popups(s, cx, t, |s: &App| &s.preferences, |s: &mut App| &mut s.preferences, Vec::new),
+].into_iter().flatten().collect::<Vec<_>>();
+(WRAP.get(&s.preferences.flags).then_some(open), root)
+```
+
+- **A page that you draw** has other components in place of `ui.options(page)`. `ui.option(id)` draws the control for one flag, and
+  `ui.mark(id, element)` lets the search find an option of yours.
+- **A page that changes something else than flags** needs `Settings::own_page`, with what Apply and Reset do. See `docs/settings.md` in
+  Ruwel's repository.
+- **In a test,** `ruwel_app::settings` has the keys `SEARCH`, `OK`, `APPLY` and `CANCEL`, `row_key(page)` and `option_key(option)`.

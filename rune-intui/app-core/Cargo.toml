@@ -27,6 +27,8 @@ tasks = ["dep:rune"]
 flags = []
 # How much memory and CPU the app uses now (`usage`). `src/usage.rs` compiles also alone, with only these packages.
 usage = ["dep:libc", "dep:windows-sys"]
+# The pages of the settings dialog, the search in them, and the changes before Apply (`settings`).
+settings = ["flags"]
 # What the app tells its user, with a history (`notifications`).
 notifications = ["dep:rune"]
 
@@ -45,8 +47,8 @@ windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_Syste
 [dev-dependencies]
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
-# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `notifications`, `report`, `tasks` and `usage`, also without the packages that turn them on.
-ruwel-app-core = { path = ".", features = ["crash", "flags", "logs", "notifications", "report", "tasks", "usage"] }
+# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `notifications`, `report`, `settings`, `tasks` and `usage`, also without the packages that turn them on.
+ruwel-app-core = { path = ".", features = ["crash", "flags", "logs", "notifications", "report", "settings", "tasks", "usage"] }
 
 [[test]]
 name = "scope"
@@ -79,6 +81,10 @@ required-features = ["crash", "tasks"]
 [[test]]
 name = "flags"
 required-features = ["flags"]
+
+[[test]]
+name = "settings"
+required-features = ["settings"]
 
 [[test]]
 name = "notifications"

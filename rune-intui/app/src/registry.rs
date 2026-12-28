@@ -264,13 +264,18 @@ fn not_saved<S: HasIx + 'static>(s: &S, t: &Theme, icons: &Icons, scale: f32, pa
 }
 
 /// The values that can't be used. The first two are enough to find the file or the command that has them.
-fn problems<S: HasIx + 'static>(s: &S, t: &Theme, icons: &Icons, scale: f32, page: &Registry, get_mut: impl GetMut<S>) -> Option<El> {
-    let all = page.flags.problems();
-    if all.is_empty() || page.hide_problems { return None }
+pub(crate) fn problem_text(flags: &Flags) -> Option<String> {
+    let all = flags.problems();
+    if all.is_empty() { return None }
     let mut lines: Vec<String> = all.iter().take(2).map(|problem| format!("Ignored {problem}.")).collect();
     if all.len() > 2 { lines.push(format!("{} more values are ignored.", all.len() - 2)) }
+    Some(lines.join("\n"))
+}
+
+fn problems<S: HasIx + 'static>(s: &S, t: &Theme, icons: &Icons, scale: f32, page: &Registry, get_mut: impl GetMut<S>) -> Option<El> {
+    let text = problem_text(&page.flags).filter(|_| !page.hide_problems)?;
     let close = [BannerIcon::new("registry.problems.close", "Close the message", AllIconsKeys::General::Close, move |s: &mut S| get_mut(s).hide_problems = true)];
-    Some(inline_banner(s, t, icons, scale, BannerKind::Warning, None, lines.join("\n"), &[], None, &close).key("registry.problems").w_full())
+    Some(inline_banner(s, t, icons, scale, BannerKind::Warning, None, text, &[], None, &close).key("registry.problems").w_full())
 }
 
 /// The open list of choices, or the question before all flags are reset. `None` while both are closed.
@@ -447,6 +452,13 @@ fn details<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons:
 }
 
 fn notes(state: &State) -> Vec<String> {
+    let mut notes = value_notes(state);
+    if state.is_changed() { notes.push(format!("Without your change it is {}.", quoted(state.without_user()))) }
+    notes
+}
+
+/// Why the app has another value than the one that the user sees, or when a change acts.
+pub(crate) fn value_notes(state: &State) -> Vec<String> {
     let mut notes = Vec::new();
     match state.source() {
         source @ (Source::CommandLine | Source::Environment) => {
@@ -461,7 +473,6 @@ fn notes(state: &State) -> Vec<String> {
     } else if state.info().restart {
         notes.push("A change needs a restart of the app.".to_owned());
     }
-    if state.is_changed() { notes.push(format!("Without your change it is {}.", quoted(state.without_user()))) }
     notes
 }
 

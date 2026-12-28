@@ -24,6 +24,8 @@ pub mod redact;
 pub mod report;
 #[cfg(feature = "scope")]
 pub mod scope;
+#[cfg(all(feature = "settings", not(target_family = "wasm")))]
+pub mod settings;
 mod shortcut;
 #[cfg(all(feature = "system", not(target_family = "wasm")))]
 pub mod system;

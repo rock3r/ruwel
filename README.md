@@ -92,6 +92,7 @@ Using the components:
 | [background-tasks.md](docs/background-tasks.md) | Long work off the UI thread, with its progress in the status bar, a way to cancel it, and one outcome |
 | [usage.md](docs/usage.md) | How much memory and CPU the app uses, in its status bar |
 | [feature-flags.md](docs/feature-flags.md) | Settings that the command line, the environment, the user or a file can change, and a page to change them |
+| [settings.md](docs/settings.md) | The settings dialog of an app: typed settings, a tree of pages, and a search that finds single options |
 | [notifications.md](docs/notifications.md) | What an app tells its user: balloons in the corner of the window, and a panel with the history |
 | [report-data.md](docs/report-data.md) | How an app collects the data of a bug report, shows it, and saves it in a zip |
 | [got-it-tooltip.md](docs/got-it-tooltip.md) | The Got It tooltip |

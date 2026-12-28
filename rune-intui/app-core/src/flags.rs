@@ -304,6 +304,21 @@ impl Flags {
     /// Changes a flag for the user, and saves it. After an error the change acts too, but only until the app ends. The next
     /// change tries again to save it.
     pub fn set(&mut self, id: &str, value: Value) -> io::Result<()> {
+        self.change(id, value)?;
+        self.save()
+    }
+
+    /// Changes flags for the user, and saves them with one write. After an error nothing has changed, so the app can try again
+    /// with the same changes.
+    pub fn set_all<'a>(&mut self, changes: impl IntoIterator<Item = (&'a str, Value)>) -> io::Result<()> {
+        let mut new = self.clone();
+        for (id, value) in changes { new.change(id, value)? }
+        new.save()?;
+        *self = new;
+        Ok(())
+    }
+
+    fn change(&mut self, id: &str, value: Value) -> io::Result<()> {
         let Some(state) = self.list.iter_mut().find(|state| state.info.id == id) else {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("there is no flag `{id}`")));
         };
@@ -316,7 +331,7 @@ impl Flags {
         let changed = *state.without_user() != value;
         state.values[Source::User as usize] = changed.then_some(value);
         self.unsaved.insert(state.info.id);
-        self.save()
+        Ok(())
     }
 
     /// Forgets the user's change of a flag, and saves that.

@@ -16,6 +16,8 @@ mod log_viewer;
 mod notifications;
 #[cfg_attr(target_arch = "wasm32", path = "registry_missing.rs")]
 mod registry;
+#[cfg_attr(target_arch = "wasm32", path = "settings_missing.rs")]
+mod settings;
 mod showcase;
 mod usage;
 pub use showcase::*;

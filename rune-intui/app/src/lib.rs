@@ -14,6 +14,8 @@ pub mod shortcut_field;
 #[cfg(not(target_family = "wasm"))]
 pub mod registry;
 #[cfg(not(target_family = "wasm"))]
+pub mod settings;
+#[cfg(not(target_family = "wasm"))]
 pub mod tasks;
 pub mod toolbar;
 pub mod usage;

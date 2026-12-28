@@ -121,6 +121,8 @@ sync.enabled = false
 
 Don't put passwords in a flag. The file is plain text.
 
+For a settings dialog with pages, see [settings.md](settings.md).
+
 ## The registry
 
 ```rust
