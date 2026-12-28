@@ -1093,7 +1093,7 @@ fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> 
                 let spans: Vec<rune::Span> = ranges.iter().map(|r| rune::Span { start: r.start as u32, end: r.end as u32, color: Some(fg), bg: Some(bg), bg_pad: 1.0, ..Default::default() }).collect();
                 row().h(24.0).center_y().child(label.color(t.content_color).spans(spans))
             }
-            MatchResult::NoMatch => row().h(24.0).center_y().child(label.color(t.global_colors.text.disabled)),
+            MatchResult::NoMatch => row().h(24.0).center_y().child(label.color(t.global_colors.text.info)),
         }
     }).collect();
     let matcher = col().gap(8.0).items_start().grow(1.0).min_w(240.0)
@@ -2921,6 +2921,18 @@ mod tests {
         rt.frame(0.0);
         let caption = format!("{n} of {} names match; try gcu, CU or hreq", SEARCH_NAMES.len());
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(caption.as_str())), "the caption counts {n}");
+    }
+
+    /// A name without a match is still there to read: it has the colour of an `InfoText`, not the one of disabled text.
+    #[test]
+    fn the_speed_search_page_keeps_names_without_a_match_readable() {
+        for mode in [Mode::Light, Mode::Dark] {
+            let mut rt = crate::ruwel::fonts::runtime(App { section: 19, mode, ..App::default() }, view, (720.0, 600.0), Env::new(false, 2.0));
+            rt.frame(0.0);
+            let name = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("setCurrentUser")).unwrap();
+            let info = if mode == Mode::Dark { "#6f737aff" } else { "#818594ff" };
+            assert_eq!(name.text_color.map(|c| c.hex()).as_deref(), Some(info), "{mode:?}");
+        }
     }
 
     /// Jewel's title bar draws `inactiveBackground` while the window is not active.

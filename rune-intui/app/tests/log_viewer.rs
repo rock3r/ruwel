@@ -6,7 +6,7 @@ use ruwel_app::log_viewer::{LIST, LogViewer, log_viewer, log_viewer_popup};
 use ruwel_app_core::{logs::{Config, Logs}, redact::Redactor};
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering::Relaxed}};
 
-struct App { ix: Ix, scrolls: Scrolls, icons: Icons, viewer: LogViewer, logs: Logs, chatty: bool, built: AtomicUsize }
+struct App { ix: Ix, scrolls: Scrolls, icons: Icons, viewer: LogViewer, logs: Logs, chatty: bool, built: AtomicUsize, theme: Theme }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -20,18 +20,20 @@ const MULTI: Mods = if cfg!(target_os = "macos") { Mods { logo: true, ..Mods::CM
 fn view(s: &App, cx: &mut Cx<App>) -> El {
     s.built.fetch_add(1, Relaxed);
     if s.chatty { send(&s.logs, Level::Info, "the view was built") }
-    let t = Theme::light();
-    col().w_full().h_full().child(log_viewer(s, cx, &t, &s.icons, cx.env().scale, |s: &App| &s.viewer, |s: &mut App| &mut s.viewer))
-        .children(log_viewer_popup(s, cx, &t, |s: &App| &s.viewer, |s: &mut App| &mut s.viewer))
+    let t = &s.theme;
+    col().w_full().h_full().child(log_viewer(s, cx, t, &s.icons, cx.env().scale, |s: &App| &s.viewer, |s: &mut App| &mut s.viewer))
+        .children(log_viewer_popup(s, cx, t, |s: &App| &s.viewer, |s: &mut App| &mut s.viewer))
 }
 
 fn send(logs: &Logs, level: Level, message: &str) { logs.log(&Record::builder().level(level).target("notes::sync").args(format_args!("{message}")).build()) }
 
 fn logs(memory: usize) -> Logs { Logs::new(Config::default().redactor(Redactor::none()).level(log::LevelFilter::Trace).memory(memory)) }
 
-fn open(logs: &Logs) -> Runtime<App> {
+fn open(logs: &Logs) -> Runtime<App> { open_in(logs, Theme::light()) }
+
+fn open_in(logs: &Logs, theme: Theme) -> Runtime<App> {
     let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
-    let app = App { ix: Ix::default(), scrolls: Scrolls::default(), icons, viewer: LogViewer::new(logs.clone()), logs: logs.clone(), chatty: false, built: AtomicUsize::new(0) };
+    let app = App { ix: Ix::default(), scrolls: Scrolls::default(), icons, viewer: LogViewer::new(logs.clone()), logs: logs.clone(), chatty: false, built: AtomicUsize::new(0), theme };
     let mut rt = ruwel::fonts::runtime(app, view, SIZE, Env::new(false, 2.0));
     rt.poll = Some(|s, _, tx| s.viewer.poll(tx));
     settle(&mut rt);
@@ -336,4 +338,33 @@ fn a_record_that_the_filters_hide_builds_nothing() {
     send(&logs, Level::Info, "record 10.");
     settle(&mut rt);
     assert_eq!(rt.state.built.load(Relaxed), 1);
+}
+
+/// The least contrast of normal text in WCAG 2 is 4.5 to 1. Jewel's colour for errors has 4.17 on the light panel and
+/// 3.75 on the dark one, so an error is checked only in a selected row.
+#[test]
+fn the_level_can_be_read_also_in_a_selected_row() {
+    for t in [Theme::light(), Theme::dark()] {
+        for (level, name, message) in [(Level::Warn, "WARN", "disk slow."), (Level::Error, "ERROR", "Disk full.")] {
+            let logs = logs(4_000_000);
+            send(&logs, level, message);
+            let mut rt = open_in(&logs, t.clone());
+            let contrast = |rt: &Runtime<App>| {
+                let [level, message] = [name, message].map(|text| rt.elements().into_iter().find(|e| e.text.as_deref() == Some(text)).unwrap());
+                let (x, y) = (message.rect[0], message.rect[1] + message.rect[3] / 2.0);
+                let holds = |e: &rune::ElementInfo| x >= e.rect[0] && x < e.rect[0] + e.rect[2] && y >= e.rect[1] && y < e.rect[1] + e.rect[3];
+                let fill = rt.elements().into_iter().filter(|e| holds(e)).map(|e| e.fill).rfind(|fill| fill.a == 1.0).unwrap_or(t.global_colors.panel_background);
+                // `Color` is in linear light.
+                let light = |c: rune::Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b + 0.05;
+                let (a, b) = (light(fill), light(level.text_color.unwrap()));
+                (a.max(b) / a.min(b), fill.hex())
+            };
+            let normal = contrast(&rt);
+            click(&mut rt, message, NONE);
+            let selected = contrast(&rt);
+            assert_ne!(normal.1, selected.1, "the click selects the row");
+            assert!(level == Level::Error || normal.0 >= 4.5, "{name}: {normal:?}");
+            assert!(selected.0 >= 4.5, "{name}, dark {}: {selected:?}", t.is_dark);
+        }
+    }
 }

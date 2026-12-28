@@ -256,9 +256,11 @@ fn record_row<S: HasIx + 'static>(t: &Theme, viewer: &LogViewer, record: &Record
     // JetBrains Mono, like most fonts for code, has characters 0.6 em wide.
     let chars = |count: f32| (count * style.size * 0.6).ceil();
     let level = match record.level {
-        Level::Error => t.global_colors.text.error,
-        // The theme's colour for the text of a warning is the one of normal text.
-        Level::Warn => t.palette.yellow(if t.is_dark { 7 } else { 1 }),
+        // As hard to read as gray on that fill.
+        Level::Error => if selected { normal } else { t.global_colors.text.error },
+        // The theme's colour for the text of a warning is the one of normal text. The darkest yellow of the light palette is hard to read
+        // on a selected row.
+        Level::Warn => if t.is_dark { t.palette.yellow(7) } else { rune::color::hex("#8C5703").expect("valid hex") },
         Level::Info => normal,
         Level::Debug | Level::Trace => gray,
     };
