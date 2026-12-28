@@ -8,7 +8,7 @@ use std::ffi::{OsStr, OsString};
 pub fn is_driven() -> bool { asked(std::env::args_os(), std::env::var_os("RUNE_INSPECT_SOCKET").as_deref()) }
 
 fn asked(mut args: impl Iterator<Item = OsString>, variable: Option<&OsStr>) -> bool {
-    variable.is_some_and(|path| !path.is_empty()) || args.any(|arg| arg.to_string_lossy().split('=').next() == Some("--inspect-socket"))
+    variable.is_some_and(|path| !path.is_empty()) || args.any(|arg| matches!(arg.to_string_lossy().split('=').next(), Some("--inspect-socket" | "--rune-inspect-socket")))
 }
 
 /// The title of a window, with the sign while a program can drive the app. [`fonts::app`](super::fonts::app) does this for the main
@@ -26,7 +26,7 @@ mod tests {
     #[test]
     fn the_sign_is_there_for_each_way_to_start_the_server_and_else_not() {
         let args = |all: &[&str]| all.iter().map(OsString::from).collect::<Vec<_>>().into_iter();
-        for all in [&["app", "--inspect-socket", "stdin"][..], &["app", "--inspect-socket=/tmp/a"]] { assert!(asked(args(all), None), "{all:?}") }
+        for all in [&["app", "--inspect-socket", "stdin"][..], &["app", "--inspect-socket=/tmp/a"], &["app", "--rune-inspect-socket", "/tmp/a"]] { assert!(asked(args(all), None), "{all:?}") }
         assert!(asked(args(&["app"]), Some(OsStr::new("/tmp/a"))));
         assert!(!asked(args(&["app", "inspect-socket"]), Some(OsStr::new(""))) && !asked(args(&["app"]), None));
         assert_eq!(with_sign("Notes".into(), true), "Notes (driven by a program)");

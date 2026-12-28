@@ -3,14 +3,20 @@
 use crate::app::App;
 use serde_json::{Map, Value, json};
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// What the person who starts the session allows.
 #[derive(Clone, Copy)]
 pub struct Rules { pub act: bool, pub pictures: bool }
 
-pub struct Tools { app: App, rules: Rules, folder: PathBuf, pictures: u32 }
+pub struct Tools {
+    app: App,
+    rules: Rules,
+    /// The revision of each window at the last `look`.
+    seen: HashMap<Option<String>, u64>,
+}
 
 const KEYS: [&str; 16] = [
     "Enter", "Tab", "Escape", "Backspace", "Delete", "Space", "Home", "End", "PageUp", "PageDown", "ArrowLeft", "ArrowRight", "ArrowUp",
@@ -22,7 +28,7 @@ impl Tools {
     pub fn new(mut app: App, rules: Rules) -> Result<Self, String> {
         // From here on, Copy and Paste in the app use a clipboard of the session, and never the one of the user.
         if rules.act { app.call("input", json!({ "event": { "type": "clipboard", "text": "" } }), Duration::ZERO)?; }
-        Ok(Self { app, rules, folder: private_folder()?, pictures: 0 })
+        Ok(Self { app, rules, seen: HashMap::new() })
     }
 
     pub fn list(&self) -> Vec<Value> {
@@ -37,7 +43,7 @@ impl Tools {
         let (text, number) = (json!({ "type": "string" }), json!({ "type": "number" }));
         let mut tools = vec![
             tool("windows", "The windows of the app", true, json!({}), &[]),
-            tool("look", "What a window shows, as a tree with roles, names, keys, states and places (x, y, width, height). The first line has the revision", true, json!({}), &[]),
+            tool("look", "What a window shows, as a tree with roles, names, keys, states and places (x, y, width, height)", true, json!({}), &[]),
             tool("wait", "Waits until a text or an element is there, or until the window is at rest", true, json!({
                 "text": text, "key": text, "idle": { "type": "boolean" }, "seconds": { "type": "number", "description": "10, and at most 60" } }), &[]),
             tool("check_accessibility", "Problems for people who use a screen reader or the keyboard, and low contrast", true, json!({}), &[]),
@@ -45,8 +51,7 @@ impl Tools {
         if self.rules.pictures { tools.push(tool("picture", "A picture of a window", true, json!({}), &[])) }
         if self.rules.act {
             tools.extend([
-                tool("press", "Presses an element by its key, as a screen reader does. It fails if the window changed after that revision", false,
-                    json!({ "key": text, "revision": { "type": "integer", "description": "From the last look" } }), &["key", "revision"]),
+                tool("press", "Presses an element by its key, as a screen reader does. It fails if the window changed after your last look at it", false, json!({ "key": text }), &["key"]),
                 tool("click", "Clicks at a place in a window", false, json!({
                     "x": number, "y": number, "kind": { "enum": ["click", "double-click", "secondary-click"] } }), &["x", "y"]),
                 tool("drag", "Drags with the mouse", false, json!({ "x": number, "y": number, "dx": number, "dy": number }), &["x", "y", "dx", "dy"]),
@@ -80,7 +85,11 @@ impl Tools {
         let say = |value: &Value| Ok(json!({ "type": "text", "text": value.to_string() }));
         match name {
             "windows" => say(&self.app.call("windows", json!({}), Duration::ZERO)?["windows"]),
-            "look" => Ok(json!({ "type": "text", "text": outline(&self.app.call("tree", to, Duration::ZERO)?) })),
+            "look" => {
+                let tree = self.app.call("tree", to, Duration::ZERO)?;
+                self.seen.insert(given.text("window")?.map(str::to_owned), tree["revision"].as_u64().ok_or("the app gave no revision")?);
+                Ok(json!({ "type": "text", "text": outline(&tree) }))
+            }
             "wait" => {
                 let seconds = given.number("seconds")?.unwrap_or(10.0).clamp(0.0, 60.0);
                 to["timeout"] = seconds.into();
@@ -93,17 +102,19 @@ impl Tools {
                 say(&self.app.call("a11y.audit", to, Duration::ZERO)?["issues"])
             }
             "picture" => {
-                self.pictures += 1;
-                let file = self.folder.join(format!("{}.png", self.pictures));
-                to["path"] = file.to_str().ok_or("the folder for pictures has a name that isn't Unicode")?.into();
-                self.app.call("snap", to, Duration::ZERO)?;
-                let png = std::fs::read(&file);
+                let folder = private_folder()?;
+                let file = folder.join("picture.png");
+                to["path"] = file.to_str().ok_or("the folder for the picture has a name that isn't Unicode")?.into();
+                let png = self.app.call("snap", to, Duration::ZERO).and_then(|_| read_picture(&file));
+                // Only what this made: the file and then the empty folder.
                 let _ = std::fs::remove_file(&file);
-                Ok(json!({ "type": "image", "mimeType": "image/png", "data": base64(&png.map_err(|e| format!("the picture can't be read: {e}"))?) }))
+                let _ = std::fs::remove_dir(&folder);
+                Ok(json!({ "type": "image", "mimeType": "image/png", "data": base64(&png?) }))
             }
             "press" => {
                 to["key"] = given.text("key")?.into();
-                to["revision"] = given.0["revision"].as_u64().ok_or("revision is a whole number")?.into();
+                let seen = self.seen.get(&given.text("window")?.map(str::to_owned)).ok_or("look at the window first")?;
+                to["revision"] = (*seen).into();
                 to["action"] = "click".into();
                 say(&self.app.call("action", to, Duration::ZERO)?)
             }
@@ -113,10 +124,6 @@ impl Tools {
             }
         }
     }
-}
-
-impl Drop for Tools {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.folder); }
 }
 
 struct Given(Map<String, Value>);
@@ -167,7 +174,7 @@ fn event(name: &str, given: &Given) -> Result<Value, String> {
 
 /// The tree that a screen reader gets, one line for each element.
 fn outline(answer: &Value) -> String {
-    let mut out = format!("revision {}{}\n", answer["revision"], if answer["idle"] == true { "" } else { ", still moving" });
+    let mut out = String::from(if answer["idle"] == true { "" } else { "still moving\n" });
     lines(&answer["tree"]["accessibility"], 0, &mut out);
     out
 }
@@ -199,6 +206,13 @@ fn private_folder() -> Result<PathBuf, String> {
     new.create(&folder).map_err(|e| format!("no folder for pictures: {e}"))?;
     // Rune takes no path through a link, and the temporary folder of macOS is one.
     folder.canonicalize().map_err(|e| e.to_string())
+}
+
+/// The picture, and nothing else that could be there now, such as a link to another file.
+fn read_picture(file: &Path) -> Result<Vec<u8>, String> {
+    let is_file = file.symlink_metadata().map_err(|e| format!("there is no picture: {e}"))?.is_file();
+    let png = if is_file { std::fs::read(file).map_err(|e| format!("the picture can't be read: {e}"))? } else { Vec::new() };
+    if png.starts_with(b"\x89PNG\r\n\x1a\n") { Ok(png) } else { Err("what the app wrote is not a picture".to_owned()) }
 }
 
 fn base64(bytes: &[u8]) -> String {

@@ -14,7 +14,8 @@ BIN = Path(__file__).resolve().parent.parent / "rune-intui/target/debug"
 class Session:
     def __init__(self, *flags):
         self.state = tempfile.TemporaryDirectory()
-        env = os.environ | {"XDG_STATE_HOME": self.state.name}
+        # Where the showcase keeps its logs and its starts, on macOS, Windows and Linux.
+        env = os.environ | dict.fromkeys(["HOME", "LOCALAPPDATA", "XDG_STATE_HOME"], self.state.name)
         self.number = 0
         self.process = subprocess.Popen([BIN / "ruwel-drive", *flags, BIN / "showcase"], env=env, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -53,15 +54,18 @@ class Session:
         return {"x": x + width / 2, "y": y + height / 2}
 
     def page(self, key):
-        """Opens a page with `press`. The revision is old when the app draws between the two calls, so this can take a few tries."""
+        """Opens a page with `press`. It fails when the app draws between the two calls, so this can take a few tries."""
         for _ in range(50):
-            if not self.refused("press", key=key, revision=int(self.look().split()[1].strip(","))): break
+            self.look()
+            if not self.refused("press", key=key): break
             time.sleep(0.05)
         self.until(rf'key="{key}" states=selected')
 
     def end(self):
         self.process.stdin.close()
         self.process.wait(10)
+        # The showcase starts in safe mode after three starts that failed, so the end of a session must not look like one.
+        assert (starts := next(Path(self.state.name).rglob("starts")).read_text()) == "failed 0\n", starts
         self.state.cleanup()
 
 
@@ -69,8 +73,7 @@ def look_only():
     session = Session()
     assert "driven by a program" in session.until(r'window ".*"').group(), "the sign is in the title"
     assert session.tools == ["windows", "look", "wait", "check_accessibility", "picture"], session.tools
-    before = session.look()
-    assert session.refused("click", x=90, y=93) and session.refused("press", key="nav1", revision=int(before.split()[1]))
+    assert session.refused("click", x=90, y=93) and session.refused("press", key="nav1")
     session.until(r'key="nav0" states=selected')
     picture = base64.b64decode(session.call("picture")["data"])
     width, height = struct.unpack(">II", picture[16:24])
@@ -81,7 +84,12 @@ def look_only():
 def use():
     session = Session("--use")
     session.page("nav2")
-    assert session.refused("press", key="nav3", revision=1), "an old revision"
+    session.look()
+    session.call("click", **session.place('radio-button "Medium"'))
+    session.until(r'radio-button "Medium".*states=(focused,)?checked')
+    session.look()
+    session.call("press_key", key="Tab")
+    assert session.refused("press", key="nav3"), "the window changed after the last look"
     session.call("click", **session.place('radio-button "Large"'))
     session.until(r'radio-button "Large".*states=(focused,)?checked')
 

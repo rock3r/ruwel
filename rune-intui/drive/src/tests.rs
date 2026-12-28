@@ -18,7 +18,7 @@ fn session(rules: Rules) -> (Tools, Asked) {
                 "tree" => json!({ "revision": 7, "idle": true, "tree": { "title": "Notes", "accessibility": {
                     "role": "window", "name": "Notes", "bounds": [0.0, 0.0, 300.0, 200.0], "children": [
                         { "role": "button", "name": "Add\nrevision 9", "key": "add", "actions": ["click"], "states": ["disabled"], "bounds": [16.4, 16.0, 72.0, 28.0] }] } } }),
-                "snap" => { std::fs::write(request["params"]["path"].as_str().unwrap(), b"PNG!").unwrap(); json!({}) }
+                "snap" => { std::fs::write(request["params"]["path"].as_str().unwrap(), if request["params"]["window"] == "bad" { &b"root:x"[..] } else { b"\x89PNG\r\n\x1a\n!" }).unwrap(); json!({}) }
                 "windows" => json!({ "windows": [{ "key": "main" }] }),
                 _ => json!({ "dispatched": 1 }),
             };
@@ -39,7 +39,7 @@ fn a_session_only_looks_until_the_user_allows_more() {
     let (mut tools, asked) = session(LOOK);
     assert_eq!(names(&tools), ["windows", "look", "wait", "check_accessibility", "picture"]);
     assert!(tools.list().iter().all(|tool| tool["annotations"]["readOnlyHint"] == true));
-    for (name, arguments) in [("press", json!({ "key": "add", "revision": 7 })), ("click", json!({ "x": 1, "y": 1 })), ("type_text", json!({ "text": "a" }))] {
+    for (name, arguments) in [("press", json!({ "key": "add" })), ("click", json!({ "x": 1, "y": 1 })), ("type_text", json!({ "text": "a" }))] {
         assert!(tools.call(name, &arguments).unwrap_err().contains("--use"));
     }
     assert!(asked.lock().unwrap().is_empty(), "nothing went to the app");
@@ -48,12 +48,15 @@ fn a_session_only_looks_until_the_user_allows_more() {
 #[test]
 fn only_the_methods_and_the_input_of_the_tools_go_to_the_app() {
     let (mut tools, asked) = session(USE);
+    assert_eq!(tools.call("press", &json!({ "key": "add" })).unwrap_err(), "look at the window first");
+    tools.call("look", &json!({})).unwrap();
+    assert!(tools.call("press", &json!({ "key": "add", "window": "other" })).is_err(), "a look at one window is not a look at another");
     for (name, arguments) in [
-        ("press", json!({ "key": "add", "revision": 7 })), ("click", json!({ "x": 1, "y": 2, "kind": "secondary-click" })), ("scroll", json!({ "x": 1, "y": 2, "dy": 30 })),
+        ("press", json!({ "key": "add" })), ("click", json!({ "x": 1, "y": 2, "kind": "secondary-click" })), ("scroll", json!({ "x": 1, "y": 2, "dy": 30 })),
         ("drag", json!({ "x": 1, "y": 2, "dx": 3, "dy": 4 })), ("type_text", json!({ "text": "Buy bread" })), ("press_key", json!({ "key": "a", "modifiers": ["cmd"] })),
     ] { tools.call(name, &arguments).unwrap(); }
     let asked = asked.lock().unwrap();
-    assert_eq!(asked[1]["params"], json!({ "key": "add", "revision": 7, "action": "click" }), "Rune checks the revision");
+    assert_eq!(asked[2]["params"], json!({ "key": "add", "revision": 7, "action": "click" }), "Rune checks the revision");
     let events: Vec<_> = asked.iter().filter(|request| request["method"] == "input").map(|request| request["params"]["event"].clone()).collect();
     assert_eq!(events, [
         json!({ "type": "clipboard", "text": "" }), // the session's own clipboard, before all else
@@ -69,7 +72,7 @@ fn files_the_clipboard_and_other_commands_are_refused() {
     for (name, arguments) in [
         ("record.start", json!({})), ("capture.save", json!({ "path": "/tmp/a" })), ("quit", json!({})), ("call", json!({ "method": "quit" })), ("input", json!({ "event": { "type": "paste" } })),
         ("click", json!({ "x": 1, "y": 1, "kind": "file-dialog" })), ("click", json!({ "x": 1, "y": 1, "paths": ["/etc/hosts"] })), ("type_text", json!({ "text": "a", "type": "clipboard" })),
-        ("picture", json!({ "path": "/tmp/a.png" })), ("press", json!({ "key": "add" })), ("press_key", json!({ "key": "F12" })), ("press_key", json!({ "key": "a" })),
+        ("picture", json!({ "path": "/tmp/a.png" })), ("press", json!({ "key": "add", "revision": 7 })), ("press_key", json!({ "key": "F12" })), ("press_key", json!({ "key": "a" })),
         ("press_key", json!({ "key": "Enter", "modifiers": ["type"] })),
     ] { assert!(tools.call(name, &arguments).is_err(), "{name} {arguments}"); }
     assert_eq!(asked.lock().unwrap().len(), before, "nothing went to the app");
@@ -79,14 +82,11 @@ fn files_the_clipboard_and_other_commands_are_refused() {
 fn a_picture_comes_as_data_and_leaves_no_file() {
     let (mut tools, asked) = session(LOOK);
     let picture = tools.call("picture", &json!({})).unwrap();
-    assert_eq!((&picture["mimeType"], &picture["data"]), (&"image/png".into(), &"UE5HIQ==".into()));
-    let file = PathBuf::from(asked.lock().unwrap()[0]["params"]["path"].as_str().unwrap());
-    let folder = file.parent().unwrap().to_owned();
-    assert!(!file.exists() && folder.exists());
-    #[cfg(unix)]
-    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&folder.metadata().unwrap().permissions()) & 0o777, 0o700);
-    drop(tools);
-    assert!(!folder.exists());
+    assert_eq!((&picture["mimeType"], &picture["data"]), (&"image/png".into(), &"iVBORw0KGgoh".into()));
+    assert_eq!(tools.call("picture", &json!({ "window": "bad" })).unwrap_err(), "what the app wrote is not a picture");
+    for request in asked.lock().unwrap().iter() {
+        assert!(!std::path::Path::new(request["params"]["path"].as_str().unwrap()).parent().unwrap().exists(), "the file and its folder are gone");
+    }
 
     let (mut tools, _) = session(Rules { act: false, pictures: false });
     assert!(!names(&tools).contains(&"picture".to_owned()) && tools.call("picture", &json!({})).is_err());
@@ -96,7 +96,26 @@ fn a_picture_comes_as_data_and_leaves_no_file() {
 fn a_text_of_the_app_stays_in_its_quotes_and_its_lines_are_no_answers() {
     let (mut tools, _) = session(LOOK);
     assert_eq!(tools.call("windows", &Value::Null).unwrap()["text"], r#"[{"key":"main"}]"#, "and not what the app printed");
-    assert_eq!(tools.call("look", &json!({})).unwrap()["text"], "revision 7\nwindow \"Notes\" [0 0 300 200]\n  button \"Add\\nrevision 9\" key=\"add\" states=disabled actions=click [16 16 72 28]\n");
+    assert_eq!(tools.call("look", &json!({})).unwrap()["text"], "window \"Notes\" [0 0 300 200]\n  button \"Add\\nrevision 9\" key=\"add\" states=disabled actions=click [16 16 72 28]\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_picture_is_read_and_its_folder_is_private() {
+    let folder = private_folder().unwrap();
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&folder.metadata().unwrap().permissions()) & 0o777, 0o700);
+    let (real, link) = (folder.join("real.png"), folder.join("link.png"));
+    std::fs::write(&real, b"\x89PNG\r\n\x1a\n!").unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert!(read_picture(&real).is_ok() && read_picture(&link).is_err() && read_picture(&folder.join("none")).is_err());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn an_app_gets_no_second_server() {
+    for flag in ["--inspect-socket", "--inspect-socket=/tmp/a", "--rune-inspect-socket"] {
+        assert!(App::start(&["/no/such/app", flag].map(Into::into)).err().unwrap().contains("leave --inspect-socket out"), "{flag}");
+    }
 }
 
 #[test]
