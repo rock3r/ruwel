@@ -1,9 +1,9 @@
 //! How the keys of a window follow the keymap: the standalone cases of the shortcuts design, sequences and claims.
 use ruwel_app_core::actions::{Action, Actions, Os};
 use ruwel_app_core::keymap::{Keymap, UserKeymap};
-use ruwel_app_core::keys::{ClaimKey, Keys, TEXT_FIELD, UseKeys};
+use ruwel_app_core::keys::{ClaimKey, Keys, TEXT_FIELD, UseKeys, stroke};
 use ruwel_app_core::scope::{BindAction, Binding};
-use rune::{Chord, Cx, El, Env, Key, KeyEvent, KeyPlatform, Mods, Runtime, TextEdit, TextStyle, col, el, text_input};
+use rune::{Chord, Cx, El, Env, Key, KeyEvent, KeyModifierState, KeyPlatform, Mods, PhysicalKeyCode, Runtime, TextEdit, TextStyle, col, el, text_input};
 
 /// Every test runs with the rules of each of them, whatever the test runs on.
 const SYSTEMS: [(Os, KeyPlatform); 3] = [(Os::MacOs, KeyPlatform::Mac), (Os::Windows, KeyPlatform::Windows), (Os::Linux, KeyPlatform::Linux)];
@@ -48,6 +48,9 @@ fn open((os, platform): System, shortcuts: &[(&str, &str)], setup: impl FnOnce(&
 const DESIGN: [(&str, &str); 4] = [("run", "ctrl+g"), ("line", "ctrl+t ctrl+u"), ("all", "ctrl+j"), ("three", "ctrl+t ctrl+o ctrl+l")];
 
 const CTRL: Mods = Mods { ctrl: true, alt: false, shift: false, logo: false, cmd: cfg!(not(target_os = "macos")) };
+
+/// ⌘, or the Windows key. In a browser both this and Ctrl have `cmd`, whatever the system is.
+const META: Mods = Mods { ctrl: false, alt: false, shift: false, logo: true, cmd: cfg!(target_os = "macos") };
 
 /// The key that Rune's shell sends with Ctrl held: a command where Ctrl is the primary modifier.
 fn ctrl_key(os: Os, c: &str) -> Key { if os == Os::MacOs { Key::Text(c.into()) } else { Key::Command(c.chars().next().unwrap()) } }
@@ -190,4 +193,53 @@ fn a_claim_ends_a_sequence_also_with_a_key_that_goes_on_with_it() {
             check("and then", press(&mut rt, "ctrl+j"), "all", "");
         }
     }
+}
+
+/// A key as Rune's shell sends it: what it types, the physical key, and what it types without modifiers.
+fn stroke_of(os: Os, platform: KeyPlatform, (key, mods): (Key, Mods), at: PhysicalKeyCode, base: Option<char>, alt_graph: bool) -> Option<String> {
+    let view = |_: &Option<String>, _: &mut Cx<Option<String>>| {
+        el().size(100.0, 100.0).key("recorder").focusable(true).on_key(|got: &mut Option<String>, ev, tx| {
+            *got = stroke(ev, tx).map(|s| s.to_string());
+            true
+        })
+    };
+    let mut rt = Runtime::new(Some("no key came".to_owned()), view, (100.0, 100.0), Env::new(false, 1.0));
+    rt.set_key_platform(platform);
+    rt.frame(0.0);
+    rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+    rt.frame(0.01);
+    rt.set_key_modifier_state(KeyModifierState::default().with_alt_graph(alt_graph));
+    rt.key_with(KeyEvent { key, mods }, at, base);
+    rt.frame(0.01);
+    println!("{os:?}"); // Shown when the test fails.
+    rt.state
+}
+
+#[test]
+fn a_key_press_reads_as_the_stroke_that_a_shortcut_would_name() {
+    use PhysicalKeyCode::*;
+    let none = Mods::default();
+    let shift = Mods { shift: true, ..none };
+    let alt = Mods { alt: true, ..none };
+    let text = |t: &str| Key::Text(t.into());
+    for (os, platform) in SYSTEMS {
+        let read = |key, mods, at, base| stroke_of(os, platform, (key, mods), at, base, false);
+        let some = |s: &str| Some(s.to_owned());
+        assert_eq!(read(text("k"), none, KeyK, Some('k')), some("k"));
+        assert_eq!(read(ctrl_key(os, "k"), CTRL, KeyK, Some('k')), some(if os == Os::MacOs { "ctrl+k" } else { "mod+k" }));
+        let (key, name) = if os == Os::MacOs { (Key::Command('k'), "mod+k") } else { (text("k"), "super+k") };
+        assert_eq!(read(key, META, KeyK, Some('k')), some(name));
+        assert_eq!(read(Key::Function(5), shift, F5, None), some("shift+f5"));
+        assert_eq!(read(Key::PageUp, none, PageUp, None), some("pageup"));
+        assert_eq!(read(text(" "), shift, Space, Some(' ')), some("shift+space"));
+        assert_eq!(read(text(","), alt, Comma, Some(',')), some("alt+comma"));
+        assert_eq!(read(text("!"), shift, Digit1, Some('1')), some("shift+1"), "named by the key, not by what Shift makes of it");
+        assert_eq!(read(text("å"), alt, KeyA, Some('a')), some("alt+a"), "Option on a Mac types another letter");
+        assert_eq!(read(text("о"), none, KeyJ, Some('о')), some("j"), "a Russian layout uses the US key in its place");
+        assert_eq!(read(text("é"), none, KeyE, Some('e')), some("e"), "after a dead key");
+        assert_eq!(read(Key::CapsLock, none, CapsLock, None), None, "a key that no shortcut can have");
+        assert_eq!(read(Key::Text(String::new()), none, Quote, None), None, "a key that types nothing yet");
+    }
+    // AltGr isn't in the modifiers, so naming the key would say that Q alone was pressed.
+    assert_eq!(stroke_of(Os::Linux, KeyPlatform::Linux, (text("@"), none), KeyQ, Some('q'), true).as_deref(), Some("@"));
 }

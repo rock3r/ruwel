@@ -3,8 +3,8 @@
 An action is something that the user can do in an app, such as Save. An app registers each action once, in
 `ruwel_app_core::actions`. This part needs neither Ruwel nor Rune.
 
-There are the list, the scopes, the keymap that the user can change, menus, toolbar buttons and a command palette. A page
-to change the keymap comes later: see [#412](https://github.com/rock3r/ruwel/issues/412).
+There are the list, the scopes, the keymap that the user can change, menus, toolbar buttons, a command palette and a
+field that records a shortcut. A page to change the keymap comes later: see [#412](https://github.com/rock3r/ruwel/issues/412).
 
 ![The Actions page of the showcase, with its Edit menu open over two panes](img/actions.png)
 
@@ -198,7 +198,7 @@ let keymap = Keymap::new(&actions, &user, Os::Linux);
 ```
 
 - **Changes.** `add` gives an action one more shortcut, `hide` takes one away, and `reset` forgets the changes to an
-  action. To replace a shortcut, hide the old one and add the new one.
+  action, and `reset_all` those to every action. To replace a shortcut, hide the old one and add the new one.
 - **Saving.** `user.to_string()` has one change on each line, such as `add ctrl+k ctrl+s -> file.save`. The app
   keeps that text where it likes.
 - **A line that can't be read**, for example because a newer version of the app wrote it, changes nothing.
@@ -207,6 +207,33 @@ let keymap = Keymap::new(&actions, &user, Os::Linux);
 - **Conflicts.** `keymap.conflicts()` lists the pairs of shortcuts with the same keys, and the pairs where one
   starts the other, such as `ctrl+k` and `ctrl+k ctrl+c`. They get in each other's way only where both actions can
   run, so an app can have some on purpose.
+- **Search by keys.** `keymap.starting_with(&shortcut)` gives the bindings whose shortcut is this one or starts with it.
+
+## The shortcut field
+
+`ruwel_app::shortcut_field` is a field in which the user presses a shortcut instead of typing its text, for the app's
+settings.
+
+![A shortcut field with Ctrl+K Ctrl+C in it, and the menu of its button open](img/shortcut-field.png)
+
+```rust
+use ruwel_app::shortcut_field::ShortcutField;
+
+// In the app's state: `shortcut: ShortcutField::new("shortcut", Os::Linux)`, with the OS of the keymap.
+let record = s.shortcut.view(s, cx, &theme, &icons, "Shortcut", |s| &s.shortcut, |s| &mut s.shortcut);
+root.child(record.field).children(record.menu)
+```
+
+- **It records one stroke or two.** A third one starts again. `shortcut()` is what is in the field, and `set` changes it.
+- **The app's own shortcuts don't run** while the focus is in the field, and neither do claims. The field records them.
+- **Some keys leave the field:** Tab and Shift+Tab move the focus, Escape goes to the dialog, and so does Return once there
+  is a shortcut. With another modifier, such as `ctrl+enter`, the field records them.
+- **The button adds those keys** from a menu, which can also clear the field. Tab reaches the button.
+- **`menu`** is the open menu. Put it where the other popups of the window or of the dialog are.
+- **A shortcut that is taken** is recorded all the same. `Keymap::starting_with` and `conflicts` find the others.
+- **A character is recorded by the key,** without what Shift does to it: `shift+/` rather than `?`. `keys::stroke` reads a
+  key press in the same way, for a field of your own.
+- **Not tested:** a physical keyboard and an input method. The tests send the keys that Rune reports for them.
 
 ## The keys of a window
 

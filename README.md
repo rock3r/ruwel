@@ -84,7 +84,7 @@ Using the components:
 | [dropdown-links.md](docs/dropdown-links.md) | Dropdown links |
 | [menu-bar.md](docs/menu-bar.md) | The app's menu bar |
 | [split-buttons.md](docs/split-buttons.md) | Split buttons |
-| [actions.md](docs/actions.md) | An app's actions: shortcuts, the user's keymap, menus, toolbar buttons and the command palette |
+| [actions.md](docs/actions.md) | An app's actions: shortcuts, the user's keymap, menus, toolbar buttons, the command palette and a field that records a shortcut |
 | [logs.md](docs/logs.md) | How an app keeps its logs, in files and in memory, and shows them |
 | [about.md](docs/about.md) | What a bug report needs to know about the computer, and the About dialog |
 | [bug-report.md](docs/bug-report.md) | A dialog that writes a bug report with the user, shows it, and saves it in a zip |

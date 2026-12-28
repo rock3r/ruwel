@@ -2160,6 +2160,8 @@ mod tests {
         assert!(shown(&rt, "Ran: the claim of the right pane"));
         for _ in 0..2 { press(&mut rt, Key::Function(8)); }
         assert!(shown(&rt, "Ran: Comment, in the right pane"));
+        click(&mut rt, "ac_record", PointerButton::Primary);
+        press(&mut rt, Key::Function(6));
         click(&mut rt, "ac_shortcut", PointerButton::Primary);
         click(&mut rt, "ac_right", PointerButton::Primary);
         press(&mut rt, Key::Function(6));

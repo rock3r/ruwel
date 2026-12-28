@@ -54,6 +54,9 @@ impl UserKeymap {
     /// Forgets the changes to `action`, which leaves its defaults.
     pub fn reset(&mut self, action: &str) { self.0.retain(|line| line.entry().is_none_or(|e| e.action != action)); }
 
+    /// Forgets every change, which leaves the defaults. The lines that can't be read stay.
+    pub fn reset_all(&mut self) { self.0.retain(|line| line.entry().is_none()); }
+
     /// The last change to a shortcut of an action is the one that counts.
     fn change(&mut self, change: Change, action: &str, shortcut: Shortcut) {
         self.0.retain(|line| line.entry().is_none_or(|e| e.action != action || e.shortcut != shortcut));
@@ -152,6 +155,12 @@ impl Keymap {
     /// The shortcuts of `action`: the defaults that are left, then the user's.
     pub fn shortcuts(&self, action: &str) -> impl Iterator<Item = &Shortcut> {
         self.bindings.iter().filter(move |b| b.action == action).map(|b| &b.shortcut)
+    }
+
+    /// The bindings whose shortcut is `keys` or goes on after them, for a search by keys.
+    pub fn starting_with(&self, keys: &Shortcut) -> impl Iterator<Item = &Binding> {
+        let keys = keys.keys(self.os);
+        self.bindings.iter().filter(move |b| b.shortcut.keys(self.os).starts_with(&keys))
     }
 
     /// For the page where the user changes the keymap.

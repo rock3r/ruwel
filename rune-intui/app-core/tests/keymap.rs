@@ -96,3 +96,21 @@ fn a_keymap_reports_shortcuts_that_get_in_each_others_way() {
     // Its text starts with the other's, but not its keys.
     assert_eq!(conflicts(&[("a", &["f1"]), ("b", &["f12"])], Os::Linux), []);
 }
+
+#[test]
+fn a_reset_of_everything_keeps_the_lines_that_cant_be_read() {
+    let (mut user, _) = UserKeymap::read("hide mod+s -> save\nmove mod+s -> save\nadd f3 -> old\n");
+    user.reset_all();
+    assert_eq!(user.to_string(), "move mod+s -> save\n");
+}
+
+/// For a search by keys: what the user has pressed so far can be the start of a longer shortcut.
+#[test]
+fn a_keymap_finds_the_shortcuts_that_start_with_some_keys() {
+    let actions = actions(&[("save", &["mod+s"]), ("comment", &["ctrl+k ctrl+c"]), ("kill", &["mod+k"]), ("format", &["ctrl+k mod+f"])]);
+    let keymap = Keymap::new(&actions, &UserKeymap::new(), Os::Linux);
+    let found = |text: &str| keymap.starting_with(&keys(text)).map(|b| b.action.as_str()).collect::<Vec<_>>();
+    assert_eq!(found("ctrl+k"), ["comment", "kill", "format"]);
+    assert_eq!(found("mod+k ctrl+f"), ["format"]);
+    assert_eq!(found("ctrl+c"), [""; 0], "a second stroke isn't a start");
+}

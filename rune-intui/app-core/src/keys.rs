@@ -5,9 +5,9 @@
 //! in [`field_key`].
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use rune::{Chord, ChordKey, ChordMod, El, Key, KeyBinding, KeyContext, KeyEvent, KeyPlatform, KeyPredicate, KeySequence, Tx, el};
+use rune::{Chord, ChordKey, ChordMod, El, Key, KeyBinding, KeyContext, KeyEvent, KeyPlatform, KeyPredicate, KeySequence, Mods, Tx, el};
 
-use crate::{actions::Os, keymap::Keymap};
+use crate::{actions::{self, Os}, keymap::Keymap};
 
 /// The key context of a text field, for a field that isn't Ruwel's. Each one has `TEXT_FIELD`.
 pub const TEXT_FIELD: &str = "text_field";
@@ -17,6 +17,9 @@ pub const TEXT_AREA: &str = "text_area";
 pub const READ_ONLY: &str = "read_only";
 /// A field where an input method is writing a text that isn't finished. It gets every key.
 pub const COMPOSING: &str = "composing";
+
+/// A field that records a shortcut. It gets every key, except where its own element lets one go.
+pub const RECORDING: &str = "recording";
 
 /// How long a sequence waits for its next stroke, in seconds.
 const TIMEOUT: f64 = 2.0;
@@ -75,7 +78,7 @@ impl Keys {
         let context = tx.active_key_context();
         let window = tx.window_key().map(str::to_owned);
         let before = started.borrow_mut().remove(&window).filter(|s| tx.clock() < s.until && s.focus.as_deref() == tx.focused_path());
-        if context.has_tag(COMPOSING) { return false; }
+        if context.has_tag(COMPOSING) || context.has_tag(RECORDING) { return false; }
 
         let claimed = |tag: &&str| {
             let chord = tag.strip_prefix(CLAIM).and_then(|chord| Chord::parse(chord).ok());
@@ -133,9 +136,74 @@ impl Shortcut {
 impl Keymap {
     /// The first shortcut of an action as a menu shows it, such as `⌘K ⌘C` on macOS and `Ctrl+K Ctrl+C` elsewhere.
     pub fn label(&self, action: &str) -> Option<String> {
-        let shortcut = self.shortcuts(action).next()?;
-        Some(KeySequence::new(shortcut.as_str()).label_on(platform(self.os())))
+        Some(self.shortcuts(action).next()?.label(self.os()))
     }
+}
+
+impl actions::Shortcut {
+    /// The shortcut as the user reads it, such as `⌘K ⌘C` on macOS and `Ctrl+K Ctrl+C` elsewhere.
+    pub fn label(&self, os: Os) -> String { KeySequence::new(self.as_str()).label_on(platform(os)) }
+}
+
+/// The shortcut of one stroke that this key press is, or `None` for a key that no shortcut can have, such as a modifier.
+/// For a field that records a shortcut: what it returns is what the keymap then runs for the same press.
+pub fn stroke(ev: &KeyEvent, tx: &Tx) -> Option<actions::Shortcut> {
+    let platform = tx.key_platform();
+    let (mac, m) = (platform == KeyPlatform::Mac, ev.mods);
+    // `cmd` repeats another of the keys, and not always the platform's primary one: in a browser it comes with both.
+    let primary = if mac { m.logo } else { m.ctrl };
+    let held = [
+        (primary || (m.cmd && !m.ctrl && !m.logo), "mod+"),
+        (mac && m.ctrl, "ctrl+"),
+        (m.alt, "alt+"),
+        (m.shift, "shift+"),
+        (!mac && m.logo, "super+"),
+    ];
+    let held: String = held.into_iter().filter(|(on, _)| *on).map(|(_, name)| name).collect();
+    key_names(ev, tx).into_iter().find_map(|key| {
+        let shortcut = actions::Shortcut::parse(&format!("{held}{key}")).ok()?;
+        // Rune knows the layouts and what each modifier changes, so a name counts only if Rune agrees.
+        Chord::parse(shortcut.as_str()).is_ok_and(|chord| chord.matches_tx_on(ev, tx, platform)).then_some(shortcut)
+    })
+}
+
+/// What a shortcut could call this key, the best name first.
+fn key_names(ev: &KeyEvent, tx: &Tx) -> Vec<String> {
+    let named = match &ev.key {
+        Key::Enter => "enter",
+        Key::Tab => "tab",
+        Key::Escape => "escape",
+        Key::Backspace => "backspace",
+        Key::Delete => "delete",
+        Key::Insert => "insert",
+        Key::Home => "home",
+        Key::End => "end",
+        Key::PageUp => "pageup",
+        Key::PageDown => "pagedown",
+        Key::Left => "left",
+        Key::Right => "right",
+        Key::Up => "up",
+        Key::Down => "down",
+        Key::ContextMenu => "contextmenu",
+        Key::PrintScreen => "printscreen",
+        Key::Pause => "pause",
+        Key::Function(n) => return vec![format!("f{n}")],
+        Key::Text(_) | Key::Command(_) => "",
+        _ => return Vec::new(),
+    };
+    if !named.is_empty() { return vec![named.to_owned()]; }
+    let typed = match &ev.key { Key::Text(text) => text.chars().next(), Key::Command(c) => Some(*c), _ => None };
+    // The key's character on a US layout, for the layouts that type no ASCII.
+    let us = tx.physical_key().and_then(|key| rune::Shortcut::from_physical_key(key, Mods::default()).ok());
+    let us = us.and_then(|key| if let ChordKey::Char(c) = key.to_chord().key() { Some(c) } else { None });
+    // With AltGr, what the key types says more than the key: the modifiers don't have it.
+    let names = if tx.key_modifier_state().alt_graph() { [typed, tx.key_base(), us] } else { [tx.key_base(), typed, us] };
+    names.into_iter().flatten().map(|c| match c {
+        ' ' => "space".to_owned(),
+        ',' => "comma".to_owned(),
+        '+' => "plus".to_owned(),
+        c => c.to_string(),
+    }).collect()
 }
 
 fn platform(os: Os) -> KeyPlatform {

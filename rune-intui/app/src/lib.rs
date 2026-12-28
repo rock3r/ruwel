@@ -8,6 +8,7 @@ pub mod log_viewer;
 pub mod command_palette;
 pub mod menu;
 mod pane;
+pub mod shortcut_field;
 #[cfg(not(target_family = "wasm"))]
 pub mod registry;
 #[cfg(not(target_family = "wasm"))]
