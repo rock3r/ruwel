@@ -161,7 +161,8 @@ pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kin
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom).center_y()
         .child(row().size(16.0, 16.0).center().child(icon))
         .child(row().w(8.0))
-        .child(row().grow(1.0).w(0.0).child(super::wrapping::wrapping_text(&t.default_text_style, scale, message.into()).color(t.content_color)));
+        // Jewel's `maxLines = 1` and `TextOverflow.Ellipsis`.
+        .child(row().grow(1.0).w(0.0).child(super::wrapping::wrapping_text(&t.default_text_style, scale, message.into()).single_line().truncate().shrink().min_w(0.0).color(t.content_color)));
     if !links.is_empty() || !icon_actions.is_empty() {
         let mut actions = row().gap(8.0).center_y();
         actions = actions.children(link_actions(s, t, icons, scale, links, more));
@@ -287,6 +288,32 @@ mod tests {
             rt.frame(t0 + 0.1);
         }
         assert_eq!((rt.state.resumed, rt.state.closed), ([0, 1], [1, 0]));
+    }
+
+    /// Jewel's default banner cuts a long message on its one line (#965), so it stays clear of the links.
+    #[test]
+    fn a_long_message_ends_before_the_links() {
+        fn view(s: &Rows, _: &mut rune::Cx<Rows>) -> El {
+            let links = [BannerLink::new("resume", "Resume", |_: &mut Rows| {})];
+            let banner = |key: &str, message: &str| default_banner(s, &Theme::light(), &s.icons, 2.0, BannerKind::Warning, message.to_owned(), &links, None, &[]).key(key.to_owned()).w_full();
+            rune::col().w_full().child(banner("long", &"The download stopped. ".repeat(9))).child(rune::el().h(8.0))
+        }
+        fn short(s: &Rows, _: &mut rune::Cx<Rows>) -> El {
+            rune::col().w_full().child(default_banner(s, &Theme::light(), &s.icons, 2.0, BannerKind::Warning, "The download stopped.", &[], None, &[]).key("long").w_full())
+        }
+        let open = |view: fn(&Rows, &mut rune::Cx<Rows>) -> El| {
+            let s = Rows { ix: crate::ruwel::Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), resumed: [0; 2], closed: [0; 2] };
+            let mut rt = crate::ruwel::fonts::runtime(s, view, (400.0, 200.0), rune::Env::new(false, 2.0));
+            rt.frame(0.0);
+            let elements = rt.elements();
+            let message = elements.iter().find(|e| e.text.as_deref().is_some_and(|text| text.starts_with("The download"))).unwrap().rect;
+            (message, elements.iter().find(|e| e.key.as_deref() == Some("resume")).map(|e| e.rect), elements.iter().find(|e| e.key.as_deref() == Some("long")).unwrap().rect)
+        };
+        let ((message, link, banner), (_, _, one_line)) = (open(view), open(short));
+        let link = link.unwrap();
+        assert!(message[0] + message[2] <= link[0], "{message:?} {link:?}");
+        assert!(link[0] + link[2] <= 400.0, "{link:?}");
+        assert_eq!(banner[3], one_line[3]);
     }
 
     /// An icon action's label built at run time names the action (#523), in a default banner and

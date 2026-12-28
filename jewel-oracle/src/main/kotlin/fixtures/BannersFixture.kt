@@ -1,6 +1,6 @@
 // Banners: Jewel's default banners (Int UI standalone), a light block and a dark block, each with an
 // information banner with two link actions and a close icon action, a success and a warning banner
-// without actions, and an error banner with one link action. Rune side:
+// without actions, and an error banner with one link action and a message that is too long for it (#965). Rune side:
 // rune-intui/parity/src/fixtures/banners.rs. Scenarios: scenarios/banners/.
 //
 // Jewel's banner actions take no test tag, so the fixture gives them derived keys (#170).
@@ -64,7 +64,7 @@ object BannersFixture : Fixture {
             DefaultSuccessBanner("The project was built.", Modifier.testTag("${prefix}banner_success").fillMaxWidth())
             DefaultWarningBanner("The SDK is out of date.", Modifier.testTag("${prefix}banner_warning").fillMaxWidth())
             DefaultErrorBanner(
-                "The build failed.",
+                "The build failed, because three modules of the project do not compile with this version of the SDK.",
                 Modifier.testTag("${prefix}banner_error").fillMaxWidth(),
                 linkActions = { action("Retry") { retried++ } },
             )

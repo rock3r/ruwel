@@ -1,6 +1,6 @@
 //! Banners: Ruwel's default banners in a light block and a dark block, each with an information
 //! banner with two link actions and a close icon action, a success and a warning banner without
-//! actions, and an error banner with one link action, the same layout and keys as the Jewel oracle's
+//! actions, and an error banner with one link action and a message that is too long for it (#965), the same layout and keys as the Jewel oracle's
 //! `BannersFixture.kt`. Scenarios: `scenarios/banners/`.
 
 use super::Spec;
@@ -39,7 +39,7 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
         .child(banner(BannerKind::Information, format!("Indexing is {}.", "paused"), &links, &close, k("banner_info", "dark_banner_info")))
         .child(banner(BannerKind::Success, "The project was built.".to_string(), &[], &[], k("banner_success", "dark_banner_success")))
         .child(banner(BannerKind::Warning, "The SDK is out of date.".to_string(), &[], &[], k("banner_warning", "dark_banner_warning")))
-        .child(banner(BannerKind::Error, "The build failed.".to_string(), &retry, &[], k("banner_error", "dark_banner_error")))
+        .child(banner(BannerKind::Error, "The build failed, because three modules of the project do not compile with this version of the SDK.".to_string(), &retry, &[], k("banner_error", "dark_banner_error")))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
