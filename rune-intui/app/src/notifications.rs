@@ -22,6 +22,8 @@ pub use panel::{CLEAR, HISTORY, HISTORY_BUTTON, REMOVE, entry_action_key, entry_
 
 /// The start of the keys of all parts.
 const BALLOONS: &str = "notifications";
+/// The layout linter takes an element with such a name as a layer of its own, which can cover what is below.
+const LAYER: &str = "notifications__layer";
 pub const MENU: &str = "notifications.menu";
 /// The item of the menu that mutes the notification.
 pub const MUTE: &str = "notifications.menu.mute";
@@ -142,7 +144,7 @@ fn close<S: 'static>(s: &mut S, tx: &mut Tx, id: NotificationId, get_mut: impl F
 /// bottom right corner they belong to. Around them, it takes no clicks. `None` without a balloon.
 pub fn balloons<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &Balloons<S> + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut Balloons<S> + Copy + 'static) -> Option<El> {
     let shown: Vec<_> = get(s).notifications.balloons().rev().map(|entry| balloon(s, cx, t, icons, entry, get, get_mut)).collect();
-    (!shown.is_empty()).then(|| col().key(BALLOONS).pin(None, None, Some(MARGIN), Some(MARGIN)).gap(2.0 * MARGIN).children(shown))
+    (!shown.is_empty()).then(|| col().key(LAYER).pin(None, None, Some(MARGIN), Some(MARGIN)).gap(2.0 * MARGIN).children(shown))
 }
 
 /// The menu of the button with the three dots. Attach it at the root of the window, after everything. `None` while it is closed.

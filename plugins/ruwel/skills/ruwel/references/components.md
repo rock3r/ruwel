@@ -164,7 +164,7 @@ slider(s, t, "volume", "Volume", s.volume, (0.0, 100.0), 0, true, |s: &mut App, 
 
 ## Type text
 
-**`TextField`**: one line. Check the text in the view: the outline and a line below the field say what is wrong. Show an
+**`TextField`**: one line, at least 144 points wide. For a smaller one, write `.w(64.0).min_w(64.0)` after `view`. Check the text in the view: the outline and a line below the field say what is wrong. Show an
 error only after the user typed (`on_change`) or tried to submit, and turn off the button that submits.
 
 ```rust

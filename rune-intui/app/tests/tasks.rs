@@ -24,11 +24,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(task_popup(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list))
 }
 
-fn start() -> Rt {
+fn start() -> Rt { start_in((900.0, 700.0)) }
+fn start_in(size: (f32, f32)) -> Rt {
     let state = || State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list: TaskList::default(), ended: Vec::new(), other: 0, dark: false };
-    let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", (900.0, 700.0), state, view) });
+    let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
     connect(&app, |s| &mut s.list.tasks);
-    let mut rt = app.headless_runtime((900.0, 700.0), Env::new(false, 2.0));
+    let mut rt = app.headless_runtime(size, Env::new(false, 2.0));
     headless_host(&mut rt);
     settle(&mut rt);
     rt
@@ -114,6 +115,23 @@ fn the_indicator_shows_the_oldest_task_and_how_many_more() {
     assert!(shows(&rt, "Upload") && !shows(&rt, "+1"));
     finish(&mut rt, &second);
     assert!(rt.find("tasks").is_none());
+}
+
+#[test]
+fn the_indicator_gets_narrower_in_a_narrow_window() {
+    for (width, narrow) in [(900.0, false), (300.0, true)] {
+        let mut rt = start_in((width, 400.0));
+        let (_, one) = task(&mut rt, "Copy the files of the project to the other computer", |_| {});
+        let (_, two) = task(&mut rt, "Upload", |_| {});
+        let rect = |rt: &Rt, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
+        let (all, show, cancel) = (rect(&rt, "tasks"), rect(&rt, SHOW), rect(&rt, CANCEL));
+        assert!(all[0] >= 0.0 && cancel[0] + cancel[2] <= width, "{all:?} {cancel:?}");
+        assert_eq!(cancel[2], 24.0, "only the text gets narrower");
+        assert_eq!(show[2] < 200.0, narrow, "{show:?}");
+        let found = ruwel::layout_lint::lint_runtime(&rt, (width, 400.0));
+        assert!(found.iter().all(|v| !["clip", "escape", "offscreen", "text-overlap", "control-overlap"].contains(&v.rule.as_str())), "{found:?}");
+        for task in [one, two] { finish(&mut rt, &task) }
+    }
 }
 
 #[test]

@@ -99,12 +99,13 @@ pub fn task_indicator<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get
     let shown = if task.stopping() { format!("Stopping: {}", task.title()) } else { [task.title(), &task.progress().text].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(": ") };
     let label = if more > 0 { format!("Background tasks: {shown}, and {more} more") } else { format!("Background tasks: {shown}") };
     let show = IconButton::new(SHOW, label)
-        .content(|content| row().center_y().gap(4.0).px(4.0)
-            .child(line(t, shown).color(content.color).truncate().max_w(TEXT))
+        .content(|content| row().center_y().gap(4.0).px(4.0).shrink()
+            .child(line(t, shown).color(content.color).truncate().shrink().max_w(TEXT))
             .children((more > 0).then(|| line(t, format!("+{more}")).color(t.global_colors.text.info))))
         .on_click_tx(move |s: &mut S, tx| toggle(s, tx, get_mut))
-        .view(s, t, icons, cx.env().scale);
-    Some(row().key(INDICATOR).center_y()
+        .view(s, t, icons, cx.env().scale).shrink();
+    // Where there is no room, the text gets shorter.
+    Some(row().key(INDICATOR).center_y().shrink()
         .child(show)
         .child(bar(t, task, BAR, cx.env().scale).ml(4.0).mr(4.0))
         .child(cancel_button(s, cx, t, icons, CANCEL.into(), task, move |s: &mut S, _| get_mut(s).tasks.cancel(id))))

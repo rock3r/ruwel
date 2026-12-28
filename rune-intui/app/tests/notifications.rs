@@ -269,6 +269,16 @@ fn only_the_balloons_take_clicks() {
 }
 
 #[test]
+fn the_layout_linter_accepts_a_balloon_over_the_controls_of_the_window() {
+    let mut rt = start();
+    let id = notify(&mut rt, note("sync", "Synced", "All files are there.").action("Open", |_: &mut State, _| {}));
+    let (balloon, under) = (rect(&rt, &balloon_key(id)), rect(&rt, "under"));
+    assert!(balloon[0] < under[0] + under[2] && balloon[1] < under[1] + under[3], "{balloon:?} {under:?}");
+    let found: Vec<_> = ruwel::layout_lint::lint_runtime(&rt, SIZE).into_iter().filter(|v| v.rule.ends_with("-overlap")).collect();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
 fn the_close_button_closes_its_own_balloon() {
     let mut rt = start();
     let first = notify(&mut rt, note("sync", "First", "One."));

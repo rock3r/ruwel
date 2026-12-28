@@ -168,8 +168,8 @@ mod tests {
 - **A shortcut that does nothing** has no `bind_action` between the element with the focus and the root, or there is no `use_keys`.
 - **In a dialog,** give it the keys with `DialogSpec::around(move |el| el.use_keys::<App>(&keys))`.
 - **An action of a notification** with `closing_action` also closes the balloon. With `action`, the balloon stays.
-- **The task indicator does not get narrower.** With a long text it needs about 400 points. Let the other texts of the status bar
-  shrink: `.truncate().grow(1.0).min_w(0.0)`.
+- **In a narrow status bar,** the text of the task indicator gets shorter. Let the other texts of the bar shrink too:
+  `.truncate().grow(1.0).min_w(0.0)`.
 - **In a test,** `ruwel_app::tasks` has the keys `SHOW`, `CANCEL` and `cancel_key(id)`, and `ruwel_app::notifications` has
   `action_key(id, 0)` and `close_key(id)`. An action of a balloon is a `button`.
 - **The history of the notifications** is `notifications::history`, with `history_button` for the toolbar.

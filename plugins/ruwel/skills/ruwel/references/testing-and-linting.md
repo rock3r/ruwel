@@ -36,18 +36,18 @@ with `.open(state, view)`, or a whole app with its poll and its keymap with `.op
 ## The layout linter
 
 `ruwel-test` runs `ruwel::layout_lint` after each step, and a finding fails the test. Correct the layout first. For a finding that
-is there on purpose, `TestWindow::allowed_lint("tests/allowed_lint.json")` takes a file. You need it for a balloon of
-`ruwel_app::notifications` over a list, where nothing is wrong:
+is there on purpose, `TestWindow::allowed_lint("tests/allowed_lint.json")` takes a file. An example is a long
+name in a `lazy_tree`, which Jewel cuts at the edge too:
 
 ```json
 { "version": 1, "entries": [{
-    "id": "balloon-over-the-list", "scope": "app", "rule": "control-overlap",
-    "target": { "key": "files" }, "allow": { "max_overflow_pt": 30 },
-    "reason": "A balloon covers the list for a moment.", "owner": "the app" }] }
+    "id": "long-file-names", "scope": "app", "rule": "clip",
+    "target": { "path": "*/file3/*" }, "allow": { "max_overflow_pt": 30 },
+    "reason": "The tree cuts a long name at its edge.", "owner": "the app" }] }
 ```
 
-The message of the finding has the key, the path and the points. For a text in a row with the key `file3`, write
-`"target": { "path": "*/file3/*" }`. `allow` is `{}` for a rule without points, such as `duplicate-key`.
+The message of the finding has the key, the path and the points. The path here is a text in the row with the key `file3`. For an
+element with a key, write `"target": { "key": "files" }`. `allow` is `{}` for a rule without points, such as `duplicate-key`.
 
 | Rule | Common cause | Correction |
 | --- | --- | --- |
