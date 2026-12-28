@@ -21,6 +21,7 @@ use crate::actions::{self, ActionsPage, HasActionsPage};
 use crate::background_tasks::{self, TasksPage};
 use crate::bug_report::{self, BugReportPage};
 use crate::log_viewer::{self, LogPage};
+use crate::registry::{self, RegistryPage};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod animated_section;
@@ -33,7 +34,7 @@ pub mod media;
 pub mod media_web_check;
 pub mod typography;
 
-const SECTIONS: [&str; 40] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks"];
+const SECTIONS: [&str; 41] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -198,6 +199,7 @@ pub(crate) struct App {
     actions_page: ActionsPage<App>,
     bug_report: BugReportPage,
     tasks_page: TasksPage<App>,
+    registry_page: RegistryPage,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: crate::ruwel::inspector::Inspector,
 }
@@ -234,6 +236,7 @@ impl Default for App {
               actions_page: Default::default(),
               bug_report: Default::default(),
               tasks_page: Default::default(),
+              registry_page: Default::default(),
               inspector: crate::ruwel::inspector::Inspector::default() }
     }
 }
@@ -536,6 +539,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         ACTIONS => body.child(actions::page(s, cx, t, icons)),
         BUG_REPORT => body.child(bug_report::page(s, t, |s: &mut App| &mut s.bug_report)),
         BACKGROUND_TASKS => body.child(background_tasks::page(s, cx, t, icons, |s: &App| &s.tasks_page, |s: &mut App| &mut s.tasks_page)),
+        REGISTRY => body.child(registry::page(s, cx, t, icons, |s: &App| &s.registry_page, |s: &mut App| &mut s.registry_page)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -630,7 +634,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -821,6 +825,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if let Some(icons) = &s.icons && let Some(dialog) = bug_report::popup(s, cx, t, icons, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report) { return root.child(dialog) }
     // And the Background tasks page's list.
     if s.section == BACKGROUND_TASKS && let Some(list) = background_tasks::popup(s, cx, t, icons, |s: &App| &s.tasks_page, |s: &mut App| &mut s.tasks_page) { return root.child(list) }
+    // And the Registry page's choices and question.
+    if s.section == REGISTRY && let Some(popup) = registry::popup(s, cx, t, |s: &App| &s.registry_page, |s: &mut App| &mut s.registry_page) { return root.child(popup) }
     // And the Menus page's menu, with its open submenus.
     if let Some(menu) = edit_menu { return root.child(menu) }
     // And the Layout page's banner More menu.
@@ -1694,6 +1700,8 @@ const SCENES: &[Scene] = &[
     ("bug-report-dark", |s| { s.section = BUG_REPORT; s.mode = Mode::Dark; bug_report::open(s, |s| &mut s.bug_report) }),
     ("background-tasks", |s| s.section = BACKGROUND_TASKS),
     ("background-tasks-dark", |s| { s.section = BACKGROUND_TASKS; s.mode = Mode::Dark }),
+    ("registry", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::sample() }),
+    ("registry-dark", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::sample(); s.mode = Mode::Dark }),
     ("images-loading", |s| { s.section = IMAGES; s.images.stage(true) }),
     ("images-dark", |s| { s.section = IMAGES; s.mode = Mode::Dark; s.images.stage(false) }),
     #[cfg(not(target_arch = "wasm32"))]
@@ -1852,6 +1860,9 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     if s.section == LOG_VIEWER {
         return s.log_page.poll(tx) || icons;
     }
+    if s.section == REGISTRY {
+        return s.registry_page.poll(tx) || icons;
+    }
     if s.section == ACTIONS {
         return s.actions_page.poll(&theme(s.mode), clock, s.ix.presses, tx) || icons;
     }
@@ -1894,6 +1905,8 @@ const ACTIONS: usize = 37;
 const BUG_REPORT: usize = 38;
 /// The Background tasks page's section.
 const BACKGROUND_TASKS: usize = 39;
+/// The Registry page's section.
+const REGISTRY: usize = 40;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(
@@ -1940,6 +1953,7 @@ fn showcase_spec() -> AppSpec<App> {
 
 pub fn run() {
     bug_report::keep_crashes();
+    registry::read_flags();
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
     // traffic lights inside our 40 dp bar, and only `.window_drag()` regions moving the window.
     let app = about::watch_gpu(crate::ruwel::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark));
@@ -2211,16 +2225,35 @@ mod tests {
         };
         for (key, last) in [("bt_finish", "Copy files: finished with 40 files"), ("bt_unknown", "Count files: finished with 40 files"),
                             ("bt_fail", "Upload files: failed, because the server closed the connection"), ("bt_panic", "Sort files: panicked with \"The names of two files are the same\"")] {
+            let hold = background_tasks::HOLD.lock().unwrap();
             click(&mut rt, key);
             assert!(rt.find("tasks").is_some(), "{key}: the indicator");
+            drop(hold);
             wait(&mut rt, last);
             assert!(rt.find("tasks").is_none(), "{key}: no indicator");
         }
+        let hold = background_tasks::HOLD.lock().unwrap();
         click(&mut rt, "bt_finish");
         click(&mut rt, "tasks.show");
         click(&mut rt, "tasks.popup.cancel.4");
+        drop(hold);
         wait(&mut rt, "Copy files: cancelled");
         assert!(rt.find("tasks.popup").is_none());
+    }
+
+    /// The Registry page (#397): the pretend app reads what the user changes there.
+    #[test]
+    fn the_registry_page_changes_what_the_app_uses() {
+        let app = App { section: REGISTRY, icons: Some(app_icons(std::sync::Arc::new(|| {})).blocking()), ..App::default() };
+        let mut rt = crate::ruwel::fonts::runtime(app, view, (900.0, 760.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        let used = |rt: &Runtime<App>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("rg_used")).and_then(|e| e.text).unwrap();
+        assert_eq!(used(&rt), "The app uses now: lines wrap on, tab 4, font JetBrains Mono, sync on with https://notes.example.com every 30 s, renderer auto, animations on.");
+        let (x, y) = rt.find("registry.list.toggle.editor.wrap-lines").expect("the checkbox");
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        assert!(used(&rt).starts_with("The app uses now: lines wrap off, tab 4,"), "{}", used(&rt));
     }
 
     /// The banner of a crash (#404) is on each page, and opens the dialog there.

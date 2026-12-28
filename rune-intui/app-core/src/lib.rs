@@ -3,6 +3,10 @@
 pub mod actions;
 #[cfg(all(feature = "crash", not(target_family = "wasm")))]
 pub mod crash;
+#[cfg(all(any(feature = "flags", feature = "report"), not(target_family = "wasm")))]
+mod file;
+#[cfg(all(feature = "flags", not(target_family = "wasm")))]
+pub mod flags;
 pub mod keymap;
 #[cfg(feature = "keys")]
 pub mod keys;

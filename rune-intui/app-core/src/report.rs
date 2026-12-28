@@ -9,13 +9,11 @@ use std::{
     ops::Range,
     panic::{AssertUnwindSafe, catch_unwind},
     path::Path,
-    process,
-    sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
 
 use zip::{CompressionMethod, DateTime, System, ZipWriter, write::SimpleFileOptions};
 
-use crate::redact::Redactor;
+use crate::{file::write_whole, redact::Redactor};
 
 /// The most bytes of a file name before its extension, and of a reason why a source failed.
 const NAME_BYTES: usize = 100;
@@ -215,27 +213,6 @@ impl Report {
     pub fn save_over(&self, path: impl AsRef<Path>) -> io::Result<()> { write_whole(path.as_ref(), &self.zip()?, |from, to| fs::rename(from, to)) }
 }
 
-/// Writes a file next to `path`, and gives it its name when all of it is on the disk.
-fn write_whole(path: &Path, bytes: &[u8], rename: impl Fn(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let (unfinished, mut file) = loop {
-        let name = folder.join(format!(".report-{}-{}.tmp", process::id(), NEXT.fetch_add(1, Relaxed)));
-        match File::create_new(&name) {
-            Ok(file) => break (name, file),
-            // A crash of a process with the same number left it.
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    };
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    // Windows doesn't rename or remove every open file.
-    drop(file);
-    let result = written.and_then(|()| rename(&unfinished, path));
-    let _ = fs::remove_file(&unfinished);
-    result
-}
-
 /// `fs::rename` replaces a file that is there. A second link to the file does not.
 fn new_name(from: &Path, to: &Path) -> io::Result<()> {
     match fs::hard_link(from, to) {
@@ -344,6 +321,7 @@ impl Names {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process;
 
     /// A folder that goes when the test ends.
     struct Folder(std::path::PathBuf);
@@ -399,27 +377,5 @@ mod tests {
         write_whole(&path, b"first", without_links).unwrap();
         assert_eq!(write_whole(&path, b"second", without_links).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!((fs::read(&path).unwrap(), folder.count()), (b"first".to_vec(), 1));
-    }
-
-    #[test]
-    fn a_file_of_an_older_crash_is_not_in_the_way() {
-        let folder = Folder::new("crash");
-        for n in 0..100 { fs::write(folder.0.join(format!(".report-{}-{n}.tmp", process::id())), "old").unwrap(); }
-        write_whole(&folder.0.join("a.zip"), b"new", new_name).unwrap();
-        assert_eq!((fs::read(folder.0.join("a.zip")).unwrap(), folder.count()), (b"new".to_vec(), 101));
-    }
-
-    /// The name comes last, when all bytes are in the file.
-    #[test]
-    fn a_file_gets_its_name_when_it_is_whole() {
-        let folder = Folder::new("whole");
-        let path = folder.0.join("a.zip");
-        let error = write_whole(&path, b"all of it", |from, to| {
-            assert_eq!(fs::read(from).unwrap(), b"all of it");
-            assert_eq!(from.parent(), to.parent(), "a rename to another disk is a copy, which can stop in the middle");
-            assert!(!to.exists());
-            Err(io::Error::other("stop"))
-        });
-        assert_eq!((error.unwrap_err().to_string(), folder.count()), ("stop".to_owned(), 0));
     }
 }

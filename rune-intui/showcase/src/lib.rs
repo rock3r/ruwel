@@ -13,6 +13,8 @@ mod background_tasks;
 mod bug_report;
 #[cfg_attr(target_arch = "wasm32", path = "log_viewer_missing.rs")]
 mod log_viewer;
+#[cfg_attr(target_arch = "wasm32", path = "registry_missing.rs")]
+mod registry;
 mod showcase;
 pub use showcase::*;
 

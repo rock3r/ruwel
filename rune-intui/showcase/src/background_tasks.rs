@@ -9,6 +9,9 @@ use std::{error::Error, thread::sleep, time::Duration};
 /// How long the work needs for one of its 40 files.
 const FILE: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 200 });
 const FILES: usize = 40;
+/// While a test has the lock, no work goes on.
+#[cfg(test)]
+pub static HOLD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The tasks, and how the last one ended.
 pub struct TasksPage<S: 'static> { list: TaskList<S>, last: String }
@@ -31,6 +34,8 @@ const KINDS: [(&str, &str, &str, Work); 4] = [
 /// Pretends to work on this many of the 40 files, and says how far it is if the work can know.
 fn files(task: &Task, known: bool, count: usize) -> Result<usize, Box<dyn Error + Send + Sync>> {
     for n in 1..=count {
+        #[cfg(test)]
+        drop(HOLD.lock());
         task.check()?;
         if known { task.report(n as f32 / FILES as f32, format!("{n} of {FILES}")) } else { task.report(None, format!("{n} so far")) }
         sleep(FILE);

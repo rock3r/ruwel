@@ -9,5 +9,7 @@ pub mod command_palette;
 pub mod menu;
 mod pane;
 #[cfg(not(target_family = "wasm"))]
+pub mod registry;
+#[cfg(not(target_family = "wasm"))]
 pub mod tasks;
 pub mod toolbar;

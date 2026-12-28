@@ -103,7 +103,7 @@ names of the files and the reasons of errors lose them too. `Collector::redactor
 
 ## The zip
 
-- **No half file.** `save` writes a file with another name in the same folder, such as `.report-4711-0.tmp`. It gets its
+- **No half file.** `save` writes a file with another name in the same folder, such as `.unfinished-4711-0.tmp`. It gets its
   final name when all bytes are on the disk. After an error the other file is removed. After a crash it can stay, and
   the user can delete it.
 - **No lost file.** `save` fails with `ErrorKind::AlreadyExists` when there is a file. `save_over` replaces it, for a
