@@ -212,7 +212,9 @@ fn a_panic_of_a_task_leaves_a_report_and_no_offer() {
     let _ = fs::remove_dir_all(&dir);
     let run = Command::new(env::current_exe().unwrap()).args(["--exact", "child", "--nocapture"]).env("TASKS_CHILD", &dir).output().unwrap();
     assert!(run.status.success(), "the app goes on: {}", String::from_utf8_lossy(&run.stderr));
-    let files: Vec<_> = fs::read_dir(&dir).unwrap().map(|file| file.unwrap().path()).collect();
+    // The app can end while it adds the backtrace. Then an unfinished file stays too, which a later start removes.
+    let unfinished = |path: &std::path::PathBuf| path.file_name().unwrap().to_str().unwrap().starts_with('.');
+    let files: Vec<_> = fs::read_dir(&dir).unwrap().map(|file| file.unwrap().path()).filter(|path| !unfinished(path)).collect();
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(files[0].file_name().unwrap().to_str().unwrap().starts_with("panic-"), "{files:?}");
     assert!(fs::read_to_string(&files[0]).unwrap().contains("a bad file"));
