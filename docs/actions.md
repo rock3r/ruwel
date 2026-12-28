@@ -235,6 +235,52 @@ root.child(record.field).children(record.menu)
   key press in the same way, for a field of your own.
 - **Not tested:** a physical keyboard and an input method. The tests send the keys that Rune reports for them.
 
+## The keymap page
+
+`ruwel_app::keymap_page` is the page of an app's settings where the user changes the shortcuts of its actions.
+
+![The keymap page with Duplicate selected: its own shortcut Ctrl+K hides Ctrl+K Ctrl+R of Rename](img/keymap-page.png)
+
+![The same page in the dark theme](img/keymap-page-dark.png)
+
+```rust
+use ruwel_app::keymap_page::{self, HasKeymapPage, KeymapPage};
+
+let (user, errors) = UserKeymap::read(&saved_text);
+let page = KeymapPage::new(actions.clone(), user, errors, Os::Linux); // in the app's state
+
+impl HasKeymapPage for App {
+    fn keymap_page(&self) -> &KeymapPage { &self.page }
+    fn keymap_page_mut(&mut self) -> &mut KeymapPage { &mut self.page }
+    fn keymap_changed(&mut self, tx: &mut Tx) {
+        save(self.page.user().to_string());
+        self.keys = Keys::new(self.page.keymap());
+        tx.set_keymap(self.keys.rune());
+    }
+}
+
+// In the app's poll.
+let (changed, next) = s.page.poll(&theme.tooltip, clock, s.ix.presses);
+if let Some(at) = next { tx.wake_at(at) }
+
+// In the view.
+let view = keymap_page::view(s, cx, &theme, &icons);
+root.child(view.page.h_full()).children(view.popups)
+```
+
+- **The list** has the actions by group, with their shortcuts at the end. An action that the user changed is bold, and has the
+  colour of a link unless it is selected. The arrows, Page Up, Page Down, Home and End move the selection.
+- **The search** is by name, also the name of a group, and by shortcut. With both, an action has to match both. `ctrl+k`
+  also finds `ctrl+k ctrl+c`.
+- **Below the list** the user adds a shortcut to the selected action, takes one away, or resets the action. "Reset All"
+  forgets the changes to every action.
+- **Each change calls `keymap_changed`** at once. The page has no OK button, and the app does the saving.
+- **Conflicts are warnings.** Both actions get a warning sign. Its tooltip, and the sentences below the list, name the other
+  action. The sentences also say what the recorded shortcut would do, before the user adds it. The user can keep both, because the two may never run in the same place.
+- **Lines that can't be read** are at the bottom with the reason. They stay in what the app saves, also after "Reset All".
+- **`popups`** are the open menus of the page's two shortcut fields and the tooltip. Put them where the popups of the window are.
+- **Not in the page:** keymaps with a name, mouse shortcuts, and import or export.
+
 ## The keys of a window
 
 `Keys` makes a window follow a keymap. It needs the crate's `keys` feature, which brings in Rune.

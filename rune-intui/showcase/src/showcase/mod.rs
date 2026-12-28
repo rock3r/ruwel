@@ -35,7 +35,7 @@ pub mod media;
 pub mod media_web_check;
 pub mod typography;
 
-const SECTIONS: [&str; 42] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry", "Notifications"];
+const SECTIONS: [&str; 43] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry", "Notifications", "Keymap"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -638,7 +638,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40", "nav41"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40", "nav41", "nav42"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -798,11 +798,13 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     // The sections outgrow a short window, so the list scrolls.
     let nav = col().key("nav").w(180.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(8.0).gap(2.0).children((0..SECTIONS.len()).map(|i| nav_item(s, t, i))));
+    // The Keymap page makes its popups together with the page.
+    let (keymap, keymap_popups) = if s.section == KEYMAP { let (page, popups) = actions::keymap(s, cx, t, icons); (Some(page), popups) } else { Default::default() };
     // Tall sections (Layout, Scrolling, Lists, Speed search) outgrow a 420 pt window too.
     let content = col().key("content").grow(1.0).min_w(0.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(24.0).gap(24.0)
             .child(text(SECTIONS[s.section]).font(H1).rounded_lines().trim_lines().color(t.content_color))
-            .child(demo(s, cx, t, cx.env().scale, edit_button, sample_bar)));
+            .child(keymap.unwrap_or_else(|| demo(s, cx, t, cx.env().scale, edit_button, sample_bar))));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).role("none").on_press(|_: &mut App| {}).preserve_focus_on_press(true);
     let root = track_window_activation::<App>(root)
@@ -815,7 +817,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         // On each page, as in an app.
         .children(notifications::popup(s, cx, t, icons, |s: &App| &s.notifications_page, |s: &mut App| &mut s.notifications_page))
         .children(menu_bar_menu)
-        .children(sample_menu);
+        .children(sample_menu)
+        .children(keymap_popups);
     // The Popups page's popup sits at the window root, after everything it covers.
     if s.section == POPUPS && s.menu_open { return root.child(popup_menu(s, cx, t)) }
     // So does the Combo boxes page's list.
@@ -1702,6 +1705,7 @@ const SCENES: &[Scene] = &[
     ("log-viewer", |s| s.section = LOG_VIEWER), ("log-viewer-dark", |s| { s.section = LOG_VIEWER; s.mode = Mode::Dark }),
     ("about", |s| { s.section = ABOUT; about::open(s, |s| &mut s.about) }), ("about-dark", |s| { s.section = ABOUT; s.mode = Mode::Dark; about::open(s, |s| &mut s.about) }),
     ("actions", |s| s.section = ACTIONS), ("actions-dark", |s| { s.section = ACTIONS; s.mode = Mode::Dark }),
+    ("keymap", |s| s.section = KEYMAP), ("keymap-dark", |s| { s.section = KEYMAP; s.mode = Mode::Dark }),
     ("bug-report", |s| { s.section = BUG_REPORT; bug_report::open(s, |s| &mut s.bug_report) }),
     ("bug-report-dark", |s| { s.section = BUG_REPORT; s.mode = Mode::Dark; bug_report::open(s, |s| &mut s.bug_report) }),
     ("background-tasks", |s| s.section = BACKGROUND_TASKS),
@@ -1878,6 +1882,9 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     if s.section == ACTIONS {
         return s.actions_page.poll(&theme(s.mode), clock, s.ix.presses, tx) || icons;
     }
+    if s.section == KEYMAP {
+        return s.actions_page.poll_keymap(&theme(s.mode), clock, s.ix.presses, tx) || icons;
+    }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
             if let Some(waker) = s.waker.clone() {
@@ -1921,6 +1928,8 @@ const BACKGROUND_TASKS: usize = 39;
 const REGISTRY: usize = 40;
 /// The Notifications page's section.
 const NOTIFICATIONS: usize = 41;
+/// The Keymap page's section.
+const KEYMAP: usize = 42;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(
@@ -2174,9 +2183,15 @@ mod tests {
         assert!(shown(&rt, "Ran: the claim of the right pane"));
         for _ in 0..2 { press(&mut rt, Key::Function(8)); }
         assert!(shown(&rt, "Ran: Comment, in the right pane"));
-        click(&mut rt, "ac_record", PointerButton::Primary);
+        // The Keymap page changes the shortcuts of this one.
+        rt.update(|s, _| s.section = KEYMAP);
+        settle(&mut rt);
+        for key in ["keymap_page.row.duplicate", "keymap_page.remove.0", "keymap_page.record"] { click(&mut rt, key, PointerButton::Primary); }
         press(&mut rt, Key::Function(6));
-        click(&mut rt, "ac_shortcut", PointerButton::Primary);
+        click(&mut rt, "keymap_page.add", PointerButton::Primary);
+        assert!(shown(&rt, "hide f7 -> duplicate\nadd f6 -> duplicate\n"), "what an app saves");
+        rt.update(|s, _| s.section = ACTIONS);
+        settle(&mut rt);
         click(&mut rt, "ac_right", PointerButton::Primary);
         press(&mut rt, Key::Function(6));
         assert!(shown(&rt, "Ran: Duplicate, in the right pane"));
@@ -2323,7 +2338,11 @@ mod tests {
         let (x, y) = rt.find("bug_report.crash.open").expect("the banner");
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
         for _ in 0..5 { rt.frame(1.0 / 60.0); }
-        assert!(rt.find("bug_report.next").is_some(), "the dialog is open");
+        for (section, name) in SECTIONS.iter().enumerate() {
+            rt.update(|s, _| s.section = section);
+            rt.frame(1.0 / 60.0);
+            assert!(rt.find("bug_report.next").is_some(), "the dialog is open on the {name} page");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

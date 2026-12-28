@@ -146,7 +146,6 @@ impl Keymap {
         Self { os, bindings }
     }
 
-    #[cfg(feature = "keys")]
     pub(crate) fn os(&self) -> Os { self.os }
 
     #[cfg(feature = "keys")]
@@ -166,18 +165,24 @@ impl Keymap {
     /// For the page where the user changes the keymap.
     pub fn conflicts(&self) -> Vec<Conflict> {
         let bindings: Vec<_> = self.bindings.iter().map(|b| (b, b.shortcut.keys(self.os))).collect();
-        let mut conflicts = Vec::new();
-        for (i, (a, a_keys)) in bindings.iter().enumerate() {
-            for (b, b_keys) in &bindings[i + 1..] {
-                if a_keys == b_keys {
-                    conflicts.push(Conflict::SameKeys((*a).clone(), (*b).clone()));
-                } else if b_keys.starts_with(a_keys) {
-                    conflicts.push(Conflict::Hides { short: (*a).clone(), long: (*b).clone() });
-                } else if a_keys.starts_with(b_keys) {
-                    conflicts.push(Conflict::Hides { short: (*b).clone(), long: (*a).clone() });
-                }
-            }
-        }
-        conflicts
+        let pairs = bindings.iter().enumerate().flat_map(|(i, a)| bindings[i + 1..].iter().map(move |b| (a, b)));
+        pairs.filter_map(|(a, b)| conflict(a, b)).collect()
     }
+
+    /// The conflicts that `binding` would bring, before the user adds it. None when its action has the same keys already.
+    pub fn conflicts_with(&self, binding: &Binding) -> Vec<Conflict> {
+        let new = (binding, binding.shortcut.keys(self.os));
+        let bindings: Vec<_> = self.bindings.iter().map(|b| (b, b.shortcut.keys(self.os))).collect();
+        if bindings.iter().any(|(b, keys)| b.action == binding.action && *keys == new.1) { return Vec::new() }
+        bindings.iter().filter_map(|b| conflict(b, &new)).collect()
+    }
+}
+
+/// How two bindings, with their keys, get in each other's way.
+fn conflict<K: PartialEq>((a, a_keys): &(&Binding, Vec<K>), (b, b_keys): &(&Binding, Vec<K>)) -> Option<Conflict> {
+    let hides = |short: &Binding, long: &Binding| Some(Conflict::Hides { short: short.clone(), long: long.clone() });
+    if a_keys == b_keys { Some(Conflict::SameKeys((*a).clone(), (*b).clone())) }
+    else if b_keys.starts_with(a_keys) { hides(a, b) }
+    else if a_keys.starts_with(b_keys) { hides(b, a) }
+    else { None }
 }

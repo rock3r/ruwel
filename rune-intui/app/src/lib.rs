@@ -6,6 +6,7 @@ pub mod bug_report;
 #[cfg(not(target_family = "wasm"))]
 pub mod log_viewer;
 pub mod command_palette;
+pub mod keymap_page;
 pub mod menu;
 pub mod notifications;
 mod pane;

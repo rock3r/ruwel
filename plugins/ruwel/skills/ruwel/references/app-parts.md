@@ -10,6 +10,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | Work that takes longer than a frame, with progress and Cancel | `ruwel_app_core::tasks`, `ruwel_app::tasks` | [the same example](#commands-tasks-and-notifications) |
 | News for the user, with a history | `ruwel_app_core::notifications`, `ruwel_app::notifications` | [the same example](#commands-tasks-and-notifications) |
 | Menus made from actions, and a menu bar | `ruwel_app::menu::ActionMenu` | [Menus of actions](#menus-of-actions) |
+| A page where the user changes the shortcuts | `ruwel_app::keymap_page::{KeymapPage, view}` | `docs/actions.md` in Ruwel's repository |
 | A field that records a shortcut | `ruwel_app::shortcut_field::ShortcutField` | `docs/actions.md` in Ruwel's repository |
 | Log files, and a viewer for them | `ruwel_app_core::logs`, `ruwel_app::log_viewer` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | A report after a crash, and a bug report dialog | `ruwel_app_core::{crash, report}`, `ruwel_app::bug_report` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
@@ -18,9 +19,9 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 
 Most parts need a line in three places: in the state, in `AppSpec::poll`, and as a popup at the window's root. **When a part does
 nothing, look first for the missing line in the poll.** On the web only the actions, the notifications, the menus, the
-toolbar, the command palette and the shortcut field work.
+toolbar, the command palette, the page with the shortcuts and the shortcut field work.
 
-**These keys belong to the parts:** `about`, `bug_report`, `command_palette`, `log_viewer`, `notifications`, `notification_history`,
+**These keys belong to the parts:** `about`, `bug_report`, `command_palette`, `keymap_page`, `log_viewer`, `notifications`, `notification_history`,
 `registry` and `tasks`, also with a dot and more after them. An element of yours with such a key breaks the part.
 
 ## Commands, tasks and notifications

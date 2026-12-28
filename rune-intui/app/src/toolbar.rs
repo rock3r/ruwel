@@ -35,13 +35,7 @@ impl ActionToolbar {
     /// Moves the tooltips on to `clock`. Call it from the app's poll, with `s.ix().presses`: it says whether to draw again,
     /// and when to call it next.
     pub fn poll(&mut self, style: &TooltipStyle, clock: f64, presses: u32) -> (bool, Option<f64>) {
-        let (mut changed, mut next) = (false, None::<f64>);
-        for tooltip in self.tooltips.values_mut() {
-            let (c, at) = tooltip.poll(style, clock, presses);
-            changed |= c;
-            next = next.into_iter().chain(at).reduce(f64::min);
-        }
-        (changed, next)
+        poll_tooltips(self.tooltips.values_mut(), style, clock, presses)
     }
 
     /// Makes the buttons for this draw. `this` and `this_mut` give this toolbar from the app's state.
@@ -55,6 +49,17 @@ impl ActionToolbar {
         }
         ActionButtons { bar: self, s, cx, theme, icons, actions, keymap, this, this_mut, hints: RefCell::default(), menu: RefCell::default() }
     }
+}
+
+/// Moves `tooltips` on to `clock`: whether to draw again, and when to call this next.
+pub(crate) fn poll_tooltips<'a>(tooltips: impl Iterator<Item = &'a mut TooltipState>, style: &TooltipStyle, clock: f64, presses: u32) -> (bool, Option<f64>) {
+    let (mut changed, mut next) = (false, None::<f64>);
+    for tooltip in tooltips {
+        let (c, at) = tooltip.poll(style, clock, presses);
+        changed |= c;
+        next = next.into_iter().chain(at).reduce(f64::min);
+    }
+    (changed, next)
 }
 
 /// What the tooltip of the button keyed `key` shows.

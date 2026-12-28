@@ -1,18 +1,17 @@
-//! The showcase's Actions page (#894, #895, #398, #412): menus, buttons and a command palette made from actions, and a field that records a shortcut, over two panes that bind the same ones. Jewel has no
+//! The showcase's Actions page (#894, #895, #398, #412): menus, buttons and a command palette made from actions, and the page that changes their keymap, over two panes that bind the same ones. Jewel has no
 //! list of actions. The page is not in `showcase/`, because hot reload has `actions_missing.rs` in its place.
 use ruwel::context_menu::{context_menu, context_menu_area};
 use ruwel::menu::{Dismiss, MenuEntry, MenuProps, MenuState};
 use ruwel::menu_bar::{BarEntry, BarMenu, MenuBarState, window_bar};
 use ruwel::menu_position::HorizontalAlignment;
 use ruwel::segmented_control::segmented_control;
-use ruwel::button::button_tx;
-use ruwel::{ButtonKind, HasIx, Icons, Theme, UiKey, popup};
+use ruwel::{HasIx, Icons, Theme, UiKey, popup};
 use ruwel::icons::AllIconsKeys;
 use ruwel_app::command_palette::{self, CommandPalette, HasCommandPalette};
 use ruwel_app::menu::ActionMenu;
-use ruwel_app::shortcut_field::ShortcutField;
+use ruwel_app::keymap_page::{self, HasKeymapPage, KeymapPage};
 use ruwel_app::toolbar::ActionToolbar;
-use ruwel_app_core::actions::{Action, Actions, Os, Shortcut};
+use ruwel_app_core::actions::{Action, Actions, Os};
 use ruwel_app_core::keymap::{Keymap, UserKeymap};
 use ruwel_app_core::keys::{ClaimKey, Keys, UseKeys};
 use ruwel_app_core::palette::RecentActions;
@@ -25,13 +24,10 @@ const BINDING_BUTTONS: [(UiKey, &str); 3] = [(UiKey::lit("ac_enabled"), "Enabled
 
 pub struct ActionsPage<S: 'static> {
     actions: Actions,
-    keymap: Keymap,
+    keymap: KeymapPage,
     keys: Keys,
     /// Whether the window has the shortcuts of `keys`.
     installed: bool,
-    /// The shortcut that the user gave Duplicate.
-    chosen: Option<Shortcut>,
-    record: ShortcutField,
     left: usize,
     ran: Option<String>,
     bar: MenuBarState<S>,
@@ -49,7 +45,30 @@ impl HasCommandPalette for crate::showcase::App {
     fn command_palette(&self) -> &CommandPalette { &self.actions_page().palette }
     fn command_palette_mut(&mut self) -> &mut CommandPalette { &mut self.actions_page_mut().palette }
     fn actions(&self) -> &Actions { &self.actions_page().actions }
-    fn keymap(&self) -> &Keymap { &self.actions_page().keymap }
+    fn keymap(&self) -> &Keymap { self.actions_page().keymap.keymap() }
+}
+
+impl HasKeymapPage for crate::showcase::App {
+    fn keymap_page(&self) -> &KeymapPage { &self.actions_page().keymap }
+    fn keymap_page_mut(&mut self) -> &mut KeymapPage { &mut self.actions_page_mut().keymap }
+    fn keymap_changed(&mut self, tx: &mut Tx) {
+        let p = self.actions_page_mut();
+        p.keys = Keys::new(p.keymap.keymap());
+        tx.set_keymap(p.keys.rune());
+    }
+}
+
+/// The Keymap page, and its open menus.
+pub fn keymap<S: HasKeymapPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> (El, Vec<El>) {
+    let view = keymap_page::view(s, cx, t, icons);
+    let line = |label: String, color| text(label).font(t.body()).rounded_lines().trim_lines().color(color).wrap();
+    let saved = s.keymap_page().user().to_string();
+    let page = col().w_full().gap(12.0)
+        .child(line("These are the shortcuts of the Actions page. Pick an action to change its own.".into(), t.global_colors.text.info))
+        .child(view.page.h(360.0))
+        .child(line("What an app saves:".into(), t.global_colors.text.info))
+        .child(line(if saved.is_empty() { "nothing yet".into() } else { saved }, t.content_color));
+    (page, view.popups)
 }
 
 pub trait HasActionsPage: HasIx + Sized + 'static {
@@ -68,8 +87,10 @@ impl<S: 'static> Default for ActionsPage<S> {
             Action::new("paste", "Paste").in_group("Edit"),
             Action::new("find", "Find Action…").with_shortcuts(&["mod+shift+a"]),
         ] { actions.register(action).expect("the page's actions are valid"); }
-        let (keymap, keys) = keymap(&actions, None);
-        Self { actions, keymap, keys, installed: false, chosen: None, record: ShortcutField::new("ac_record", os()), left: 0, ran: None, bar: MenuBarState::default(), bar_actions: ActionMenu::new("ac_bar_item"),
+        // An app reads what it saved here.
+        let keymap = KeymapPage::new(actions.clone(), UserKeymap::new(), Vec::new(), os());
+        let keys = Keys::new(keymap.keymap());
+        Self { actions, keymap, keys, installed: false, left: 0, ran: None, bar: MenuBarState::default(), bar_actions: ActionMenu::new("ac_bar_item"),
             at: None, menu: MenuState::default(), menu_actions: ActionMenu::new("ac_item"),
             toolbar: ActionToolbar::new("ac_toolbar"), wrap: false, palette: CommandPalette::new("find", RecentActions::default()) }
     }
@@ -77,17 +98,6 @@ impl<S: 'static> Default for ActionsPage<S> {
 
 fn os() -> Os {
     match rune::KeyPlatform::current() { rune::KeyPlatform::Mac => Os::MacOs, rune::KeyPlatform::Windows => Os::Windows, _ => Os::Linux }
-}
-
-fn keymap(actions: &Actions, chosen: Option<&Shortcut>) -> (Keymap, Keys) {
-    let mut user = UserKeymap::new();
-    if let Some(chosen) = chosen {
-        user.hide("duplicate", Shortcut::parse("f7").expect("a shortcut"));
-        user.add("duplicate", chosen.clone());
-    }
-    let keymap = Keymap::new(actions, &user, os());
-    let keys = Keys::new(&keymap);
-    (keymap, keys)
 }
 
 impl<S: 'static> ActionsPage<S> {
@@ -101,10 +111,11 @@ impl<S: 'static> ActionsPage<S> {
         true
     }
 
-    fn change_shortcut(&mut self, tx: &mut Tx) {
-        self.chosen = if self.chosen.is_some() { None } else { self.record.shortcut().cloned() };
-        (self.keymap, self.keys) = keymap(&self.actions, self.chosen.as_ref());
-        tx.set_keymap(self.keys.rune());
+    /// The same for the Keymap page.
+    pub fn poll_keymap(&mut self, t: &Theme, clock: f64, presses: u32, tx: &mut Tx) -> bool {
+        let (changed, next) = self.keymap.poll(&t.tooltip, clock, presses);
+        if let Some(at) = next { tx.wake_at(at) }
+        changed
     }
 }
 
@@ -136,13 +147,11 @@ pub fn page<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme,
     let right = bind::<S>(pane("ac_right", "Right", "It claims the key of Rename for itself."), "the right pane", Binding::Enabled)
         .claim_key("f9".parse().expect("a key"), |s: &mut S, _| s.actions_page_mut().ran = Some("the claim of the right pane".into()));
     let (bar, bar_menu) = bar(s, cx, t, icons);
-    let buttons = p.toolbar.buttons(s, cx, t, icons, &p.actions, &p.keymap, |s: &S| &s.actions_page().toolbar, |s: &mut S| &mut s.actions_page_mut().toolbar);
+    let buttons = p.toolbar.buttons(s, cx, t, icons, &p.actions, p.keymap.keymap(), |s: &S| &s.actions_page().toolbar, |s: &mut S| &mut s.actions_page_mut().toolbar);
     let toolbar = buttons.bar(vec![buttons.split("duplicate", AllIconsKeys::Actions::Copy, "Other Edits", vec![MenuEntry::Item(buttons.item("comment")), MenuEntry::Item(buttons.item("rename"))]), buttons.button("rename", AllIconsKeys::Actions::Edit),
         buttons.button("paste", AllIconsKeys::Actions::MenuPaste), buttons.toggle("wrap", AllIconsKeys::Actions::ToggleSoftWrap, p.wrap),
         buttons.menu("more", "All Actions", AllIconsKeys::Actions::ListFiles, p.actions.iter().map(|a| MenuEntry::Item(buttons.item(a.id()))).collect()),
         buttons.button("find", AllIconsKeys::Actions::Find)]);
-    let record = p.record.view(s, cx, t, icons, "Shortcut for Duplicate", |s: &S| &s.actions_page().record, |s: &mut S| &mut s.actions_page_mut().record);
-    let given = p.chosen.is_some();
     let page = col().w_full().gap(12.0)
         .child(caption("Click a pane, then use a shortcut, the Edit menu, a button or a right-click. The menus and the buttons show what would run in the pane with the focus."))
         .child(row().child(row().fill(t.title_bar.colors.background).padding(5.0).radius(6.0).child(bar)))
@@ -153,11 +162,8 @@ pub fn page<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme,
             .child(segmented_control(s, t, "ac_binding", &BINDING_BUTTONS, p.left, true, |s: &mut S, i| s.actions_page_mut().left = i)))
         .child(row().gap(12.0).child(left).child(right))
         .child(line(format!("Ran: {}", p.ran.as_deref().unwrap_or("nothing yet")), t.content_color))
-        .child(caption("The field records a shortcut as you press it, also one of the page's own. Its button adds the keys that leave the field."))
-        .child(row().gap(12.0).center_y().child(record.field.w(200.0))
-            .child(button_tx(s, t, "ac_shortcut", if given { "Give Duplicate its own shortcut again" } else { "Give it to Duplicate" }, ButtonKind::Outlined, given || p.record.shortcut().is_some(),
-                |s: &mut S, tx| s.actions_page_mut().change_shortcut(tx))))
-        .children(bar_menu).children(record.menu).children(buttons.popups());
+        .child(caption("The Keymap page changes the shortcuts of these actions."))
+        .children(bar_menu).children(buttons.popups());
     // An app does this on the window's root.
     bind::<S>(page, "the page", Binding::Enabled)
         .bind_action("find", Binding::Enabled, command_palette::open::<S>)
@@ -168,7 +174,7 @@ pub fn page<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme,
 
 fn bar<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> (El, Option<El>) {
     let p = s.actions_page();
-    let items = p.bar_actions.items(cx, p.bar.open.is_some(), &p.actions, &p.keymap);
+    let items = p.bar_actions.items(cx, p.bar.open.is_some(), &p.actions, p.keymap.keymap());
     let menus = vec![BarMenu::new("Edit", p.actions.iter().map(|a| BarEntry::Item(items.bar_item(a.id()))).collect())];
     let bar = window_bar(cx, s, t, icons, "ac_bar", |s: &S| &s.actions_page().bar, |s: &mut S| &mut s.actions_page_mut().bar, menus);
     (bar.bar, bar.menu)
@@ -177,7 +183,7 @@ fn bar<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> (El, O
 pub fn popup<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> Option<El> {
     if let Some(palette) = command_palette::view(s, cx, t, icons) { return Some(palette) }
     let p = s.actions_page();
-    let items = p.menu_actions.items(cx, p.at.is_some(), &p.actions, &p.keymap);
+    let items = p.menu_actions.items(cx, p.at.is_some(), &p.actions, p.keymap.keymap());
     let entries = p.actions.iter().map(|a| MenuEntry::Item(items.item(a.id()))).collect();
     let on_dismiss: Dismiss<S> = Rc::new(|s: &mut S, _, tx| { s.actions_page_mut().at = None; popup::closed(s, tx) });
     let props = MenuProps::<S> { key: "ac_menu".into(), anchor: "ac_left".into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false,

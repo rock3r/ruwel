@@ -12,6 +12,7 @@ pub mod keymap;
 pub mod keys;
 #[cfg(all(feature = "logs", not(target_family = "wasm")))]
 pub mod logs;
+pub mod keymap_page;
 #[cfg(feature = "notifications")]
 pub mod notifications;
 pub mod palette;

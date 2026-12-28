@@ -538,7 +538,10 @@ fn escape_asks_before_it_loses_input() {
 /// The close button of the window, which `App::on_close_request` hears.
 #[test]
 fn the_window_asks_before_it_closes() {
-    let mut rt = start_with(LARGE, || vec![Source::new("slow.txt", || { sleep(Duration::from_millis(300)); Ok("slow") })]);
+    // The source ends only with the test, however slow the computer is.
+    let (_end, ended) = std::sync::mpsc::channel::<()>();
+    let ended = std::sync::Arc::new(std::sync::Mutex::new(ended));
+    let mut rt = start_with(LARGE, move || { let ended = ended.clone(); vec![Source::new("slow.txt", move || { let _ = ended.lock().unwrap().recv(); Ok("slow") })] });
     let close = |rt: &mut Rt| { let mut answer = None; rt.update(|s, tx| answer = Some(bug_report::may_close(s, tx, |s| &mut s.report))); settle(rt); answer.unwrap() };
     assert_eq!(close(&mut rt), CloseResponse::Close);
     write(&mut rt, "It stops.");

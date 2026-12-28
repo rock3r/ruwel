@@ -11,6 +11,7 @@ impl<S> Default for ActionsPage<S> {
 
 impl<S> ActionsPage<S> {
     pub fn poll(&mut self, _: &Theme, _: f64, _: u32, _: &mut Tx) -> bool { false }
+    pub fn poll_keymap(&mut self, _: &Theme, _: f64, _: u32, _: &mut Tx) -> bool { false }
 }
 
 /// The showcase implements it for the real page too.
@@ -21,7 +22,9 @@ pub trait HasActionsPage: Sized {
 }
 
 pub fn page<S>(_: &S, _: &Cx<S>, t: &Theme, _: &Icons) -> El {
-    text("The Actions page isn't in hot reload. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
+    text("The Actions page and the Keymap page aren't in hot reload. Run them with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
 }
+
+pub fn keymap<S>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> (El, Vec<El>) { (page(s, cx, t, icons), Vec::new()) }
 
 pub fn popup<S>(_: &S, _: &Cx<S>, _: &Theme, _: &Icons) -> Option<El> { None }
