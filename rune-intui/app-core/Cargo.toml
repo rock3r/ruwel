@@ -61,6 +61,8 @@ libc = { version = "0.2", optional = true }
 windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
+# Reads the PNG of a screenshot back.
+image = { version = "0.25", default-features = false, features = ["png"] }
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
 # `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `freeze`, `markup`, `notifications`, `report`, `safe-mode`, `settings`, `tasks`, `upload` and `usage`, also without the packages that turn them on.

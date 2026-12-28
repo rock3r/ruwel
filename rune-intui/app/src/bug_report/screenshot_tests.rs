@@ -1,7 +1,7 @@
 //! The screenshot step, driven without a window. Most tests give the picture of the window themselves. One takes a real one.
 use super::*;
 use crate::bug_report::{ATTACH, BUG_REPORT, CANCEL, DESCRIPTION, bug_report_dialog, may_close, open};
-use rune::{ClipboardImage, CloseResponse, Cx, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{CloseResponse, Cx, Env, Key, KeyEvent, Mods, Runtime};
 use ruwel::{AccessibilityValue, Icons, Ix, Scrolls, Theme, button, icons::Embedded};
 use ruwel_app_core::{redact::Redactor, report::Source};
 use std::{sync::Mutex, thread::sleep, time::Duration};
@@ -94,8 +94,8 @@ fn attached(rt: &Rt) -> Vec<(String, Picture)> {
     rt.state.report.attachments.iter().map(|a| {
         let Data::Png(png) = &a.data else { panic!("not a PNG") };
         assert_eq!(a.bytes, png.len() as u64);
-        let image = ClipboardImage::from_png(png.clone()).unwrap();
-        (a.name.clone(), Picture::new(image.size().0, image.size().1, image.to_rgba().unwrap().into_raw()).unwrap())
+        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).unwrap().into_rgba8();
+        (a.name.clone(), Picture::new(image.width(), image.height(), image.into_raw()).unwrap())
     }).collect()
 }
 fn at(p: &Picture, x: u32, y: u32) -> [u8; 4] { p.rgba().as_chunks().0[(y * p.width() + x) as usize] }

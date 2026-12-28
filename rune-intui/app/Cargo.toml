@@ -19,6 +19,8 @@ ruwel-app-core = { path = "../app-core", features = ["upload"] }
 rune = { workspace = true, features = ["native-file-dialog"] }
 
 [dev-dependencies]
+# Reads the PNG of a screenshot back.
+image = { version = "0.25", default-features = false, features = ["png"] }
 ruwel-test = { path = "../test" }
 log = { version = "0.4", features = ["std"] }
 # The tests of the bug report read the zip that it saves. The same version as in `ruwel-app-core`.

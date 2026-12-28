@@ -24,8 +24,8 @@ fn opaque([r, g, b]: [u8; 3]) -> [u8; 4] { [r, g, b, 255] }
 
 /// The PNG as a reader sees it.
 fn decode(png: &[u8]) -> Picture {
-    let image = rune::ClipboardImage::from_png(png).unwrap();
-    Picture::new(image.size().0, image.size().1, image.to_rgba().unwrap().into_raw()).unwrap()
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).unwrap().into_rgba8();
+    Picture::new(image.width(), image.height(), image.into_raw()).unwrap()
 }
 
 #[test]

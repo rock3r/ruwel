@@ -2520,6 +2520,7 @@ dependencies = [
 name = "ruwel-app"
 version = "0.0.1"
 dependencies = [
+ "image",
  "log",
  "rune",
  "rune-intui",
@@ -2536,6 +2537,7 @@ dependencies = [
  "bytes",
  "getrandom 0.4.3",
  "http-body",
+ "image",
  "libc",
  "log",
  "reqwest",
