@@ -813,24 +813,27 @@ fn a_mapped_url_and_a_redirect_have_a_limit_too() {
             url.strip_prefix("app:").map(|path| ImageData::Url(format!("{}{path}", self.0)))
         }
     }
-    let stalls = Server::new(|_, io| until_closed(io));
-    let most = |urls: &dyn Fn(usize) -> String, want: usize| {
+    // Each round has its own server: a cancel can free a worker that then starts another request, which must not count in
+    // the next round.
+    let stalls = || Server::new(|_, io| until_closed(io));
+    let most = |stalls: Server, urls: &dyn Fn(usize) -> String, want: usize| {
         let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))));
         let components = ComponentRegistry::new().add_mapper(AppUrl(stalls.url("/"))).add_decoder_factory(decoder);
         let loader = ImageLoader::builder().components(components).http(http().read_timeout(SECOND * 30).total_timeout(SECOND * 30)).build();
         let handles: Vec<RequestHandle> = (0..20).map(|i| loader.enqueue(ImageRequest::new(urls(i)))).collect();
-        eventually("the limit", || stalls.received.lock().unwrap().len() == want);
+        eventually("the limit", || stalls.received.lock().unwrap().len() >= want);
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(stalls.take().len(), want);
         handles.iter().for_each(RequestHandle::cancel);
         loader.shutdown();
         eventually("the sockets to close", || stalls.open.load(SeqCst) == 0);
     };
-    most(&|i| format!("app:{i}"), 8);
+    most(stalls(), &|i| format!("app:{i}"), 8);
     // Two hosts that redirect to one.
+    let stalls = stalls();
     let to = stalls.url("/");
     let redirect = Server::new(move |_, io| respond(io, "302 Found", &format!("location: {to}\r\n"), b""));
-    most(&|i| if i % 2 == 0 { redirect.url(&format!("/{i}")) } else { redirect.localhost(&format!("/{i}")) }, 6);
+    most(stalls, &|i| if i % 2 == 0 { redirect.url(&format!("/{i}")) } else { redirect.localhost(&format!("/{i}")) }, 6);
 }
 
 /// Two slots with equal requests each get their own response when it has `Vary: *`.
