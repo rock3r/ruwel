@@ -29,7 +29,7 @@ flags = []
 usage = ["dep:libc", "dep:windows-sys"]
 # The pages of the settings dialog, the search in them, and the changes before Apply (`settings`).
 settings = ["flags"]
-# Files that go to the app's own server (`upload`).
+# Files that go to the app's own server (`upload`), also later (`outbox`).
 upload = ["dep:bytes", "dep:getrandom", "dep:http-body", "dep:reqwest", "dep:tokio"]
 # What the app tells its user, with a history (`notifications`).
 notifications = ["dep:rune"]
@@ -99,6 +99,10 @@ required-features = ["settings"]
 [[test]]
 name = "notifications"
 required-features = ["notifications"]
+
+[[test]]
+name = "outbox"
+required-features = ["upload"]
 
 [[test]]
 name = "upload"

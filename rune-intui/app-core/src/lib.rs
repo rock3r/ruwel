@@ -15,6 +15,8 @@ pub mod logs;
 pub mod keymap_page;
 #[cfg(feature = "notifications")]
 pub mod notifications;
+#[cfg(all(feature = "upload", not(target_family = "wasm")))]
+pub mod outbox;
 pub mod palette;
 #[cfg(all(any(feature = "crash", feature = "logs"), not(target_family = "wasm")))]
 mod place;

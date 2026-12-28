@@ -48,6 +48,41 @@ same id, another try is safe: the server recognises it. With a new id, the serve
 `send` fails with `TryLater` after a minute in which nothing happens. `patience` changes that time. A slow upload that goes on has
 no limit.
 
+## Send it later
+
+`ruwel_app_core::outbox` keeps files in a folder until the server has them. It sends one after the other on its own thread, tries
+again after an error, and goes on after a restart of the app.
+
+```rust
+use ruwel_app_core::outbox::{Config, Outbox, State};
+
+// When the app starts. The second argument wakes the window after a change:
+let outbox = Outbox::open(Config::new(data_folder.join("outbox"), uploader), move || waker())?;
+// The file is on the disk when this returns:
+let id = outbox.add(&zip)?;
+// In the view:
+let text = match outbox.item(&id).map(|item| item.state) {
+    Some(State::Queued(None)) => "Waits to be sent".to_owned(),
+    Some(State::Queued(Some(why))) => format!("Not sent yet: {why}"),
+    Some(State::Sending(bytes)) => format!("Sending, {bytes} bytes"),
+    Some(State::Sent(receipt)) => format!("Sent. {}", receipt.reference.unwrap_or_default()),
+    Some(State::Failed(_)) | None => "Not sent".to_owned(),
+};
+```
+
+- **"Queued" is not "sent".** A file is `Sent` only with the receipt of the server. Then it is deleted from the folder.
+- **The waits get longer:** half a minute, then twice as long after each try that fails, up to an hour. If the server asks for a longer
+  wait, the outbox does that. `try_now` ends the outbox's own wait, but not the one of the server.
+- **A file that the server refuses stays in the folder as `Failed`.** The outbox doesn't send it again. `read` gives its bytes, so the
+  user can save it. `remove` deletes it.
+- **There are limits.** The folder takes at most 20 files and 100 MB, from all processes together. Then `add` fails, and the app must say so. After 30 days a file
+  that waits becomes `Failed`, and 30 days later the outbox deletes it.
+- **A file belongs to one process.** Two windows of the app in two processes can use the same folder. When a process ends, also in a
+  crash, another one takes its files after at most an hour, or when it starts.
+
+**The files are not encrypted.** The outbox keeps the bytes as they are. On macOS and Linux only the user can read the folder. On
+Windows it has the access rights of the folder around it, so put it in the user's own data folder.
+
 ## What keeps the file safe
 
 - **The address comes from the app.** Never read it from the data that goes up, or from an answer. `Uploader::new` takes only
