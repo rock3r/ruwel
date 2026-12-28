@@ -27,6 +27,7 @@ pub mod global;
 pub mod lists;
 pub mod palette;
 pub mod scrollbar;
+pub mod skeleton;
 pub mod tabs;
 pub mod got_it;
 pub mod tooltip;
@@ -47,6 +48,7 @@ pub use lists::{LazyTreeIcons, LazyTreeMetrics, LazyTreeStyle, SimpleListItemCol
 pub use palette::Palette;
 pub use tabs::{TabStyle, TabStyles};
 pub use got_it::{GotItColors, GotItMetrics, GotItTooltipStyle};
+pub use skeleton::{SkeletonColors, SkeletonMetrics, SkeletonStyle};
 pub use tooltip::{BiasAlignment, FixedCursorPoint, TooltipAutoHideBehavior, TooltipColors, TooltipMetrics, TooltipStyle};
 pub use scrollbar::{ScrollbarPlatform, ScrollbarStyle, ScrollbarStyles, SystemScrollbars, TrackClickBehavior, Visibility, VisibilityKind};
 pub use tokens::{CornerSize, FontStyle, IconKey, MinSize, Offset, Padding, RoundedShape, Size, StrokeAlignment, Tokens, UnderlineBehavior};
@@ -61,6 +63,8 @@ tokens! {
     pub struct Extras {
         /// Rune's text selection colour. Jewel standalone keeps Compose's default selection colours.
         text_selection_background: Color,
+        /// The grey shapes that stand for content that loads. Jewel has none.
+        skeleton: SkeletonStyle,
     }
 }
 
@@ -222,6 +226,7 @@ impl Theme {
     pub fn light() -> Theme {
         let p = &palette::LIGHT;
         let global_colors = GlobalColors::light(p);
+        let skeleton = SkeletonStyle::from_borders(&global_colors.borders);
         // The split buttons' button styles are these, so the two can't drift apart.
         let button = ButtonStyles::light(p);
         Theme {
@@ -271,6 +276,7 @@ impl Theme {
             title_bar: TitleBarStyle::light(p),
             extras: Extras {
                 text_selection_background: compose_selection(),
+                skeleton,
             },
         }
     }
@@ -284,6 +290,7 @@ impl Theme {
     pub fn dark() -> Theme {
         let p = &palette::DARK;
         let global_colors = GlobalColors::dark(p);
+        let skeleton = SkeletonStyle::from_borders(&global_colors.borders);
         // The split buttons' button styles are these, so the two can't drift apart.
         let button = ButtonStyles::dark(p);
         Theme {
@@ -333,6 +340,7 @@ impl Theme {
             title_bar: TitleBarStyle::dark(p),
             extras: Extras {
                 text_selection_background: compose_selection(),
+                skeleton,
             },
         }
     }

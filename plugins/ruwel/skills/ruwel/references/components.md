@@ -35,12 +35,12 @@ use ruwel::tree::TreeItem;
 use ruwel::wrapping::wrapping_text;
 use ruwel::{
     AnimatedSectionState, BannerIcon, BannerKind, BannerLink, ButtonKind, ListComboBoxProps, ListComboState,
-    MarkdownDocument, Orientation, Outline, Panes, ScrollKeys, SearchKeys, SearchTextField, SplitKeys, TabActions,
+    Loading, LoadingState, MarkdownDocument, Orientation, Outline, Panes, ScrollKeys, SearchKeys, SearchTextField, SkeletonShape, SplitKeys, TabActions,
     TabItem, TabKind, TabStripKeys, TextField, Theme, ToggleableState, TooltipState, animated_section, badge, button,
     checkbox, circular_progress_indicator, default_banner, divider, external_link, group_header,
     horizontal_progress_bar, horizontal_split_layout, icon_action_button, icon_button,
     indeterminate_horizontal_progress_bar, info_text, link, list_combo_box, list_combo_box_popup, markdown, menu,
-    on_off_button, popup, radio, segmented_control, slider, tab_strip, text_field_with_menu, title_bar,
+    on_off_button, popup, radio, segmented_control, skeleton, skeleton_like, slider, tab_strip, text_field_with_menu, title_bar,
     toggleable_chip, toggleable_icon_action_button, tooltip_area, tooltip_popup, tooltip_text, tri_state_checkbox,
     vertically_scrollable_container,
 };
@@ -452,6 +452,18 @@ the app's poll, as for a tooltip.
 let content = col().key("details_content").child(info_text(t, scale, "Written on Monday"));
 let height = cx.layout_size("details_content").map_or(0.0, |[_, h]| h);
 col().children(animated_section(&s.details, "details", scale, height, content))
+```
+
+**`Loading`**: a skeleton while content loads, and then a fade to the content. Call `loading.set(false)` and `tx.instant()` when the
+content arrives, and `loading.poll(clock)` in the app's poll. **`skeleton`** draws a generic shape. **`skeleton_like`** draws the blocks
+of the app's own layout, built with stand-in data.
+
+```rust
+// State: loading: LoadingState = LoadingState::new(true)
+let note = |words: &'static str| col().w_full().gap(4.0).child(info_text(t, scale, words));
+col().w(240.0)
+    .child(Loading::new("note", &s.loading).view(cx, t, || skeleton_like(t, note("Written on Monday")), || note("Written on Friday")))
+    .child(skeleton(t, SkeletonShape::Row { diameter: 32.0, lines: 2 }))
 ```
 
 ## Show text, icons and pictures

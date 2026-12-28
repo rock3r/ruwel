@@ -66,6 +66,8 @@ pub mod title_bar;
 pub mod theme;
 pub mod animated_section;
 pub use animated_section::{ANIMATED_SECTION_MS, AnimatedSectionState, animated_section};
+pub mod skeleton;
+pub use skeleton::{Loading, LoadingState, SkeletonShape, skeleton, skeleton_like};
 pub mod tooltip;
 pub use tooltip::{TooltipState, tooltip_area, tooltip_popup, tooltip_text};
 pub mod tree;

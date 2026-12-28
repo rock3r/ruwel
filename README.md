@@ -107,6 +107,7 @@ Using the components:
 | [automation.md](docs/automation.md) | How an agent looks at a running app and uses it, and the threat model for that |
 | [icons.md](docs/icons.md) | Icons |
 | [image-loading.md](docs/image-loading.md) | The image loader: requests, components, interceptors, event listeners, slots, `async_image`, the dispatcher, cancellation and window wakes, and how its pipeline follows Coil |
+| [skeleton-loading.md](docs/skeleton-loading.md) | Skeletons: grey shapes while content loads, the fade to the content, and a specification for other toolkits |
 | [animated-images.md](docs/animated-images.md) | Animated GIF, WebP, APNG and AVIF on desktop and web (`wasm32`) |
 | [media.md](docs/media.md) | Video and audio playback and GPU video surfaces on desktop and web (`wasm32`), thumbnails on desktop |
 | [MARKDOWN_STREAM_BENCH.md](docs/MARKDOWN_STREAM_BENCH.md) | What a frame costs while a Markdown document streams in, and how to measure it |

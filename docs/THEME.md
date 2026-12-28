@@ -125,6 +125,8 @@ difference needs fails as stale. The format is the same as for the other checks 
   `theme/palette.rs` is a copy of Jewel's generated `DefaultColorPalette.Light` and `.Dark`.
 - **`extras.text_selection_background`.** Jewel standalone keeps Compose's default selection
   colours; Ruwel uses a palette blue. It is not compared with Jewel yet.
+- **`extras.skeleton`.** Jewel has no skeleton. The values are Ruwel's own (see
+  [skeleton-loading.md](skeleton-loading.md#specification)).
 
 Checkboxes and radio buttons draw Jewel's SVG icons through the theme's icon data
 (`icons::theme_data`, see `docs/icons.md`), so their colours and geometry come from the icons and

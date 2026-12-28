@@ -35,9 +35,10 @@ pub mod markdown;
 pub mod media;
 #[cfg(target_arch = "wasm32")]
 pub mod media_web_check;
+pub mod skeleton;
 pub mod typography;
 
-const SECTIONS: [&str; 45] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry", "Notifications", "Keymap", "Memory and CPU", "Settings"];
+const SECTIONS: [&str; 46] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry", "Notifications", "Keymap", "Memory and CPU", "Settings", "Skeleton loading"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -67,6 +68,7 @@ pub(crate) struct App {
     reveal: crate::ruwel::AnimatedSectionState,
     /// The Animated section page's sections (#667).
     animated: animated_section::AnimatedSections,
+    skeleton: skeleton::SkeletonPage,
     reveal_logs: bool,
     /// The Checkboxes page's on/off button.
     switched: bool,
@@ -216,7 +218,7 @@ struct Task { id: u32, name: String, done: bool }
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), menu_bar: MenuBarState::default(), sample_bar: MenuBarState::default(), sample_toolbar: true, icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal: Default::default(), animated: Default::default(), reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
+        App { ix: Ix::tracking_activation(), menu_bar: MenuBarState::default(), sample_bar: MenuBarState::default(), sample_toolbar: true, icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal: Default::default(), animated: Default::default(), skeleton: Default::default(), reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, history_open: false, search_clears: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), notes_changes: 0, warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -556,6 +558,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         NOTIFICATIONS => body.child(notifications::page(s, cx, t, icons, |s: &App| &s.notifications_page, |s: &mut App| &mut s.notifications_page)),
         USAGE => body.child(usage::page(s, t, |s: &App| &s.usage_page, |s: &mut App| &mut s.usage_page)),
         SETTINGS => body.child(settings::page(s, t)),
+        SKELETON => body.child(skeleton::page(s, cx, t, &s.skeleton, |s: &mut App| &mut s.skeleton)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -650,7 +653,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40", "nav41", "nav42", "nav43", "nav44"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40", "nav41", "nav42", "nav43", "nav44", "nav45"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -1704,7 +1707,8 @@ const SCENES: &[Scene] = &[
         s.section = DIALOGS; s.options_open = true; crate::ruwel::dialog::opened(s, "sc_options");
         s.options_menu.open = true; crate::ruwel::popup::opened(s, "sc_options_menu");
     }),
-    ("runtime-list", |s| s.section = RUNTIME_LIST), ("runtime-list-dark", |s| { s.section = RUNTIME_LIST; s.mode = Mode::Dark }), ("animated-section", |s| s.section = ANIMATED_SECTION), ("animated-section-dark", |s| { s.section = ANIMATED_SECTION; s.mode = Mode::Dark }),
+    ("runtime-list", |s| s.section = RUNTIME_LIST), ("runtime-list-dark", |s| { s.section = RUNTIME_LIST; s.mode = Mode::Dark }), ("skeleton-loading", |s| { s.section = SKELETON; s.skeleton.wait = true }), ("skeleton-loading-dark", |s| { s.section = SKELETON; s.skeleton.wait = true; s.mode = Mode::Dark }),
+    ("skeleton-loaded", |s| { s.section = SKELETON; s.skeleton.loading = crate::ruwel::LoadingState::new(false) }), ("animated-section", |s| s.section = ANIMATED_SECTION), ("animated-section-dark", |s| { s.section = ANIMATED_SECTION; s.mode = Mode::Dark }),
     ("text-fields-menu", |s| text_menu_scene(s, Mode::Light)),
     ("text-fields-menu-dark", |s| text_menu_scene(s, Mode::Dark)),
     ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),
@@ -1854,8 +1858,9 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     let (reveal, reveal_next) = s.reveal.poll(clock);
     let (animated, animated_next) = s.animated.poll(clock);
     for at in reveal_next.into_iter().chain(animated_next) { tx.wake_at(at) }
+    let skeleton = s.skeleton.poll(clock, s.section == SKELETON, tx);
     // On each page, because the crash banner is.
-    let icons = s.bug_report.poll(tx) || icons || reveal || animated;
+    let icons = s.bug_report.poll(tx) || icons || reveal || animated || skeleton;
     s.registry_page.shown();
     // On each page too, because the tasks go on.
     let icons = background_tasks::poll(s, tx, |s| &mut s.tasks_page) || icons;
@@ -1935,6 +1940,7 @@ const MEDIA: usize = 30;
 const IMAGE_LOADING: usize = 31;
 /// The Animated section page's section.
 const ANIMATED_SECTION: usize = 32;
+const SKELETON: usize = 45;
 /// The Images page's section.
 const IMAGES: usize = 33;
 /// The Markdown page's section.
@@ -2687,6 +2693,27 @@ mod tests {
         let moving = click(&mut rt);
         run_as_window(&mut rt, 1.0, moving);
         assert_eq!(section(&rt), None, "the section closed by itself");
+    }
+
+    /// The Skeleton loading page's content comes after two seconds with no input, and again after a press on the button.
+    #[test]
+    fn the_skeleton_page_loads_its_content_by_itself() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: SKELETON, ..App::default() }, view, (720.0, 700.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let shown = |rt: &Runtime<App>| ["sk_people.skeleton", "sk_people.content"].map(|key| rt.elements().iter().any(|e| e.key.as_deref() == Some(key)));
+        for time in ["the first time", "after the button"] {
+            assert_eq!(shown(&rt), [true, false], "{time}");
+            run_as_window(&mut rt, 1.5, true);
+            assert_eq!(shown(&rt), [true, false], "{time}, not yet");
+            run_as_window(&mut rt, 1.5, true);
+            assert_eq!(shown(&rt), [false, true], "{time}, with the content");
+            let (x, y) = rt.find("sk_again").unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+        }
     }
 
     /// The Got It page's timed tip closes after its timeout with no other input. Rune polls
