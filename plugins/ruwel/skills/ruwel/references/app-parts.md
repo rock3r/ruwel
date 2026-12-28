@@ -14,6 +14,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | A field that records a shortcut | `ruwel_app::shortcut_field::ShortcutField` | `docs/actions.md` in Ruwel's repository |
 | Log files, and a viewer for them | `ruwel_app_core::logs`, `ruwel_app::log_viewer` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | A report after a crash or a freeze, and a bug report dialog | `ruwel_app_core::{crash, freeze, report}`, `ruwel_app::bug_report` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
+| An app that goes on after a panic in a handler or a view | `ruwel_app::bug_report::{caught, error_page, notify_error}` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | A Send button in the bug report dialog, for an app with a server | `BugReport::set_outbox`, `ruwel_app::bug_report::unsent_banner` | `docs/bug-report.md` in Ruwel's repository |
 | An About dialog | `ruwel_app::about` | [About](#about) |
 | How much memory and CPU the app uses, in the status bar | `ruwel_app_core::usage`, `ruwel_app::usage::{UsageIndicator, usage_indicator, usage_tooltip}` | `docs/usage.md` in Ruwel's repository |
@@ -188,9 +189,10 @@ use log::LevelFilter;
 use ruwel::menu::{MenuButton, MenuButtonState, MenuEntry};
 use ruwel::{ButtonKind, button};
 use ruwel_app::about::{self, About, ICON, about_dialog, system_info};
-use ruwel_app::bug_report::{self, BugReport, bug_report_dialog, crash_banner};
+use ruwel_app::bug_report::{self, BugReport, bug_report_dialog, caught, crash_banner, error_page, notify_error};
 use ruwel_app::log_viewer::{LogViewer, log_viewer, log_viewer_popup};
 use ruwel_app::menu::ActionMenu;
+use ruwel_app::notifications::Balloons;
 use ruwel_app::registry::{Registry, registry, registry_popup};
 use ruwel_app::settings::{self, Settings, settings_dialog, settings_popups};
 use ruwel_app_core::actions::{Action, Actions, Os};
@@ -199,6 +201,7 @@ use ruwel_app_core::flags::{Flag, Flags, Info, Sources};
 use ruwel_app_core::freeze::Freezes;
 use ruwel_app_core::keymap::{Keymap, UserKeymap};
 use ruwel_app_core::logs::{Config, Files, Logs, log_dir};
+use ruwel_app_core::notifications::{Group, Muted, Notifications, Show};
 use ruwel_app_core::report::Source;
 use ruwel_app_core::settings::{Page, PageOption, Pages};
 use rune::{Tx, Waker, col};
@@ -242,6 +245,7 @@ The state gets them, for example from a `OnceLock`. The dialog collects a report
 ```rust
 // State: logs: Logs = Logs::new(Config::default())
 // State: viewer: LogViewer = LogViewer::new(Logs::new(Config::default()))
+// State: balloons: Balloons<App> = Balloons::new(Notifications::new([Group::new("errors", "Internal errors", Show::Sticky)], Muted::default()), |_, _| {})
 // State: report: BugReport = BugReport::new("Notes", || vec![Source::system(&system_info("Notes", "0.1.0"))])
 let open = button(s, t, "report", "Report a Bug…", ButtonKind::Outlined, true, |s: &mut App| bug_report::open(s, |s| &mut s.report));
 let after_crash = crash_banner(s, t, icons, scale, |s| &s.report, |s: &mut App| &mut s.report);
@@ -251,6 +255,18 @@ let root = [
     bug_report_dialog(s, cx, t, icons, |s: &App| &s.report, |s: &mut App| &mut s.report),
 ].into_iter().flatten().collect::<Vec<_>>();
 (after_crash, open, viewer, root)
+```
+
+Without more, a panic in a handler or a view ends the app. This goes on after it, with a notification that offers to report it. The state stays as the
+handler left it. A second panic within 5 seconds shows the error page. Put the window's own title bar above it, if there is one.
+
+```rust
+fn recover(app: rune::App<App>) -> rune::App<App> {
+    app.recover_panics_with(|s, panic, cx| error_page(s, panic, cx, &Theme::light(), |s: &App| &s.report, |s: &mut App| &mut s.report))
+        .on_panic(|s, panic, tx| if caught(s, panic, tx, |s: &mut App| &mut s.report) {
+            notify_error(&mut s.balloons.notifications, "errors", tx, |s: &mut App| &mut s.report);
+        })
+}
 ```
 
 A window that hangs leaves a report too, with the `freeze` feature. Keep the `Freezes` until the app ends:

@@ -101,11 +101,13 @@ bug. But the next start does not say that the app closed, because it didn't. A p
 
 **An app that catches panics must call `went_on`.** The hook can't know that something will catch the panic. By default, Rune
 catches no panic of a handler, a view or `poll`, so the app stops. Rune does catch them after `App::recover_panics` or
-`App::on_panic`. Then call it there:
+`App::on_panic`. Then call it there. It gives the reports of those panics.
 
 ```rust
-.on_panic(move |s, report, tx| crashes.went_on())
+.on_panic(move |s, panic, tx| { crashes.went_on(); })
 ```
+
+An app with Ruwel gets this from [internal-errors.md](internal-errors.md), with a notification for the user.
 
 A run writes at most five reports of panics on other threads. So a thread that panics each second does no harm, and there is
 still room for a crash.

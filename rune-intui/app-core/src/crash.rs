@@ -143,10 +143,11 @@ impl Crashes {
     }
 
     /// Call it when something caught a panic of the main thread, such as in `App::on_panic`. Without this, the next start
-    /// says that the app stopped.
-    pub fn went_on(&self) {
-        let Some(mut written) = lock_soon(&self.0.written) else { return };
-        for (_, path) in written.iter_mut() { rename(path, STOPPED, WENT_ON) }
+    /// says that the app stopped. It gives the reports of the panics since the last call, so that the app can offer them.
+    pub fn went_on(&self) -> Vec<CrashReport> {
+        let Some(mut written) = lock_soon(&self.0.written) else { return Vec::new() };
+        let stopped = written.iter_mut().filter(|(_, path)| name(path).starts_with(STOPPED));
+        stopped.map(|(_, path)| { rename(path, STOPPED, WENT_ON); CrashReport { name: name(path).to_owned(), path: path.clone() } }).collect()
     }
 
     /// The reports of earlier runs that stopped, which the user doesn't know about yet, the oldest first.

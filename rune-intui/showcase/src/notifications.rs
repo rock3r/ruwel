@@ -10,7 +10,8 @@ pub struct NotificationsPage<S: 'static> { balloons: Balloons<S>, last: &'static
 
 impl<S> Default for NotificationsPage<S> {
     fn default() -> Self {
-        let groups = [Group::new("build", "Build", Show::Balloon), Group::new("sync", "Sync", Show::Sticky), Group::new("log", "Indexing", Show::HistoryOnly)];
+        let groups = [Group::new("build", "Build", Show::Balloon), Group::new("sync", "Sync", Show::Sticky), Group::new("log", "Indexing", Show::HistoryOnly),
+                      Group::new("errors", "Internal errors", Show::Sticky)];
         // An app writes what is muted to a file. This page forgets it.
         Self { balloons: Balloons::new(Notifications::new(groups, Muted::default()), |_, _| {}), last: "No action ran yet.", panel: true }
     }
@@ -33,6 +34,10 @@ fn conflict<S: 'static, G: Fn(&mut S) -> &mut NotificationsPage<S> + Copy + 'sta
 fn indexed<S, G>(_: G) -> Notification<S> { Notification::new("log", Kind::Info, "240 files are in the index.") }
 
 impl<S: 'static> NotificationsPage<S> {
+    /// For the notifications of another page.
+    #[cfg_attr(target_family = "wasm", expect(dead_code))]
+    pub fn notes(&mut self) -> &mut Notifications<S> { &mut self.balloons.notifications }
+
     /// With two balloons, or with the panel of the history.
     pub fn sample(panel: bool, get_mut: impl Fn(&mut S) -> &mut Self + Copy + 'static) -> Self {
         let (mut page, mut tx) = (Self { panel, ..Self::default() }, Tx::default());

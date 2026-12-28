@@ -13,7 +13,7 @@ const CHILDREN: [Child; 13] = [
     ("worker", |_| assert!(thread::Builder::new().name("sync".into()).spawn(|| panic!("no network")).unwrap().join().is_err())),
     ("many workers", |_| for _ in 0..20 { let _ = thread::spawn(|| panic!("again")).join(); }),
     ("worker, then main", |crashes| { for _ in 0..20 { let _ = thread::spawn(|| panic!("again")).join(); } drop(crashes); panic!("it broke") }),
-    ("caught", |crashes| { assert!(catch_unwind(|| panic!("caught")).is_err()); crashes.went_on() }),
+    ("caught", |crashes| { assert!(catch_unwind(|| panic!("caught")).is_err()); assert_eq!((crashes.went_on().len(), crashes.went_on().len()), (1, 0)) }),
     ("caught, then not", |crashes| { assert!(catch_unwind(|| panic!("caught")).is_err()); crashes.went_on(); panic!("it broke") }),
     ("at once", |_| {
         let barrier = Arc::new(Barrier::new(4));

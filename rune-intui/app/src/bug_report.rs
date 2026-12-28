@@ -1,5 +1,8 @@
 //! A dialog that writes a bug report with the user, shows all that is in it, and saves it in a zip on this computer. If the app
 //! has a server, the user can also send it there. See `docs/bug-report.md`.
+mod internal_error;
+pub use internal_error::{ERROR_PAGE, caught, error_page, notify_error};
+
 use std::{
     cell::{Cell, RefCell},
     fs, io, mem,
@@ -100,9 +103,14 @@ struct Unsent {
 
 type Saving = Reply<(PathBuf, io::Result<()>)>;
 
-/// The crash reports of the last runs, until the user saves or dismisses them.
+/// The crash reports of the last runs, until the user saves or dismisses them, and the panics that this run survived.
 #[derive(Default)]
 struct Crashed {
+    hook: Option<Crashes>,
+    /// The panics of this run, until the user saves or sends them.
+    errors: Vec<CrashReport>,
+    /// The window shows the error page.
+    stuck: bool,
     reports: Vec<CrashReport>,
     /// The banner was in a view.
     shown: Cell<bool>,
@@ -177,7 +185,11 @@ impl BugReport {
     pub fn redactor(mut self, redactor: Redactor) -> Self { self.setup.redactor = Some(redactor); self }
 
     /// Offers the reports of the crashes and freezes that the user doesn't know about yet, in [`crash_banner`].
-    pub fn crashes(mut self, crashes: &Crashes) -> Self { self.crashes.reports = crashes.found(); self }
+    pub fn crashes(mut self, crashes: &Crashes) -> Self {
+        self.crashes.reports = crashes.found();
+        self.crashes.hook = Some(crashes.clone());
+        self
+    }
 
     /// `wake` must make the app call [`poll`](Self::poll) soon, from any thread, such as the waker of `AppSpec::setup`.
     /// Without it, the preview waits until something else wakes the app.
@@ -329,7 +341,8 @@ impl BugReport {
     /// that one.
     fn given(&mut self, report: &Report) {
         let attached = |crash: &CrashReport| self.attachments.iter().any(|attachment| matches!(&attachment.data, Data::File(path) if path == crash.path()));
-        self.crashes.reports.retain(|crash| !(attached(crash) && report.entries().iter().any(|file| file.name() == crash.name())));
+        let given = |crash: &CrashReport| attached(crash) && report.entries().iter().any(|file| file.name() == crash.name());
+        for reports in [&mut self.crashes.reports, &mut self.crashes.errors] { reports.retain(|crash| !given(crash)) }
     }
 
     fn new_id(&mut self) -> u64 { self.next += 1; self.next }
@@ -364,9 +377,9 @@ impl BugReport {
     }
 
     /// The user has written nothing yet, so there is nothing to lose: the banner still offers these.
-    fn attach_crashes(&mut self, tx: &mut Tx) {
+    fn attach_reports(&mut self, reports: Vec<CrashReport>, tx: &mut Tx) {
         let mut refused = Vec::new();
-        for report in self.crashes.reports.clone() {
+        for report in reports {
             let bytes = fs::metadata(report.path()).map(|about| about.len()).map_err(|error| format!("{} can't be read: {error}.", report.name()));
             if let Err(error) = bytes.and_then(|bytes| self.attach(report.name().to_owned(), bytes, Data::File(report.path().to_owned()))) { refused.push(error) }
         }
@@ -638,7 +651,8 @@ pub fn crash_banner<S: HasIx + 'static>(
     let link = [BannerLink::new_tx("bug_report.crash.open", "See Details and Report", move |s: &mut S, tx: &mut Tx| {
         if get_mut(s).open { return }
         open(s, get_mut);
-        get_mut(s).attach_crashes(tx);
+        let report = get_mut(s);
+        report.attach_reports(report.crashes.reports.clone(), tx);
     })];
     let dismiss = [BannerIcon::new("bug_report.crash.dismiss", "Dismiss", AllIconsKeys::General::Close, move |s: &mut S| get_mut(s).crashes.reports.clear())];
     Some(default_banner(s, t, icons, scale, BannerKind::Error, crash_text(report), &link, None, &dismiss).key("bug_report.crash").w_full())
@@ -717,7 +731,8 @@ fn leave<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl GetMut<S>) {
 /// asks. After Discard, the user closes the window again.
 pub fn may_close<S>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut BugReport) -> CloseResponse {
     let report = get_mut(s);
-    if !report.has_unsaved_input() { return CloseResponse::Close }
+    // The error page has no place for the question.
+    if report.crashes.stuck || !report.has_unsaved_input() { return CloseResponse::Close }
     if matches!(report.step, Step::Send(..)) { return CloseResponse::Defer }
     if matches!(report.step, Step::Collect(_)) { report.back(tx) }
     report.ask(tx);

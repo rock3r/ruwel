@@ -2003,6 +2003,16 @@ fn showcase_spec() -> AppSpec<App> {
     }
 }
 
+/// The app goes on after a panic, on any page (#406).
+fn recover(app: rune::App<App>) -> rune::App<App> {
+    let frame = |s: &App, cx: &Cx<App>, page: &dyn Fn(&Theme) -> El| {
+        let t = theme(s.mode);
+        let panel = t.global_colors.panel_background;
+        track_window_activation::<App>(col().w_full().h_full().fill(panel)).child(title_bar(s, &t, cx.env().scale, None)).child(page(&t))
+    };
+    bug_report::recover(app, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report, frame, |s: &mut App| &mut s.notifications_page)
+}
+
 pub fn run() {
     bug_report::keep_crashes();
     registry::read_flags();
@@ -2011,7 +2021,7 @@ pub fn run() {
     let app = about::watch_gpu(crate::ruwel::inspector::attach_with(showcase_spec(), |s| s.mode == Mode::Dark, registry::inspector_window()));
     crate::ruwel::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
     background_tasks::connect(&app, |s| s.tasks_page.tasks());
-    bug_report::watch(app).chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
+    bug_report::watch(recover(app)).chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
         .on_quit(|_, _| registry::ended())
         .run();
 }
@@ -2227,6 +2237,28 @@ mod tests {
         assert!(shown(&rt, "Ran: Duplicate, in the right pane"));
         click(&mut rt, "ac_bar_0", PointerButton::Primary);
         assert!(shown(&rt, "F6") && !shown(&rt, "F7"));
+    }
+
+    /// The Bug report page: the app goes on after an error, and shows another page while it can't (#406).
+    #[test]
+    fn the_app_goes_on_after_an_error() {
+        let mut rt = recover(crate::ruwel::fonts::app(showcase_spec())).headless_runtime((900.0, 700.0), Env::new(false, 2.0));
+        rt.state.section = BUG_REPORT;
+        let click = |rt: &mut Runtime<App>, key: &str| {
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        };
+        let says = |rt: &Runtime<App>, words: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(words));
+        rt.invalidate();
+        click(&mut rt, "br_error");
+        assert!(says(&rt, "Something went wrong") && rt.find("br_error").is_some());
+        rt.frame(6.0);
+        click(&mut rt, "br_break");
+        assert!(says(&rt, "Something keeps going wrong in Ruwel showcase") && rt.find("br_error").is_none() && rt.find("title_bar").is_some());
+        click(&mut rt, "error_page.reload");
+        assert!(rt.find("br_error").is_some());
     }
 
     /// The Bug report page (#403): the dialog collects the data of the page's app, shows it, and saves that in a zip.

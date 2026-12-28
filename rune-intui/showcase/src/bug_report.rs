@@ -3,11 +3,12 @@
 //! `bug_report_missing.rs` in its place.
 use log::{Level, Log, Record};
 use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button, segmented_control};
-use ruwel_app::{about::system_info, bug_report::{self, BugReport, bug_report_dialog}};
+use ruwel_app::{about::system_info, bug_report::{self, BugReport, bug_report_dialog, error_page, notify_error}};
 use ruwel_app_core::{crash::{self, Crashes, crash_dir}, freeze::Freezes, logs::{Config, Logs}, outbox::{self, Outbox}, report::Source, upload::Uploader};
-use rune::{Cx, El, Tx, col, row, text};
+use crate::notifications::NotificationsPage;
+use rune::{Cx, El, PanicReport, Tx, col, row, text};
 use std::{
-    io::{self, BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::PathBuf,
+    cell::Cell, io::{self, BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::PathBuf,
     sync::{Arc, LazyLock, OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}}, thread, time::Duration,
 };
 
@@ -35,8 +36,22 @@ pub fn watch<S: 'static>(app: rune::App<S>) -> rune::App<S> {
     match CRASHES.get() { Some(crashes) => FREEZES.get_or_init(|| Freezes::new(crashes)).watch(app), None => app }
 }
 
-/// The dialog, how many more polls give the crash reports the system info, and what the server does.
-pub struct BugReportPage(BugReport, u8, Arc<AtomicUsize>);
+/// The dialog, how many more polls give the crash reports the system info, what the server does, and how often the view still panics.
+pub struct BugReportPage(BugReport, u8, Arc<AtomicUsize>, Cell<u8>);
+
+/// The message of the panic that the showcase does not go on after.
+const CRASH: &str = "The button \"Crash the Showcase\" was pressed";
+
+/// Goes on after a panic of a handler or a view (#406), with a notification.
+pub fn recover<S: HasIx + 'static>(app: rune::App<S>, get: impl Fn(&S) -> &BugReportPage + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut BugReportPage + Copy + 'static,
+                                   frame: impl Fn(&S, &Cx<S>, &dyn Fn(&Theme) -> El) -> El + 'static, notes: impl Fn(&mut S) -> &mut NotificationsPage<S> + 'static) -> rune::App<S> {
+    app.recover_panics_with(move |s, panic, cx| frame(s, cx, &|t| error_page(s, panic, cx, t, |s| &get(s).0, move |s: &mut S| &mut get_mut(s).0)))
+        .on_panic(move |s, panic: &PanicReport, tx| {
+            // As an app that doesn't recover.
+            if panic.message() == CRASH { std::process::exit(101) }
+            if bug_report::caught(s, panic, tx, |s| &mut get_mut(s).0) { notify_error(notes(s).notes(), "errors", tx, move |s: &mut S| &mut get_mut(s).0) }
+        })
+}
 
 /// The answers of the page's server, in the order of the segmented control.
 const ANSWERS: [(&str, &str); 3] = [("br_keep", "Keeps the report"), ("br_busy", "Is busy"), ("br_refuse", "Refuses it")];
@@ -83,12 +98,12 @@ fn sample() -> BugReport {
 }
 
 impl Default for BugReportPage {
-    fn default() -> Self { Self(match CRASHES.get() { Some(crashes) => sample().crashes(crashes), None => sample() }, SYSTEM_POLLS, Arc::default()) }
+    fn default() -> Self { Self(match CRASHES.get() { Some(crashes) => sample().crashes(crashes), None => sample() }, SYSTEM_POLLS, Arc::default(), Cell::default()) }
 }
 
 impl BugReportPage {
     #[cfg(test)]
-    pub fn with_crashes(crashes: &Crashes) -> Self { Self(sample().crashes(crashes), SYSTEM_POLLS, Arc::default()) }
+    pub fn with_crashes(crashes: &Crashes) -> Self { Self(sample().crashes(crashes), SYSTEM_POLLS, Arc::default(), Cell::default()) }
 
     pub fn set_waker(&mut self, waker: rune::Waker) {
         // The program keeps its reports next to the crash reports. A test and a picture of a scene have no server.
@@ -115,15 +130,26 @@ impl BugReportPage {
 pub fn open<S: HasIx>(s: &mut S, get_mut: impl Fn(&mut S) -> &mut BugReportPage) { bug_report::open(s, |s| &mut get_mut(s).0) }
 
 pub fn page<S: HasIx>(s: &S, t: &Theme, get: impl Fn(&S) -> &BugReportPage, get_mut: impl Fn(&mut S) -> &mut BugReportPage + Copy + 'static) -> El {
+    let breaks = &get(s).3;
+    if breaks.get() > 0 {
+        breaks.set(breaks.get() - 1);
+        panic!("The button \"Break This Page\" was pressed");
+    }
     let caption = "Write what is wrong, and attach files by the button or a paste. Then check each file of the report, with the data of this app, and save \
                    exactly that in a zip, or send it. Here it goes to a small server inside the showcase, on this computer, which forgets it. What does the server do?";
     col().w_full().gap(12.0)
         .child(text(caption).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
         .child(row().child(segmented_control(s, t, "br_server", &ANSWERS, get(s).2.load(Relaxed), true, move |s: &mut S, answer| get_mut(s).2.store(answer, Relaxed))))
         .child(row().child(button(s, t, "br_open", "Report a Bug…", ButtonKind::Outlined, true, move |s: &mut S| open(s, get_mut))))
+        .child(text("An error in a button doesn't end the showcase. It shows a notification, which opens the dialog with a report of the error. When a page can't be drawn, \
+                     another page takes its place until you reload the window.")
+            .font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
+        .child(row().gap(8.0).child(button(s, t, "br_error", "Cause an Error", ButtonKind::Outlined, true, |_: &mut S| panic!("The button \"Cause an Error\" was pressed")))
+            // The first time, the showcase tries again by itself.
+            .child(button(s, t, "br_break", "Break This Page", ButtonKind::Outlined, true, move |s: &mut S| get_mut(s).3.set(2))))
         .child(text("A crash leaves a report on this computer. When you start the showcase again after a crash, it offers to open the dialog with that report.")
             .font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
-        .child(row().child(button(s, t, "br_crash", "Crash the Showcase", ButtonKind::Outlined, true, |_: &mut S| panic!("The button \"Crash the Showcase\" was pressed"))))
+        .child(row().child(button(s, t, "br_crash", "Crash the Showcase", ButtonKind::Outlined, true, |_: &mut S| panic!("{CRASH}"))))
         .child(text("If the showcase doesn't respond for five seconds, that leaves a report too. End the showcase in that time, and it offers the report when you start it again.")
             .font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
         .child(row().child(button(s, t, "br_freeze", "Freeze the Showcase for 15 Seconds", ButtonKind::Outlined, true, |_: &mut S| thread::sleep(Duration::from_secs(15)))))

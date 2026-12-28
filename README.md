@@ -90,6 +90,7 @@ Using the components:
 | [about.md](docs/about.md) | What a bug report needs to know about the computer, and the About dialog |
 | [bug-report.md](docs/bug-report.md) | A dialog that writes a bug report with the user, shows it, and saves it in a zip or sends it |
 | [crash-reports.md](docs/crash-reports.md) | A panic leaves a report, and the next start of the app offers to report it |
+| [internal-errors.md](docs/internal-errors.md) | An app that goes on after an error in a button or a page, and offers to report it |
 | [freeze-reports.md](docs/freeze-reports.md) | A window that hangs leaves a report too, with what it was doing |
 | [background-tasks.md](docs/background-tasks.md) | Long work off the UI thread, with its progress in the status bar, a way to cancel it, and one outcome |
 | [uploads.md](docs/uploads.md) | How an app sends a file to its own server, and what the server must do |
