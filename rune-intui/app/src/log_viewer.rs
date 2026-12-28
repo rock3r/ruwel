@@ -200,7 +200,7 @@ pub fn log_viewer<S: HasIx + HasScrolls + 'static>(
         .on_click_tx(move |s: &mut S, tx| { get(s).copy(tx); });
     let bar = row().w_full().gap(8.0).center_y()
         .child(list_combo_box(s, t, Some(icons), scale, levels(get, get_mut)).w(170.0))
-        .child(filter.view(s, t, icons, scale, &viewer.filter).label("Filter").grow(1.0).min_w(0.0))
+        .child(filter.view(s, t, icons, scale, &viewer.filter).grow(1.0).min_w(0.0))
         .child(copy.view(s, t, icons, scale));
     col().w_full().h_full().gap(8.0)
         .child(bar)

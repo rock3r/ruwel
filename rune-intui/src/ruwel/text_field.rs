@@ -320,7 +320,15 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         // Compose's text field draws its selection without the focus too, as after a right press
         // on a field that doesn't take the focus (`ruwel::text_context_menu`).
         .input_selection_unfocused();
-    if let Some(label) = label { input = input.label(label) }
+    // Jewel's field is one node, and what it shows names it, in the decoration box's order: the text slots, then the placeholder,
+    // which goes when there is text. Ruwel's field is two nodes, and the box keeps Jewel's name. The input, where the focus is, has
+    // the label, or that name, and there the placeholder stays: without it a field with text in it would have no name.
+    let slot_text = |s: &Option<Slot>| match s { Some(Slot::Text(text, _)) => Some(text.clone()), _ => None };
+    let name = |placeholder: Option<&String>| [slot_text(&leading), slot_text(&trailing), placeholder.cloned()].into_iter().flatten()
+        .filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ");
+    let box_name = name(edit.text.is_empty().then_some(&placeholder_name));
+    let input_name = label.unwrap_or_else(|| name(Some(&placeholder_name)));
+    if !input_name.is_empty() { input = input.label(input_name) }
     if let Some(key) = active_descendant { input = input.active_descendant(key) }
     // Rune's `disabled` is an accessibility state only: a disabled input with a binding still takes
     // the focus and the keys. So a disabled field has no binding at all, which keeps the focus and
@@ -411,28 +419,20 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // focuses the field and moves its caret, stays shut; the menu area opens Jewel's as the press
     // goes down.
     let input = if own_menu { input.on_secondary_press(|_: &mut S, _, _| {}) } else { input };
-    // The placeholder is pinned over the input's own box, so its line sits where the input's does.
-    let input = match shown_placeholder {
-        Some(p) => {
+    // The placeholder is pinned over the input's own box, so its line sits where the input's does. The box around the two stays
+    // when the placeholder goes, or the input would be another node to a screen reader after the first character.
+    let input = if placeholder_name.is_empty() { input } else {
+        let wrap = if area { col().w_full().grow(1.0) } else { el().w_full() };
+        wrap.child(input).children(shown_placeholder.map(|p| {
             let shown = if area { super::wrapping::wrapping(&t.default_text_style, scale, text(p)) }
                         else { text(p).font(t.body()).rounded_lines().trim_lines() };
-            let wrap = if area { col().w_full().grow(1.0) } else { el().w_full() };
-            wrap.child(input)
-                .child(shown.color(c.placeholder).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden())
-        }
-        None => input,
+            shown.color(c.placeholder).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden()
+        }))
     };
     // Jewel's decoration box pads the content only when the field is decorated.
     let p = &if undecorated { Padding::all(0.0) } else { content_padding.unwrap_or_else(|| m.content_padding.clone()) };
     // The key is on the field's box, as a test tag on Jewel's TextField marks the whole field: the
     // focus of the input inside is reported under it.
-    // Jewel's field node is named by its placeholder while it is empty (the placeholder's text joins
-    // the field's semantics), and is disabled with the field.
-    // A text slot's text joins the name too, in the decoration box's order: the leading slot, the
-    // trailing slot, then the placeholder.
-    let slot_text = |s: &Option<Slot>| match s { Some(Slot::Text(text, _)) => Some(text.clone()), _ => None };
-    let mut names: Vec<String> = [slot_text(&leading), slot_text(&trailing)].into_iter().flatten().collect();
-    if edit.text.is_empty() && !placeholder_name.is_empty() { names.push(placeholder_name) }
     // Jewel's decoration box lays the leading content, the text and the trailing content out in a
     // row, each centred on the field's height; the text takes what the two leave. A press on a
     // slot reaches the field's pointer input there, so it focuses the field: here it asks for the
@@ -476,7 +476,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // `aria_disabled`: a control in a slot, as a search field's clear button, keeps its focus, as in
     // Jewel. The slots are `keeps_enabled`, so the box's state doesn't reach that control either.
     f = f.aria_disabled(!enabled);
-    if !names.is_empty() { f = f.label(names.join(" ")) }
+    if !box_name.is_empty() { f = f.label(box_name) }
     f = f.radius(m.corner_size);
     if !undecorated { f = f.min_w(m.min_size.width).min_h(m.min_size.height) }
     if let Some(input) = input {
@@ -737,21 +737,35 @@ mod tests {
         assert_eq!(placeholder_texts(&rt).len(), 1);
     }
 
-    /// In the accessibility tree the placeholder is only the field's name, as in Jewel: no text node
-    /// of its own.
+    /// The placeholder names the text that gets the focus, for a screen reader, also when there is text. It is no text of its own there.
     #[test]
-    fn the_placeholder_is_the_fields_name_and_no_node_of_its_own() {
-        let rt = empty_runtime();
+    fn the_placeholder_names_the_text_that_gets_the_focus() {
         fn named(node: &serde_json::Value, out: &mut Vec<String>) {
-            let says = |k: &str| node.get(k).and_then(|v| v.as_str()) == Some("Your name");
-            if says("name") || says("value") || says("label") {
-                out.push(node.get("role").and_then(|v| v.as_str()).unwrap_or("").to_owned());
-            }
-            for c in node.get("children").and_then(|v| v.as_array()).into_iter().flatten() { named(c, out); }
+            if ["name", "value", "label"].iter().any(|k| node[k] == "Your name") { out.push(node["role"].as_str().unwrap_or_default().to_owned()) }
+            node["children"].as_array().into_iter().flatten().for_each(|c| named(c, out));
         }
-        let mut roles = Vec::new();
-        named(&rt.accessibility_value(), &mut roles);
-        assert_eq!(roles, ["group"], "only the field's node is named by the placeholder");
+        let mut rt = empty_runtime();
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        // Jewel's field has the placeholder for its name only while it is empty, and so has Ruwel's box.
+        for (typed, roles) in [("", vec!["group", "text-input"]), ("A", vec!["text-input"])] {
+            rt.paste(typed);
+            rt.frame(1.0);
+            let mut found = Vec::new();
+            named(&rt.accessibility_value(), &mut found);
+            assert_eq!(found, roles, "with the text {typed:?}");
+        }
+    }
+
+    /// A screen reader stays on the text while the user types: the text is the same node with the placeholder and without it.
+    #[test]
+    fn the_text_is_the_same_node_when_the_placeholder_goes() {
+        let mut rt = empty_runtime();
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(1.0);
+        let before = rt.accessibility_tree().focus;
+        rt.paste("A");
+        rt.frame(1.0);
+        assert_eq!(rt.accessibility_tree().focus, before);
     }
 
     /// A field that loses the focus collapses its selection to the end, as Compose's does, so it

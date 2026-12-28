@@ -48,8 +48,11 @@ TextField::new(format!("email_{row}"))
 - `on_paste(|s, content, tx| …)` sees what the user pastes before the field does, also images and
   files, which the field itself cannot take. It returns true to take the paste. Return false for
   text, so that the field pastes it as always.
-- `label` names the text for a screen reader. Without it, only the box around the text has a name,
-  from the placeholder.
+- `label` names the text for a screen reader. Without it, the name is the placeholder, after the
+  texts of the slots. It stays when there is text in the field. In Jewel the placeholder leaves the
+  name with the first character, and then a field may have no name at all. Give a field with no
+  placeholder a `label`. Call it before `view`: a `label` on what `view` returns names only the box
+  around the text, and the focus is on the text.
 
 A disabled field calls none of these hooks.
 

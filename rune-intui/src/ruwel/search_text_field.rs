@@ -442,6 +442,29 @@ mod tests {
         assert_eq!(focused(&rt).as_deref(), Some("q.clear"));
     }
 
+    /// The buttons in the field have their own names, and the name of the text has none of them.
+    #[test]
+    fn the_name_of_the_text_leaves_the_buttons_out() {
+        fn with_buttons(s: &St, _: &mut Cx<St>) -> El {
+            let t = Theme::light();
+            col().padding(8.0).child(SearchTextField::new(KEYS).placeholder("Find a file").history(true).on_edit(|s: &mut St| &mut s.edit)
+                .on_show_history(|s: &mut St, _| s.history_asks += 1).view(s, &t, &s.icons, 2.0, &s.edit).w(200.0))
+        }
+        fn names(node: &serde_json::Value, found: &mut Vec<(String, String)>) {
+            let says = |k: &str| node[k].as_str().unwrap_or_default().to_owned();
+            if !says("name").is_empty() { found.push((says("role"), says("name"))) }
+            node["children"].as_array().into_iter().flatten().for_each(|c| names(c, found));
+        }
+        let st = St { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), edit: TextEdit::new("Query"), history_asks: 0,
+                      history_open: false, in_popup: false, log: Log::default() };
+        let mut rt = crate::ruwel::fonts::runtime(st, with_buttons, (240.0, 120.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        let mut found = Vec::new();
+        names(&rt.accessibility_value(), &mut found);
+        assert_eq!(found.iter().filter(|(role, _)| role == "text-input").map(|(_, name)| name.as_str()).collect::<Vec<_>>(), ["Find a file"], "{found:?}");
+        assert_eq!(found.iter().filter(|(role, _)| role == "button").count(), 2, "{found:?}");
+    }
+
     /// A disabled field's clear button reads as enabled in the accessibility tree and takes the
     /// accessibility press, as in Jewel, where only the field's own semantics are disabled (the
     /// `search_text_fields` fixture's `search_disabled` scene, #669).

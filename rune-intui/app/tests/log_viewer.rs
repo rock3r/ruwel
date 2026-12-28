@@ -1,7 +1,7 @@
 //! The log viewer, driven without a window.
 use log::{Level, Log, Record};
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
-use ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded};
+use ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded};
 use ruwel_app::log_viewer::{LIST, LogViewer, log_viewer, log_viewer_popup};
 use ruwel_app_core::{logs::{Config, Logs}, redact::Redactor};
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering::Relaxed}};
@@ -252,7 +252,13 @@ fn another_selected_record_is_shown_whole_when_the_last_one_goes() {
 fn the_filter_keeps_its_name_for_screen_readers_when_it_has_text() {
     let mut rt = open(&numbered(1));
     type_in_filter(&mut rt, "x");
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("log_viewer.filter") && e.label.as_deref() == Some("Filter")));
+    fn inputs(node: &serde_json::Value, found: &mut Vec<serde_json::Value>) {
+        if node["role"] == "text-input" { found.push(node["name"].clone()) }
+        node["children"].as_array().into_iter().flatten().for_each(|child| inputs(child, found));
+    }
+    let mut found = Vec::new();
+    inputs(&rt.accessibility_value(), &mut found);
+    assert_eq!(found, ["Filter"]);
 }
 
 #[test]
