@@ -1,0 +1,10 @@
+# An MCP server for an agent that drives one app. It starts the app itself. See ../../docs/automation.md.
+[package]
+name = "ruwel-drive"
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+serde_json = "1"

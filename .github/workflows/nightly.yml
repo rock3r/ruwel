@@ -179,6 +179,13 @@ jobs:
           python3 tools/hot_smoke.py --log out-hot-smoke-hotsh.log 2>&1 | tee out-hot-smoke.log; s=${PIPESTATUS[0]}
           echo "step=hot-smoke status=$s" >> nightly-status.txt
 
+      # An MCP client drives the showcase through ruwel-drive. It opens windows of the showcase for a few seconds.
+      - name: Drive the showcase
+        run: |
+          set +e
+          { (cd rune-intui && cargo build --bin showcase --bin ruwel-drive) && python3 tools/drive_smoke.py; } 2>&1 | tee out-drive-smoke.log; s=${PIPESTATUS[0]}
+          echo "step=drive-smoke status=$s" >> nightly-status.txt
+
       # What a frame costs while a Markdown document streams in (docs/MARKDOWN_STREAM_BENCH.md). It opens no window and
       # has no limits to pass: only a crash fails this step. It runs last, so that nothing else runs at the same time.
       - name: Markdown stream benchmark

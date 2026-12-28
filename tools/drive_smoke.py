@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Drives the real showcase through ruwel-drive, as the MCP client of an agent does, and checks what each tool does.
+
+    (cd rune-intui && cargo build --bin showcase --bin ruwel-drive) && python3 tools/drive_smoke.py
+
+It opens windows of the showcase, so it needs a display. It takes about 10 seconds. See docs/automation.md.
+"""
+import base64, json, os, re, struct, subprocess, sys, tempfile, time
+from pathlib import Path
+
+BIN = Path(__file__).resolve().parent.parent / "rune-intui/target/debug"
+
+
+class Session:
+    def __init__(self, *flags):
+        self.state = tempfile.TemporaryDirectory()
+        env = os.environ | {"XDG_STATE_HOME": self.state.name}
+        self.number = 0
+        self.process = subprocess.Popen([BIN / "ruwel-drive", *flags, BIN / "showcase"], env=env, stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.ask("initialize", protocolVersion="2025-06-18")
+        self.tools = [tool["name"] for tool in self.ask("tools/list")["tools"]]
+
+    def ask(self, method, **params):
+        self.number += 1
+        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.number, "method": method, "params": params}) + "\n")
+        self.process.stdin.flush()
+        answer = json.loads(self.process.stdout.readline())
+        assert answer["id"] == self.number, answer
+        return answer["result"]
+
+    def refused(self, tool, **arguments):
+        return self.ask("tools/call", name=tool, arguments=arguments)["isError"]
+
+    def call(self, tool, **arguments):
+        result = self.ask("tools/call", name=tool, arguments=arguments)
+        assert not result["isError"], (tool, arguments, result)
+        return result["content"][0]
+
+    def look(self):
+        return self.call("look")["text"]
+
+    def until(self, what, seconds=5):
+        """Looks until the text matches, because the app draws in its own time."""
+        end = time.time() + seconds
+        while not (found := re.search(what, text := self.look())):
+            assert time.time() < end, f"{what!r} is not in:\n" + "\n".join(line for line in text.splitlines() if "nav" not in line)
+            time.sleep(0.05)
+        return found
+
+    def place(self, line):
+        x, y, width, height = map(int, self.until(line + r".*\[(-?\d+) (-?\d+) (\d+) (\d+)\]").groups()[-4:])
+        return {"x": x + width / 2, "y": y + height / 2}
+
+    def page(self, key):
+        """Opens a page with `press`. The revision is old when the app draws between the two calls, so this can take a few tries."""
+        for _ in range(50):
+            if not self.refused("press", key=key, revision=int(self.look().split()[1].strip(","))): break
+            time.sleep(0.05)
+        self.until(rf'key="{key}" states=selected')
+
+    def end(self):
+        self.process.stdin.close()
+        self.process.wait(10)
+        self.state.cleanup()
+
+
+def look_only():
+    session = Session()
+    assert "driven by a program" in session.until(r'window ".*"').group(), "the sign is in the title"
+    assert session.tools == ["windows", "look", "wait", "check_accessibility", "picture"], session.tools
+    before = session.look()
+    assert session.refused("click", x=90, y=93) and session.refused("press", key="nav1", revision=int(before.split()[1]))
+    session.until(r'key="nav0" states=selected')
+    picture = base64.b64decode(session.call("picture")["data"])
+    width, height = struct.unpack(">II", picture[16:24])
+    assert picture[:4] == b"\x89PNG" and width >= 720 and height >= 420, (width, height)
+    session.end()
+
+
+def use():
+    session = Session("--use")
+    session.page("nav2")
+    assert session.refused("press", key="nav3", revision=1), "an old revision"
+    session.call("click", **session.place('radio-button "Large"'))
+    session.until(r'radio-button "Large".*states=(focused,)?checked')
+
+    session.page("nav5")
+    field = session.place("text-input")
+    session.call("click", **field)
+    session.call("type_text", text="Buy bread")
+    session.until('text-input.* value="Buy bread"')
+    # The session has its own clipboard, and what is in it at the start is empty.
+    session.call("press_key", key="v", modifiers=["cmd"])
+    session.call("press_key", key="Backspace")
+    session.until('text-input.* value="Buy brea"')
+    session.call("press_key", key="a", modifiers=["cmd"])
+    session.call("press_key", key="x", modifiers=["cmd"])
+    session.until('text-input value=""')
+    session.call("press_key", key="v", modifiers=["cmd"])
+    session.until('text-input.* value="Buy brea"')
+    session.call("click", **field, kind="double-click")
+    session.call("type_text", text="Bake")
+    session.until('text-input.* value="(Bake brea|Buy Bake)"')
+
+    row = r'tab "Buttons" key="nav0".*\[8 (-?\d+) '
+    before = session.until(row).group(1)
+    session.call("scroll", x=90, y=200, dy=120)
+    assert int(before) > int(session.until(row.replace(r"(-?\d+)", r"(-\d+)")).group(1)), "a positive dy goes down"
+
+    session.page("nav4")
+    slider = session.place("slider")
+    before = session.until("slider.*").group()
+    session.call("drag", **slider, dx=40, dy=0)
+    end = time.time() + 5
+    while session.until("slider.*").group() == before: assert time.time() < end, "the slider did not move"
+    for tool in ("quit", "record.start", "input"): assert session.refused(tool)
+    session.end()
+
+
+for check in (look_only, use):
+    start = time.time()
+    check()
+    print(f"{check.__name__}: ok, {time.time() - start:.1f} s")

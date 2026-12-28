@@ -1,4 +1,5 @@
 mod activation;
+pub mod automation;
 pub mod badge;
 pub mod banner;
 pub mod button;

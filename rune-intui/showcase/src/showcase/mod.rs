@@ -737,7 +737,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32, menu_bar: Option<El>) -> El {
     title_bar_with_style(tb, "title_bar", s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
         // The centred title sits behind the controls and takes no input.
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
-            .child(text("Ruwel showcase").font(t.body()).rounded_lines().trim_lines().color(scope.content)))
+            .child(text(crate::ruwel::automation::title("Ruwel showcase")).font(t.body()).rounded_lines().trim_lines().color(scope.content)))
         .child(dropdown)
         .children(menu_bar)
         .child(el().grow(1.0))

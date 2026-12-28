@@ -4,7 +4,7 @@ This page says where things are in the repository. The [README](../README.md) li
 
 ## Code
 
-`rune-intui/` is a Cargo workspace. It has seven packages. They all build into
+`rune-intui/` is a Cargo workspace. It has eight packages. They all build into
 `rune-intui/target/`, and a plain `cargo test` or `cargo clippy` in `rune-intui/` covers them all.
 
 - The library is the package in the folder itself.
@@ -18,6 +18,8 @@ This page says where things are in the repository. The [README](../README.md) li
   library and `ruwel-app-core`.
 - `ruwel-test`, in `rune-intui/test/`, is the test driver for apps that use Ruwel. An app takes it as a
   dev-dependency, and so does `ruwel-app`. See [testing-apps.md](testing-apps.md).
+- `ruwel-drive`, in `rune-intui/drive/`, is a program: the MCP server for an agent that drives an app. It uses neither Rune nor Ruwel.
+  See [automation.md](automation.md).
 - `ruwel-agent-pack`, in `rune-intui/agent-pack/`, has only tests. It compiles and opens the examples of the
   agent plugin. See [AGENT_PLUGIN.md](AGENT_PLUGIN.md).
 
@@ -79,6 +81,7 @@ an app cannot include them by accident.
 | `tools/check_complete.py` | Fails when a fixture lacks a registry entry, scenarios, a showcase page, or a docs section with an image |
 | `tools/check_plugin.py` | Fails when the agent plugin's links, manifests or evals do not agree. See [AGENT_PLUGIN.md](AGENT_PLUGIN.md) |
 | `tools/ring_ideal.py` | Scores focus-ring corners against the ring's exact geometry |
+| `tools/drive_smoke.py` | The end-to-end check of `ruwel-drive` ([automation.md](automation.md)) |
 | `tools/hot_reload.py`, `tools/hot_smoke.py` | Hot reload support and its end-to-end check |
 | `tools/focus_consent.sh`, `tools/front_app.py` | Ask before a run takes the OS focus, and fail a default run that changed the app in front |
 | `ci/` | The nightly run's summary and the setup of the macOS runner. See [CI.md](CI.md) |

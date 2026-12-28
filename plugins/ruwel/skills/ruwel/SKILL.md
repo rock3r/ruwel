@@ -14,7 +14,7 @@ examples in `start.md`, `components.md` and `app-parts.md` compile against this 
 | Start an app, `Cargo.toml`, `main.rs`, fonts, icons, state traits, run it, take a picture | [references/start.md](references/start.md) |
 | Find a component by what the user does, with an example to copy | [references/components.md](references/components.md) |
 | Commands and shortcuts, toolbar, command palette, background tasks, notifications, logs, crash and bug reports, About, flags | [references/app-parts.md](references/app-parts.md) |
-| Test an app, read a layout lint finding, use the inspector | [references/testing-and-linting.md](references/testing-and-linting.md) |
+| Test an app, read a layout lint finding, use the inspector, drive the running app | [references/testing-and-linting.md](references/testing-and-linting.md) |
 | Write a control that Ruwel does not have | [references/interaction-and-state.md](references/interaction-and-state.md) |
 | Popups, Escape, scrollbars, timers, motion | [references/overlays-and-motion.md](references/overlays-and-motion.md) |
 | Colours, borders, fonts, text that wraps | [references/theme-contrast-and-layout.md](references/theme-contrast-and-layout.md) |

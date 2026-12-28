@@ -84,10 +84,12 @@ fn with_fonts<S: 'static>(mut spec: rune::AppSpec<S>) -> rune::AppSpec<S> {
 /// Jewel's fonts, when `spec` has none of its own ([`JEWEL_FONTS`], [`FAMILIES`]),
 /// glyph pens on Skia's quarter pixels (`App::skia_pens(true)`), whole-pixel text widths and
 /// Unicode's line breaks ([`compose_text`]), gradients without dithering (`App::dither(false)`) and no focus
-/// after its element leaves (`App::focus_fallback(false)`).
+/// after its element leaves (`App::focus_fallback(false)`). While a program can drive the app, the title says so
+/// ([`automation`](super::automation)).
 /// Start every Ruwel app with it, or do the same on an `App` built another way.
 pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
     compose_text();
+    let spec = rune::AppSpec { title: super::automation::title(spec.title), ..spec };
     rune::App::new(with_fonts(spec)).skia_pens(true).dither(false).focus_fallback(false)
 }
 
