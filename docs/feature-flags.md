@@ -99,6 +99,9 @@ change what the server says. They need the network layer first.
 the app ends, also after a change. So two parts of the app never see two values. `State::waits_for_restart()` says that a change
 waits.
 
+After `Flags::use_defaults()`, each flag has its default until the app ends, and all other values wait for a restart. It is for
+[safe mode](safe-mode.md).
+
 ## The file with the user's changes
 
 It has one line for each flag that the user changed, and nothing else:

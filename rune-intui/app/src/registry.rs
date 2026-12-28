@@ -463,6 +463,8 @@ pub(crate) fn value_notes(state: &State) -> Vec<String> {
     match state.source() {
         source @ (Source::CommandLine | Source::Environment) => {
             let name = if source == Source::CommandLine { "The command line" } else { "The environment" };
+            // Only an app in safe mode does not use these two at once.
+            if state.waits_for_restart() { return vec![format!("{name} sets it to {} after a restart. Until then the value is {}.", quoted(state.next()), quoted(state.value()))] }
             notes.push(format!("{name} sets it to {} now. A change here acts at the next start without that.", quoted(state.value())));
         }
         Source::OverridesFile => notes.push("The value comes from the overrides file of the app.".to_owned()),

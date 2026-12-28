@@ -27,6 +27,9 @@ Registry, Notifications, Keymap, Memory and CPU, and Settings. The Log viewer, A
 Registry and Settings pages are only in the desktop showcase, and the Actions, Notifications, Keymap and Memory and CPU
 pages are not in hot reload. A line of text is in their place.
 
+The Registry page can restart the showcase in [safe mode](safe-mode.md). The showcase also starts in it with `--safe-mode`, and after three
+starts that failed.
+
 ## Desktop (macOS)
 
 ```sh

@@ -165,6 +165,8 @@ pub struct State {
     /// By [`Source`]. The last one, the default, is always there.
     values: [Option<Value>; 5],
     at_start: Value,
+    /// The app started without the values that others gave.
+    unused: bool,
 }
 
 impl State {
@@ -178,7 +180,12 @@ impl State {
     }
 
     /// The value that the app gets now.
-    pub fn value(&self) -> &Value { if self.info.restart { &self.at_start } else { self.from(Source::CommandLine).1 } }
+    pub fn value(&self) -> &Value { if self.keeps_start() { &self.at_start } else { self.next() } }
+
+    fn keeps_start(&self) -> bool { self.info.restart || self.unused }
+
+    /// The value after a restart with the same arguments and variables.
+    pub fn next(&self) -> &Value { self.from(Source::CommandLine).1 }
 
     /// Where the value comes from. After a change that waits for a restart, it is where the next value comes from.
     pub fn source(&self) -> Source { self.from(Source::CommandLine).0 }
@@ -196,7 +203,7 @@ impl State {
     pub fn is_changed(&self) -> bool { self.values[Source::User as usize].is_some() }
 
     /// Whether a change waits for the next start of the app.
-    pub fn waits_for_restart(&self) -> bool { self.info.restart && *self.from(Source::CommandLine).1 != self.at_start }
+    pub fn waits_for_restart(&self) -> bool { self.keeps_start() && *self.next() != self.at_start }
 }
 
 /// The flags of an app, with their values.
@@ -247,6 +254,12 @@ impl Flags {
         (flags, rest)
     }
 
+    /// Every flag has its default until the app ends, for a start in safe mode. The other values stay, and the
+    /// user can change theirs. All of them act after the next start.
+    pub fn use_defaults(&mut self) {
+        for state in &mut self.list { (state.at_start, state.unused) = (state.info.kind.default(), true) }
+    }
+
     fn declare(&mut self, info: &Info) {
         let Info { id, kind, .. } = *info;
         let reason = if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c)) {
@@ -256,7 +269,7 @@ impl Flags {
         } else if let Err(reason) = kind.parse(&kind.default().to_string()) {
             format!("its default must be {reason}")
         } else {
-            return self.list.push(State { info: *info, values: [None, None, None, None, Some(kind.default())], at_start: kind.default() });
+            return self.list.push(State { info: *info, values: [None, None, None, None, Some(kind.default())], at_start: kind.default(), unused: false });
         };
         self.problem(Source::Default, format!("the flag `{id}` of the app"), reason);
     }

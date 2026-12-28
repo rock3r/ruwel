@@ -94,6 +94,7 @@ Using the components:
 | [uploads.md](docs/uploads.md) | How an app sends a file to its own server, and what the server must do |
 | [usage.md](docs/usage.md) | How much memory and CPU the app uses, in its status bar |
 | [feature-flags.md](docs/feature-flags.md) | Settings that the command line, the environment, the user or a file can change, and a page to change them |
+| [safe-mode.md](docs/safe-mode.md) | After failed starts, an app starts without the settings that the user changed |
 | [settings.md](docs/settings.md) | The settings dialog of an app: typed settings, a tree of pages, and a search that finds single options |
 | [notifications.md](docs/notifications.md) | What an app tells its user: balloons in the corner of the window, and a panel with the history |
 | [report-data.md](docs/report-data.md) | How an app collects the data of a bug report, shows it, and saves it in a zip |

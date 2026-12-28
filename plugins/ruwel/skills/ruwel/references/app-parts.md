@@ -20,6 +20,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | A file goes to the app's own server, with progress, cancel and an honest result | `ruwel_app_core::upload::{Uploader, UploadId, Receipt, UploadError}` | `docs/uploads.md` in Ruwel's repository |
 | Files wait on the disk until the app's server has them, also after a restart | `ruwel_app_core::outbox::{Outbox, Config, State}` | `docs/uploads.md` in Ruwel's repository |
 | A settings dialog with pages and a search | `ruwel_app_core::settings`, `ruwel_app::settings` | [Settings](#settings) |
+| After failed starts, a start without the user's settings | `ruwel_app_core::safe_mode::{Start, Config}`, `ruwel_app::safe_mode::{SafeMode, safe_mode_banner}` | `docs/safe-mode.md` in Ruwel's repository |
 | Advanced settings and feature flags | `ruwel_app_core::flags`, `ruwel_app::registry` | [Flags](#flags) |
 
 Most parts need a line in three places: in the state, in `AppSpec::poll`, and as a popup at the window's root. **When a part does
@@ -27,7 +28,7 @@ nothing, look first for the missing line in the poll.** On the web only the acti
 toolbar, the command palette, the page with the shortcuts and the shortcut field work.
 
 **These keys belong to the parts:** `about`, `bug_report`, `command_palette`, `keymap_page`, `log_viewer`, `notifications`, `notification_history`,
-`registry`, `settings`, `tasks` and `usage`, also with a dot and more after them. An element of yours with such a key breaks the part.
+`registry`, `safe_mode`, `settings`, `tasks` and `usage`, also with a dot and more after them. An element of yours with such a key breaks the part.
 
 ## Commands, tasks and notifications
 

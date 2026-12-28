@@ -3,7 +3,7 @@
 pub mod actions;
 #[cfg(all(feature = "crash", not(target_family = "wasm")))]
 pub mod crash;
-#[cfg(all(any(feature = "flags", feature = "report"), not(target_family = "wasm")))]
+#[cfg(all(any(feature = "flags", feature = "report", feature = "safe-mode"), not(target_family = "wasm")))]
 mod file;
 #[cfg(all(feature = "flags", not(target_family = "wasm")))]
 pub mod flags;
@@ -26,6 +26,8 @@ mod place;
 pub mod redact;
 #[cfg(all(feature = "report", not(target_family = "wasm")))]
 pub mod report;
+#[cfg(all(feature = "safe-mode", not(target_family = "wasm")))]
+pub mod safe_mode;
 #[cfg(feature = "scope")]
 pub mod scope;
 #[cfg(all(feature = "settings", not(target_family = "wasm")))]

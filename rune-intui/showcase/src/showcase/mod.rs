@@ -821,7 +821,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     let root = col().w_full().h_full().fill(panel).role("none").on_press(|_: &mut App| {}).preserve_focus_on_press(true);
     let root = track_window_activation::<App>(root)
         // The banner is in one child with the title bar, so that the content keeps its place when the banner goes.
-        .child(col().w_full().child(title_bar).children(bug_report::banners(s, t, icons, scale, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report)))
+        .child(col().w_full().child(title_bar).children(bug_report::banners(s, t, icons, scale, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report))
+            .children(registry::banner(s, t, icons, scale, |s: &App| &s.registry_page, |s: &mut App| &mut s.registry_page)))
         .child(row().grow(1.0).w_full().min_h(0.0)
             .child(nav)
             .child(el().w(1.0).h_full().fill(t.global_colors.borders.normal))
@@ -1726,6 +1727,8 @@ const SCENES: &[Scene] = &[
     ("background-tasks", |s| s.section = BACKGROUND_TASKS),
     ("background-tasks-dark", |s| { s.section = BACKGROUND_TASKS; s.mode = Mode::Dark }),
     ("registry", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::sample() }),
+    ("safe-mode", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::safe_sample() }),
+    ("safe-mode-dark", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::safe_sample(); s.mode = Mode::Dark }),
     ("registry-dark", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::sample(); s.mode = Mode::Dark }),
     ("notifications", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(false, |s: &mut App| &mut s.notifications_page) }),
     ("notifications-dark", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(false, |s: &mut App| &mut s.notifications_page); s.mode = Mode::Dark }),
@@ -1853,6 +1856,7 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     for at in reveal_next.into_iter().chain(animated_next) { tx.wake_at(at) }
     // On each page, because the crash banner is.
     let icons = s.bug_report.poll(tx) || icons || reveal || animated;
+    s.registry_page.shown();
     // On each page too, because the tasks go on.
     let icons = background_tasks::poll(s, tx, |s| &mut s.tasks_page) || icons;
     // And their time goes on.
@@ -2008,6 +2012,7 @@ pub fn run() {
     crate::ruwel::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
     background_tasks::connect(&app, |s| s.tasks_page.tasks());
     bug_report::watch(app).chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
+        .on_quit(|_, _| registry::ended())
         .run();
 }
 
@@ -2355,6 +2360,22 @@ mod tests {
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
         for _ in 0..10 { rt.frame(1.0 / 60.0); }
         assert!(used(&rt).starts_with("The app uses now: lines wrap off, tab 4,"), "{}", used(&rt));
+    }
+
+    /// Safe mode (#416): the banner is on each page, and the pretend app has its defaults.
+    #[test]
+    fn in_safe_mode_each_page_has_the_banner() {
+        let app = App { section: REGISTRY, icons: Some(app_icons(std::sync::Arc::new(|| {})).blocking()), registry_page: RegistryPage::safe_sample(), ..App::default() };
+        let mut rt = crate::ruwel::fonts::runtime(app, view, (900.0, 760.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let used = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("rg_used")).and_then(|e| e.text).unwrap();
+        assert!(used.contains("tab 4,"), "{used}");
+        for (section, name) in SECTIONS.iter().enumerate() {
+            rt.update(|s, _| s.section = section);
+            rt.frame(1.0 / 60.0);
+            assert!(rt.find("safe_mode.restart").is_some(), "{name}");
+        }
     }
 
     /// The Notifications page (#399): its balloons stay on the other pages.

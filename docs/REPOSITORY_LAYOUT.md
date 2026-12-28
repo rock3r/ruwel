@@ -27,8 +27,8 @@ it gets the patched Rune from a fork. See "The fork" in [RUNE_PATCHES.md](RUNE_P
 `ruwel-app-core` has the actions ([actions.md](actions.md)), the logs ([logs.md](logs.md)), the system info
 ([about.md](about.md)), the data of a bug report ([report-data.md](report-data.md)), the panic hook that writes crash
 reports ([crash-reports.md](crash-reports.md)), the reports of a window that hangs ([freeze-reports.md](freeze-reports.md)), the background tasks ([background-tasks.md](background-tasks.md)), the memory and CPU that the app uses ([usage.md](usage.md)), the feature flags
-([feature-flags.md](feature-flags.md)), the pages of the settings and their search ([settings.md](settings.md)), the uploads to the app's own server and their outbox ([uploads.md](uploads.md)), and the notifications ([notifications.md](notifications.md)). `ruwel-app` has the log viewer, the About dialog, and the menus and
-toolbar buttons of actions, which the same guides describe, the list of background tasks, the memory and CPU in the status bar, the registry of the feature flags, the settings dialog, the balloons and the history of the notifications, and the bug report dialog ([bug-report.md](bug-report.md)). Parts that matter for security, such as an updater, get packages of their own, so that
+([feature-flags.md](feature-flags.md)), the safe mode after failed starts ([safe-mode.md](safe-mode.md)), the pages of the settings and their search ([settings.md](settings.md)), the uploads to the app's own server and their outbox ([uploads.md](uploads.md)), and the notifications ([notifications.md](notifications.md)). `ruwel-app` has the log viewer, the About dialog, and the menus and
+toolbar buttons of actions, which the same guides describe, the list of background tasks, the memory and CPU in the status bar, the registry of the feature flags, the banner of the safe mode, the settings dialog, the balloons and the history of the notifications, and the bug report dialog ([bug-report.md](bug-report.md)). Parts that matter for security, such as an updater, get packages of their own, so that
 an app cannot include them by accident.
 
 | Path | What it holds |

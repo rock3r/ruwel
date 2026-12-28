@@ -6,7 +6,7 @@ cancelled, and it says "sent" only when the server has the whole file.
 It is behind the feature `upload`. It works on macOS, Windows and Linux, not in a browser. It is only the client: this page also
 [says what the server must do](#the-server).
 
-**Nothing uses it on its own.** The [bug report dialog](bug-report.md) still sends nothing.
+**Nothing uses it on its own.** The [bug report dialog](bug-report.md#send-the-report) sends a report only in an app that gives it a server.
 
 ## Send a file
 

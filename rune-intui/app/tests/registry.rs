@@ -384,3 +384,19 @@ fn the_rows_are_drawn_in_the_colours_of_the_theme() {
         assert_eq!(red, "Itmustbeawholenumberfrom1to16.".len(), "dark: {dark}");
     }
 }
+
+#[test]
+fn in_safe_mode_the_details_say_what_acts_after_a_restart() {
+    let (mut flags, _) = Flags::load(FLAGS, argument("--flag=editor.tab-size=8"));
+    flags.set("editor.wrap", Value::Bool(false)).unwrap();
+    flags.use_defaults();
+    let mut rt = open();
+    rt.update(|s, _| s.page = Registry::new(flags));
+    settle(&mut rt);
+    let texts = |rt: &Rt| rt.elements().into_iter().filter_map(|e| e.text).collect::<Vec<_>>();
+    assert_eq!(texts(&rt).iter().filter(|text| *text == "Restart needed").count(), 2);
+    for (id, note) in [("editor.wrap", "Restart the app to use this change. Until then the value is true."), ("editor.tab-size", "The command line sets it to 8 after a restart. Until then the value is 4.")] {
+        click(&mut rt, &row_key(id));
+        assert!(texts(&rt).iter().any(|text| text.contains(note)), "{id}: {:?}", texts(&rt));
+    }
+}

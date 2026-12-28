@@ -268,3 +268,30 @@ fn a_link_to_the_file_stays_a_link() {
     assert!(load(folder.sources()).set("editor.wrap", Value::Bool(false)).is_err());
     assert!(fs::symlink_metadata(folder.saved()).unwrap().is_symlink());
 }
+
+/// In safe mode no value of the others acts, but the user can still see and change them.
+#[test]
+fn an_app_in_safe_mode_has_the_defaults() {
+    let folder = Folder::new("safe");
+    let before = "editor.wrap = false\nserver.address = https://a.example\n";
+    fs::write(folder.saved(), before).unwrap();
+    fs::write(folder.0.join("overrides"), "ui.renderer = gpu").unwrap();
+    let sources = Sources { arguments: arguments(&["--flag=editor.tab-size=1"]), ..folder.sources() };
+    let mut flags = load(sources.clone());
+    flags.use_defaults();
+    let now = |flags: &Flags| (WRAP.get(flags), TAB.get(flags), SERVER.get(flags).to_owned(), RENDERER.get(flags).to_owned());
+    let defaults = (true, 4, "https://example.com".to_owned(), "auto".to_owned());
+    assert_eq!(now(&flags), defaults);
+    assert!(flags.iter().all(State::waits_for_restart));
+    assert_eq!((state(&flags, "editor.tab-size").next(), state(&flags, "editor.wrap").setting()), (&Value::Integer(1), &Value::Bool(false)));
+    assert_eq!(folder.text(), before, "safe mode deletes nothing");
+
+    flags.set("server.address", Value::Text("https://b.example".into())).unwrap();
+    flags.reset("editor.wrap").unwrap();
+    assert_eq!(now(&flags), defaults);
+    assert_eq!(folder.text(), "server.address = https://b.example\n");
+    assert_eq!(now(&load(sources.clone())), (true, 1, "https://b.example".to_owned(), "gpu".to_owned()));
+
+    flags.reset_all().unwrap();
+    assert_eq!(SERVER.get(&load(sources)), "https://example.com");
+}
