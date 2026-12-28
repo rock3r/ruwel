@@ -68,6 +68,8 @@ type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
 pub struct SearchTextField<S> {
     keys: SearchKeys,
     placeholder: Label,
+    label: Option<String>,
+    active_descendant: Option<String>,
     enabled: bool,
     error: bool,
     decorated: bool,
@@ -86,12 +88,16 @@ impl<S: HasIx + 'static> SearchTextField<S> {
     /// An enabled, undecorated search field keyed `keys`, with Jewel's "Search" placeholder, a
     /// clear button and no history.
     pub fn new(keys: SearchKeys) -> Self {
-        SearchTextField { keys, placeholder: "Search".into(), enabled: true, error: false, decorated: false, allow_clear: true,
+        SearchTextField { keys, placeholder: "Search".into(), label: None, active_descendant: None, enabled: true, error: false, decorated: false, allow_clear: true,
                           has_history: false, history_open: false, access: None, change: None, show_history: None, hide_history: None,
                           fallback_key: None, clear: None }
     }
     /// The text shown while the field is empty, "Search" by default.
     pub fn placeholder(mut self, placeholder: impl Into<Label>) -> Self { self.placeholder = placeholder.into(); self }
+    /// As [`TextField::label`].
+    pub fn label(mut self, label: impl Into<String>) -> Self { self.label = Some(label.into()); self }
+    /// As [`TextField::active_descendant`].
+    pub fn active_descendant(mut self, key: impl Into<String>) -> Self { self.active_descendant = Some(key.into()); self }
     /// Jewel's `enabled`.
     pub fn enabled(mut self, enabled: bool) -> Self { self.enabled = enabled; self }
     /// Jewel's `error`: the text and the caret in the search style's error colour, as when nothing
@@ -135,7 +141,7 @@ impl<S: HasIx + 'static> SearchTextField<S> {
     /// The field, drawn from `edit`, the `TextEdit` that [`Self::on_edit`] returns.
     #[track_caller]
     pub fn view(self, s: &S, t: &Theme, icons: &Icons, scale: f32, edit: &TextEdit) -> El {
-        let SearchTextField { keys, placeholder, enabled, error, decorated, allow_clear, has_history, history_open, access, change, show_history,
+        let SearchTextField { keys, placeholder, label, active_descendant, enabled, error, decorated, allow_clear, has_history, history_open, access, change, show_history,
                               hide_history, fallback_key, clear } = self;
         let (st, tf) = (&t.search_text_field, &t.text_field);
         let (sm, gap) = (&st.metrics, st.metrics.space_between_icons);
@@ -152,6 +158,8 @@ impl<S: HasIx + 'static> SearchTextField<S> {
         let leading = leading(t, icon).center_y();
         let mut f = TextField::new(keys.field).placeholder(placeholder.into_owned()).enabled(enabled)
             .undecorated(!decorated).foreground(foreground).content_padding(sm.content_padding.clone()).leading(leading);
+        if let Some(label) = label { f = f.label(label) }
+        if let Some(key) = active_descendant { f = f.active_descendant(key) }
         if allow_clear && !edit.text.is_empty() {
             let (edit_access, on_change, on_clear) = (access.clone(), change.clone(), clear);
             let button = IconButton::new(keys.clear, "Clear").icon(icon_key(&st.icons.clear_icon)).style(&tf.icon_button_style)

@@ -5,7 +5,9 @@ pub mod about;
 pub mod bug_report;
 #[cfg(not(target_family = "wasm"))]
 pub mod log_viewer;
+pub mod command_palette;
 pub mod menu;
+mod pane;
 #[cfg(not(target_family = "wasm"))]
 pub mod tasks;
 pub mod toolbar;

@@ -6,8 +6,10 @@ use ruwel::ruwel::menu::{MenuEntry, MenuItem, MenuProps, MenuState, menu_state, 
 use ruwel::ruwel::menu_position::HorizontalAlignment;
 use ruwel::ruwel::{icon_button::icon_action_tooltip_placement, tooltip::{TooltipState, tooltip_area, tooltip_popup, tooltip_text}};
 use ruwel::ruwel::{text_field, theme::TooltipStyle};
-use ruwel_app_core::{actions::Actions, keymap::Keymap, scope::CanRun};
-use rune::{Cx, El, ElementInfo, Tx, row};
+use ruwel_app_core::{actions::Actions, keymap::Keymap};
+use rune::{Cx, El, Tx, row};
+
+use crate::pane::{self, Pane};
 
 /// What a toolbar knows of its actions. The app keeps one for each toolbar in its state.
 ///
@@ -24,16 +26,6 @@ pub struct ActionToolbar {
     /// The key of the button whose menu closed last, and the commit in which it did.
     closed: Option<(String, u64)>,
     menu: MenuState,
-}
-
-/// The place that the focus came from, as the last draw before the toolbar got the focus saw it.
-#[derive(Default)]
-struct Pane {
-    focus: Option<String>,
-    can_run: HashMap<String, bool>,
-    /// The action to run once the pane has the focus back, and the commit that asked for the focus. The focus moves in the
-    /// next one, or not at all: the action must not run when the user moves it later.
-    next: Option<(String, u64)>,
 }
 
 impl ActionToolbar {
@@ -58,9 +50,8 @@ impl ActionToolbar {
                                  this: fn(&S) -> &ActionToolbar, this_mut: fn(&mut S) -> &mut ActionToolbar) -> ActionButtons<'a, S> {
         // Also while the focus is in another toolbar, in a field of this one, or in a menu.
         if !cx.has_key_context(text_field::TOOLBAR) && !popup::menu_has_focus(s) {
-            let mut pane = self.pane.borrow_mut();
-            pane.focus = text_field::focused_field(cx).or_else(|| s.ix().focused.as_ref().map(|f| f.as_str().to_owned()));
-            pane.can_run = actions.iter().map(|a| (a.id().to_owned(), cx.can_run(a.id()))).collect();
+            let focus = text_field::focused_field(cx).or_else(|| s.ix().focused.as_ref().map(|f| f.as_str().to_owned()));
+            self.pane.borrow_mut().note(focus, actions, cx);
         }
         ActionButtons { bar: self, s, cx, theme, icons, actions, keymap, this, this_mut, hints: RefCell::default(), menu: RefCell::default() }
     }
@@ -125,10 +116,8 @@ impl<S: HasIx> ActionButtons<'_, S> {
     fn watch(&self, el: El) -> El {
         let pane = self.bar.pane.clone();
         el.on_focus_within_change(move |s: &mut S, within, tx| {
-            let next = pane.borrow_mut().next.take();
-            if within { return }
-            text_field::leave_toolbar(s, tx);
-            if let Some((action, at)) = next && rune::commit_generation() <= at + 1 { tx.dispatch_action(action) }
+            if !within { text_field::leave_toolbar(s, tx) }
+            pane::run_next::<S>(&pane, !within, tx)
         })
     }
 
@@ -147,7 +136,7 @@ impl<S: HasIx> ActionButtons<'_, S> {
     #[track_caller]
     fn action(&self, id: &str) -> String { self.actions.get(id).unwrap_or_else(|| panic!("no action has the id {id:?}")).title().to_owned() }
 
-    fn can_run(&self, id: &str) -> bool { self.bar.pane.borrow().can_run.get(id).is_some_and(|can| *can) }
+    fn can_run(&self, id: &str) -> bool { self.bar.pane.borrow().can_run(id) }
 
     /// Runs the action in the pane that the user is in, or came from.
     fn run(&self, id: &str) -> impl Fn(&mut S, &mut Tx) + 'static {
@@ -156,18 +145,10 @@ impl<S: HasIx> ActionButtons<'_, S> {
             // The focus is on a button, or in a menu, also in one that this click closed.
             let away = |pane: &String| tx.has_key_context(text_field::TOOLBAR) || popup::menu_has_focus(s) && !tx.focus_within(pane);
             let from = pane.borrow().focus.clone().filter(away);
-            let Some(from) = from else { return tx.dispatch_action(run.as_str()) };
-            let (run, pane) = (run.clone(), pane.clone());
-            tx.read_elements(move |_: &mut S, elements, tx| {
-                // The pane may be gone, or disabled, since the focus left it. In a text field, an element inside takes it.
-                let is_pane = |e: &ElementInfo| e.key.as_deref() == Some(from.as_str()) || e.path.split('/').any(|part| part == from);
-                if elements.iter().any(|e| e.focusable && !e.disabled && is_pane(e)) {
-                    pane.borrow_mut().next = Some((run, rune::commit_generation()));
-                    tx.focus(from, false);
-                } else {
-                    tx.dispatch_action(run);
-                }
-            });
+            match from {
+                Some(from) => pane::run_in::<S>(pane.clone(), from, run.clone(), tx),
+                None => tx.dispatch_action(run.as_str()),
+            }
         }
     }
 
@@ -194,11 +175,7 @@ impl<S: HasIx> ActionButtons<'_, S> {
                 on_dismiss: Rc::new(move |s: &mut S, _, tx: &mut Tx| {
                     let bar = this_mut(s);
                     if bar.open.take_if(|open| *open == me).is_some() { bar.closed = Some((me.clone(), rune::commit_generation())) }
-                    // The press that closes the menu may have given the focus to a text field, which `Ix` doesn't know.
-                    let pressed = text_field::focused(tx).is_some_and(|field| s.ix().focused_behind.as_deref() != Some(field.as_str()));
-                    if pressed { s.ix_mut().focused_behind = None }
-                    popup::closed(s, tx);
-                    if pressed { text_field::leave_toolbar(s, tx) }
+                    pane::close_popup(s, None, tx)
                 }),
             };
             // The app may take the button away while its menu is open. Then nothing dismisses the menu, and the pane gets the

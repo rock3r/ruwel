@@ -385,8 +385,9 @@ pub(crate) fn register_preview<S: 'static>(key: &UiKey, handlers: &PopupHandlers
     });
 }
 
-/// The key of the element that fills the window under the popup keyed `key`.
-pub(crate) fn layer_key(key: &str) -> String { format!("{key}__layer") }
+/// The key of the element that fills the window under the popup keyed `key`. Give it as the `anchor` of a
+/// [`PopupPlacement::Provider`] to place a popup by the window's size, when no element opens it.
+pub fn layer_key(key: &str) -> String { format!("{key}__layer") }
 
 /// The popup's panel, keyed `key`, around `content`: a press inside its bounds stays in it, of any
 /// button, as Compose's layer calls its outside listener only for a press outside the popup, and

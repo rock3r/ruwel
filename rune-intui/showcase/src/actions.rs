@@ -1,4 +1,4 @@
-//! The showcase's Actions page (#894, #895): menus and buttons made from actions, over two panes that bind the same ones. Jewel has no
+//! The showcase's Actions page (#894, #895, #398): menus, buttons and a command palette made from actions, over two panes that bind the same ones. Jewel has no
 //! list of actions. The page is not in `showcase/`, because hot reload has `actions_missing.rs` in its place.
 use ruwel::context_menu::{context_menu, context_menu_area};
 use ruwel::menu::{Dismiss, MenuEntry, MenuProps, MenuState};
@@ -8,11 +8,13 @@ use ruwel::segmented_control::segmented_control;
 use ruwel::button::button_tx;
 use ruwel::{ButtonKind, HasIx, Icons, Theme, UiKey, popup};
 use ruwel::icons::AllIconsKeys;
+use ruwel_app::command_palette::{self, CommandPalette, HasCommandPalette};
 use ruwel_app::menu::ActionMenu;
 use ruwel_app::toolbar::ActionToolbar;
 use ruwel_app_core::actions::{Action, Actions, Os, Shortcut};
 use ruwel_app_core::keymap::{Keymap, UserKeymap};
 use ruwel_app_core::keys::{ClaimKey, Keys, UseKeys};
+use ruwel_app_core::palette::RecentActions;
 use ruwel_app_core::scope::{BindAction, Binding};
 use rune::{Cx, El, Tx, col, row, text};
 use std::rc::Rc;
@@ -38,6 +40,15 @@ pub struct ActionsPage<S: 'static> {
     menu_actions: ActionMenu,
     toolbar: ActionToolbar,
     wrap: bool,
+    palette: CommandPalette,
+}
+
+/// The palette covers the window, so the window's app has it. This is here because hot reload can't use `ruwel-app`.
+impl HasCommandPalette for crate::showcase::App {
+    fn command_palette(&self) -> &CommandPalette { &self.actions_page().palette }
+    fn command_palette_mut(&mut self) -> &mut CommandPalette { &mut self.actions_page_mut().palette }
+    fn actions(&self) -> &Actions { &self.actions_page().actions }
+    fn keymap(&self) -> &Keymap { &self.actions_page().keymap }
 }
 
 pub trait HasActionsPage: HasIx + Sized + 'static {
@@ -49,16 +60,17 @@ impl<S: 'static> Default for ActionsPage<S> {
     fn default() -> Self {
         let mut actions = Actions::new();
         for action in [
-            Action::new("duplicate", "Duplicate").with_shortcuts(&["f7"]),
-            Action::new("comment", "Comment").with_shortcuts(&["f8 f8"]),
-            Action::new("rename", "Rename").with_shortcuts(&["f9"]),
-            Action::new("wrap", "Wrap Lines"),
-            Action::new("paste", "Paste"),
+            Action::new("duplicate", "Duplicate").in_group("Edit").with_shortcuts(&["f7"]),
+            Action::new("comment", "Comment").in_group("Edit").with_shortcuts(&["f8 f8"]),
+            Action::new("rename", "Rename").in_group("Refactor").with_shortcuts(&["f9"]),
+            Action::new("wrap", "Wrap Lines").in_group("View"),
+            Action::new("paste", "Paste").in_group("Edit"),
+            Action::new("find", "Find Action…").with_shortcuts(&["mod+shift+a"]),
         ] { actions.register(action).expect("the page's actions are valid"); }
         let (keymap, keys) = keymap(&actions, false);
         Self { actions, keymap, keys, installed: false, chosen: false, left: 0, ran: None, bar: MenuBarState::default(), bar_actions: ActionMenu::new("ac_bar_item"),
             at: None, menu: MenuState::default(), menu_actions: ActionMenu::new("ac_item"),
-            toolbar: ActionToolbar::new("ac_toolbar"), wrap: false }
+            toolbar: ActionToolbar::new("ac_toolbar"), wrap: false, palette: CommandPalette::new("find", RecentActions::default()) }
     }
 }
 
@@ -97,7 +109,7 @@ fn bind<S: HasActionsPage>(el: El, place: &'static str, binding: Binding) -> El 
         .fold(el, |el, (id, title)| el.bind_action(id, binding, move |s: &mut S, _| s.actions_page_mut().ran = Some(format!("{title}, in {place}"))))
 }
 
-pub fn page<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> El {
+pub fn page<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> El {
     let p = s.actions_page();
     let line = |label: String, color| text(label).font(t.body()).rounded_lines().trim_lines().color(color).wrap();
     let caption = |label: &str| line(label.to_owned(), t.global_colors.text.info);
@@ -123,12 +135,14 @@ pub fn page<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> E
     let buttons = p.toolbar.buttons(s, cx, t, icons, &p.actions, &p.keymap, |s: &S| &s.actions_page().toolbar, |s: &mut S| &mut s.actions_page_mut().toolbar);
     let toolbar = buttons.bar(vec![buttons.split("duplicate", AllIconsKeys::Actions::Copy, "Other Edits", vec![MenuEntry::Item(buttons.item("comment")), MenuEntry::Item(buttons.item("rename"))]), buttons.button("rename", AllIconsKeys::Actions::Edit),
         buttons.button("paste", AllIconsKeys::Actions::MenuPaste), buttons.toggle("wrap", AllIconsKeys::Actions::ToggleSoftWrap, p.wrap),
-        buttons.menu("more", "All Actions", AllIconsKeys::Actions::ListFiles, p.actions.iter().map(|a| MenuEntry::Item(buttons.item(a.id()))).collect())]);
+        buttons.menu("more", "All Actions", AllIconsKeys::Actions::ListFiles, p.actions.iter().map(|a| MenuEntry::Item(buttons.item(a.id()))).collect()),
+        buttons.button("find", AllIconsKeys::Actions::Find)]);
     let page = col().w_full().gap(12.0)
         .child(caption("Click a pane, then use a shortcut, the Edit menu, a button or a right-click. The menus and the buttons show what would run in the pane with the focus."))
         .child(row().child(row().fill(t.title_bar.colors.background).padding(5.0).radius(6.0).child(bar)))
         .child(toolbar)
         .child(caption("Tab reaches the buttons too. Space then runs the action in the pane you came from."))
+        .child(caption("The last button opens the command palette. It lists what can run in the pane, and runs what you pick there."))
         .child(row().gap(12.0).center_y().child(line("Left binds them as".into(), t.content_color))
             .child(segmented_control(s, t, "ac_binding", &BINDING_BUTTONS, p.left, true, |s: &mut S, i| s.actions_page_mut().left = i)))
         .child(row().gap(12.0).child(left).child(right))
@@ -138,6 +152,7 @@ pub fn page<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> E
         .children(bar_menu).children(buttons.popups());
     // An app does this on the window's root.
     bind::<S>(page, "the page", Binding::Enabled)
+        .bind_action("find", Binding::Enabled, command_palette::open::<S>)
         .bind_action("rename", Binding::Enabled, |s: &mut S, _| s.actions_page_mut().ran = Some("Rename, in the page".into()))
         .bind_action("wrap", Binding::Enabled, |s: &mut S, _| { let p = s.actions_page_mut(); (p.wrap, p.ran) = (!p.wrap, Some("Wrap Lines, in the page".into())) })
         .use_keys::<S>(&p.keys)
@@ -151,7 +166,8 @@ fn bar<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> (El, O
     (bar.bar, bar.menu)
 }
 
-pub fn popup<S: HasActionsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> Option<El> {
+pub fn popup<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> Option<El> {
+    if let Some(palette) = command_palette::view(s, cx, t, icons) { return Some(palette) }
     let p = s.actions_page();
     let items = p.menu_actions.items(cx, p.at.is_some(), &p.actions, &p.keymap);
     let entries = p.actions.iter().map(|a| MenuEntry::Item(items.item(a.id()))).collect();

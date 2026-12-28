@@ -3,8 +3,8 @@
 An action is something that the user can do in an app, such as Save. An app registers each action once, in
 `ruwel_app_core::actions`. This part needs neither Ruwel nor Rune.
 
-For now there are the list, the scopes, the keymap that the user can change, menus and toolbar buttons. The command
-palette comes later: see [#12](https://github.com/rock3r/ruwel/issues/12) and [#398](https://github.com/rock3r/ruwel/issues/398).
+There are the list, the scopes, the keymap that the user can change, menus, toolbar buttons and a command palette. A page
+to change the keymap comes later: see [#412](https://github.com/rock3r/ruwel/issues/412).
 
 ![The Actions page of the showcase, with its Edit menu open over two panes](img/actions.png)
 
@@ -54,6 +54,10 @@ The window's keymap has rules for sequences and for [the keys of a text field](#
 
 `cx.can_run("edit.copy")` says in a view whether something would run, for a menu or a button that shows the action.
 The view is built again when the answer changes. `Tx` has the same method.
+
+Binding very many actions on one element makes every view slower: 1,000 took about 8 ms in all, and 100 about 0.2 ms, in
+a release build on a busy Mac. Bind an action in the pane that it belongs to rather than all of them on the root. See
+[#934](https://github.com/rock3r/ruwel/issues/934).
 
 `can_run` doesn't know handlers added with Rune's own `El::on_action_id`. Its answer can also be wrong when the
 focus is in a disabled element and that element or one around it has a `Blocking` binding, because Rune skips the
@@ -134,6 +138,50 @@ This is not what IntelliJ does, on purpose. Its toolbar buttons take the focus o
 action runs for the toolbar's `targetComponent`, or without one for the component with the focus, which is then the
 button itself. In Ruwel everyone can reach the buttons with the keyboard, so a button has to act on the pane that the
 user was in, and an app doesn't have to name it.
+
+## The command palette
+
+`ruwel_app::command_palette` is a popup in which the user finds an action by its name and runs it, as in IntelliJ's Find
+Action.
+
+![The command palette over the Actions page, with the actions that match "e"](img/command-palette.png)
+
+```rust
+use ruwel_app::command_palette::{self, CommandPalette, HasCommandPalette};
+use ruwel_app_core::palette::RecentActions;
+
+// In the app's state: `palette: CommandPalette::new("palette.open", RecentActions::read(&saved_text))`.
+impl HasCommandPalette for App {
+    fn command_palette(&self) -> &CommandPalette { &self.palette }
+    fn command_palette_mut(&mut self) -> &mut CommandPalette { &mut self.palette }
+    fn actions(&self) -> &Actions { &self.actions }
+    fn keymap(&self) -> &Keymap { &self.keymap }
+}
+
+// On the window's root, in the view.
+root.bind_action("palette.open", Binding::Enabled, command_palette::open::<App>)
+    .child(content)
+    .children(command_palette::view(s, cx, &theme, &icons))
+```
+
+- **It lists what can run** in the pane that had the focus when it opened, also when a toolbar button or a menu opened it.
+  *Include disabled actions* adds the others, which can't be picked. The action that opens the palette isn't in the list.
+- **The best match comes first:** the same title, then titles that start with the text, then titles that contain it, then
+  the others that [speed search](lists.md#speed-search) finds, such as *Rename File* for `rf`. An action matches by its group too, after the titles.
+- **Without a text,** it lists the actions that were picked last. Before any was picked, it lists all of them by title.
+  `palette.recent().to_string()` is the text to save. It keeps 20.
+- **Up, Down, Page Up and Page Down** move the selection while the focus stays in the field, and a screen reader says the
+  selected row. Return or a click runs the action. Tab goes to the checkbox and back.
+- **Picking an action closes the palette,** gives the focus back to the pane and runs the action there.
+- **If the action can't run there any more,** nothing happens. The same goes when the pane is gone, and when a binding
+  would run that isn't the one the palette saw.
+- **If the app moves the focus** in the same frame in which the action starts, the action runs from where the focus goes.
+- **Escape or a press outside** closes the palette and runs nothing. After a press on another control, that one has the
+  focus.
+- **A pane of your own** has to record its focus in `Ix::focused`, as for [the toolbar](#toolbar-buttons).
+
+In IntelliJ, the palette stays open after an action that turns something on or off, and it shows recent actions only in
+internal builds. Ruwel's palette always closes, and shows them to everyone.
 
 ## The keymap
 
@@ -227,8 +275,8 @@ several lines.
 - **Ctrl+AltGr** arrives without `alt`. In the Polish layout, Ctrl+AltGr+L is the same event as Ctrl+L, so it should run
   a `ctrl+l` shortcut.
 - **Not measured:** input methods, X11, KDE, a physical keyboard, Windows and macOS. To see the keys on a system, run
-  `cargo run -p ruwel-app --example key_check -- ctrl+alt+q ctrl+alt+l` in `rune-intui`. It opens a text field, and
-  prints each key that arrives, the shortcut that runs and the text in the field.
+  `cargo run -p ruwel-app --example key_check -- ctrl+alt+q ctrl+alt+l` in `rune-intui`. Click its text
+  field first. It prints each key that arrives, the shortcut that runs and the text in the field.
 
 ## The text of a shortcut
 

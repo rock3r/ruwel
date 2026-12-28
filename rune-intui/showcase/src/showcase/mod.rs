@@ -40,7 +40,7 @@ const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::San
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 enum Mode { #[default] Light, LightHeader, Dark }
 
-struct App {
+pub(crate) struct App {
     ix: Ix,
     /// The menu bar, the system's on macOS (#540).
     menu_bar: MenuBarState<App>,
@@ -815,7 +815,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == LOG_VIEWER && let Some(levels) = log_viewer::popup(s, cx, t, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page) { return root.child(levels) }
     // And the About page's dialog.
     if s.section == ABOUT && let Some(icons) = &s.icons && let Some(dialog) = about::popup(s, cx, t, icons, |s: &App| &s.about, |s: &mut App| &mut s.about) { return root.child(dialog) }
-    // And the Actions page's context menu.
+    // And the Actions page's context menu or command palette.
     if s.section == ACTIONS && let Some(menu) = actions::popup(s, cx, t, icons) { return root.child(menu) }
     // And the bug report dialog, which the crash banner opens on each page.
     if let Some(icons) = &s.icons && let Some(dialog) = bug_report::popup(s, cx, t, icons, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report) { return root.child(dialog) }
@@ -2137,6 +2137,10 @@ mod tests {
         click(&mut rt, "ac_left", PointerButton::Primary);
         click(&mut rt, "ac_toolbar.duplicate", PointerButton::Primary);
         assert!(shown(&rt, "Ran: Duplicate, in the left pane"), "with the button");
+        click(&mut rt, "ac_toolbar.find", PointerButton::Primary);
+        for c in "comm".chars() { press(&mut rt, Key::Text(c.to_string())); }
+        press(&mut rt, Key::Enter);
+        assert!(shown(&rt, "Ran: Comment, in the left pane"), "with the palette");
         click(&mut rt, "ac_right", PointerButton::Primary);
         press(&mut rt, Key::Function(9));
         assert!(shown(&rt, "Ran: the claim of the right pane"));

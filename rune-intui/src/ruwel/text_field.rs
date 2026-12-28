@@ -67,6 +67,7 @@ pub struct TextField<S> {
     key_preview: Option<KeyPreview<S>>,
     paste: Option<Paste<S>>,
     label: Option<String>,
+    active_descendant: Option<String>,
     leading: Option<Slot>,
     trailing: Option<Slot>,
     /// A [`TextArea`]: several lines, in Jewel's text area style.
@@ -89,7 +90,7 @@ impl<S: HasIx + 'static> TextField<S> {
     /// A field with the key `key`, enabled, editable once it has [`TextField::on_edit`], with no
     /// placeholder and no outline.
     pub fn new(key: impl Into<String>) -> Self {
-        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, change: None, submit: None, key_preview: None, paste: None, label: None,
+        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, change: None, submit: None, key_preview: None, paste: None, label: None, active_descendant: None,
                     leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
                     leading_width: None }
     }
@@ -153,6 +154,9 @@ impl<S: HasIx + 'static> TextField<S> {
     /// The name that a screen reader says for the text when it gets the focus. Without it, the text has no name of its
     /// own, as in Jewel, and only the box around it is named, by its placeholder.
     pub fn label(mut self, label: impl Into<String>) -> Self { self.label = Some(label.into()); self }
+    /// The key of the element that the field's keys act on while the field keeps the focus, such as the selected row of a
+    /// list below it: a screen reader says that element. Give it only while the element is there.
+    pub fn active_descendant(mut self, key: impl Into<String>) -> Self { self.active_descendant = Some(key.into()); self }
     /// Sees what the user pastes into the field first, such as an image or files, with any text that comes with them;
     /// returns true to take it. When it returns false, the field pastes the text as usual. A read-only field takes no
     /// paste. Jewel has no such parameter.
@@ -186,7 +190,7 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
 
 fn legacy<S: HasIx>(key: impl Into<super::UiKey>, placeholder: super::Label, enabled: bool, access: Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>) -> TextField<S> {
     TextField { key: key.into().into(), placeholder: placeholder.into_owned(), enabled, read_only: false, outline: Outline::None,
-                access: Some(access), change: None, submit: None, key_preview: None, paste: None, label: None,
+                access: Some(access), change: None, submit: None, key_preview: None, paste: None, label: None, active_descendant: None,
                 leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
                 leading_width: None }
 }
@@ -248,7 +252,7 @@ pub fn focused(tx: &Tx) -> Option<String> { FOCUSED.with(|f| f.borrow().clone())
 fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>, scroll: Option<&dyn Fn(El) -> El>) -> El {
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
-    let TextField { key, placeholder, enabled, read_only, outline, access, change, submit, key_preview, paste, label, leading, trailing, area, scale,
+    let TextField { key, placeholder, enabled, read_only, outline, access, change, submit, key_preview, paste, label, active_descendant, leading, trailing, area, scale,
                     undecorated, foreground, content_padding, leading_width } = f;
     // A field with no binding can't change its text: it is read-only.
     let read_only = read_only || access.is_none();
@@ -317,6 +321,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         // on a field that doesn't take the focus (`ruwel::text_context_menu`).
         .input_selection_unfocused();
     if let Some(label) = label { input = input.label(label) }
+    if let Some(key) = active_descendant { input = input.active_descendant(key) }
     // Rune's `disabled` is an accessibility state only: a disabled input with a binding still takes
     // the focus and the keys. So a disabled field has no binding at all, which keeps the focus and
     // every key away, as in Jewel.
@@ -457,7 +462,9 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
             if leading { t.pr(gap) } else { t.pl(gap) }
         }
     };
-    let (leading, trailing) = (leading.map(|s| slot(text_slot(s, true))), trailing.map(|s| slot(text_slot(s, false))));
+    // A search field's clear button comes and goes with the text. The key keeps its slot from passing for another part.
+    let trailing_key = format!("{key}__trailing");
+    let (leading, trailing) = (leading.map(|s| slot(text_slot(s, true))), trailing.map(|s| slot(text_slot(s, false)).key(trailing_key)));
     // A text area's box is its scrollable container, keyed with the area's key, which pads the
     // content itself; a text field's is a row.
     let (mut f, input) = match scroll {
