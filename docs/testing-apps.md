@@ -143,7 +143,8 @@ so that a typing mistake doesn't pass.
 
 **The layout linter checks the window after each action**, so a test that only opens a state is also a test of its layout.
 Open the states that can break it: empty, long texts, a small window, an open menu. [LAYOUT_LINT.md](LAYOUT_LINT.md)
-explains the rules.
+explains the rules, and
+[which of them know Ruwel's components](LAYOUT_LINT.md#rules-for-any-rune-tree-and-for-ruwels-components).
 
 Correct the layout when you can. When a problem is there on purpose, write it in a file of the app:
 
@@ -166,7 +167,7 @@ Correct the layout when you can. When a problem is there on purpose, write it in
 
 - `target` has a `key` or a `path`. Both take `*`. The message of a failure gives both.
 - `allow` is `{}` for a rule that has no measure: `duplicate-key`, `focus-occluded`, `text-hygiene`,
-  `a11y-unnamed-control`, `a11y-input-role` and `invisible-text-contrast`.
+  `a11y-unnamed-control`, `a11y-input-role`, `invisible-text-contrast` and `stale-image`.
 - `owner` is any text, such as an issue of the app.
 
 An entry that no test needs any more is not reported, because each test sees only its own window. The check of

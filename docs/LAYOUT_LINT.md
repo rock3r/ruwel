@@ -58,6 +58,19 @@ clean frames and frames built to break it.
 | `hover-shift` | Non-popup element whose settled `rect` shifts by more than `0.5 pt` on any `[x, y, w, h]` component between `rest` and `hovered` in `lint_hover_stability`. | `rect`, `key`, `path`, `role`, `text`, `raised`, `exiting`, `virtual_extent` |
 | `stale-image` | An `async_image` inside `memo_pure` that Rune reused although its slot had moved on, so the memo's props lack `slot.revision()` (#634). Debug builds only. | the last commit's `memo_pure` calls |
 
+## Rules for any Rune tree, and for Ruwel's components
+
+All rules but one read only what Rune has for each element, such as its place, role, text and clips. So they work with an app that draws
+its own controls. They know Ruwel's components in three places:
+
+| What they know | Rules | In a tree without Ruwel's components |
+| --- | --- | --- |
+| A key that ends with `__layer` is the layer of a popup in the window (`ruwel::popup::layer_key`) | `text-overlap`, `control-overlap`, `focus-occluded`, `border-overpaint`, `clip`, `offscreen`, `hover-shift` | A popup that the app draws itself needs `El::raise`. Without it, what is over other elements counts as an overlap |
+| A key that ends with `.search_input` is the speed search of a list or tree (`ruwel::derived_keys`) | `text-hygiene` | Text that the user types belongs in an element with the role `textbox` or `searchbox`. Then the rule skips it |
+| `async_image` | `stale-image` | The rule finds nothing |
+
+An app must not end its own keys with `__layer` or `.search_input`.
+
 ## Filtering normal UI patterns
 
 Real UI trees contain invisible probes, inline spans, scroll containers, composite icons, isolated
@@ -127,7 +140,7 @@ trips a lint rule, `parity/allowed_lint.json` records that specific control and 
 
 `LintLedger` enforces the same rules as the allowed differences in `parity/allowed/`:
 
-- Every entry in `parity/allowed_lint.json` names a `scope` (`fixture` or `showcase`), `rule`, `target` (`fixture`, `scene`, and `path` or `key` for fixtures; `scene` and `path` or `key` for showcase, with `*` wildcards), `allow` (`{ "max_overflow_pt": N }` with `N > 0` for numeric rules, or `{}` for categorical rules in `BOOLEAN_RULES`: `duplicate-key`, `focus-occluded`, `text-hygiene`, `a11y-unnamed-control`, `a11y-input-role`, and `invisible-text-contrast`), one-line `reason`, and a dedicated open `owner` issue (never a broad epic). Prefer explicit keys (`key`) over positional `#0/#1` paths so layout refactors do not silently retarget an allowance.
+- Every entry in `parity/allowed_lint.json` names a `scope` (`fixture` or `showcase`), `rule`, `target` (`fixture`, `scene`, and `path` or `key` for fixtures; `scene` and `path` or `key` for showcase, with `*` wildcards), `allow` (`{ "max_overflow_pt": N }` with `N > 0` for numeric rules, or `{}` for categorical rules in `BOOLEAN_RULES`: `duplicate-key`, `focus-occluded`, `text-hygiene`, `a11y-unnamed-control`, `a11y-input-role`, `invisible-text-contrast`, and `stale-image`), one-line `reason`, and a dedicated open `owner` issue (never a broad epic). Prefer explicit keys (`key`) over positional `#0/#1` paths so layout refactors do not silently retarget an allowance.
 - An entry that matches nothing, or whose `max_overflow_pt` is smaller than the measured `overflow_pt`, fails the run.
 - The scope `app` is for the file of an app that tests its layout with `ruwel-test`
   ([testing-apps.md](testing-apps.md)). Its `target` has only a `path` or a `key`, its `owner` is any text, and an entry

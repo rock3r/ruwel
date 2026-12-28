@@ -459,8 +459,7 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         if matches!(e.role, "textbox" | "searchbox") || e.caret.is_some() {
             return true;
         }
-        // A speed search's input, keyed from its list's key (#494), holds what the user types.
-        if e.path.split('/').any(|s| super::derived_keys::has_suffix(s, super::derived_keys::SEARCH_INPUT) || s.ends_with("_search")) {
+        if in_speed_search(e) {
             return true;
         }
         let mut cur = e;
@@ -1650,9 +1649,18 @@ fn is_ancestor_path(anc: &str, desc: &str) -> bool {
     desc.strip_prefix(anc).is_some_and(|rest| rest.starts_with('/'))
 }
 
+// What the rules know about Ruwel's components: the next two functions, and the rule `stale-image`. All the rest reads only what
+// Rune has for each element, so it works with any Rune tree (#410).
+
+/// The element around a popup that Ruwel draws in the window: `ruwel::popup::layer_key`.
 fn is_layer_root(e: &ElementInfo) -> bool {
     e.key.as_deref().is_some_and(|k| k.ends_with("__layer"))
         || e.path.rsplit('/').next().is_some_and(|s| s.ends_with("__layer"))
+}
+
+/// Whether the user typed what this shows, in the speed search of a list or tree (#494). It is no text field for Rune.
+fn in_speed_search(e: &ElementInfo) -> bool {
+    e.path.split('/').any(|s| super::derived_keys::has_suffix(s, super::derived_keys::SEARCH_INPUT))
 }
 
 fn is_interactive_control(e: &ElementInfo) -> bool {
@@ -3183,6 +3191,7 @@ mod tests {
                 .child(text("Debug {:?}").key("dbg"))
                 .child(text("Bell\u{0007}char").key("ctrl"))
                 .child(text("Trailing ").key("trail"))
+                .child(row().key("team_search").child(text("Results: {}").key("results")))
         }
         fn clean(_: &(), _: &mut Cx<()>) -> El {
             let edit = rune::TextEdit::new("user trailing {} ");
@@ -3193,7 +3202,7 @@ mod tests {
                 .child(row().key(crate::ruwel::derived_keys::speed_search_input("ss")).child(text("a ").key("ss_q")))
         }
         let vs = run_view(broken, VIEW);
-        for key in ["repl", "fmt", "dbg", "ctrl", "trail"] {
+        for key in ["repl", "fmt", "dbg", "ctrl", "trail", "results"] {
             assert!(
                 vs.iter().any(|v| v.rule == "text-hygiene" && v.element_key.as_deref() == Some(key)),
                 "expected text-hygiene on {key}, got {vs:?}"
