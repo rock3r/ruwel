@@ -550,7 +550,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         LOG_VIEWER => body.child(log_viewer::page(s, cx, t, icons, scale, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page)),
         ABOUT => body.child(about::page(s, t, |s: &mut App| &mut s.about)),
         ACTIONS => body.child(actions::page(s, cx, t, icons)),
-        BUG_REPORT => body.child(bug_report::page(s, t, |s: &mut App| &mut s.bug_report)),
+        BUG_REPORT => body.child(bug_report::page(s, t, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report)),
         BACKGROUND_TASKS => body.child(background_tasks::page(s, cx, t, icons, |s: &App| &s.tasks_page, |s: &mut App| &mut s.tasks_page)),
         REGISTRY => body.child(registry::page(s, cx, t, icons, |s: &App| &s.registry_page, |s: &mut App| &mut s.registry_page)),
         NOTIFICATIONS => body.child(notifications::page(s, cx, t, icons, |s: &App| &s.notifications_page, |s: &mut App| &mut s.notifications_page)),
@@ -821,7 +821,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     let root = col().w_full().h_full().fill(panel).role("none").on_press(|_: &mut App| {}).preserve_focus_on_press(true);
     let root = track_window_activation::<App>(root)
         // The banner is in one child with the title bar, so that the content keeps its place when the banner goes.
-        .child(col().w_full().child(title_bar).children(bug_report::crash_banner(s, t, icons, scale, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report)))
+        .child(col().w_full().child(title_bar).children(bug_report::banners(s, t, icons, scale, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report)))
         .child(row().grow(1.0).w_full().min_h(0.0)
             .child(nav)
             .child(el().w(1.0).h_full().fill(t.global_colors.borders.normal))
@@ -2256,6 +2256,51 @@ mod tests {
         std::fs::remove_file(to).unwrap();
         click(&mut rt, "bug_report.cancel");
         assert!(rt.find("bug_report").is_none());
+    }
+
+    /// The page's server (#960) gives each outcome in turn, and the banner is on each page.
+    #[test]
+    fn the_bug_report_page_sends_to_its_server() {
+        let folder = std::env::temp_dir().join(format!("ruwel-showcase-outbox-{}", std::process::id()));
+        let icons = app_icons(std::sync::Arc::new(|| {})).blocking();
+        let mut app = App { section: BUG_REPORT, icons: Some(icons), ..App::default() };
+        app.bug_report.sends(folder.clone(), std::sync::Arc::new(|| {}));
+        let mut rt = crate::ruwel::fonts::runtime(app, view, (900.0, 700.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        let click = |rt: &mut Runtime<App>, key: &str| {
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        };
+        let wait = |rt: &mut Runtime<App>, what: &str| {
+            let started = std::time::Instant::now();
+            while !rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|text| text.contains(what))) {
+                assert!(started.elapsed().as_secs() < 20, "no {what:?}");
+                rt.frame(1.0 / 60.0);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        for (answer, says) in [("br_keep", "Its reference is SHOWCASE-"), ("br_refuse", "refused the upload, with status 403"), ("br_busy", "The app will try again by itself.")] {
+            click(&mut rt, answer);
+            click(&mut rt, "br_open");
+            rt.paste("It stops.");
+            click(&mut rt, "bug_report.next");
+            wait(&mut rt, "description.txt");
+            click(&mut rt, "bug_report.send");
+            wait(&mut rt, says);
+            click(&mut rt, "bug_report.cancel");
+            if answer == "br_refuse" { click(&mut rt, "bug_report.discard") }
+            assert!(rt.find("bug_report").is_none());
+        }
+        // The last one waits. The server refuses it later, when the user is on another page.
+        click(&mut rt, "br_refuse");
+        rt.update(|s, _| s.section = 0);
+        wait(&mut rt, "A bug report could not be sent.");
+        click(&mut rt, "bug_report.unsent.delete");
+        assert!(rt.find("bug_report.unsent").is_none());
+        drop(rt);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// The Background tasks page (#396): each button starts work that ends in its own way, and the popup cancels it.

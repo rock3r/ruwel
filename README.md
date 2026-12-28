@@ -87,7 +87,7 @@ Using the components:
 | [actions.md](docs/actions.md) | An app's actions: shortcuts, the user's keymap, menus, toolbar buttons, the command palette, and the page where the user changes the shortcuts |
 | [logs.md](docs/logs.md) | How an app keeps its logs, in files and in memory, and shows them |
 | [about.md](docs/about.md) | What a bug report needs to know about the computer, and the About dialog |
-| [bug-report.md](docs/bug-report.md) | A dialog that writes a bug report with the user, shows it, and saves it in a zip |
+| [bug-report.md](docs/bug-report.md) | A dialog that writes a bug report with the user, shows it, and saves it in a zip or sends it |
 | [crash-reports.md](docs/crash-reports.md) | A panic leaves a report, and the next start of the app offers to report it |
 | [background-tasks.md](docs/background-tasks.md) | Long work off the UI thread, with its progress in the status bar, a way to cancel it, and one outcome |
 | [uploads.md](docs/uploads.md) | How an app sends a file to its own server, and what the server must do |

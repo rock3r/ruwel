@@ -83,6 +83,8 @@ let text = match outbox.item(&id).map(|item| item.state) {
 **The files are not encrypted.** The outbox keeps the bytes as they are. On macOS and Linux only the user can read the folder. On
 Windows it has the access rights of the folder around it, so put it in the user's own data folder.
 
+The [bug report dialog](bug-report.md#send-the-report) uses this outbox, and shows each state to the user.
+
 ## What keeps the file safe
 
 - **The address comes from the app.** Never read it from the data that goes up, or from an answer. `Uploader::new` takes only

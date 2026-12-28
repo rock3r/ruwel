@@ -2,11 +2,14 @@
 //! pretend app that `ruwel_app_core::report` collects (#395). Jewel has none. The web build and hot reload have
 //! `bug_report_missing.rs` in its place.
 use log::{Level, Log, Record};
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button, segmented_control};
 use ruwel_app::{about::system_info, bug_report::{self, BugReport, bug_report_dialog}};
-use ruwel_app_core::{crash::{self, Crashes, crash_dir}, logs::{Config, Logs}, report::Source};
+use ruwel_app_core::{crash::{self, Crashes, crash_dir}, logs::{Config, Logs}, outbox::{self, Outbox}, report::Source, upload::Uploader};
 use rune::{Cx, El, Tx, col, row, text};
-use std::sync::{LazyLock, OnceLock};
+use std::{
+    io::{self, BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::PathBuf,
+    sync::{Arc, LazyLock, OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}}, thread, time::Duration,
+};
 
 const APP: &str = "Ruwel showcase";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -26,8 +29,41 @@ pub fn keep_crashes() {
     if let Some(dir) = crash_dir("dev.ruwel.showcase") { CRASHES.get_or_init(|| Crashes::install(crash::Config::new(dir, format!("{APP} {VERSION}")).logs(&LOGS))); }
 }
 
-/// The dialog, and how many more polls give the crash reports the system info.
-pub struct BugReportPage(BugReport, u8);
+/// The dialog, how many more polls give the crash reports the system info, and what the server does.
+pub struct BugReportPage(BugReport, u8, Arc<AtomicUsize>);
+
+/// The answers of the page's server, in the order of the segmented control.
+const ANSWERS: [(&str, &str); 3] = [("br_keep", "Keeps the report"), ("br_busy", "Is busy"), ("br_refuse", "Refuses it")];
+
+/// A small server on this computer, in place of the one of an app. It forgets each report. `docs/uploads.md` has the protocol.
+fn serve(answer: Arc<AtomicUsize>) -> io::Result<String> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let address = format!("http://{}/reports", listener.local_addr()?);
+    thread::Builder::new().name("report server".to_owned()).spawn(move || for stream in listener.incoming().flatten() { let _ = take(stream, answer.load(Relaxed)); })?;
+    Ok(address)
+}
+
+fn take(mut stream: TcpStream, answer: usize) -> io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut input = BufReader::new(stream.try_clone()?).take(64 << 20);
+    let (mut id, mut size) = (String::new(), 0);
+    loop {
+        let mut line = String::new();
+        input.read_line(&mut line)?;
+        let Some((name, value)) = line.trim_end().split_once(": ") else { if line.trim_end().is_empty() { break } else { continue } };
+        if name.eq_ignore_ascii_case("upload-id") { id = value.to_owned() }
+        if name.eq_ignore_ascii_case("content-length") { size = value.parse().unwrap_or(0) }
+    }
+    io::copy(&mut input.take(size), &mut io::sink())?;
+    // As over a slow network, so that the dialog has something to show.
+    thread::sleep(Duration::from_millis(1500));
+    let reference = format!("SHOWCASE-{}", id.get(..6).unwrap_or_default().to_uppercase());
+    match answer {
+        0 => write!(stream, "HTTP/1.1 201 Created\r\nUpload-Id: {id}\r\nContent-Length: {}\r\n\r\n{reference}", reference.len()),
+        1 => write!(stream, "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"),
+        _ => write!(stream, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"),
+    }
+}
 
 /// The GPU is known only after the first frames.
 const SYSTEM_POLLS: u8 = 10;
@@ -41,14 +77,25 @@ fn sample() -> BugReport {
 }
 
 impl Default for BugReportPage {
-    fn default() -> Self { Self(match CRASHES.get() { Some(crashes) => sample().crashes(crashes), None => sample() }, SYSTEM_POLLS) }
+    fn default() -> Self { Self(match CRASHES.get() { Some(crashes) => sample().crashes(crashes), None => sample() }, SYSTEM_POLLS, Arc::default()) }
 }
 
 impl BugReportPage {
     #[cfg(test)]
-    pub fn with_crashes(crashes: &Crashes) -> Self { Self(sample().crashes(crashes), SYSTEM_POLLS) }
+    pub fn with_crashes(crashes: &Crashes) -> Self { Self(sample().crashes(crashes), SYSTEM_POLLS, Arc::default()) }
 
-    pub fn set_waker(&mut self, waker: rune::Waker) { self.0.set_waker(move || waker()) }
+    pub fn set_waker(&mut self, waker: rune::Waker) {
+        // The program keeps its reports next to the crash reports. A test and a picture of a scene have no server.
+        if CRASHES.get().is_some() && let Some(dir) = crash_dir("dev.ruwel.showcase") { self.sends(dir.with_file_name("outbox"), waker.clone()) }
+        self.0.set_waker(move || waker())
+    }
+
+    /// Lets the user send reports. Without a server or a folder, they can still save them.
+    pub fn sends(&mut self, dir: PathBuf, waker: rune::Waker) {
+        let Some(uploader) = serve(self.2.clone()).ok().and_then(|address| Uploader::new(&address).ok()) else { return };
+        let config = outbox::Config::new(dir, uploader).waits(Duration::from_secs(10), Duration::from_secs(60));
+        if let Ok(outbox) = Outbox::open(config, move || waker()) { self.0.set_outbox(Arc::new(outbox)) }
+    }
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
         if self.1 > 0 && let Some(crashes) = CRASHES.get() {
             let info = system_info(APP, VERSION);
@@ -61,20 +108,22 @@ impl BugReportPage {
 
 pub fn open<S: HasIx>(s: &mut S, get_mut: impl Fn(&mut S) -> &mut BugReportPage) { bug_report::open(s, |s| &mut get_mut(s).0) }
 
-pub fn page<S: HasIx>(s: &S, t: &Theme, get_mut: impl Fn(&mut S) -> &mut BugReportPage + Copy + 'static) -> El {
+pub fn page<S: HasIx>(s: &S, t: &Theme, get: impl Fn(&S) -> &BugReportPage, get_mut: impl Fn(&mut S) -> &mut BugReportPage + Copy + 'static) -> El {
     let caption = "Write what is wrong, and attach files by the button or a paste. Then check each file of the report, with the data of this app, and save \
-                   exactly that in a zip. The dialog sends nothing.";
+                   exactly that in a zip, or send it. Here it goes to a small server inside the showcase, on this computer, which forgets it. What does the server do?";
     col().w_full().gap(12.0)
         .child(text(caption).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
+        .child(row().child(segmented_control(s, t, "br_server", &ANSWERS, get(s).2.load(Relaxed), true, move |s: &mut S, answer| get_mut(s).2.store(answer, Relaxed))))
         .child(row().child(button(s, t, "br_open", "Report a Bug…", ButtonKind::Outlined, true, move |s: &mut S| open(s, get_mut))))
         .child(text("A crash leaves a report on this computer. When you start the showcase again after a crash, it offers to open the dialog with that report.")
             .font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
         .child(row().child(button(s, t, "br_crash", "Crash the Showcase", ButtonKind::Outlined, true, |_: &mut S| panic!("The button \"Crash the Showcase\" was pressed"))))
 }
 
-/// For the top of each page, after a crash.
-pub fn crash_banner<S: HasIx + 'static>(s: &S, t: &Theme, icons: &Icons, scale: f32, get: impl Fn(&S) -> &BugReportPage, get_mut: impl Fn(&mut S) -> &mut BugReportPage + Copy + 'static) -> Option<El> {
-    bug_report::crash_banner(s, t, icons, scale, |s| &get(s).0, move |s: &mut S| &mut get_mut(s).0)
+/// For the top of each page, after a crash, or when a report could not be sent.
+pub fn banners<S: HasIx + 'static>(s: &S, t: &Theme, icons: &Icons, scale: f32, get: impl Fn(&S) -> &BugReportPage + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut BugReportPage + Copy + 'static) -> Vec<El> {
+    let crash = bug_report::crash_banner(s, t, icons, scale, |s| &get(s).0, move |s: &mut S| &mut get_mut(s).0);
+    crash.into_iter().chain(bug_report::unsent_banner(s, t, icons, scale, move |s: &S| &get(s).0, move |s: &mut S| &mut get_mut(s).0)).collect()
 }
 
 pub fn popup<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &BugReportPage + Copy + 'static,

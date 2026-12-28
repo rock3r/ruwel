@@ -31,7 +31,7 @@ wasm-bindgen = "0.2"
 # The Log viewer, About, Bug report, Background tasks, Registry and Settings pages, which are only for the desktop.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 log = "0.4"
-ruwel-app-core = { path = "../app-core", features = ["crash", "flags", "logs", "report", "settings", "system", "tasks"] }
+ruwel-app-core = { path = "../app-core", features = ["crash", "flags", "logs", "report", "settings", "system", "tasks", "upload"] }
 
 [dev-dependencies]
 serde_json = "1"

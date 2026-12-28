@@ -132,6 +132,9 @@ impl Uploader {
         self
     }
 
+    /// The name of the server, to tell the user where a file goes.
+    pub fn host(&self) -> &str { self.address.host_str().unwrap_or_default() }
+
     /// The largest file. 32 MB at first.
     pub fn max_bytes(mut self, max: u64) -> Self { self.max_bytes = max; self }
 

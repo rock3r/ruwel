@@ -12,11 +12,11 @@ impl BugReportPage {
 
 pub fn keep_crashes() {}
 
-pub fn crash_banner<S>(_: &S, _: &Theme, _: &Icons, _: f32, _: impl Fn(&S) -> &BugReportPage, _: impl Fn(&mut S) -> &mut BugReportPage) -> Option<El> { None }
+pub fn banners<S>(_: &S, _: &Theme, _: &Icons, _: f32, _: impl Fn(&S) -> &BugReportPage, _: impl Fn(&mut S) -> &mut BugReportPage) -> Vec<El> { vec![] }
 
 pub fn open<S>(_: &mut S, _: impl Fn(&mut S) -> &mut BugReportPage) {}
 
-pub fn page<S>(_: &S, t: &Theme, _: impl Fn(&mut S) -> &mut BugReportPage) -> El {
+pub fn page<S>(_: &S, t: &Theme, _: impl Fn(&S) -> &BugReportPage, _: impl Fn(&mut S) -> &mut BugReportPage) -> El {
     text("The bug report dialog is only in the desktop showcase. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
 }
 

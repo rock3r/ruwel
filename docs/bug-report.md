@@ -1,7 +1,8 @@
 # The bug report dialog
 
 `ruwel_app::bug_report` writes a bug report with the user, and saves it in a zip on this computer. The user sees each
-file of the report before that. The zip has exactly those bytes. The dialog sends nothing.
+file of the report before that. The zip has exactly those bytes. If the app has a server, the user can also
+[send the report](#send-the-report) there. If it has none, the dialog sends nothing.
 
 It works on macOS, Windows and Linux, not in a browser. [report-data.md](report-data.md) explains how the data is
 collected, and what is taken out of it.
@@ -52,6 +53,43 @@ list, and then the dialog does not ask.
 
 `BugReport::redactor` changes what is taken out of the text. The description and the files of the user are redacted too.
 
+## Send the report
+
+An app with a server of its own gives the dialog an [outbox](uploads.md#send-it-later). Then the second step has the button **Send**:
+
+```rust
+// In `AppSpec::setup`. The folder is for the reports alone:
+let uploader = Uploader::new("https://example.com/reports").expect("this is an https address");
+if let Ok(outbox) = Outbox::open(Config::new(data_folder.join("reports"), uploader), { let waker = waker.clone(); move || waker() }) {
+    s.report.set_outbox(Arc::new(outbox));
+}
+// At the top of the window, next to `crash_banner`:
+bug_report::unsent_banner(s, &t, &icons, scale, |s| &s.report, |s| &mut s.report)
+```
+
+![The second step with the buttons Save and Send, and the name of the server](img/bug-report-send.png)
+
+**Nothing goes out before the user presses Send.** The second step says the name of the server.
+
+![Three dialogs: the server has not answered yet, the report is sent, and the server is busy](img/bug-report-outcomes.png)
+
+| What happens | What the user sees |
+| --- | --- |
+| The report goes out | The progress. **Don't Send** stops it and goes back to the second step |
+| The server confirms it | "The report is sent", with the reference of the server and a link to copy it |
+| The server is busy, or there is no network | The reason, and that the app will try again. **Try Now** does it at once |
+| The server refuses it, or the outbox is full | The second step again, with the reason. The user can save the report |
+
+The user can close the dialog, and the app, as soon as the report is in the outbox. The app sends it later, also after a restart.
+
+**A report that waited can still fail when the dialog is closed.** `unsent_banner` tells the user, who can save or delete that report.
+Without this banner, nobody hears about it.
+
+![The banner for a report that the server refused later](img/bug-report-unsent.png)
+
+A stopped report can still be on the server, because the last bytes can be out already. The dialog says so. If the user sends it again,
+the server gets a second report.
+
 ## After a crash
 
 `BugReport::crashes` and `crash_banner` offer this dialog at the next start after a crash, with the report of the crash attached.
@@ -84,7 +122,7 @@ Then the dialog shows the list of the files, with `report.txt` first. Text is sh
 Another file only has a note with its size.
 
 - **Back** keeps the description and the attachments.
-- **Save Report…** opens the save dialog of the OS, and writes the zip on another thread. An error stays on the screen,
+- **Save Report…**, or **Save…** next to **Send**, opens the save dialog of the OS, and writes the zip on another thread. An error stays on the screen,
   and the user can try again.
 - **After the save**, the dialog says where the file is, and shows it in the file manager of the OS.
 
@@ -95,7 +133,7 @@ it. If a file has that new name already, the save fails and the file stays, beca
 ## Close
 
 Escape and Cancel ask first when there is input that is not saved. The answer Keep Editing has the focus. After a save there is
-nothing to lose, so the dialog closes at once.
+nothing to lose, so the dialog closes at once. The same is true for a report in the outbox.
 
 The close button of the window does not ask by itself, because the window belongs to the app. Add this to the `App`:
 
@@ -113,13 +151,13 @@ After Discard the window is still open, and the user closes it again.
 | Ctrl+V or ⌘V | The first step | Attaches a file or an image, or pastes text into the description |
 | Up, Down, Home, End | The list of files | Shows another file |
 | Up, Down, Page Up, Page Down, Home, End | The content of a file | Scrolls |
-| Enter | The list and the content of a file | Presses **Save Report…**, or **Close** after a save |
+| Enter | The list and the content of a file | Presses **Send**, or **Save Report…** without a server. After a save, it presses **Close** |
 | Escape | Everywhere | Cancels the collection, or closes the dialog, and asks first when needed |
 
 The focus starts in the description. The second step starts in the list, and after a save the button Close has the focus.
 
 A screen reader gets the names of all controls and files. It also hears what is attached, removed, refused, ready and
-saved.
+saved, sent, and not sent yet.
 
 ## A long log
 

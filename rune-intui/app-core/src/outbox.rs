@@ -140,6 +140,9 @@ impl Outbox {
         Ok(id)
     }
 
+    /// The name of the server, to tell the user where the files go.
+    pub fn host(&self) -> &str { self.shared.config.uploader.host() }
+
     /// All files that this process has in the outbox, and those that it sent, the oldest first.
     pub fn items(&self) -> Vec<Item> { self.shared.now().entries.iter().map(|entry| entry.item.clone()).collect() }
 

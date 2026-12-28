@@ -465,7 +465,7 @@ fn a_file_is_replaced_only_when_the_user_was_asked() {
     write(&mut rt, "It stops.");
     next(&mut rt);
     save(&mut rt, &folder.0.join("report"));
-    assert!(says(&rt, "there is a file already at") && fs::read(&there).unwrap() == b"old", "{:?}", texts(&rt));
+    assert!(says(&rt, "there is a file already with the name") && fs::read(&there).unwrap() == b"old", "{:?}", texts(&rt));
     save(&mut rt, &there);
     assert_eq!(unzip(&there).len(), 4);
     save(&mut rt, &folder.0.join("other"));
