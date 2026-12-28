@@ -2008,7 +2008,7 @@ pub fn run() {
     registry::read_flags();
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
     // traffic lights inside our 40 dp bar, and only `.window_drag()` regions moving the window.
-    let app = about::watch_gpu(crate::ruwel::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark));
+    let app = about::watch_gpu(crate::ruwel::inspector::attach_with(showcase_spec(), |s| s.mode == Mode::Dark, registry::inspector_window()));
     crate::ruwel::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
     background_tasks::connect(&app, |s| s.tasks_page.tasks());
     bug_report::watch(app).chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })

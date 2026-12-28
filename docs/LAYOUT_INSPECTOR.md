@@ -52,6 +52,31 @@ state.inspector_mut().shortcuts = InspectorShortcuts {
 };
 ```
 
+## The inspector's own window
+
+"Window" in the menu moves the inspector to its own window. `attach_with` says how this window behaves:
+
+```rust
+use ruwel::inspector::{self, InspectorWindow};
+
+let window = InspectorWindow::default().remember_in(state_folder.join("inspector-window.json"));
+inspector::attach_with(spec, |s| s.dark, window).run();
+```
+
+![The showcase and the inspector in its own window. The menu of the inspector has "Follow App Window".](img/inspector-window.png)
+
+- `remember_in` keeps the place and the size of the window, for the next start of the app. If the screen of that place is gone, the
+  window opens where a new window would, with the same size.
+- "Follow App Window" in the menu makes the window move with the window of the app. If the user moves the inspector, it keeps the
+  new distance. It is off at first; `follow(true)` turns it on. With a file, the choice of the user stays too.
+- `attach` alone does neither, until the user turns "Follow App Window" on.
+
+On Wayland no app can know or choose where its windows are. So there the window only keeps its size, and the menu has no
+"Follow App Window".
+
+`attach` uses `App::on_placement`. An app that sets its own after `attach` must also call `inspector().app_window_placed(&placement)`
+there.
+
 ## The same data for a test or an agent
 
 All that the panel shows is also there as data, as values in Rust or as JSON. The panel draws its rows from the same function,

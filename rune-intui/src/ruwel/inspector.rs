@@ -16,6 +16,8 @@
 //!   `:clipped`, `:memo`), and right, bottom, or separate OS window view modes.
 
 mod data;
+mod window;
+pub use window::InspectorWindow;
 pub use data::{Changes, Detail, DetailValue, Query, Section};
 use data::{fmt_num, human_lint_message, node_matches_query};
 
@@ -1156,6 +1158,7 @@ pub struct Inspector {
     window_opener: Option<Arc<dyn Fn() + Send + Sync>>,
     window_closer: Option<Arc<dyn Fn() + Send + Sync>>,
     remote_sync: Option<Arc<dyn Fn(RemoteCmd) + Send + Sync>>,
+    window_place: window::Place,
     chained_on_key: Option<ErasedKeyHandler>,
 }
 
@@ -1202,6 +1205,7 @@ impl Default for Inspector {
             window_opener: None,
             window_closer: None,
             remote_sync: None,
+            window_place: window::Place::default(),
             chained_on_key: None,
         }
     }
@@ -1308,6 +1312,12 @@ impl Inspector {
             return Some(n);
         }
         snap.nodes.iter().find(|n| n.is_component).or_else(|| snap.nodes.first())
+    }
+
+    /// The window of the app is at this place, so an inspector window that follows it goes there too. [`attach`] calls it from
+    /// `App::on_placement`. An app that sets its own `on_placement` after `attach` must call it there.
+    pub fn app_window_placed(&self, placement: &rune::WindowPlacement) {
+        self.window_place.main_at(placement, self.open && self.dock == DockMode::Window);
     }
 
     /// The main app's side of closing the detached window with the OS close button. It does what
@@ -1472,7 +1482,20 @@ fn dispatch_window_key<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -
 
 /// Wires keyboard shortcuts (`F12`, `Ctrl+Shift+I`, `Ctrl+Shift+C`, `Escape`), `Ctrl+Alt` modifier
 /// tracking, reactive `on_frame_drawn` snapshots, and an optional undocked OS window onto `app`.
-pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) -> RuneApp<S> {
+pub fn attach<S: HasInspector>(spec: AppSpec<S>, is_dark: fn(&S) -> bool) -> RuneApp<S> {
+    attach_with(spec, is_dark, InspectorWindow::default())
+}
+
+/// The place and the size of each display, in pixels. Only where a window manager can move a window that opens.
+fn screens() -> Vec<((i32, i32), (u32, u32))> {
+    #[cfg(target_os = "linux")]
+    { rune::displays().iter().map(|display| (display.position, display.size)).collect() }
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+/// [`attach`], and how the inspector's own window behaves.
+pub fn attach_with<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool, window: InspectorWindow) -> RuneApp<S> {
     if !enabled_by_default() {
         return crate::ruwel::fonts::app(spec);
     }
@@ -1480,6 +1503,7 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
     let mut app = crate::ruwel::fonts::app(spec);
     let main_handle = app.handle();
     let bridge = InspectorBridge::default();
+    let place = window::Place::new(window);
 
     #[cfg(not(target_arch = "wasm32"))]
     let register_window = !std::env::args().any(|a| {
@@ -1544,7 +1568,9 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
                     });
                 }
             });
-        let win_spec = WindowSpec::from_app(WINDOW_KEY, win_app).options(WindowOptions::default().visible(false).min_size((420.0, 360.0)));
+        let mut win_spec = WindowSpec::from_app(WINDOW_KEY, win_app).options(WindowOptions::default().visible(false).min_size((420.0, 360.0)))
+            .on_placement(|w, placement, _| { let could = w.local.window_place.can_follow(); w.local.window_place.own_at(&placement, screens); could != w.local.window_place.can_follow() });
+        if let Some(saved) = place.saved() { win_spec = win_spec.window_placement(saved) }
         let (win_app_handle, win_handle): (AppHandle<InspectorWindowApp<S>>, WindowHandle) =
             app.window(win_spec.state({
                 let mut local = Inspector::enabled();
@@ -1552,6 +1578,7 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
                 local.dock = DockMode::Window;
                 local.bridge = win_bridge;
                 local.remote_sync = Some(remote_sync);
+                local.window_place = place.clone();
                 InspectorWindowApp {
                     ix: Ix::tracking_activation(),
                     dark: false,
@@ -1560,8 +1587,11 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
                 }
             }));
         let _ = win_self_slot.set(win_app_handle.clone());
+        let moved = win_app_handle.clone();
+        place.set_mover(Arc::new(move |to| moved.set_logical_position(to)));
 
         let open_win_app = win_app_handle.clone();
+        let opening = place.clone();
         let close_win_handle = win_handle;
         opener_opt = Some(Arc::new(move || {
             // The window is reused: Hide, F12 or the OS close button left its state closed.
@@ -1569,6 +1599,7 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
                 tx.instant();
                 w.local.prepare_detached_reopen();
             });
+            opening.opens();
             open_win_app.open();
         }));
         closer_opt = Some(Arc::new(move || close_win_handle.close()));
@@ -1585,6 +1616,7 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
     let frame_main = main_handle;
     let frame_win = win_app_opt;
     app = app
+        .on_placement(|s: &mut S, placement, _| { s.inspector().app_window_placed(&placement); false })
         .on_modifiers(|s: &mut S, mods: Mods, tx: &mut Tx| {
             let held = s.inspector().shortcuts.click_picks(mods);
             s.inspector_mut().set_ctrl_alt(held, tx);
@@ -1599,12 +1631,14 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
                 let o = init_opener.clone();
                 let c = init_closer.clone();
                 let ck = init_chained_key.clone();
+                let place = place.clone();
                 frame_main.update(move |s, tx| {
                     tx.instant();
                     let insp = s.inspector_mut();
                     insp.bridge = b;
                     insp.window_opener = o;
                     insp.window_closer = c;
+                    insp.window_place = place;
                     insp.chained_on_key = ck;
                 });
             }
@@ -2771,6 +2805,18 @@ fn render_more_menu<S: HasInspector>(s: &S, t: &Theme, scale: f32, in_own_window
                 i.emit_remote(RemoteCmd::SetShowMemo(next));
             },
         ))
+        .children((in_own_window && insp.window_place.can_follow()).then(|| more_menu_item::<S>(
+            s,
+            t,
+            "__insp_opt_follow",
+            "Follow App Window",
+            insp.window_place.follows(),
+            |s| {
+                let i = s.inspector_mut();
+                i.window_place.set_follow(!i.window_place.follows());
+                i.more_open = false;
+            },
+        )))
         .child(
             row()
                 .w_full()

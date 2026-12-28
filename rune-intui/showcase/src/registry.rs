@@ -1,6 +1,6 @@
 //! The showcase's Registry page (#397): the flags of a pretend app. Jewel has no registry. The web build and hot reload have
 //! `registry_missing.rs` in its place.
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button::button_tx};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button::button_tx, inspector::InspectorWindow};
 use ruwel_app::{registry::{self, Registry}, safe_mode::{SafeMode, safe_mode_banner}};
 use ruwel_app_core::{crash::crash_dir, flags::{Flag, Flags, Info, Sources, Value}, safe_mode::{ARGUMENT, Config, Start}};
 use rune::{Cx, El, Tx, col, row, text};
@@ -42,6 +42,11 @@ pub fn read_flags() {
         saved: file("flags"),
         overrides: file("flags-for-all"),
     });
+}
+
+/// The inspector's own window comes back where it was, from a file beside the one of the flags.
+pub fn inspector_window() -> InspectorWindow {
+    crash_dir("dev.ruwel.showcase").map_or_else(InspectorWindow::default, |folder| InspectorWindow::default().remember_in(folder.with_file_name("inspector-window.json")))
 }
 
 /// The user ends the showcase, so its start did not fail.

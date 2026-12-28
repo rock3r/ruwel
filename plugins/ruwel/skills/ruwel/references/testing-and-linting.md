@@ -83,6 +83,7 @@ An app that starts with `ruwel::inspector::attach` has it in debug builds. It sh
 - **F12**, or Ctrl+Shift+I (Cmd+Option+I on macOS), opens it. **Ctrl+Alt+click** opens it on an element. While it is open,
   Ctrl+Shift+C (Cmd+Shift+C) picks an element.
 - It takes these keys before the app. `inspector.shortcuts` changes them, and `RUWEL_INSPECTOR=0` turns the inspector off.
+- `inspector::attach_with(spec, is_dark, InspectorWindow::default().remember_in(file))` keeps the place of the inspector's own window for the next start.
 - For a release build, call `ruwel::inspector::enable_in_release()` once before the window opens.
 - `inspector.bridge.snapshot()` has the same details as data: `query`, `to_json` and `node_json`. Set `inspector.collect = true` to have it
   without the panel. `bridge.changed` waits for the next change.
