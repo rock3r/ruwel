@@ -15,6 +15,8 @@ pub mod keys;
 #[cfg(all(feature = "logs", not(target_family = "wasm")))]
 pub mod logs;
 pub mod keymap_page;
+#[cfg(feature = "markup")]
+pub mod markup;
 #[cfg(feature = "notifications")]
 pub mod notifications;
 #[cfg(all(feature = "upload", not(target_family = "wasm")))]

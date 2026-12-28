@@ -1,6 +1,7 @@
 //! A dialog that writes a bug report with the user, shows all that is in it, and saves it in a zip on this computer. If the app
 //! has a server, the user can also send it there. See `docs/bug-report.md`.
 mod internal_error;
+mod screenshot;
 pub use internal_error::{ERROR_PAGE, caught, error_page, notify_error};
 
 use std::{
@@ -36,6 +37,10 @@ use ruwel_app_core::{
     upload::UploadId,
 };
 
+use screenshot::{ADD, Shot, TOOLS};
+
+/// So little that no pixel changes. With 0, the dialog would lose the focus.
+const UNSEEN: f32 = 1e-6;
 /// The key of the dialog. The other parts have keys that start with it.
 pub const BUG_REPORT: &str = "bug_report";
 const DESCRIPTION: &str = "bug_report.description";
@@ -76,6 +81,8 @@ pub struct BugReport {
     next: u64,
     with_app_data: bool,
     step: Step,
+    /// The number of the screenshot that the window must still give. Until then, the user can't see the dialog.
+    capturing: Option<u64>,
     /// Why the last thing didn't work, a line for each file.
     problem: Vec<String>,
     /// A file is over the dialog.
@@ -123,6 +130,8 @@ struct Setup { app: String, sources: Rc<dyn Fn() -> Vec<Source>>, redactor: Opti
 
 enum Step {
     Write,
+    /// The user draws on a screenshot.
+    Mark(Shot),
     Collect(Reply<Preview>),
     Check(Preview),
     /// With the preview, for the way back.
@@ -177,7 +186,7 @@ impl BugReport {
     fn closed(setup: Setup, next: u64, crashes: Crashed, unsent: Unsent) -> Self {
         Self {
             open: false, names: Vec::new(), images: ImageCache::new(setup.wake.clone()), setup, description: TextEdit::default(), attachments: Vec::new(), next,
-            with_app_data: true, step: Step::Write, problem: Vec::new(), drop: false, unsaved: false, asking: false, columns: Cell::new(80), crashes, unsent,
+            with_app_data: true, step: Step::Write, capturing: None, problem: Vec::new(), drop: false, unsaved: false, asking: false, columns: Cell::new(80), crashes, unsent,
         }
     }
 
@@ -206,7 +215,7 @@ impl BugReport {
     pub fn is_open(&self) -> bool { self.open }
 
     /// Whether the user would lose input if the window closed now.
-    pub fn has_unsaved_input(&self) -> bool { self.unsaved && self.has_input() }
+    pub fn has_unsaved_input(&self) -> bool { self.unsaved && self.has_input() || matches!(self.step, Step::Mark(_)) }
 
     /// Takes what the background work made. Returns whether to build the view again.
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
@@ -219,6 +228,7 @@ impl BugReport {
         let unsent = self.poll_unsent(tx);
         let done = match &mut self.step {
             Step::Write => return unsent,
+            Step::Mark(_) => return self.poll_shot(tx) | unsent,
             Step::Send(..) => return self.poll_send(tx) | unsent,
             Step::Collect(reply) => reply.take(),
             Step::Check(preview) => {
@@ -280,6 +290,7 @@ impl BugReport {
                     let problem = format!("The report is not saved: {error}.");
                     tx.announce(problem.clone(), LiveRegion::Assertive);
                     self.unsent.problem = Some(problem);
+                    tx.instant();
                     return true;
                 }
             }
@@ -290,6 +301,8 @@ impl BugReport {
         if item == self.unsent.item { return false }
         if item.is_some() { tx.announce(UNSENT, LiveRegion::Polite) }
         (self.unsent.item, self.unsent.problem) = (item, None);
+        // What is below the banner must not slide over it, and take a click for its links.
+        tx.instant();
         true
     }
 
@@ -654,7 +667,10 @@ pub fn crash_banner<S: HasIx + 'static>(
         let report = get_mut(s);
         report.attach_reports(report.crashes.reports.clone(), tx);
     })];
-    let dismiss = [BannerIcon::new("bug_report.crash.dismiss", "Dismiss", AllIconsKeys::General::Close, move |s: &mut S| get_mut(s).crashes.reports.clear())];
+    let dismiss = [BannerIcon::new_tx("bug_report.crash.dismiss", "Dismiss", AllIconsKeys::General::Close, move |s: &mut S, tx: &mut Tx| {
+        tx.instant();
+        get_mut(s).crashes.reports.clear();
+    })];
     Some(default_banner(s, t, icons, scale, BannerKind::Error, crash_text(report), &link, None, &dismiss).key("bug_report.crash").w_full())
 }
 
@@ -669,15 +685,16 @@ pub fn unsent_banner<S: HasIx + 'static>(
     let links = [
         BannerLink::new_tx("bug_report.unsent.save", "Save Report…", move |s: &mut S, tx: &mut Tx| {
             let Some(id) = get(s).unsent.item.as_ref().map(|item| item.id.clone()) else { return };
-            tx.save_file(save_options(get(s)), move |s: &mut S, answer, _| match answer {
+            tx.save_file(save_options(get(s)), move |s: &mut S, answer, tx| match answer {
                 Ok(Some(path)) => get_mut(s).save_unsent(id, path),
                 Ok(None) => {}
-                Err(error) => get_mut(s).unsent.problem = Some(format!("The report is not saved: {error}.")),
+                Err(error) => { tx.instant(); get_mut(s).unsent.problem = Some(format!("The report is not saved: {error}.")) }
             });
         }),
-        BannerLink::new_tx("bug_report.unsent.delete", "Delete Report", move |s: &mut S, _: &mut Tx| {
+        BannerLink::new_tx("bug_report.unsent.delete", "Delete Report", move |s: &mut S, tx: &mut Tx| {
             let report = get_mut(s);
             if report.unsent.saving.is_some() { return }
+            tx.instant();
             if let (Some(outbox), Some(item)) = (&report.setup.outbox, report.unsent.item.take()) { outbox.remove(&item.id) }
         }),
     ];
@@ -712,7 +729,9 @@ fn leave<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl GetMut<S>) {
     let report = get_mut(s);
     if report.asking {
         report.asking = false;
-        tx.focus_when_shown(if matches!(report.step, Step::Write) { DESCRIPTION } else { FILES }, false);
+        tx.focus_when_shown(match report.step { Step::Write => DESCRIPTION, Step::Mark(_) => TOOLS, _ => FILES }, false);
+    } else if matches!(report.step, Step::Mark(_)) {
+        report.drop_shot(tx);
     } else if matches!(report.step, Step::Collect(_)) {
         tx.announce("Cancelled.", LiveRegion::Polite);
         report.back(tx);
@@ -758,6 +777,7 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
     let title = match &report.step {
         _ if report.asking => "Discard the report?".to_owned(),
         Step::Write => format!("Report a Bug in {}", report.setup.app),
+        Step::Mark(_) => "Mark the Screenshot".to_owned(),
         Step::Collect(_) => "Collecting the Report".to_owned(),
         Step::Check(_) => "Check the Report".to_owned(),
         Step::Send(_, Sending::Kept(Item { state: State::Sent(_), .. })) => "Report Sent".to_owned(),
@@ -766,7 +786,17 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
     };
     let over = (report.drop && !report.asking && matches!(report.step, Step::Write)).then(|| ui.drop_target());
     let takes_files = !report.asking && matches!(report.step, Step::Write);
+    let marks = !report.asking && matches!(report.step, Step::Mark(_));
+    let hidden = report.capturing.is_some();
     let around = move |content: El| {
+        let content = if hidden { content.opacity(UNSEEN) } else { content };
+        if marks {
+            return content.on_key(move |s: &mut S, k, tx| {
+                let undoes = k.is_command('z') && !k.mods.shift;
+                if undoes { with(s, get_mut, |report| report.undo(tx)) }
+                undoes
+            })
+        }
         if !takes_files { return content }
         // The dialog doesn't tell the user about a drop yet: its popup window gets none.
         content.children(over)
@@ -816,7 +846,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
         let get_mut = self.get_mut;
         let close = [BannerIcon::new_tx("bug_report.problem.close", "Close the message", AllIconsKeys::General::Close, move |s: &mut S, tx: &mut Tx| with(s, get_mut, |report| {
             report.problem.clear();
-            tx.focus_when_shown(if matches!(report.step, Step::Write) { DESCRIPTION } else { SAVE }, false);
+            tx.focus_when_shown(match report.step { Step::Write => DESCRIPTION, Step::Mark(_) => TOOLS, _ => SAVE }, false);
         }))];
         let kind = if matches!(self.report.step, Step::Write) { BannerKind::Warning } else { BannerKind::Error };
         Some(inline_banner(self.s, self.t, self.icons, self.scale, kind, None, some_of(&self.report.problem, most), &[], None, &close).key("bug_report.problem").w_full())
@@ -827,6 +857,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
             _ if self.report.asking => wrapping_text(&self.t.default_text_style, self.scale, "Your description and attachments are not saved. If you discard the report, they are lost.")
                 .key("bug_report.question").color(self.t.content_color),
             Step::Write => self.write(window, width),
+            Step::Mark(shot) => self.mark(shot, window, width),
             Step::Collect(_) => col().key("bug_report.collecting").w_full().gap(8.0)
                 .child(self.info("Reading the files of the report. This can take a moment."))
                 .child(indeterminate_horizontal_progress_bar(self.t, width, self.scale)),
@@ -866,6 +897,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
         match &report.step {
             _ if report.asking => vec![button_tx(s, t, "bug_report.discard", "Discard", normal, true, move |s: &mut S, tx: &mut Tx| close(s, tx, get_mut)), stop(KEEP, "Keep Editing", main).autofocus().default_button()],
             Step::Write => vec![stop(CANCEL, "Cancel", normal), button(NEXT, "Next", main, report.has_input(), BugReport::collect).default_button()],
+            Step::Mark(shot) => vec![stop(CANCEL, "Cancel", normal), button(ADD, "Add", main, shot.free(), BugReport::add_shot).default_button()],
             Step::Collect(_) => vec![stop(CANCEL, "Cancel", normal)],
             Step::Send(_, Sending::Keeping(_)) => vec![stop(CANCEL, "Close", main).default_button()],
             Step::Send(_, Sending::Kept(item)) => {
@@ -914,6 +946,9 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
                 Err(error) => report.fail(format!("Files can't be chosen: {error}. You can paste them."), tx),
             }));
         });
+        // Next to the buttons, it has many short lines in a narrow window.
+        let hint = !(low && message && width < 460.0);
+        let hint = hint.then(|| self.info("You can also paste files or an image.").grow(1.0).min_w(0.0));
         let attachments = (!report.attachments.is_empty()).then(|| {
             let list = col().w_full().pr(scrollbar_content_safe_padding(&t.scrollbar.system_style(self.cx))).children(report.attachments.iter().map(|attachment| self.attachment(attachment)));
             let most = match (low, message) { (true, true) => 1.0, (true, false) => 2.0, _ => 4.0 } * ATTACHMENT_HEIGHT;
@@ -927,7 +962,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
                 .child(self.line("Description").a11y_hidden())
                 .child(description.view(s, self.cx, t, &report.description).w_full().h(if low && message { 52.0 } else { (window - 440.0).clamp(72.0, 160.0) })))
             .child(col().key("bug_report.attached").w_full().gap(8.0)
-                .child(row().w_full().gap(12.0).center_y().child(attach).child(self.info("You can also paste files or an image.").grow(1.0).min_w(0.0)))
+                .child(row().w_full().gap(8.0).center_y().child(attach).child(self.screenshot_button()).children(hint))
                 .children(attachments))
             .children(app_data)
             .child(self.info(if report.setup.outbox.is_some() { NOTHING_IS_SENT_YET } else { NOTHING_IS_SENT }).key("bug_report.note"))

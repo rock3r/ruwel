@@ -35,6 +35,8 @@ usage = ["dep:libc", "dep:windows-sys"]
 settings = ["flags"]
 # Files that go to the app's own server (`upload`), also later (`outbox`).
 upload = ["dep:bytes", "dep:getrandom", "dep:http-body", "dep:reqwest", "dep:tokio"]
+# Marks on a screenshot, and the PNG that comes out (`markup`).
+markup = ["dep:rune"]
 # What the app tells its user, with a history (`notifications`).
 notifications = ["dep:rune"]
 
@@ -61,8 +63,8 @@ windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_Syste
 [dev-dependencies]
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
-# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `freeze`, `notifications`, `report`, `safe-mode`, `settings`, `tasks`, `upload` and `usage`, also without the packages that turn them on.
-ruwel-app-core = { path = ".", features = ["crash", "flags", "freeze", "logs", "notifications", "report", "safe-mode", "settings", "tasks", "upload", "usage"] }
+# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `freeze`, `markup`, `notifications`, `report`, `safe-mode`, `settings`, `tasks`, `upload` and `usage`, also without the packages that turn them on.
+ruwel-app-core = { path = ".", features = ["crash", "flags", "freeze", "logs", "markup", "notifications", "report", "safe-mode", "settings", "tasks", "upload", "usage"] }
 
 [[test]]
 name = "scope"
@@ -107,6 +109,10 @@ required-features = ["flags", "safe-mode"]
 [[test]]
 name = "settings"
 required-features = ["settings"]
+
+[[test]]
+name = "markup"
+required-features = ["markup"]
 
 [[test]]
 name = "notifications"

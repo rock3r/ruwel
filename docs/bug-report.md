@@ -7,7 +7,7 @@ file of the report before that. The zip has exactly those bytes. If the app has 
 It works on macOS, Windows and Linux, not in a browser. [report-data.md](report-data.md) explains how the data is
 collected, and what is taken out of it.
 
-![The first step: a description, attached files, and the choice to add the data of the app](img/bug-report-write.png)
+![The first step: a description, an attached screenshot, and the choice to add the data of the app](img/bug-report-write.png)
 
 ![The second step: the list of the files, with the content of a log](img/bug-report-check.png)
 
@@ -100,9 +100,10 @@ that hangs.
 
 The user needs a description or an attachment to go on. The description becomes `description.txt`.
 
-There are two ways to attach files:
+There are three ways to attach something:
 
 - the button **Attach Files…**, which opens the file dialog of the OS;
+- the button **Add Screenshot**, which takes a picture of the app's window. The user can [draw on it](#add-a-screenshot) first;
 - a paste of files or of an image, also when a button has the focus. A paste with text in it goes into the description.
 
 The dialog also has the code for a drop of files, but it does not say so, because a drop does not work yet. The dialog is a
@@ -113,6 +114,49 @@ refuse the drop. On macOS and Windows it was only read in Rune's code, where onl
 **A file that does not fit is refused, with the reason.** A file can have at most 10 MB, and all files together 20 MB. The
 collector cuts what is longer, and a cut image or zip does not open. So the user hears about it before the report is made. The
 other 5 MB are for the data of the app. A folder is refused too, because a report has only files.
+
+## Add a screenshot
+
+**The picture has only the app's own window, without the dialog.** It never has another app or the rest of the screen.
+
+![The screenshot in the dialog, with a red box, a red arrow and a grey block](img/bug-report-screenshot.png)
+
+The user can draw on the picture before it goes into the report:
+
+| Tool | What it does |
+| --- | --- |
+| **Box** | Draws a red box |
+| **Arrow** | Draws a red arrow. Its tip is where the drag ends |
+| **Crop** | Keeps only the area of the drag |
+| **Hide** | Puts a grey block in place of the pixels |
+
+**Hide and Crop remove the pixels.** They are not in the report, not in the zip and not in a file on the disk. The dialog keeps the original
+in memory, so that Undo works, until the user presses Add or Cancel.
+
+**Undo**, or Ctrl+Z (⌘Z on macOS), takes back the last shape. There is no redo. **Cancel** and Escape go back to the first step without
+the picture. **Add** attaches the picture as `screenshot.png`, and the next one as `screenshot 2.png`. The same limits as for a file are
+true for it. If the picture is too large, the dialog says so, and the user can crop it. The PNG has only the pixels, and no time or name.
+
+**An app should know this about the picture:**
+
+- **A password that is shown is in the picture.** A field with `El::secure` has dots in the picture, as on the screen. If the user
+  shows the password, it can be read. The redactor changes only text, so the user must hide private data in the picture.
+- **Menus and tooltips are not in the picture**, because they close when the dialog opens.
+- **The dialog is not visible for a moment** while the window gives its picture. Without a GPU, Rune draws the dialog into the app's
+  window, and it would be in the picture.
+- **When the window can't give a picture**, the dialog says why, and keeps all input.
+
+The drawing is in `ruwel_app_core::markup`, which needs no Ruwel. An app can use it for its own pictures:
+
+```rust
+use ruwel_app_core::markup::{Area, Mark, Markup, Picture};
+
+let mut markup = Markup::new(Picture::new(width, height, rgba)?, 3.0); // the lines are 3 pixels thick
+markup.add(Mark::Hide(Area { left: 40, top: 20, right: 200, bottom: 60 }));
+let png = markup.picture().png()?;
+```
+
+It is behind the feature `markup`.
 
 ## The second step: check
 
@@ -150,14 +194,20 @@ After Discard the window is still open, and the user closes it again.
 | --- | --- | --- |
 | Tab, Shift+Tab | Everywhere | The next or previous control. The description never gets a tab |
 | Ctrl+V or ⌘V | The first step | Attaches a file or an image, or pastes text into the description |
+| Left, Right | The tools for the screenshot | Chooses another tool |
+| Ctrl+Z or ⌘Z | The screenshot | Takes back the last shape |
+| Enter | The tools for the screenshot | Presses **Add** |
 | Up, Down, Home, End | The list of files | Shows another file |
 | Up, Down, Page Up, Page Down, Home, End | The content of a file | Scrolls |
 | Enter | The list and the content of a file | Presses **Send**, or **Save Report…** without a server. After a save, it presses **Close** |
-| Escape | Everywhere | Cancels the collection, or closes the dialog, and asks first when needed |
+| Escape | Everywhere | Leaves the screenshot, cancels the collection, or closes the dialog, and asks first when needed |
 
-The focus starts in the description. The second step starts in the list, and after a save the button Close has the focus.
+**A shape needs a mouse or a touchpad.** With the keyboard, the user can take a screenshot, add it without shapes, and cancel. Then the
+second step shows the picture, before anything is sent.
 
-A screen reader gets the names of all controls and files. It also hears what is attached, removed, refused, ready and
+The focus starts in the description. After a screenshot it is on the tools, and after that on the button Add Screenshot. The second step starts in the list, and after a save the button Close has the focus.
+
+A screen reader gets the names of all controls and files. It also hears that a screenshot is taken, which shape is drawn or taken back, and what is attached, removed, refused, ready and
 saved, sent, and not sent yet.
 
 ## A long log
@@ -181,7 +231,8 @@ characters that this font does not have can be cut at the right side.
 
 ## What was checked
 
-The tests are in `rune-intui/app/tests/bug_report.rs`. They run without a window: the clipboard, the file dialogs and the
+The tests are in `rune-intui/app/tests/bug_report.rs`, and for the screenshot in `rune-intui/app/src/bug_report/screenshot_tests.rs` and
+`rune-intui/app-core/tests/markup.rs`. They run without a window: the clipboard, the file dialogs and the
 drag come from the test.
 
 The dialog was also used in a real window of the showcase, in a debug build on Linux, with input from a test program:
@@ -197,6 +248,11 @@ The dialog was also used in a real window of the showcase, in a debug build on L
 | Show the saved file in the file manager | Works | Not tried |
 | Drop a file from another app | Refused | Refused |
 
-**macOS and Windows were not tried with a real window.**
+The screenshot was tried in the showcase on X11 with openbox, at scale 1 and 2, in the light and the dark theme, and also with Rune's
+renderer without a GPU. The test program drew a block, a box and an arrow, saved the zip, and opened the PNG from it. The hidden area had
+only the colour of the block, and the dialog was not in the picture. A small app with a password field gave the dots and the shown
+password as above. Crop was only tried in the tests without a window.
+
+**macOS and Windows were not tried with a real window.** The screenshot was not tried on Wayland.
 
 Jewel has no such dialog, so there is no parity fixture for it.

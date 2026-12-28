@@ -2293,6 +2293,10 @@ mod tests {
         std::fs::remove_file(to).unwrap();
         click(&mut rt, "bug_report.cancel");
         assert!(rt.find("bug_report").is_none());
+        // A window without a screen gives no picture, so this only asks for one.
+        click(&mut rt, "br_open");
+        click(&mut rt, "bug_report.screenshot");
+        assert!(rt.core().has_pending_frame_captures());
     }
 
     /// The page's server (#960) gives each outcome in turn, and the banner is on each page.

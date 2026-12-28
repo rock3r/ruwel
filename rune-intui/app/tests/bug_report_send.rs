@@ -204,6 +204,23 @@ fn the_window_closes_during_an_upload_but_not_before_the_report_is_on_the_disk()
     assert_eq!(close(&mut ui), CloseResponse::Close);
 }
 
+/// The banner moves the rest of the window down. If that slid, it would be over the banner for a moment and take the click.
+#[test]
+fn the_banner_takes_clicks_as_soon_as_it_is_there() {
+    let (folder, server) = (Folder::new("at-once"), start([NO]));
+    let mut ui = window(&folder, &server, (900.0, 700.0), |config| config);
+    ui.settle();
+    ui.rt.state.outbox.add(b"new").unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    // Without a frame in between, so that the window knows nothing of it yet.
+    while !matches!(ui.rt.state.outbox.items()[0].state, State::Failed(_)) { assert!(Instant::now() < end); thread::sleep(Duration::from_millis(5)) }
+    let mut frames = 0;
+    while !ui.has("bug_report.unsent.save") { assert!(frames < 10, "no banner"); ui.rt.frame(1.0 / 60.0); frames += 1 }
+    ui.click("bug_report.unsent.save");
+    assert!(!ui.rt.state.report.is_open(), "the click is not for the button below the banner");
+    assert!(ui.rt.file_dialog().is_some());
+}
+
 /// A report that waited, and that the server refused when nobody had the dialog open.
 /// The older report fails while the save dialog of the newer one is open, and the banner then shows the older one.
 #[test]

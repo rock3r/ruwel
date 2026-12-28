@@ -14,6 +14,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | A field that records a shortcut | `ruwel_app::shortcut_field::ShortcutField` | `docs/actions.md` in Ruwel's repository |
 | Log files, and a viewer for them | `ruwel_app_core::logs`, `ruwel_app::log_viewer` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | A report after a crash or a freeze, and a bug report dialog | `ruwel_app_core::{crash, freeze, report}`, `ruwel_app::bug_report` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
+| Boxes, arrows, a crop and hidden areas in a picture | `ruwel_app_core::markup`, with the feature `markup` | `docs/bug-report.md` in Ruwel's repository |
 | An app that goes on after a panic in a handler or a view | `ruwel_app::bug_report::{caught, error_page, notify_error}` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | A Send button in the bug report dialog, for an app with a server | `BugReport::set_outbox`, `ruwel_app::bug_report::unsent_banner` | `docs/bug-report.md` in Ruwel's repository |
 | An About dialog | `ruwel_app::about` | [About](#about) |
@@ -240,7 +241,8 @@ fn install() -> (Logs, Crashes) {
 }
 ```
 
-The state gets them, for example from a `OnceLock`. The dialog collects a report, shows it, and saves it as a zip. It sends nothing.
+The state gets them, for example from a `OnceLock`. The dialog collects a report, shows it, and saves it as a zip. It sends nothing. The user can add a screenshot of the
+app's window, and draw on it. It needs no code. A password that the user shows is in that picture, until the user hides it.
 
 ```rust
 // State: logs: Logs = Logs::new(Config::default())

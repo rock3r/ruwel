@@ -135,7 +135,7 @@ pub fn page<S: HasIx>(s: &S, t: &Theme, get: impl Fn(&S) -> &BugReportPage, get_
         breaks.set(breaks.get() - 1);
         panic!("The button \"Break This Page\" was pressed");
     }
-    let caption = "Write what is wrong, and attach files by the button or a paste. Then check each file of the report, with the data of this app, and save \
+    let caption = "Write what is wrong, and attach files or a screenshot, on which you can draw. Then check each file of the report, with the data of this app, and save \
                    exactly that in a zip, or send it. Here it goes to a small server inside the showcase, on this computer, which forgets it. What does the server do?";
     col().w_full().gap(12.0)
         .child(text(caption).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())

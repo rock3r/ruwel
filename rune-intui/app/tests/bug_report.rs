@@ -276,7 +276,7 @@ fn the_keyboard_removes_attachments() {
     let mut rt = start();
     rt.drop_files(["a", "b", "c"].map(|name| folder.file(name, b"1")).to_vec(), middle(&rt));
     settle(&mut rt);
-    for _ in 0..3 { key(&mut rt, Key::Tab, Mods::NONE) }
+    for _ in 0..4 { key(&mut rt, Key::Tab, Mods::NONE) }
     assert_eq!(focused(&rt), remove(&rt, 1));
     said(&mut rt);
     for (rest, at) in [(&["a, 1 byte", "c, 1 byte"][..], 1), (&["a, 1 byte"], 0)] {
@@ -322,7 +322,7 @@ fn tab_reaches_every_control() {
     rt.drop_files(vec![folder.file("a", b"1")], middle(&rt));
     settle(&mut rt);
     let remove = remove(&rt, 0);
-    let around = ["bug_report.attach", &remove, "bug_report.app_data", "bug_report.cancel", "bug_report.next", "bug_report.description"];
+    let around = ["bug_report.attach", "bug_report.screenshot", &remove, "bug_report.app_data", "bug_report.cancel", "bug_report.next", "bug_report.description"];
     for control in around { key(&mut rt, Key::Tab, Mods::NONE); assert_eq!(focused(&rt), control) }
     key(&mut rt, Key::Tab, SHIFT);
     assert_eq!(focused(&rt), "bug_report.next");
@@ -656,7 +656,7 @@ fn everything_fits_in_a_small_window() {
     let folder = Folder::new("small");
     for size in [LARGE, SMALL] {
         let mut rt = start_with(size, two_sources);
-        let write_parts = ["bug_report_title", "bug_report.description", "bug_report.attach", "bug_report.app_data", "bug_report.cancel", "bug_report.next"];
+        let write_parts = ["bug_report_title", "bug_report.description", "bug_report.attach", "bug_report.screenshot", "bug_report.app_data", "bug_report.cancel", "bug_report.next"];
         assert_laid_out(&rt, size, &write_parts);
         write(&mut rt, &"A long description of what is wrong. ".repeat(30));
         let long = format!("{}.txt", "a long name ".repeat(12));
