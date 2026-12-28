@@ -84,3 +84,5 @@ An app that starts with `ruwel::inspector::attach` has it in debug builds. It sh
   Ctrl+Shift+C (Cmd+Shift+C) picks an element.
 - It takes these keys before the app. `inspector.shortcuts` changes them, and `RUWEL_INSPECTOR=0` turns the inspector off.
 - For a release build, call `ruwel::inspector::enable_in_release()` once before the window opens.
+- `inspector.bridge.snapshot()` has the same details as data: `query`, `to_json` and `node_json`. Set `inspector.collect = true` to have it
+  without the panel. `bridge.changed` waits for the next change.

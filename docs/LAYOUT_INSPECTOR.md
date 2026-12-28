@@ -52,6 +52,60 @@ state.inspector_mut().shortcuts = InspectorShortcuts {
 };
 ```
 
+## The same data for a test or an agent
+
+All that the panel shows is also there as data, as values in Rust or as JSON. The panel draws its rows from the same function,
+so the two can't differ.
+
+**Turn it on.** The data comes while the inspector is open. To have it without the panel, set `collect`. It adds no element to the app:
+
+```rust
+state.inspector_mut().collect = true;
+```
+
+As for the panel, the app must use `HasInspector`, `inspector::wrap` and `inspector::attach`, and the inspector must be available
+in the build.
+
+**Read it.** `Inspector::bridge` has the last frame, and a clone of it works on each thread:
+
+```rust
+use ruwel::inspector::Query;
+
+let snapshot = bridge.snapshot();
+let frame = snapshot.to_json();
+for button in snapshot.query(&Query::role("button")) {
+    println!("{}", snapshot.node_json(button));
+}
+```
+
+| To find | Use |
+| --- | --- |
+| One element by its key or path | `snapshot.find("save")` |
+| By the whole key, or the whole role | `Query::key`, `Query::role` |
+| By a part of the text or of the accessible name | `Query::text` |
+| By what the filter of the panel takes, such as `:lint` or `:focused` | `Query::filter` |
+
+The parts of a `Query` can be set together. Then each must fit.
+
+- `to_json` has the frame: its size, the focused key, the number of problems, and each element in short.
+- `node_json` has all about one element: the place in the code, its parent and children, layout, state, properties, paint, text,
+  accessibility and problems. `sections` has the rows of the panel, with the same names and texts.
+
+**Wait for a change.** `changed` waits until the app is different, so call it on a thread that is not the UI thread. The number
+that it gives goes into the next call:
+
+```rust
+let (mut last, mut before) = (0, bridge.snapshot());
+while let Some((number, now)) = bridge.changed(last, Duration::from_secs(5)) {
+    println!("{}", now.changes_since(&before).to_json());
+    (last, before) = (number, now);
+}
+```
+
+`changes_since` gives the paths of the elements that are new, gone or different. The counters of `memo_pure` alone are no change.
+
+**The data has all text on the screen**, also what the user typed. So an app must ask the user before it sends the data to another computer.
+
 ## Architecture
 
 The inspector runs on unpatched Rune by combining Rune's settled `Runtime::elements()` and

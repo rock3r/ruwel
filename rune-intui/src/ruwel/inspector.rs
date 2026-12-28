@@ -15,6 +15,10 @@
 //!   `TooltipStyle` tag, instant search/property filter (`:lint`, `:focused`, `:hovered`,
 //!   `:clipped`, `:memo`), and right, bottom, or separate OS window view modes.
 
+mod data;
+pub use data::{Changes, Detail, DetailValue, Query, Section};
+use data::{fmt_num, human_lint_message, node_matches_query};
+
 use super::icons::{Embedded, IconHints, IconKey};
 use super::search_text_field::{SearchKeys, SearchTextField};
 use super::layout_lint::{self, Violation};
@@ -34,7 +38,8 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 const WORKSPACE_KEY: &str = "__insp_workspace";
 const STAGE_KEY: &str = "__insp_stage";
@@ -610,6 +615,8 @@ pub fn format_color(c: Color) -> String {
 struct BridgeInner {
     frame_seq: u64,
     last_digest: u64,
+    /// How often the data changed.
+    revision: u64,
     snapshot: Arc<InspectorSnapshot>,
     memo_totals: HashMap<String, MemoStats>,
     last_meta: HashMap<ScopedMetaKey, InspectMeta>,
@@ -619,6 +626,7 @@ struct BridgeInner {
 #[derive(Clone, Default)]
 pub struct InspectorBridge {
     inner: Arc<Mutex<BridgeInner>>,
+    news: Arc<Condvar>,
 }
 
 impl std::fmt::Debug for InspectorBridge {
@@ -630,6 +638,16 @@ impl std::fmt::Debug for InspectorBridge {
 impl InspectorBridge {
     pub fn snapshot(&self) -> Arc<InspectorSnapshot> {
         self.inner.lock().expect("inspector bridge lock").snapshot.clone()
+    }
+
+    /// The snapshot after the app changed again, and its number. `after` is the number of the last one that the caller knows, or 0.
+    /// It waits for `most`, and gives `None` if nothing changed. So call it on another thread than the UI, or with no time.
+    ///
+    /// The app must collect the data: the inspector is open, or [`Inspector::collect`] is on.
+    pub fn changed(&self, after: u64, most: Duration) -> Option<(u64, Arc<InspectorSnapshot>)> {
+        let inner = self.inner.lock().expect("inspector bridge lock");
+        let (inner, _) = self.news.wait_timeout_while(inner, most, |inner| inner.revision <= after).expect("inspector bridge lock");
+        (inner.revision > after).then(|| (inner.revision, inner.snapshot.clone()))
     }
 
     fn record_pass(
@@ -695,6 +713,7 @@ impl InspectorBridge {
         guard.last_digest = snap.digest;
         let arc = Arc::new(snap);
         guard.snapshot = arc.clone();
+        if changed { guard.revision += 1; self.news.notify_all(); }
         changed.then_some(arc)
     }
 
@@ -702,6 +721,7 @@ impl InspectorBridge {
     pub fn capture<S: HasIx>(&mut self, rt: &Runtime<S>) -> InspectorSnapshot {
         let mut guard = self.inner.lock().expect("inspector bridge lock");
         let snap = build_snapshot(rt, &mut guard);
+        if snap.digest != guard.last_digest || guard.revision == 0 { guard.revision += 1; self.news.notify_all(); }
         guard.last_digest = snap.digest;
         guard.snapshot = Arc::new(snap.clone());
         snap
@@ -1111,6 +1131,8 @@ impl InspectorShortcuts {
 pub struct Inspector {
     pub enabled: bool,
     pub open: bool,
+    /// Collects the data while the panel is closed too, such as for a test or an agent. It draws nothing. See [`InspectorBridge::changed`].
+    pub collect: bool,
     pub dock: DockMode,
     pub dock_size: f32,
     pub split_fraction: f32,
@@ -1157,6 +1179,7 @@ impl Default for Inspector {
         Inspector {
             enabled,
             open: cli_open,
+            collect: false,
             dock: DockMode::Right,
             dock_size: 400.0,
             split_fraction: 0.36,
@@ -1589,6 +1612,7 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
             // Skip tree cloning and layout linting completely while the inspector is idle.
             let insp = rt.state.inspector();
             if !insp.open && !insp.is_picking() {
+                if insp.collect { init_bridge.capture_if_changed(rt, false); }
                 was_active.store(false, std::sync::atomic::Ordering::Relaxed);
                 *last_win_ui.lock().expect("detached ui sync lock") = None;
                 return;
@@ -2068,7 +2092,7 @@ pub fn wrap<S: HasInspector>(
     let insp = s.inspector();
     let active = insp.enabled && (insp.open || insp.is_picking());
     let picking = insp.is_picking();
-    let app_root = run_tracked_pass(active, picking, &insp.bridge, || build(s, cx));
+    let app_root = run_tracked_pass(active || (insp.enabled && insp.collect), picking, &insp.bridge, || build(s, cx));
     if !active {
         return app_root;
     }
@@ -2901,38 +2925,6 @@ fn render_filter_bar<S: HasInspector>(s: &S, t: &Theme, scale: f32) -> El {
 // Component Tree (`t.lazy_tree` styling, leaf-aware chevrons, auto-scroll)
 // ---------------------------------------------------------------------------
 
-fn node_matches_query(node: &NodeRecord, q: &str) -> bool {
-    let q = q.trim();
-    if q.is_empty() {
-        return true;
-    }
-    match q {
-        ":lint" | ":error" | ":warn" => !node.lints.is_empty(),
-        ":focused" | ":focus" => node.effective_state().is_some_and(|s| s.focused) || node.info.focused,
-        ":hovered" | ":hover" => {
-            node.effective_state().is_some_and(|s| s.hovered) || node.info.hover > 0.0
-        }
-        ":clipped" | ":clip" => node.is_clipped(),
-        ":memo" => node.memo.is_some(),
-        _ => {
-            let ql = q.to_ascii_lowercase();
-            let needle = ql.strip_prefix('#').unwrap_or(&ql);
-            node.info.key.as_deref().is_some_and(|k| k.to_ascii_lowercase().contains(needle))
-                || node.info.role.to_ascii_lowercase().contains(&ql)
-                || node.display_title().to_ascii_lowercase().contains(&ql)
-                || node.info.text.as_deref().is_some_and(|t| t.to_ascii_lowercase().contains(&ql))
-                || node.info.label.as_deref().is_some_and(|l| l.to_ascii_lowercase().contains(&ql))
-                || node.meta.as_ref().is_some_and(|m| {
-                    m.caller.is_some_and(|c| c.file().to_ascii_lowercase().contains(&ql))
-                        || m.props.iter().any(|(pk, pv)| {
-                            pk.to_ascii_lowercase().contains(&ql)
-                                || pv.to_ascii_lowercase().contains(&ql)
-                        })
-                })
-        }
-    }
-}
-
 struct VisibleTreeNode {
     idx: usize,
     children: Vec<VisibleTreeNode>,
@@ -3541,18 +3533,6 @@ fn render_breadcrumbs<S: HasInspector>(
 // Unified Scrolling Property Sheet with Collapsible `group_header` Sections
 // ---------------------------------------------------------------------------
 
-struct PropSpec {
-    label: String,
-    raw_match: String,
-    row_el: El,
-}
-
-fn prop_matches(spec: &PropSpec, prop_query: &str) -> bool {
-    prop_query.is_empty()
-        || spec.label.to_ascii_lowercase().contains(prop_query)
-        || spec.raw_match.to_ascii_lowercase().contains(prop_query)
-}
-
 fn render_property_sheet<S: HasInspector>(
     s: &S,
     t: &Theme,
@@ -3584,19 +3564,13 @@ fn render_property_sheet<S: HasInspector>(
     };
 
     let lint_rows = build_lint_rows(insp, t, node, scale);
-    let layout_rows = build_layout_rows::<S>(insp, t, snap, node);
-    let state_rows = build_state_rows::<S>(insp, t, snap, node);
-    let paint_rows = build_paint_rows(t, snap, node);
-    let text_rows = build_text_rows(t, snap, node);
-    let a11y_rows = build_a11y_rows(t, node);
+    let sections = snap.details(node);
 
     // Filter properties when the search query matches at least one property on the selected node;
     // otherwise (e.g. searching "DefaultButton") show the full sheet of the matched component.
+    let shown = |d: &&Detail| insp.show_memo_in_sheet || d.name != data::MEMO;
     let any_prop_hit = !candidate_prop_q.is_empty()
-        && [&layout_rows, &state_rows, &paint_rows, &text_rows, &a11y_rows]
-            .into_iter()
-            .flatten()
-            .any(|p| prop_matches(p, &candidate_prop_q));
+        && sections.iter().flat_map(|section| &section.details).filter(shown).any(|d| d.matches(&candidate_prop_q));
     let prop_q = if any_prop_hit { candidate_prop_q.as_str() } else { "" };
 
     let mut sheet = col().w_full().px(12.0).py(10.0).gap(12.0);
@@ -3613,94 +3587,15 @@ fn render_property_sheet<S: HasInspector>(
         ));
     }
 
-    let filtered_layout: Vec<El> = layout_rows
-        .into_iter()
-        .filter(|p| prop_matches(p, prop_q))
-        .map(|p| p.row_el)
-        .collect();
-    if prop_q.is_empty() || !filtered_layout.is_empty() {
-        let mut items = Vec::new();
-        if prop_q.is_empty() {
-            items.push(render_box_model_diagram(t, node));
+    for section in &sections {
+        let mut items: Vec<El> =
+            section.details.iter().filter(shown).filter(|d| d.matches(prop_q)).map(|d| detail_row::<S>(insp, t, d)).collect();
+        if section.id == "layout" && prop_q.is_empty() {
+            items.insert(0, render_box_model_diagram(t, node));
         }
-        items.extend(filtered_layout);
-        sheet = sheet.child(render_collapsible_section::<S>(
-            insp,
-            t,
-            scale,
-            "layout",
-            "Layout",
-            None,
-            items,
-        ));
-    }
-
-    let filtered_state: Vec<El> = state_rows
-        .into_iter()
-        .filter(|p| prop_matches(p, prop_q))
-        .map(|p| p.row_el)
-        .collect();
-    if !filtered_state.is_empty() {
-        sheet = sheet.child(render_collapsible_section::<S>(
-            insp,
-            t,
-            scale,
-            "state",
-            "State",
-            None,
-            filtered_state,
-        ));
-    }
-
-    let filtered_paint: Vec<El> = paint_rows
-        .into_iter()
-        .filter(|p| prop_matches(p, prop_q))
-        .map(|p| p.row_el)
-        .collect();
-    if !filtered_paint.is_empty() {
-        sheet = sheet.child(render_collapsible_section::<S>(
-            insp,
-            t,
-            scale,
-            "paint",
-            "Paint",
-            None,
-            filtered_paint,
-        ));
-    }
-
-    let filtered_text: Vec<El> = text_rows
-        .into_iter()
-        .filter(|p| prop_matches(p, prop_q))
-        .map(|p| p.row_el)
-        .collect();
-    if !filtered_text.is_empty() {
-        sheet = sheet.child(render_collapsible_section::<S>(
-            insp,
-            t,
-            scale,
-            "text",
-            "Text",
-            None,
-            filtered_text,
-        ));
-    }
-
-    let filtered_a11y: Vec<El> = a11y_rows
-        .into_iter()
-        .filter(|p| prop_matches(p, prop_q))
-        .map(|p| p.row_el)
-        .collect();
-    if !filtered_a11y.is_empty() {
-        sheet = sheet.child(render_collapsible_section::<S>(
-            insp,
-            t,
-            scale,
-            "a11y",
-            "Accessibility",
-            None,
-            filtered_a11y,
-        ));
+        if !items.is_empty() {
+            sheet = sheet.child(render_collapsible_section::<S>(insp, t, scale, section.id, section.title, None, items));
+        }
     }
 
     col()
@@ -3897,326 +3792,6 @@ fn build_lint_rows(_insp: &Inspector, t: &Theme, node: &NodeRecord, scale: f32) 
         .collect()
 }
 
-fn build_layout_rows<S: HasInspector>(
-    insp: &Inspector,
-    t: &Theme,
-    snap: &InspectorSnapshot,
-    node: &NodeRecord,
-) -> Vec<PropSpec> {
-    let e = &node.info;
-    let [x, y, w, h] = e.rect;
-    let [_, _, cw, ch] = node.content_rect();
-    let scale = snap.summary.scale;
-    let mut rows = Vec::new();
-
-    rows.push(plain_prop(t, "Position", &format!("{}, {}", fmt_num(x), fmt_num(y))));
-    rows.push(plain_prop(t, "Size", &format!("{} × {}", fmt_num(w), fmt_num(h))));
-    if (cw - w).abs() > 0.05 || (ch - h).abs() > 0.05 {
-        rows.push(plain_prop(t, "Content", &format!("{} × {}", fmt_num(cw), fmt_num(ch))));
-    }
-    if node.is_clipped() {
-        rows.push(plain_prop(
-            t,
-            "Visible",
-            &format!(
-                "{}, {} · {} × {} (clipped)",
-                fmt_num(e.visible[0]),
-                fmt_num(e.visible[1]),
-                fmt_num(e.visible[2]),
-                fmt_num(e.visible[3])
-            ),
-        ));
-    }
-    if (e.target[2] - w).abs() > 0.5 || (e.target[3] - h).abs() > 0.5 {
-        rows.push(plain_prop(
-            t,
-            "Hit target",
-            &format!("{} × {}", fmt_num(e.target[2]), fmt_num(e.target[3])),
-        ));
-    }
-    rows.push(plain_prop(
-        t,
-        "Device pixels",
-        &format!(
-            "{} × {} at {}×",
-            fmt_num((w * scale).round()),
-            fmt_num((h * scale).round()),
-            fmt_num(scale)
-        ),
-    ));
-
-    // Only list true layout behaviours; omit false booleans entirely.
-    let mut behaviours = Vec::new();
-    if e.clips {
-        behaviours.push("Clips children");
-    }
-    if e.raised {
-        behaviours.push("Popup layer");
-    }
-    match e.scroll_axes {
-        [true, true] => behaviours.push("Scrolls both axes"),
-        [true, false] => behaviours.push("Scrolls horizontally"),
-        [false, true] => behaviours.push("Scrolls vertically"),
-        [false, false] => {}
-    }
-    if (e.scale - 1.0).abs() > 0.01 {
-        rows.push(plain_prop(t, "Transform scale", &fmt_num(e.scale)));
-    }
-    if !behaviours.is_empty() {
-        rows.push(plain_prop(t, "Behavior", &behaviours.join(", ")));
-    }
-    if e.scrolled[0].abs() > 0.5 || e.scrolled[1].abs() > 0.5 || e.scrolling {
-        rows.push(plain_prop(
-            t,
-            "Scroll offset",
-            &format!("{}, {}", fmt_num(e.scrolled[0]), fmt_num(e.scrolled[1])),
-        ));
-    }
-
-    rows.push(plain_prop(
-        t,
-        "Hierarchy",
-        &format_hierarchy(node.children.len(), node.subtree_size.saturating_sub(1)),
-    ));
-    rows.push(copyable_code_prop::<S>(insp, t, "Path", &e.path, "__insp_copy_path"));
-    rows
-}
-
-fn build_state_rows<S: HasInspector>(
-    insp: &Inspector,
-    t: &Theme,
-    snap: &InspectorSnapshot,
-    node: &NodeRecord,
-) -> Vec<PropSpec> {
-    let mut rows = Vec::new();
-    rows.push(plain_prop(t, "Component", &node.display_title()));
-    if let Some(k) = &node.info.key {
-        rows.push(code_prop(t, "Key", &format!("#{k}")));
-    }
-
-    if let Some(meta) = &node.meta {
-        if let Some(loc) = meta.caller {
-            let full = format!("{}:{}:{}", loc.file(), loc.line(), loc.column());
-            let short = short_location(loc);
-            rows.push(copyable_custom_prop::<S>(insp, t, "Source", &short, &full, "__insp_copy_src"));
-        }
-        if let Some(pop) = &meta.popup_scope {
-            rows.push(code_prop(t, "Popup scope", pop));
-        }
-    } else if let Some(m) = node.memo
-        && let Some(loc) = m.caller
-    {
-        let full = format!("{}:{}:{}", loc.file(), loc.line(), loc.column());
-        let short = short_location(loc);
-        rows.push(copyable_custom_prop::<S>(insp, t, "Memo source", &short, &full, "__insp_copy_msrc"));
-    }
-
-    if let Some(st) = node.effective_state() {
-        rows.push(state_flags_prop(t, st));
-        rows.push(plain_prop(t, "Fill rule", choose_winner(st)));
-        rows.push(plain_prop(t, "Border rule", choose_border_winner(st)));
-    }
-
-    if let Some(meta) = &node.meta {
-        for (idx, (k, v)) in meta.props.iter().enumerate() {
-            let nice_k = humanize_prop_name(k);
-            let clean_v = v.trim_matches('"');
-            let is_path_like = k.contains("asset") || k.contains("path") || clean_v.contains('/');
-            if is_path_like {
-                let copy_key = format!("__insp_copy_prop_{idx}");
-                let mut spec = copyable_code_prop_dyn::<S>(insp, t, &nice_k, clean_v, copy_key);
-                spec.raw_match.push(' ');
-                spec.raw_match.push_str(k);
-                rows.push(spec);
-            } else {
-                let mut spec = plain_prop(t, &nice_k, clean_v);
-                spec.raw_match.push(' ');
-                spec.raw_match.push_str(k);
-                rows.push(spec);
-            }
-        }
-    }
-
-    // Memo counters: node's own memo first, else nearest ancestor memo, or summary if active.
-    let memo_info = node.memo.map(|m| (None, m)).or_else(|| {
-        snap.ancestors(&node.info.path)
-            .into_iter()
-            .rev()
-            .find_map(|idx| snap.nodes[idx].memo.map(|m| (snap.nodes[idx].info.key.as_deref(), m)))
-    });
-    if insp.show_memo_in_sheet
-        && let Some((anc_key, m)) = memo_info
-    {
-        let total = m.rebuilds + m.skipped;
-        let pct = if total > 0 { (m.skipped as f32 / total as f32 * 100.0).round() as u32 } else { 0 };
-        let val = match anc_key {
-            Some(ak) => format!("{} rebuilt, {} skipped ({pct}% cached in #{ak})", m.rebuilds, m.skipped),
-            None => format!("{} rebuilt, {} skipped ({pct}% cached)", m.rebuilds, m.skipped),
-        };
-        let mut spec = plain_prop(t, "Memo", &val);
-        spec.raw_match.push_str(" memo_pure commits");
-        rows.push(spec);
-    }
-
-    if let Some(pop) = &snap.summary.active_popup {
-        rows.push(code_prop(t, "Open popup", pop));
-    }
-    rows
-}
-
-fn build_paint_rows(t: &Theme, snap: &InspectorSnapshot, node: &NodeRecord) -> Vec<PropSpec> {
-    let e = &node.info;
-    let mut rows = Vec::new();
-
-    if e.fill.a > 0.001 {
-        rows.push(color_prop(t, "Fill", e.fill));
-    }
-    if e.radius > 0.01 {
-        rows.push(plain_prop(t, "Corner radius", &format!("{} pt", fmt_num(e.radius))));
-    }
-    if (e.opacity - 1.0).abs() > 0.005 {
-        rows.push(plain_prop(t, "Opacity", &fmt_num(e.opacity)));
-    }
-    if e.blur > 0.01 {
-        rows.push(plain_prop(t, "Blur", &format!("{} pt", fmt_num(e.blur))));
-    }
-
-    // Surface painted fills from composite children when the outer wrapper itself is transparent.
-    let prefix = format!("{}/", e.path);
-    let mut seen_fills = 0usize;
-    for cn in &snap.nodes {
-        if seen_fills >= 3 {
-            break;
-        }
-        if cn.info.path.starts_with(&prefix) && cn.info.fill.a > 0.001 && cn.info.text.is_none() {
-            let label = match &cn.info.key {
-                Some(k) => format!("#{k} fill"),
-                None if seen_fills == 0 && e.fill.a <= 0.001 => "Surface fill".to_owned(),
-                None => format!("Layer {} fill", seen_fills + 1),
-            };
-            rows.push(color_prop(t, &label, cn.info.fill));
-            seen_fills += 1;
-        }
-    }
-
-    if rows.is_empty() {
-        rows.push(plain_prop(t, "Fill", "Transparent"));
-    }
-    rows
-}
-
-fn build_text_rows(t: &Theme, snap: &InspectorSnapshot, node: &NodeRecord) -> Vec<PropSpec> {
-    // Show node's own text, or the primary text child of a composite control (e.g. a Button or MenuItem).
-    let prefix = format!("{}/", node.info.path);
-    let text_source: Option<&NodeRecord> = if node.info.text.is_some() {
-        Some(node)
-    } else {
-        snap.nodes
-            .iter()
-            .find(|n| n.info.path.starts_with(&prefix) && n.info.text.as_ref().is_some_and(|s| !s.is_empty()))
-    };
-
-    let Some(tn) = text_source else {
-        return Vec::new();
-    };
-    let e = &tn.info;
-    let mut rows = Vec::new();
-
-    if let Some(txt) = &e.text
-        && !txt.is_empty()
-    {
-        rows.push(plain_prop(t, "Content", txt));
-    }
-    if let Some(tc) = e.text_color {
-        rows.push(color_prop(t, "Color", tc));
-    }
-    if let Some(ts) = &e.text_style {
-        // The family Rune shaped the text in, after the family list's fallbacks.
-        let fam = ts.family.as_deref().unwrap_or("Inter");
-        let weight = match ts.weight.round() as u16 {
-            400 => "Regular".to_owned(),
-            500 => "Medium".to_owned(),
-            600 => "SemiBold".to_owned(),
-            700 => "Bold".to_owned(),
-            w => format!("w{w}"),
-        };
-        rows.push(plain_prop(
-            t,
-            "Font",
-            &format!("{fam} {}, {weight} · line {}", fmt_num(ts.size), fmt_num(ts.line_height)),
-        ));
-    }
-    if let Some([tw, th]) = e.text_size {
-        rows.push(plain_prop(t, "Shaped size", &format!("{} × {} pt", fmt_num(tw), fmt_num(th))));
-    }
-
-    let mut flow = Vec::new();
-    if e.wrap {
-        flow.push("Wraps");
-    } else {
-        flow.push("Single line");
-    }
-    if e.truncate {
-        flow.push(if e.text_cut { "Ellipsized (cut)" } else { "Ellipsis enabled" });
-    }
-    rows.push(plain_prop(t, "Wrapping", &flow.join(", ")));
-
-    if let Some(c) = e.caret {
-        rows.push(plain_prop(
-            t,
-            "Caret",
-            &format!("{}, {} · {} × {} pt", fmt_num(c[0]), fmt_num(c[1]), fmt_num(c[2]), fmt_num(c[3])),
-        ));
-    }
-    rows
-}
-
-fn build_a11y_rows(t: &Theme, node: &NodeRecord) -> Vec<PropSpec> {
-    let e = &node.info;
-    let mut rows = Vec::new();
-
-    if !e.role.is_empty() && e.role != "none" {
-        rows.push(plain_prop(t, "Role", e.role));
-    }
-    if let Some(lbl) = &e.label
-        && !lbl.is_empty()
-    {
-        rows.push(plain_prop(t, "Label", lbl));
-    }
-    if let Some(help) = &e.help
-        && !help.is_empty()
-    {
-        rows.push(plain_prop(t, "Tooltip", help));
-    }
-
-    let mut traits = Vec::new();
-    if e.focusable {
-        traits.push("Focusable");
-    }
-    if e.focused {
-        traits.push("Focused");
-    }
-    if e.focus_visible {
-        traits.push("Focus ring");
-    }
-    if e.item_selected {
-        traits.push("Selected");
-    }
-    if let Some(exp) = e.expanded {
-        traits.push(if exp { "Expanded" } else { "Collapsed" });
-    }
-    if e.inert {
-        traits.push("Disabled");
-    }
-    if !traits.is_empty() {
-        rows.push(plain_prop(t, "Traits", &traits.join(", ")));
-    }
-    if let Some(lvl) = e.level {
-        rows.push(plain_prop(t, "Heading level", &lvl.to_string()));
-    }
-    rows
-}
-
 // ---------------------------------------------------------------------------
 // Property Sheet Row Helpers & Human Formatting
 // ---------------------------------------------------------------------------
@@ -4228,45 +3803,6 @@ fn code_font(t: &Theme) -> rune::TextStyle {
     ts.family = rune::Family::Mono;
     ts.size = (ts.size - 1.0).max(11.0);
     ts
-}
-
-fn fmt_num(v: f32) -> String {
-    let r = (v * 10.0).round() / 10.0;
-    if (r - r.round()).abs() < 0.05 {
-        format!("{}", r.round() as i32)
-    } else {
-        format!("{r:.1}")
-    }
-}
-
-fn format_hierarchy(direct_children: usize, descendants: usize) -> String {
-    if direct_children == 0 {
-        return "Leaf".to_owned();
-    }
-    let ch = if direct_children == 1 {
-        "1 child".to_owned()
-    } else {
-        format!("{direct_children} children")
-    };
-    if descendants <= direct_children {
-        ch
-    } else {
-        format!("{ch}, {descendants} descendants")
-    }
-}
-
-fn humanize_prop_name(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for (i, ch) in raw.chars().enumerate() {
-        if i == 0 {
-            out.extend(ch.to_uppercase());
-        } else if ch == '_' {
-            out.push(' ');
-        } else {
-            out.push(ch);
-        }
-    }
-    out
 }
 
 fn middle_ellipsis(s: &str, max_chars: usize) -> String {
@@ -4282,50 +3818,6 @@ fn middle_ellipsis(s: &str, max_chars: usize) -> String {
     format!("{start}…{end}")
 }
 
-fn short_location(loc: &Location<'_>) -> String {
-    let file = loc.file().rsplit('/').next().unwrap_or(loc.file());
-    format!("{file}:{}", loc.line())
-}
-
-fn human_lint_message(v: &Violation) -> String {
-    let amt = v.overflow_pt.round().max(1.0) as i32;
-    match v.rule.as_str() {
-        "text-overflow" => {
-            if v.overflow_pt > 0.0 {
-                format!("The text overflows its container by {amt} pt.")
-            } else {
-                "The text overflows its container.".to_owned()
-            }
-        }
-        "clip" => {
-            if v.overflow_pt > 0.0 {
-                format!("Clipped by an ancestor container by {amt} pt.")
-            } else {
-                "Clipped by a non-scrolling ancestor container.".to_owned()
-            }
-        }
-        "escape" => format!("Extends {amt} pt horizontally outside its parent container."),
-        "offscreen" => format!("Extends {amt} pt past the edge of the window."),
-        "text-overlap" => "Overlaps another visible text element in the same layer.".to_owned(),
-        "duplicate-key" => "Shares the same element key with another mounted node.".to_owned(),
-        "control-overlap" => "Interactive bounds overlap another control.".to_owned(),
-        "focus-occluded" => "Has keyboard focus while hidden, clipped, or covered.".to_owned(),
-        "caret-clipped" => "The text caret extends outside the input's visible area.".to_owned(),
-        "unnecessary-ellipsis" => {
-            "Truncates text even though its row still has free space.".to_owned()
-        }
-        "text-hygiene" => "Contains unformatted placeholders, replacement characters, or trailing spaces.".to_owned(),
-        "border-overpaint" => "Child content paints over the ancestor's border.".to_owned(),
-        "a11y-unnamed-control" => "Interactive control has no accessible label.".to_owned(),
-        "a11y-input-role" => "Single-line input is exposed as a multiline text field.".to_owned(),
-        "tiny-hit-target" => "Interactive hit target is smaller than 12 × 12 pt.".to_owned(),
-        "icon-raster-mismatch" => "Icon bitmap is stretched relative to its drawn size.".to_owned(),
-        "icon-pixel-grid" => "Icon is not aligned to integer device pixels.".to_owned(),
-        "invisible-text-contrast" => "Text has insufficient contrast against its background.".to_owned(),
-        _ => v.detail.clone(),
-    }
-}
-
 fn label_cell(t: &Theme, k: &str) -> El {
     row().w(LABEL_COL_W).child(
         text(k.to_owned())
@@ -4337,180 +3829,53 @@ fn label_cell(t: &Theme, k: &str) -> El {
     )
 }
 
-fn plain_prop(t: &Theme, k: &str, v: &str) -> PropSpec {
-    let row_el = row()
-        .w_full()
-        .gap(10.0)
-        .items_start()
-        .child(label_cell(t, k))
-        .child(
-            text(v.to_owned())
-                .font(t.body())
-                .rounded_lines().trim_lines()
-                .color(t.content_color)
-                .wrap()
+/// Draws one row of the property sheet.
+fn detail_row<S: HasInspector>(insp: &Inspector, t: &Theme, detail: &Detail) -> El {
+    let value = |text_el: El| text_el.rounded_lines().trim_lines().color(t.content_color).grow(1.0).min_w(0.0);
+    let code = |shown: String| value(text(shown).font(code_font(t)).single_line().truncate());
+    let line = row().w_full().gap(10.0);
+    let label = label_cell(t, &detail.name);
+    match &detail.value {
+        DetailValue::Text(v) => line.items_start().child(label).child(value(text(v.clone()).font(t.body()).wrap())),
+        DetailValue::Code(v) => line.center_y().child(label).child(code(middle_ellipsis(v, 34))),
+        DetailValue::Path { full, short, key } => {
+            let mut shown = short.clone().unwrap_or_else(|| middle_ellipsis(full, 34));
+            if insp.copied_value.as_deref() == Some(full) {
+                shown.push_str(" (Copied)");
+            }
+            let to_copy = full.clone();
+            let copy = row()
+                .key(key.clone())
+                .role("button")
+                .label(format!("Copy {}: {full}", detail.name))
+                .help(full.clone())
                 .grow(1.0)
-                .min_w(0.0),
-        );
-    PropSpec { label: k.to_owned(), raw_match: v.to_owned(), row_el }
-}
-
-fn code_prop(t: &Theme, k: &str, v: &str) -> PropSpec {
-    let shown = middle_ellipsis(v, 34);
-    let row_el = row()
-        .w_full()
-        .gap(10.0)
-        .center_y()
-        .child(label_cell(t, k))
-        .child(
-            text(shown)
-                .font(code_font(t))
-                .rounded_lines().trim_lines()
-                .single_line()
-                .truncate()
-                .color(t.content_color)
-                .grow(1.0)
-                .min_w(0.0),
-        );
-    PropSpec { label: k.to_owned(), raw_match: v.to_owned(), row_el }
-}
-
-fn copyable_code_prop<S: HasInspector>(
-    insp: &Inspector,
-    t: &Theme,
-    k: &str,
-    full: &str,
-    btn_key: &'static str,
-) -> PropSpec {
-    let shown = middle_ellipsis(full, 34);
-    copyable_custom_prop::<S>(insp, t, k, &shown, full, btn_key)
-}
-
-fn copyable_code_prop_dyn<S: HasInspector>(
-    insp: &Inspector,
-    t: &Theme,
-    k: &str,
-    full: &str,
-    btn_key: String,
-) -> PropSpec {
-    let shown = middle_ellipsis(full, 34);
-    let copied = insp.copied_value.as_deref() == Some(full);
-    let display = if copied { format!("{shown} (Copied)") } else { shown };
-    let full_owned = full.to_owned();
-    let full_for_copy = full_owned.clone();
-
-    let val_el = row()
-        .key(btn_key)
-        .role("button")
-        .label(format!("Copy {k}: {full}"))
-        .help(full.to_owned())
-        .grow(1.0)
-        .min_w(0.0)
-        .cursor(Cursor::Pointer)
-        .child(
-            text(display)
-                .font(code_font(t))
-                .rounded_lines().trim_lines()
-                .single_line()
-                .truncate()
-                .color(t.content_color)
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .on_press(move |s: &mut S, tx: &mut rune::Tx| {
-            tx.instant();
-            tx.copy(full_for_copy.clone());
-            s.inspector_mut().copied_value = Some(full_for_copy.clone());
-        });
-
-    let row_el = row().w_full().gap(10.0).center_y().child(label_cell(t, k)).child(val_el);
-    PropSpec { label: k.to_owned(), raw_match: full_owned, row_el }
-}
-
-fn copyable_custom_prop<S: HasInspector>(
-    insp: &Inspector,
-    t: &Theme,
-    k: &str,
-    shown: &str,
-    full: &str,
-    btn_key: &'static str,
-) -> PropSpec {
-    copyable_code_prop_dyn::<S>(insp, t, k, full, btn_key.to_owned())
-        .with_shown::<S>(insp, t, k, shown, full, btn_key)
-}
-
-impl PropSpec {
-    fn with_shown<S: HasInspector>(
-        mut self,
-        insp: &Inspector,
-        t: &Theme,
-        k: &str,
-        shown: &str,
-        full: &str,
-        btn_key: &'static str,
-    ) -> Self {
-        let copied = insp.copied_value.as_deref() == Some(full);
-        let display = if copied { format!("{shown} (Copied)") } else { shown.to_owned() };
-        let full_for_copy = full.to_owned();
-        let val_el = row()
-            .key(btn_key)
-            .role("button")
-            .label(format!("Copy {k}: {full}"))
-            .help(full.to_owned())
-            .grow(1.0)
-            .min_w(0.0)
-            .cursor(Cursor::Pointer)
-            .child(
-                text(display)
-                    .font(code_font(t))
-                    .rounded_lines().trim_lines()
-                    .single_line()
-                    .truncate()
-                    .color(t.content_color)
-                    .grow(1.0)
-                    .min_w(0.0),
-            )
-            .on_press(move |s: &mut S, tx: &mut rune::Tx| {
-                tx.instant();
-                tx.copy(full_for_copy.clone());
-                s.inspector_mut().copied_value = Some(full_for_copy.clone());
-            });
-        self.row_el = row().w_full().gap(10.0).center_y().child(label_cell(t, k)).child(val_el);
-        self
+                .min_w(0.0)
+                .cursor(Cursor::Pointer)
+                .child(code(shown))
+                .on_press(move |s: &mut S, tx: &mut rune::Tx| {
+                    tx.instant();
+                    tx.copy(to_copy.clone());
+                    s.inspector_mut().copied_value = Some(to_copy.clone());
+                });
+            line.center_y().child(label).child(copy)
+        }
+        DetailValue::Flags(flags) => {
+            let (first, second) = flags.split_at(4);
+            let lines = col().grow(1.0).min_w(0.0).gap(2.0).child(state_flag_line(t, first)).child(state_flag_line(t, second));
+            line.items_start().child(label).child(lines)
+        }
+        // 12-pt swatch with 1-px border followed by `#RRGGBB` (`#RRGGBBAA` only when alpha < 1).
+        DetailValue::Color(c) => {
+            let swatch = el().size(12.0, 12.0).radius(2.0).fill(*c).border(1.0, t.global_colors.borders.normal);
+            let hex = text(format_color(*c)).font(code_font(t)).rounded_lines().trim_lines().single_line().color(t.content_color);
+            line.center_y().child(label).child(row().gap(6.0).center_y().grow(1.0).min_w(0.0).child(swatch).child(hex))
+        }
     }
 }
 
 /// Plain inline state list (`Enabled · Focused · Hovered · …`) where active flags use
 /// `t.content_color` and inactive flags use `t.global_colors.text.disabled`.
-fn state_flags_prop(t: &Theme, st: ComponentState) -> PropSpec {
-    let mut flags: Vec<(&'static str, bool)> = vec![
-        ("Enabled", st.enabled),
-        ("Focused", st.focused),
-        ("Hovered", st.hovered),
-        ("Pressed", st.pressed),
-        ("Active", st.active),
-        ("Selected", st.selected),
-    ];
-    if st.indeterminate {
-        flags.push(("Indeterminate", true));
-    }
-
-    let line1 = state_flag_line(t, &flags[..4]);
-    let line2 = state_flag_line(t, &flags[4..]);
-
-    let row_el = row()
-        .w_full()
-        .gap(10.0)
-        .items_start()
-        .child(label_cell(t, "State"))
-        .child(col().grow(1.0).min_w(0.0).gap(2.0).child(line1).child(line2));
-    PropSpec {
-        label: "State".to_owned(),
-        raw_match: "enabled focused hovered pressed active selected indeterminate".to_owned(),
-        row_el,
-    }
-}
-
 fn state_flag_line(t: &Theme, items: &[(&'static str, bool)]) -> El {
     let mut r = row().w_full().gap(4.0).center_y();
     for (i, &(name, on)) in items.iter().enumerate() {
@@ -4523,37 +3888,6 @@ fn state_flag_line(t: &Theme, items: &[(&'static str, bool)]) -> El {
         r = r.child(text(name).font(t.body()).rounded_lines().trim_lines().single_line().color(fg));
     }
     r
-}
-
-/// 12-pt swatch with 1-px border followed by `#RRGGBB` (`#RRGGBBAA` only when alpha < 1).
-fn color_prop(t: &Theme, k: &str, c: Color) -> PropSpec {
-    let hex_str = format_color(c);
-    let swatch = el()
-        .size(12.0, 12.0)
-        .radius(2.0)
-        .fill(c)
-        .border(1.0, t.global_colors.borders.normal);
-    let row_el = row()
-        .w_full()
-        .gap(10.0)
-        .center_y()
-        .child(label_cell(t, k))
-        .child(
-            row()
-                .gap(6.0)
-                .center_y()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(swatch)
-                .child(
-                    text(hex_str.clone())
-                        .font(code_font(t))
-                        .rounded_lines().trim_lines()
-                        .single_line()
-                        .color(t.content_color),
-                ),
-        );
-    PropSpec { label: k.to_owned(), raw_match: hex_str, row_el }
 }
 
 // ---------------------------------------------------------------------------
@@ -4866,6 +4200,141 @@ mod tests {
         assert_eq!(a.len(), b.len(), "no extra elements while closed");
         for (ea, eb) in a.iter().zip(b.iter()) {
             assert_eq!((&ea.path, &ea.key, ea.rect), (&eb.path, &eb.key, eb.rect));
+        }
+    }
+
+    fn open_demo(state: Demo) -> Runtime<Demo> {
+        let mut rt = crate::ruwel::fonts::runtime(state, inspected_demo, (1200.0, 2400.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        rt
+    }
+
+    /// The panel shows, row by row, what an agent reads as JSON for the same element.
+    #[test]
+    fn the_panel_and_the_json_have_the_same_details() {
+        let mut state = Demo { overflow_bug: true, ..Demo::default() };
+        state.insp.open = true;
+        let mut rt = open_demo(state);
+        for key in ["btn_ok", "btn_disabled", "chk_all", "sld_vol", "tf_user", "memo_a", "bad_label", "bad_unnamed_btn"] {
+            rt.update(|s, _| s.insp.select(key));
+            settle(&mut rt);
+            let snap = sync_runtime(&mut rt);
+            // The colours of the flags fade.
+            rt.frame(1.0);
+            let json = snap.node_json(snap.find(key).unwrap());
+            let els = rt.elements();
+            let sheet = els.iter().filter(|e| !e.exiting && e.path.contains(PROP_SCROLL_KEY) && !e.path.contains("__insp_box_diagram"));
+            let mut panel = sheet.filter_map(|e| e.text.clone().map(|text| (text, e.text_color))).collect::<Vec<_>>().into_iter();
+            let next = |panel: &mut std::vec::IntoIter<(String, Option<Color>)>| panel.next().unwrap_or_else(|| panic!("the panel ends too early for {key}")).0;
+            let of = |json: &serde_json::Value| json.as_str().unwrap().to_owned();
+            let lint = json["lint"].as_array().unwrap();
+            if !lint.is_empty() { assert_eq!(next(&mut panel), "Lint") }
+            for problem in lint {
+                assert_eq!((next(&mut panel), next(&mut panel)), (of(&problem["message"]), of(&problem["rule"])), "{key}");
+            }
+            for section in json["sections"].as_array().unwrap() {
+                assert_eq!(next(&mut panel), of(&section["title"]), "{key}");
+                for row in section["rows"].as_array().unwrap() {
+                    let (name, value) = (of(&row["name"]), of(&row["value"]));
+                    assert_eq!(next(&mut panel), name, "{key}");
+                    if name == "State" {
+                        let on = value.split(", ").count();
+                        let flags: Vec<_> = (0..if value.contains("Indeterminate") { 12 } else { 10 }).map(|_| panel.next().unwrap()).collect();
+                        let shown: Vec<_> = flags.iter().filter(|(_, color)| *color == Some(Theme::light().content_color)).map(|(text, _)| text.as_str()).collect();
+                        assert_eq!((shown.len(), shown.join(", ")), (on, value), "{key}");
+                        continue;
+                    }
+                    let shown = next(&mut panel);
+                    if name == "Source" { assert!(shown.starts_with("inspector.rs:"), "{shown}") }
+                    let copies = els.iter().any(|e| e.label.as_deref() == Some(&format!("Copy {name}: {value}")));
+                    // The counters go up with each frame, also with the one that draws them.
+                    assert!(name == data::MEMO || shown == value || shown == middle_ellipsis(&value, 34) || copies, "{key}: {name} is {value}, but the panel shows {shown}");
+                }
+            }
+            assert_eq!(panel.next(), None, "the panel shows more than the JSON for {key}");
+        }
+    }
+
+    #[test]
+    fn elements_are_found_by_key_role_text_and_filter() {
+        let mut state = Demo { overflow_bug: true, ..Demo::default() };
+        state.insp.collect = true;
+        let mut rt = open_demo(state);
+        let snap = sync_runtime(&mut rt);
+        let keys = |query: Query| snap.query(&query).iter().filter_map(|node| node.info.key.clone()).collect::<Vec<_>>();
+        assert_eq!(keys(Query::key("btn_ok")), ["btn_ok"]);
+        assert!(keys(Query::key("btn")).is_empty(), "a part of a key is not that key");
+        assert_eq!(keys(Query::role("button")), ["btn_ok", "btn_open_pop", "btn_disabled", "bad_unnamed_btn"]);
+        assert!(keys(Query::text("SYNC")).contains(&"chk_all".to_owned()));
+        assert_eq!(keys(Query { key: Some("btn_ok".into()), ..Query::role("slider") }), [""; 0], "each part must fit");
+        assert!(keys(Query::filter(":lint")).contains(&"bad_label".to_owned()));
+        let all = snap.to_json();
+        assert_eq!(all["elements"].as_array().unwrap().len(), snap.nodes.len());
+        let ok = all["elements"].as_array().unwrap().iter().find(|e| e["key"] == "btn_ok").unwrap();
+        assert_eq!((&ok["component"], &ok["role"]), (&"DefaultButton".into(), &"button".into()), "{ok}");
+        let source = &snap.node_json(snap.find("btn_ok").unwrap())["source"];
+        assert!(source["file"].as_str().unwrap().ends_with("inspector.rs") && source["line"].as_u64().unwrap() > 0, "{source}");
+    }
+
+    /// Without the panel, the app has the same elements as without the inspector, and the data still comes.
+    #[test]
+    fn the_data_comes_without_the_panel_and_a_waiting_thread_gets_each_change() {
+        let mut raw = crate::ruwel::fonts::runtime(Demo::default(), raw_demo, (1200.0, 2400.0), Env::new(false, 2.0));
+        settle(&mut raw);
+        let mut state = Demo::default();
+        state.insp.collect = true;
+        let mut rt = open_demo(state);
+        let paths = |rt: &Runtime<Demo>| rt.elements().into_iter().map(|e| (e.path, e.rect)).collect::<Vec<_>>();
+        assert_eq!(paths(&rt), paths(&raw));
+
+        let bridge = rt.state.insp.bridge.clone();
+        assert!(bridge.changed(0, Duration::ZERO).is_none());
+        sync_runtime(&mut rt);
+        let (first, before) = bridge.changed(0, Duration::ZERO).unwrap();
+        assert!(before.find("btn_ok").unwrap().meta.is_some(), "the components say what they are");
+        settle(&mut rt);
+        sync_runtime(&mut rt);
+        sync_runtime(&mut rt);
+        assert!(bridge.changed(first, Duration::ZERO).is_none(), "nothing changed");
+
+        let waits = std::thread::spawn(move || bridge.changed(first, Duration::from_secs(60)).unwrap());
+        rt.update(|s, _| { s.checks = [true, true]; s.overflow_bug = true });
+        settle(&mut rt);
+        sync_runtime(&mut rt);
+        let (second, after) = waits.join().unwrap();
+        assert!(second > first);
+        let changes = after.changes_since(&before);
+        let last = |all: &[String]| all.iter().filter_map(|path| path.rsplit('/').next()).map(str::to_owned).collect::<Vec<_>>();
+        assert!(last(&changes.added).contains(&"bad_box".to_owned()), "{changes:?}");
+        assert!(last(&changes.changed).contains(&"chk_all".to_owned()), "{changes:?}");
+        assert!(!last(&changes.changed).contains(&"btn_ok".to_owned()), "{changes:?}");
+        assert_eq!(before.changes_since(&after).removed, changes.added);
+        assert!(after.changes_since(&after).is_empty());
+
+        let mut texts = Vec::new();
+        for step in 0..3 {
+            let key = if step == 1 { Key::End } else { Key::Left };
+            if step == 0 { rt.update(|_, tx| tx.focus("tf_user", false)) } else { rt.key(KeyEvent { key, mods: Mods::default() }) }
+            settle(&mut rt);
+            texts.push(sync_runtime(&mut rt));
+        }
+        let changes = texts[2].changes_since(&texts[1]);
+        assert!(last(&changes.changed).contains(&"tf_user".to_owned()), "the caret moved: {changes:?}");
+
+        let here: &'static Location<'static> = Location::caller();
+        type Edit = fn(&mut NodeRecord, &'static Location<'static>);
+        let edits: [(&str, Edit); 5] = [
+            ("scrolling", |node, _| node.info.scrolling = !node.info.scrolling),
+            ("hover", |node, _| node.info.hover = 1.0),
+            ("popup scope", |node, _| node.meta.as_mut().unwrap().popup_scope = Some("menu".into())),
+            ("source", |node, here| node.meta.as_mut().unwrap().caller = Some(here)),
+            ("source of a memo", |node, here| node.memo = Some(MemoStats { caller: Some(here), ..MemoStats::default() })),
+        ];
+        for (what, edit) in edits {
+            let mut other = (*after).clone();
+            let at = other.nodes.iter().position(|node| node.info.key.as_deref() == Some("btn_ok")).unwrap();
+            edit(&mut other.nodes[at], here);
+            assert_eq!(last(&other.changes_since(&after).changed), ["btn_ok"], "{what}");
         }
     }
 
