@@ -28,7 +28,6 @@ toolbar, the command palette and the shortcut field work.
 An app whose one command runs on another thread and then tells the user. It shows where each line goes.
 
 ```rust
-use ruwel::fonts::{FAMILIES, JEWEL_FONTS};
 use ruwel::icons::{AllIconsKeys, Embedded};
 use ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, info_text, track_window_activation};
 use ruwel_app::command_palette::{self, CommandPalette, HasCommandPalette};
@@ -133,7 +132,7 @@ fn poll(s: &mut Notes, clock: f64, tx: &mut Tx) -> bool {
 }
 
 fn app() -> App<Notes> {
-    let spec = AppSpec { fonts: JEWEL_FONTS, families: FAMILIES, poll: Some(poll), ..AppSpec::new("Notes", (640.0, 480.0), Notes::new, view) };
+    let spec = AppSpec { poll: Some(poll), ..AppSpec::new("Notes", (640.0, 480.0), Notes::new, view) };
     let app = ruwel::fonts::app(spec).keymap(Notes::new().keys.rune());
     connect(&app, |s| &mut s.background.tasks);
     app

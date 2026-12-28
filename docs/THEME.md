@@ -141,9 +141,9 @@ Inter and 49.78 in Jewel's, which is a device pixel wider at 2x: enough to move 
 right.
 
 `tools/embed_assets.py` copies the faces that Ruwel uses from the Jewel JAR that `setup.sh` fetches to
-`rune-intui/embedded/fonts/`. `ruwel::fonts` holds them as `JEWEL_INTER`. Every
-Rune app and runtime Ruwel creates gets them: the showcase's and the fixtures' `AppSpec` take
-`fonts: JEWEL_INTER`, and headless runtimes, in the parity run and in the tests, come from
+`rune-intui/embedded/fonts/`. `ruwel::fonts` holds them as `JEWEL_INTER`. An
+app gets them, and the JetBrains Mono of the editor, from `ruwel::fonts::app`, unless its `AppSpec`
+has `fonts` of its own. Headless runtimes, in the parity run and in the tests, come from
 `ruwel::fonts::runtime`. Rune's text measuring follows the last text system made in the process, so
 a runtime with Rune's built-in fonts would change the others' measurements. A test in
 `rune-intui/src/ruwel/fonts.rs` checks that "Settings" is 100 device pixels at Inter 13 and 2x, as

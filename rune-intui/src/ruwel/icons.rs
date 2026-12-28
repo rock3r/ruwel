@@ -12,7 +12,7 @@
 //! Jewel's standalone renderer resolves only `_dark` and stroke files, and fails when a `_dark`
 //! file is missing, so it is not the reference for this part.
 use rune::{El, Image, ImageCache, Waker, el};
-use std::{cell::RefCell, collections::HashMap, sync::Arc};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::Arc};
 
 mod embedded { include!("../../embedded/icons.rs"); }
 pub mod analytic;
@@ -256,6 +256,8 @@ pub struct Icons {
     composited: RefCell<HashMap<(String, bool, u32), Option<Image>>>,
     /// The file each path reads with Jewel's `Selected` hint (`Icons::selected_path`).
     selected: RefCell<HashMap<String, String>>,
+    /// The missing icons that a debug build has printed a warning about.
+    warned: RefCell<HashSet<String>>,
     blocking: bool,
     /// The icons' clock, in ms: the frame clock `Icons::advance` was last given.
     clock: std::cell::Cell<f64>,
@@ -319,7 +321,7 @@ impl Icons {
             cache: ImageCache::new(waker.clone()), sources, loaders: Vec::new(), loaded: RefCell::new(HashMap::new()),
             sizes: RefCell::new(HashMap::new()), fitting: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), disabled: RefCell::new(HashMap::new()),
             analytic: RefCell::new(HashMap::new()),
-            composited: RefCell::new(HashMap::new()), selected: RefCell::new(HashMap::new()),
+            composited: RefCell::new(HashMap::new()), selected: RefCell::new(HashMap::new()), warned: RefCell::new(HashSet::new()),
             blocking: false, clock: std::cell::Cell::new(0.0), due: std::cell::Cell::new(None),
             animations: RefCell::new(HashMap::new()), resolver, pending: RefCell::new(Vec::new()), waker,
         }
@@ -662,7 +664,8 @@ impl Icons {
         match image { Some(i) => el().size(size, size).role("icon").pixels(i.pixels()), None => el().size(size, size) }
     }
 
-    /// The paths asked for that no source had, plain or disabled, sorted and without repeats. For an
+    /// The paths asked for that no source had, plain or disabled, sorted and without repeats. A debug
+    /// build also prints a warning for each. For an
     /// app's tests: draw a window with [`Icons::blocking`] icons, then check that this is empty.
     pub fn missing(&self) -> Vec<String> {
         let mut v: Vec<String> = self.loaded.borrow().iter().filter(|(_, i)| i.is_none()).map(|(k, _)| k.0.clone())
@@ -706,13 +709,21 @@ impl Icons {
     fn source(&self, path: &str, dark: bool, size: f32, scale: f32, sized: Variant, patcher: Option<&SvgPatcher>,
               hints: Option<&IconHints>, stroke: Option<[u8; 4]>) -> Option<Resolved> {
         let read = hints.map_or(path, |h| h.path(path));
-        let r = self.resolve_with(read, dark, size, scale, sized, stroke.is_some())?;
+        let Some(r) = self.resolve_with(read, dark, size, scale, sized, stroke.is_some()) else { self.warn_missing(path); return None };
         if !r.path.ends_with(".svg") { return Some(r) }
         let bytes = hints.and_then(|h| h.patch(path, &r.bytes)).map_or(r.bytes, Arc::from);
         let bytes = patcher.and_then(|p| p.apply(&bytes)).map_or(bytes, Arc::from);
         let stroker = stroke.map(|c| if stroke::is_variant(&r.path) { stroke::authored(c) } else { stroke::palette(c) });
         let bytes = stroker.and_then(|p| p.apply(&bytes)).map_or(bytes, Arc::from);
         Some(Resolved { path: r.path, bytes })
+    }
+
+    /// Prints one warning for each missing icon in a debug build, because its place is only empty. Icons without any
+    /// source, as many tests have, are missing on purpose.
+    fn warn_missing(&self, path: &str) {
+        if cfg!(debug_assertions) && !self.sources.is_empty() && self.warned.borrow_mut().insert(path.to_string()) {
+            eprintln!("ruwel: no source has the icon {path}, so its place stays empty. `ruwel::icons::Embedded` has only the icons of rune-intui/icons.txt");
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1024,6 +1035,10 @@ mod tests {
         let missed = n();
         let _ = i.icon("missing.svg", false, 16.0, 1.0);
         assert_eq!(n(), missed);
+        // One warning for each missing icon, also at another scale, and none in a release build. None for an icon that is there.
+        let _ = i.icon("missing.svg", true, 16.0, 2.0);
+        let warned = if cfg!(debug_assertions) { HashSet::from(["missing.svg".to_string()]) } else { HashSet::new() };
+        assert_eq!(*i.warned.borrow(), warned);
     }
 
     #[test]

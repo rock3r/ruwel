@@ -37,7 +37,6 @@ Instead of `path`, all of Ruwel's crates can have `git` and one same `rev`. Use 
 `src/main.rs`, with its tests. Copy it, then change it.
 
 ```rust
-use ruwel::fonts::{FAMILIES, JEWEL_FONTS};
 use ruwel::{ButtonKind, HasInspector, HasIx, Icons, Inspector, Ix, TextField, Theme, button, checkbox, icons::Embedded, inspector, track_window_activation};
 use rune::{App, AppSpec, Cx, El, TextEdit, col, row};
 use std::sync::Arc;
@@ -93,7 +92,7 @@ fn with_notes(s: &mut Notes) { for title in ["Buy bread", "Call Ada"] { s.title 
 
 fn app() -> App<Notes> {
     let spec = AppSpec {
-        fonts: JEWEL_FONTS, families: FAMILIES, min_size: Some((360.0, 240.0)),
+        min_size: Some((360.0, 240.0)),
         scenes: &[("notes", with_notes)], // states for `--snap`
         ..AppSpec::new("Notes", (480.0, 360.0), Notes::new, view)
     };
@@ -141,7 +140,7 @@ A component says in its bounds what it needs from the state. Each trait has one 
 | `HasCommandPalette` | the palette, the actions and the keymap | The command palette |
 
 - **Start the app** with `inspector::attach(spec, is_dark)` or `ruwel::fonts::app(spec)`, never with `rune::App::new`.
-  They set what Ruwel needs to draw as Jewel. They do not set `fonts` and `families`: do it as above.
+  They set what Ruwel needs to draw as Jewel, its fonts too. With `fonts` and `families` of `AppSpec`, an app takes its own.
 - **Work between frames:** `AppSpec::poll` is `fn(&mut S, clock: f64, &mut Tx) -> bool`. It returns whether to draw
   again. Tooltips, animated sections, tasks and notifications need it.
 - **Work from another thread:** use the tasks of [app-parts.md](app-parts.md). For your own threads, `AppSpec::setup`
@@ -152,32 +151,48 @@ A component says in its bounds what it needs from the state. Each trait has one 
 ## Icons
 
 **Most keys of `AllIconsKeys` draw nothing.** There are 1400 keys, and `Embedded` has the files of only these. Another key leaves
-an empty box, without an error.
+an empty box. In a debug build, the program prints a warning about it.
 
 ```rust
-use ruwel::icons::AllIconsKeys::{Actions, Debugger, FileTypes, General, Ide, MeetNewUi, Nodes, Status, Toolwindows};
+use ruwel::icons::AllIconsKeys::{Actions, Debugger, FileTypes, General, Ide, MeetNewUi, Nodes, Status, ToolbarDecorator, Toolwindows};
 use rune::row;
 ```
 
 ```rust
 let in_the_program = [
-    Actions::Cancel, Actions::Checked, Actions::Close, Actions::Copy, Actions::Edit, Actions::Execute, Actions::Find, Actions::ListFiles,
-    Actions::MenuCut, Actions::MenuPaste, Actions::More, Actions::Refresh, Actions::Replace, Actions::ShowAsTree, Actions::Suspend,
-    Actions::ToggleSoftWrap, Debugger::RestoreLayout, FileTypes::Any_type, FileTypes::Json, FileTypes::Text, General::Add,
-    General::ChevronDown, General::ChevronRight, General::Close, General::Error, General::Filter, General::HideToolWindow,
-    General::Information, General::Locate, General::Pin, General::RefreshAuto, General::Settings, General::Warning,
-    Ide::External_link_arrow, MeetNewUi::DarkTheme, MeetNewUi::LightTheme, Nodes::Class, Status::Success, Toolwindows::Notifications,
-    Toolwindows::ToolWindowPalette,
+    // Edit
+    Actions::Copy, Actions::MenuCut, Actions::MenuPaste, Actions::Undo, Actions::Redo, Actions::Edit, Actions::Selectall, General::Add,
+    General::Remove, General::Delete, General::Reset, Actions::Replace, Actions::Find, General::Filter, General::SortBy,
+    // Files
+    Actions::MenuOpen, Actions::MenuSaveall, Actions::AddFile, Actions::NewFolder, Actions::Attach, Actions::Preview, General::Print,
+    ToolbarDecorator::Import, General::Export, Actions::Download, Actions::Upload, Nodes::Folder, Nodes::Class, FileTypes::Any_type,
+    FileTypes::Text, FileTypes::Json, FileTypes::Markdown, FileTypes::Image,
+    // Move and open
+    General::ChevronUp, General::ChevronDown, General::ChevronLeft, General::ChevronRight, Actions::Back, Actions::Forward,
+    Actions::PreviousOccurence, Actions::NextOccurence, Actions::MoveUp, Actions::MoveDown, Actions::Expandall, Actions::Collapseall,
+    Ide::External_link_arrow, Actions::OpenNewTab, General::Locate,
+    // Run
+    Actions::Execute, Actions::Suspend, Actions::Pause, Actions::Resume, Actions::Rerun, Actions::Restart, Actions::StartDebugger,
+    Actions::Refresh, General::RefreshAuto,
+    // The window
+    General::Settings, General::Menu, Actions::More, Actions::MoreHorizontal, Actions::Cancel, Actions::Close, General::HideToolWindow,
+    General::Show, General::Pin, Actions::ListFiles, Actions::ShowAsTree, Actions::ToggleSoftWrap, Debugger::RestoreLayout,
+    MeetNewUi::DarkTheme, MeetNewUi::LightTheme, Toolwindows::Notifications, Toolwindows::ToolWindowPalette,
+    // Say something
+    General::Information, General::Warning, General::Error, Status::Success, Actions::Checked, Actions::Help, General::History,
+    General::User, Ide::Readonly, Ide::Readwrite,
 ];
-row().children(in_the_program.map(|key| icons.of(key).view(cx, t)))
+row().wrap().children(in_the_program.map(|key| icons.of(key).view(cx, t)))
 ```
 
-For any other icon, such as a waste bin for "Delete", put your own SVG files in the program:
+`Ide::Readonly` is a closed lock, `Ide::Readwrite` an open one.
 
-1. Make a constant: `Bundle::new(&[("app/delete.svg", include_bytes!("../icons/delete.svg"))])`, with `ruwel::icons::Bundle`. Add
-   `app/delete_dark.svg` for the dark theme.
+For any other icon, put your own SVG files in the program:
+
+1. Make a constant: `Bundle::new(&[("app/rocket.svg", include_bytes!("../icons/rocket.svg"))])`, with `ruwel::icons::Bundle`. Add
+   `app/rocket_dark.svg` for the dark theme.
 2. Give it to the icons: `Icons::with_sources(waker, vec![Box::new(APP_ICONS), Box::new(Embedded)])`.
-3. Use it with `ruwel::icons::IconKey::path("app/delete.svg")`.
+3. Use it with `ruwel::icons::IconKey::path("app/rocket.svg")`.
 
 **Test it:** open each screen, then `assert!(ui.rt.state.icons.missing().is_empty())`. Use these sources and not `Icons::new` or
 `with_app_sources`: those also read a file of Ruwel's repository, so an icon can show on your computer and not on the user's.

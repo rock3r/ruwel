@@ -53,7 +53,7 @@ only a few have a file: see [Icons](references/start.md#icons).
 | What you see | Cause |
 | --- | --- |
 | Rune's error about two versions of `rune`, or a trait of Ruwel "is not implemented" | `rune` is not the commit that Ruwel uses. See `start.md` |
-| Code in another font than JetBrains Mono | `AppSpec::fonts` and `families` are not set. See `start.md` |
+| Code in another font than JetBrains Mono | The app starts with `rune::App::new`. See `start.md` |
 | A tooltip, a task or a balloon never shows or never goes away | Its poll is missing |
 | A shortcut does nothing | No `use_keys` on the root, no `App::keymap`, or no `bind_action` |
 | A dialog opens again as it closes | `on_edit` makes the state of the dialog again. See `dialog` in `components.md` |

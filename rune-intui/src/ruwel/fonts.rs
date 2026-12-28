@@ -4,8 +4,8 @@
 //! is 50.09 points in it and 49.78 in Jewel's, a device pixel wider at 2x. The faces
 //! are in `embedded/fonts`, where `tools/embed_assets.py` puts them from the Jewel JAR.
 //!
-//! Give every Rune app and runtime these fonts: an `AppSpec` takes `fonts: JEWEL_INTER`, an app
-//! comes from [`app`] and a headless runtime from [`runtime`]. Both also set what Compose does and
+//! Give every Rune app and runtime these fonts: an app comes from [`app`], and a headless runtime
+//! from [`runtime`]. Both also set what Compose does and
 //! Rune doesn't by default: glyph pens on Skia's quarter pixels, where Rune's CoreText modes floor
 //! them to half pixels at Inter 13 and 2x (#449); text widths in whole device pixels and Unicode's
 //! line breaks ([`compose_text`]); and no focus after its element leaves (`Runtime::set_focus_fallback`).
@@ -69,13 +69,24 @@ pub fn compose_text() {
     rune::text::set_unicode_line_breaks(true);
 }
 
+/// `spec` with Jewel's fonts, when the app gave no font files, and with their families, when the app left Rune's.
+fn with_fonts<S: 'static>(mut spec: rune::AppSpec<S>) -> rune::AppSpec<S> {
+    const RUNES: (&str, &str) = ("Inter", "ui-monospace");
+    if spec.fonts.is_empty() {
+        spec.fonts = JEWEL_FONTS;
+        if spec.families == RUNES { spec.families = FAMILIES }
+    }
+    spec
+}
+
 /// `rune::App::new(spec)` with everything Ruwel needs from Rune to draw and behave as Jewel:
+/// Jewel's fonts, when `spec` has none of its own ([`JEWEL_FONTS`], [`FAMILIES`]),
 /// glyph pens on Skia's quarter pixels (`App::skia_pens(true)`), whole-pixel text widths and
 /// Unicode's line breaks ([`compose_text`]) and no focus after its element leaves (`App::focus_fallback(false)`).
-/// Start every Ruwel app with it, or call the same three on an `App` built another way.
+/// Start every Ruwel app with it, or do the same on an `App` built another way.
 pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
     compose_text();
-    rune::App::new(spec).skia_pens(true).focus_fallback(false)
+    rune::App::new(with_fonts(spec)).skia_pens(true).focus_fallback(false)
 }
 
 /// `Runtime::new` with Jewel's faces instead of Rune's built-in fonts. Focus whose element leaves
@@ -93,6 +104,17 @@ pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_without_fonts_gets_jewels() {
+        let spec = || rune::AppSpec::new("App", (100.0, 100.0), || (), |_: &(), _: &mut Cx<()>| rune::el());
+        let plain = with_fonts(spec());
+        assert_eq!((plain.fonts.len(), plain.families), (JEWEL_FONTS.len(), FAMILIES));
+        // The choice of the app stays.
+        let own = with_fonts(rune::AppSpec { fonts: &JEWEL_FONTS[..1], families: ("Mine", "Mono"), ..spec() });
+        assert_eq!((own.fonts.len(), own.families), (1, ("Mine", "Mono")));
+        assert_eq!(with_fonts(rune::AppSpec { families: ("Mine", "Mono"), ..spec() }).families, ("Mine", "Mono"));
+    }
 
     /// Jewel's Inter kerns "Settings" as Compose draws it: 100 device pixels at 2x for Inter 13,
     /// where Rune's built-in Inter gives 101.

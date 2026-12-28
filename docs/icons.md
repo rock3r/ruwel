@@ -489,7 +489,8 @@ For another theme, describe its icon data in a `ThemeIconData` and build the hin
    with its variant files, and every file listed in `rune-intui/jewel-icons.txt` from Jewel's Int UI
    standalone JAR (the checkbox and radio icons). The files are in `rune-intui/embedded/icons/`.
    These icons work on every target, the web included. To embed another icon, add its path to the
-   list for its JAR. Then run `./setup.sh` and `python3 tools/embed_assets.py`.
+   list for its JAR. Then run `./setup.sh` and `python3 tools/embed_assets.py`. An icon that no
+   source has leaves an empty place, and a debug build prints one warning about it.
 2. **The icons JAR.** On desktop, Ruwel reads every other icon from the JAR that `setup.sh`
    downloads.
 
