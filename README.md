@@ -90,6 +90,7 @@ Using the components:
 | [bug-report.md](docs/bug-report.md) | A dialog that writes a bug report with the user, shows it, and saves it in a zip |
 | [crash-reports.md](docs/crash-reports.md) | A panic leaves a report, and the next start of the app offers to report it |
 | [background-tasks.md](docs/background-tasks.md) | Long work off the UI thread, with its progress in the status bar, a way to cancel it, and one outcome |
+| [uploads.md](docs/uploads.md) | How an app sends a file to its own server, and what the server must do |
 | [usage.md](docs/usage.md) | How much memory and CPU the app uses, in its status bar |
 | [feature-flags.md](docs/feature-flags.md) | Settings that the command line, the environment, the user or a file can change, and a page to change them |
 | [settings.md](docs/settings.md) | The settings dialog of an app: typed settings, a tree of pages, and a search that finds single options |

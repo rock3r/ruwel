@@ -16,6 +16,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | A report after a crash, and a bug report dialog | `ruwel_app_core::{crash, report}`, `ruwel_app::bug_report` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | An About dialog | `ruwel_app::about` | [About](#about) |
 | How much memory and CPU the app uses, in the status bar | `ruwel_app_core::usage`, `ruwel_app::usage::{UsageIndicator, usage_indicator, usage_tooltip}` | `docs/usage.md` in Ruwel's repository |
+| A file goes to the app's own server, with progress, cancel and an honest result | `ruwel_app_core::upload::{Uploader, UploadId, Receipt, UploadError}` | `docs/uploads.md` in Ruwel's repository |
 | A settings dialog with pages and a search | `ruwel_app_core::settings`, `ruwel_app::settings` | [Settings](#settings) |
 | Advanced settings and feature flags | `ruwel_app_core::flags`, `ruwel_app::registry` | [Flags](#flags) |
 

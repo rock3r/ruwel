@@ -31,5 +31,7 @@ mod shortcut;
 pub mod system;
 #[cfg(all(feature = "tasks", not(target_family = "wasm")))]
 pub mod tasks;
+#[cfg(all(feature = "upload", not(target_family = "wasm")))]
+pub mod upload;
 #[cfg(feature = "usage")]
 pub mod usage;

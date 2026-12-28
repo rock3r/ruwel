@@ -29,6 +29,8 @@ flags = []
 usage = ["dep:libc", "dep:windows-sys"]
 # The pages of the settings dialog, the search in them, and the changes before Apply (`settings`).
 settings = ["flags"]
+# Files that go to the app's own server (`upload`).
+upload = ["dep:bytes", "dep:getrandom", "dep:http-body", "dep:reqwest", "dep:tokio"]
 # What the app tells its user, with a history (`notifications`).
 notifications = ["dep:rune"]
 
@@ -37,6 +39,14 @@ log = { version = "0.4", optional = true, features = ["std"] }
 rune = { workspace = true, optional = true }
 # The version that the library has too. This feature is only what it needs to compress.
 zip = { version = "=9.3.0", optional = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+bytes = { version = "1", optional = true }
+getrandom = { version = "0.4", optional = true }
+http-body = { version = "1", optional = true }
+# The client of the library's image loader, so an app with Ruwel has it already.
+reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["rustls", "system-proxy"] }
+tokio = { version = "1.54.1", optional = true, features = ["rt-multi-thread", "time", "net"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
@@ -47,8 +57,8 @@ windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_Syste
 [dev-dependencies]
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
-# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `notifications`, `report`, `settings`, `tasks` and `usage`, also without the packages that turn them on.
-ruwel-app-core = { path = ".", features = ["crash", "flags", "logs", "notifications", "report", "settings", "tasks", "usage"] }
+# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `notifications`, `report`, `settings`, `tasks`, `upload` and `usage`, also without the packages that turn them on.
+ruwel-app-core = { path = ".", features = ["crash", "flags", "logs", "notifications", "report", "settings", "tasks", "upload", "usage"] }
 
 [[test]]
 name = "scope"
@@ -91,8 +101,16 @@ name = "notifications"
 required-features = ["notifications"]
 
 [[test]]
+name = "upload"
+required-features = ["upload"]
+
+[[test]]
 name = "usage"
 required-features = ["usage"]
+
+[[example]]
+name = "upload"
+required-features = ["upload"]
 
 [[example]]
 name = "usage"

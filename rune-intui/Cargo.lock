@@ -2531,10 +2531,15 @@ dependencies = [
 name = "ruwel-app-core"
 version = "0.0.1"
 dependencies = [
+ "bytes",
+ "getrandom 0.4.3",
+ "http-body",
  "libc",
  "log",
+ "reqwest",
  "rune",
  "ruwel-app-core",
+ "tokio",
  "windows-sys 0.61.2",
  "zip",
 ]
