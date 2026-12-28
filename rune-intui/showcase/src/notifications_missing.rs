@@ -9,12 +9,12 @@ impl<S> Default for NotificationsPage<S> {
 }
 
 impl<S> NotificationsPage<S> {
-    pub fn sample(_: impl Fn(&mut S) -> &mut Self) -> Self { Self::default() }
+    pub fn sample(_: bool, _: impl Fn(&mut S) -> &mut Self) -> Self { Self::default() }
 }
 
 pub fn poll<S>(_: &mut S, _: &mut Tx, _: impl Fn(&mut S) -> &mut NotificationsPage<S>) -> bool { false }
 
-pub fn page<S>(_: &S, _: &Cx<S>, t: &Theme, _: impl Fn(&S) -> &NotificationsPage<S>, _: impl Fn(&mut S) -> &mut NotificationsPage<S>) -> El {
+pub fn page<S>(_: &S, _: &Cx<S>, t: &Theme, _: &Icons, _: impl Fn(&S) -> &NotificationsPage<S>, _: impl Fn(&mut S) -> &mut NotificationsPage<S>) -> El {
     text("The Notifications page isn't in hot reload. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
 }
 

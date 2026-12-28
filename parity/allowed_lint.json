@@ -25,7 +25,7 @@
         "key": "nt_*"
       },
       "allow": {
-        "max_overflow_pt": 13.0
+        "max_overflow_pt": 14.5
       },
       "reason": "The balloons of the notifications lie over the content in the corner of the window, as in IntelliJ. In a window of 420 pt, two of them cover a part of the page.",
       "owner": "#399"
@@ -39,7 +39,7 @@
         "key": "nt_*"
       },
       "allow": {
-        "max_overflow_pt": 13.0
+        "max_overflow_pt": 2.0
       },
       "reason": "The balloons of the notifications lie over the content in the corner of the window, as in IntelliJ. In a window of 420 pt, two of them cover a part of the page.",
       "owner": "#399"

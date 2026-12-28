@@ -86,10 +86,12 @@ impl<S> Notification<S> {
 pub struct NotificationId(pub u64);
 
 /// A notification in the history.
-pub struct Entry<S> { id: NotificationId, read: bool, notification: Notification<S> }
+pub struct Entry<S> { id: NotificationId, time: i64, read: bool, notification: Notification<S> }
 
 impl<S> Entry<S> {
     pub fn id(&self) -> NotificationId { self.id }
+    /// When it arrived, in milliseconds since 1970, as `rune::LocalTime::at` takes it.
+    pub fn time(&self) -> i64 { self.time }
     pub fn read(&self) -> bool { self.read }
     pub fn group(&self) -> &str { &self.notification.group }
     pub fn kind(&self) -> Kind { self.notification.kind }
@@ -132,7 +134,7 @@ impl<S> Notifications<S> {
             tx.announce(words.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(". "), how);
             self.balloons.push(Balloon { id, timer: (show == Show::Balloon).then_some(Timer { left: SECONDS, since: None }) });
         }
-        self.history.push(Entry { id, read: false, notification });
+        self.history.push(Entry { id, time: tx.unix_ms(), read: false, notification });
         self.trim();
         Some(id)
     }
@@ -169,12 +171,21 @@ impl<S> Notifications<S> {
         if let Some(entry) = self.get_mut(id) { entry.read = true }
     }
 
-    /// "Don't show again": closes the balloon too. The app saves [`Notifications::muted`] then.
+    /// Closes all balloons. Their notifications stay as not read.
+    pub fn hide_balloons(&mut self) { self.balloons.clear() }
+
+    /// "Don't show again": closes the balloons that it is about too. The app saves [`Notifications::muted`] then.
     pub fn mute(&mut self, id: NotificationId) {
-        let Some(entry) = self.get(id) else { return };
-        let (key, name) = entry.notification.mute.clone().unwrap_or_else(|| { let group = self.group(entry.group()); (group.id.clone(), group.name.clone()) });
+        let Some((key, name)) = self.get(id).map(|entry| self.mute_of(entry)) else { return };
         self.muted.add(&key, &name);
-        self.close(id);
+        let same: Vec<_> = self.balloons().filter(|entry| self.is_muted(entry)).map(Entry::id).chain([id]).collect();
+        for id in same { self.close(id) }
+    }
+    /// Whether the user muted such notifications.
+    pub fn is_muted(&self, entry: &Entry<S>) -> bool { self.muted.contains(&self.mute_of(entry).0) }
+    /// What "Don't show again" is about: an id, and its name for the user.
+    fn mute_of(&self, entry: &Entry<S>) -> (String, String) {
+        entry.notification.mute.clone().unwrap_or_else(|| { let group = self.group(entry.group()); (group.id.clone(), group.name.clone()) })
     }
 
     pub fn muted(&self) -> &Muted { &self.muted }
@@ -185,6 +196,8 @@ impl<S> Notifications<S> {
     pub fn history(&self) -> &[Entry<S>] { &self.history }
     pub fn unread(&self) -> usize { self.history.iter().filter(|entry| !entry.read).count() }
     pub fn mark_all_read(&mut self) { for entry in &mut self.history { entry.read = true } }
+    /// Takes one out of the history, and closes its balloon.
+    pub fn remove(&mut self, id: NotificationId) { self.close(id); self.history.retain(|entry| entry.id != id); }
     /// Empties the history, and closes the balloons.
     pub fn clear(&mut self) { self.history.clear(); self.balloons.clear(); }
 

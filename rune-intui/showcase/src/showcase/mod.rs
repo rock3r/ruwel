@@ -543,7 +543,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         BUG_REPORT => body.child(bug_report::page(s, t, |s: &mut App| &mut s.bug_report)),
         BACKGROUND_TASKS => body.child(background_tasks::page(s, cx, t, icons, |s: &App| &s.tasks_page, |s: &mut App| &mut s.tasks_page)),
         REGISTRY => body.child(registry::page(s, cx, t, icons, |s: &App| &s.registry_page, |s: &mut App| &mut s.registry_page)),
-        NOTIFICATIONS => body.child(notifications::page(s, cx, t, |s: &App| &s.notifications_page, |s: &mut App| &mut s.notifications_page)),
+        NOTIFICATIONS => body.child(notifications::page(s, cx, t, icons, |s: &App| &s.notifications_page, |s: &mut App| &mut s.notifications_page)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -1708,8 +1708,10 @@ const SCENES: &[Scene] = &[
     ("background-tasks-dark", |s| { s.section = BACKGROUND_TASKS; s.mode = Mode::Dark }),
     ("registry", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::sample() }),
     ("registry-dark", |s| { s.section = REGISTRY; s.registry_page = RegistryPage::sample(); s.mode = Mode::Dark }),
-    ("notifications", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(|s: &mut App| &mut s.notifications_page) }),
-    ("notifications-dark", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(|s: &mut App| &mut s.notifications_page); s.mode = Mode::Dark }),
+    ("notifications", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(false, |s: &mut App| &mut s.notifications_page) }),
+    ("notifications-dark", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(false, |s: &mut App| &mut s.notifications_page); s.mode = Mode::Dark }),
+    ("notifications-history", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(true, |s: &mut App| &mut s.notifications_page) }),
+    ("notifications-history-dark", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(true, |s: &mut App| &mut s.notifications_page); s.mode = Mode::Dark }),
     ("images-loading", |s| { s.section = IMAGES; s.images.stage(true) }),
     ("images-dark", |s| { s.section = IMAGES; s.mode = Mode::Dark; s.images.stage(false) }),
     #[cfg(not(target_arch = "wasm32"))]
@@ -2288,6 +2290,11 @@ mod tests {
         assert!(rt.find("notifications.0").is_none() && rt.find("notifications.2").is_some());
         press(&mut rt, "notifications.1.action.0");
         assert_eq!((says(&rt, "nt_last").as_str(), says(&rt, "nt_history").as_str()), ("Keep Mine ran, and closed the balloon.", "In the history: 3. Not read: 2."));
+        // The bell closes the panel, and that reads all.
+        assert!(rt.find("notification_history.2").is_some());
+        press(&mut rt, "notification_history.button");
+        assert!(rt.find("notification_history.2").is_none());
+        assert_eq!(says(&rt, "nt_history"), "In the history: 3. Not read: 0.");
         rt.update(|s, _| s.section = 0);
         // The other balloon moved under the pointer.
         rt.pointer_move(10.0, 100.0);

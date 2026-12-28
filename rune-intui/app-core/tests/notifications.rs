@@ -98,6 +98,28 @@ fn the_history_goes_back_to_its_limit_after_many_balloons_at_once() {
 }
 
 #[test]
+fn a_notification_keeps_the_time_when_it_arrived() {
+    let now = || rune::Tx::default().unix_ms();
+    let (mut list, before) = (list(""), now());
+    let id = notify(&mut list, "log", "Checked");
+    let time = list.get(id).unwrap().time();
+    assert!((before..=now()).contains(&time), "{time}");
+}
+
+#[test]
+fn one_notification_can_go_and_all_balloons_can_close() {
+    let mut list = list("");
+    let [first, second, third] = ["1", "2", "3"].map(|text| notify(&mut list, "sync", text));
+    list.remove(second);
+    assert!(!list.shows(second));
+    assert_eq!((texts(list.history()), texts(list.balloons())), (vec!["1", "3"], vec!["1", "3"]));
+    list.remove(second);
+    list.hide_balloons();
+    assert!(!list.shows(first) && !list.shows(third));
+    assert_eq!((list.history().len(), list.unread()), (2, 2), "nobody read them");
+}
+
+#[test]
 fn an_action_runs_and_can_close_the_balloon() {
     let mut s = State { list: list(""), log: Log::default() };
     let note = note("sync", "Conflict").action("Show", |s: &mut State, _| s.log.0.push("show")).closing_action("Keep mine", |s: &mut State, _| s.log.0.push("keep"));
@@ -129,6 +151,18 @@ fn a_muted_notification_does_not_come_back() {
     assert_eq!(list.muted().iter().collect::<Vec<_>>(), [("build.slow", "Slow builds"), ("build", "Build")]);
     list.muted_mut().remove("build");
     assert!(list.notify(note("build", "Failed"), &mut Tx::default()).is_some() && own(&mut list).is_none());
+}
+
+#[test]
+fn muting_closes_the_other_balloons_with_the_same_id() {
+    let mut list = list("");
+    let slow = |list: &mut List| list.notify(note("sync", "Slow").mute_as("sync.slow", "Slow syncs"), &mut Tx::default()).unwrap();
+    let (first, second, other) = (slow(&mut list), slow(&mut list), notify(&mut list, "sync", "Conflict"));
+    list.mute(second);
+    assert!(!list.shows(first) && !list.shows(second) && list.shows(other));
+    let muted = |id| list.is_muted(list.get(id).unwrap());
+    assert!(muted(first) && !muted(other));
+    assert_eq!((list.history().len(), list.unread()), (3, 1));
 }
 
 #[test]

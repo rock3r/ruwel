@@ -44,3 +44,4 @@ expui/general/moreVertical.svg
 expui/general/hide.svg
 expui/general/softWrap.svg
 expui/progress/stop.svg
+expui/toolwindows/notifications.svg

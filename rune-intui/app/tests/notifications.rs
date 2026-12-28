@@ -1,15 +1,21 @@
 //! The balloons of the notifications, driven without a window. Rune's clock moves only with the frames of the tests.
 use rune::{AppSpec, Color, Cx, El, Env, Key, KeyEvent, LiveRegion, Mods, PaintCommand, PointerButton, Runtime, ScrollSpec, TextEdit, col, el, row};
-use ruwel::{AccessibilityValue, ButtonKind, HasIx, Icons, Ix, TextField, Theme, button, icons::Embedded, popup::headless_host};
-use ruwel_app::notifications::{Balloons, MENU, MUTE, action_key, balloon_key, balloon_menu, balloons, close_key, focus, more_key, poll};
+use ruwel::{AccessibilityValue, ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, TextField, Theme, button, icons::Embedded, popup::headless_host};
+use ruwel_app::notifications::{Balloons, MENU, MUTE, action_key, balloon_key, balloon_menu, balloons, close_key, focus, history, more_key, poll};
 use ruwel_app_core::notifications::{Group, Kind, Muted, Notification, NotificationId, Notifications, Show};
 use serde_json::Value;
 use std::sync::Arc;
 
-struct State { ix: Ix, icons: Icons, list: Balloons<State>, field: TextEdit, clicks: Vec<&'static str>, saved: String, dark: bool }
+#[path = "notifications/panel.rs"]
+mod panel;
+
+struct State { ix: Ix, icons: Icons, list: Balloons<State>, field: TextEdit, clicks: Vec<&'static str>, saved: String, dark: bool, scrolls: Scrolls, panel: bool }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+}
+impl HasScrolls for State {
+    fn scrolls(&self) -> &Scrolls { &self.scrolls }
 }
 type Rt = Runtime<State>;
 type Note = Notification<State>;
@@ -27,16 +33,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(col().key("list").grow(1.0).w_full().scroll(ScrollSpec { stick_bottom: false })
             .on_secondary_press(|s: &mut State, _, _| s.clicks.push("right")).on_middle_press(|s: &mut State| s.clicks.push("middle"))
             .child(el().h(480.0)).child(row().w_full().justify_end().child(press("beside")).child(press("under").w(400.0).h(160.0))).child(el().h(800.0)))
+        .children(s.panel.then(|| el().pin(Some(0.0), Some(60.0), None, None).w(400.0).h(400.0).child(history(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list))))
         .children(balloons(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list))
         .children(balloon_menu(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list))
 }
 
 fn start() -> Rt { start_in(SIZE) }
-fn start_in(size: (f32, f32)) -> Rt {
+fn start_in(size: (f32, f32)) -> Rt { start_with(size, view) }
+fn start_with(size: (f32, f32), view: fn(&State, &mut Cx<State>) -> El) -> Rt {
     let state = || {
         let groups = [Group::new("build", "Build", Show::Balloon), Group::new("sync", "Sync", Show::Sticky), Group::new("log", "Log", Show::HistoryOnly)];
         let list = Balloons::new(Notifications::new(groups, Muted::default()), |s: &mut State, _| s.saved = s.list.notifications.muted().to_string());
-        State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list, field: TextEdit::default(), clicks: Vec::new(), saved: String::new(), dark: false }
+        State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list, field: TextEdit::default(), clicks: Vec::new(), saved: String::new(), dark: false, scrolls: Scrolls::default(), panel: false }
     };
     let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
     let mut rt = app.headless_runtime(size, Env::new(false, 2.0));
@@ -312,6 +320,20 @@ fn the_menu_mutes_a_notification() {
 }
 
 #[test]
+fn muting_closes_the_other_balloon_too_and_gives_its_focus_back() {
+    let mut rt = start();
+    click(&mut rt, "field");
+    let [first, second] = [0, 1].map(|_| notify(&mut rt, note("sync", "Conflict", "Two files.")));
+    rt.update(|s, tx| focus(s, tx, |s| &mut s.list));
+    settle(&mut rt);
+    assert_eq!(focused(&rt), more_key(second));
+    click(&mut rt, &more_key(first));
+    click(&mut rt, MUTE);
+    assert!(!shows(&rt, first) && !shows(&rt, second));
+    assert_eq!(focused(&rt), "field");
+}
+
+#[test]
 fn the_menu_goes_with_its_balloon() {
     let mut rt = start();
     let id = notify(&mut rt, note("sync", "Conflict", "Two files."));
@@ -392,7 +414,12 @@ fn drawing(rt: &mut Rt) -> (Shapes, Shapes, Letters) {
             PaintCommand::PushClip(_) | PaintCommand::PushOpacityGroup(_) => layers.push([0.0; 2]),
             PaintCommand::Pop => { layers.pop(); }
             PaintCommand::Fill { shape, color, .. } => { let [x, y] = at(&layers, shape.rect[0], shape.rect[1]); fills.push(([x, y, shape.rect[2], shape.rect[3]], colour(color))) }
-            PaintCommand::Border { shape, color, .. } | PaintCommand::Outline { shape, color, .. } => { let [x, y] = at(&layers, shape.rect[0], shape.rect[1]); lines.push(([x, y, shape.rect[2], shape.rect[3]], colour(color))) }
+            PaintCommand::Border { shape, color, .. } => { let [x, y] = at(&layers, shape.rect[0], shape.rect[1]); lines.push(([x, y, shape.rect[2], shape.rect[3]], colour(color))) }
+            // An outline is outside its shape.
+            PaintCommand::Outline { shape, color, width, offset, .. } => {
+                let ([x, y], out) = (at(&layers, shape.rect[0], shape.rect[1]), width + offset);
+                lines.push(([x - out, y - out, shape.rect[2] + 2.0 * out, shape.rect[3] + 2.0 * out], colour(color)))
+            }
             PaintCommand::Text(run) => letters.extend(run.display[run.bytes].chars().filter(|c| *c != ' ').map(|_| (at(&layers, run.baseline_origin[0], run.baseline_origin[1]), colour(run.color)))),
             _ => {}
         }
