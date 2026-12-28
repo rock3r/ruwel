@@ -18,6 +18,7 @@ rune = { workspace = true }
 rune = { workspace = true, features = ["native-file-dialog"] }
 
 [dev-dependencies]
+ruwel-test = { path = "../test" }
 log = { version = "0.4", features = ["std"] }
 # The tests of the bug report read the zip that it saves. The same version as in `ruwel-app-core`.
 zip = { version = "=9.3.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

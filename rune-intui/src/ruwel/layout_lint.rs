@@ -1807,6 +1807,8 @@ pub fn frames_from_json(v: &Value) -> Result<HashMap<String, Vec<Violation>>, St
 pub enum Scope {
     Fixture,
     Showcase,
+    /// An app's own tests, through the `ruwel-test` crate, with a file of the app's.
+    App,
 }
 
 impl Scope {
@@ -1814,6 +1816,7 @@ impl Scope {
         match self {
             Scope::Fixture => "fixture",
             Scope::Showcase => "showcase",
+            Scope::App => "app",
         }
     }
 
@@ -1821,6 +1824,7 @@ impl Scope {
         match s {
             "fixture" => Some(Scope::Fixture),
             "showcase" => Some(Scope::Showcase),
+            "app" => Some(Scope::App),
             _ => None,
         }
     }
@@ -1829,9 +1833,9 @@ impl Scope {
 /// Which violation(s) an allowance entry covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LintTarget {
-    /// Exact fixture name when `scope == Scope::Fixture`; `None` for `Scope::Showcase`.
+    /// Exact fixture name when `scope == Scope::Fixture`; otherwise `None`.
     pub fixture: Option<String>,
-    /// Scene or showcase frame pattern (`*` glob allowed).
+    /// Scene or showcase frame pattern (`*` glob allowed). An app's entry has none, and gets `*`.
     pub scene: String,
     /// Element path pattern (`*` glob allowed), when constrained by path.
     pub path: Option<String>,
@@ -1943,7 +1947,7 @@ pub fn parse_allowances(text: &str) -> Result<Vec<AllowEntry>, String> {
         let ctx = format!("entry {} ({id})", i + 1);
         only_keys(o, &["id", "scope", "rule", "target", "allow", "reason", "owner"], &ctx)?;
         let scope_s = req_str(o, "scope", &ctx)?;
-        let scope = Scope::parse(&scope_s).ok_or(format!("{ctx}: \"scope\" {scope_s:?} must be \"fixture\" or \"showcase\""))?;
+        let scope = Scope::parse(&scope_s).ok_or(format!("{ctx}: \"scope\" {scope_s:?} must be \"fixture\", \"showcase\" or \"app\""))?;
         let rule = req_str(o, "rule", &ctx)?;
         if !RULES.contains(&rule.as_str()) {
             return Err(format!("{ctx}: \"rule\" {rule:?} must be one of: {}", RULES.join(", ")));
@@ -1963,8 +1967,12 @@ pub fn parse_allowances(text: &str) -> Result<Vec<AllowEntry>, String> {
                 only_keys(t, &["scene", "path", "key"], &t_ctx)?;
                 None
             }
+            Scope::App => {
+                only_keys(t, &["path", "key"], &t_ctx)?;
+                None
+            }
         };
-        let scene = req_str(t, "scene", &t_ctx)?;
+        let scene = if scope == Scope::App { "*".to_owned() } else { req_str(t, "scene", &t_ctx)? };
         let path = opt_str(t, "path", &t_ctx)?;
         let key = opt_str(t, "key", &t_ctx)?;
         if path.is_none() && key.is_none() {
@@ -2003,7 +2011,8 @@ pub fn parse_allowances(text: &str) -> Result<Vec<AllowEntry>, String> {
             }
             None => false,
         };
-        if !owner_ok {
+        // An app may track its issues anywhere, so its owner is any text.
+        if !owner_ok && scope != Scope::App {
             return Err(format!("{ctx}: \"owner\" {owner:?} must be an issue reference such as \"#2\" or \"anomalyco/rune#107\""));
         }
         out.push(AllowEntry { id, scope, rule, target, max_overflow_pt, reason, owner });
@@ -2928,6 +2937,23 @@ mod tests {
         assert!(parse_allowances(max_on_bool).is_err(), "boolean rule must reject max_overflow_pt");
         let empty_on_geom = r##"{"version":1,"entries":[{"id":"a","scope":"fixture","rule":"control-overlap","target":{"fixture":"x","scene":"normal","key":"k"},"allow":{},"reason":"bad","owner":"#313"}]}"##;
         assert!(parse_allowances(empty_on_geom).is_err(), "geometric rule must reject empty allow object");
+    }
+
+    /// An app's entry names no scene, and its owner is any text. The harness judges none of them, so its own file
+    /// has none.
+    #[test]
+    fn an_apps_entry_needs_no_scene_and_no_github_issue() {
+        let entry = |scope: &str, target: &str| format!(
+            r##"{{"version":1,"entries":[{{"id":"a","scope":"{scope}","rule":"clip","target":{target},"allow":{{"max_overflow_pt":2}},"reason":"r","owner":"APP-12"}}]}}"##
+        );
+        let entries = parse_allowances(&entry("app", r#"{"key":"save*"}"#)).unwrap();
+        let v = |key: &str| Violation { rule: "clip".into(), element_key: Some(key.into()), key: key.into(), path: "#0".into(), text: None, overflow_pt: 1.9, detail: String::new() };
+        let mut ledger = LintLedger::new(&entries, Scope::App);
+        assert!(ledger.judge(None, "", &v("save_all")).ok && !ledger.judge(None, "", &v("open")).ok);
+        assert!(parse_allowances(&entry("app", r#"{"key":"save","scene":"*"}"#)).is_err());
+        assert!(parse_allowances(&entry("showcase", r#"{"key":"save","scene":"*"}"#)).unwrap_err().contains("owner"));
+        let own = load_allowances(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../parity/allowed_lint.json"))).unwrap();
+        assert!(own.iter().all(|e| e.scope != Scope::App));
     }
 
     #[test]

@@ -1,12 +1,33 @@
 # Headless Testing, Motion Verification, and `ruwel::layout_lint`
 
 ## Contents
+- [Test an App with `ruwel-test`](#test-an-app-with-ruwel-test)
 - [Headless `Runtime` Setup and Multi-Frame Stepping](#headless-runtime-setup-and-multi-frame-stepping)
 - [Verifying Wakes and Animations Accurately](#verifying-wakes-and-animations-accurately)
 - [Running and Fixing `ruwel::layout_lint` Checks](#running-and-fixing-ruwellayout_lint-checks)
 - [Runtime Inspector Setup](#runtime-inspector-setup)
 
 ---
+
+## Test an App with `ruwel-test`
+
+Start here for an app's tests. Add `ruwel-test` as a dev-dependency, from the same commit as Ruwel. It opens a view without a window, settles after each action, runs `layout_lint` on each state, and finds elements in popups and menus too:
+
+```rust
+let mut ui = ruwel_test::TestWindow::new(420.0, 320.0).open(state, view); // or .open_app(ruwel::fonts::app(spec))
+ui.click("new");                                                         // a key, role(..), text(..) or a point
+ui.type_text("Call Ada");
+ui.press("enter");                                                       // "shift+tab", "mod+c"
+assert!(ui.get(role("checkbox", "Call Ada")).is("unchecked"));
+ui.assert_snapshot("two_tasks");                                         // RUWEL_UPDATE_SNAPSHOTS=1 writes the file
+```
+
+- `println!("{}", ui.tree())` shows all roles, names and keys. A failed lookup lists what is there.
+- `ui.rt` is the `Runtime`: `ui.rt.state` is the app's state. Call `ui.settle()` after a direct change.
+- A spinner never rests: call `ui.allow_endless_motion(true)` before it shows. For a tooltip or a timer, call `ui.advance(seconds)`.
+- An app's allowed layout problems go in its own file, with `"scope": "app"`: `.allowed_lint("tests/allowed_lint.json")`. Correct the layout first.
+
+The full guide is `docs/testing-apps.md` in the Ruwel repository, and `rune-intui/test/examples/todo.rs` is an app with its tests to copy. The sections below are for tests that use the `Runtime` directly.
 
 ## Headless `Runtime` Setup and Multi-Frame Stepping
 

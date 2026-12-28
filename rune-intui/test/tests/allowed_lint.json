@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "tight-text",
+      "scope": "app",
+      "rule": "text-overflow",
+      "target": { "path": "*tight*" },
+      "allow": { "max_overflow_pt": 200 },
+      "reason": "The test of the layout check needs a text that is too long for its place.",
+      "owner": "the driver's tests"
+    }
+  ]
+}

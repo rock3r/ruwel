@@ -1,0 +1,13 @@
+window
+  group "What is there to do?" key="new"
+    text-input "New task"
+  button "Add" key="add" [disabled]
+  button "More" key="more" [focused]
+  check-box "Buy bread" key="task_0" [unchecked]
+  check-box "Call Ada" key="task_1" [checked]
+  group key="rune.native_popup/more.menu"
+    group key="more.menu"
+      group "Mark All as Done" key="more.all"
+        label "Mark All as Done"
+      group "Remove Done Tasks" key="more.clear"
+        label "Remove Done Tasks"

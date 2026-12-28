@@ -96,6 +96,7 @@ Using the components:
 | [got-it-tooltip.md](docs/got-it-tooltip.md) | The Got It tooltip |
 | [markdown.md](docs/markdown.md) | Markdown text, headings, lists, quotes, code blocks, rules, HTML, strikethrough and autolinks |
 | [code-highlighting.md](docs/code-highlighting.md) | Colours for source code, and how to add a language |
+| [testing-apps.md](docs/testing-apps.md) | How to test an app without a window: input, what the window shows, layout problems and snapshots |
 | [icons.md](docs/icons.md) | Icons |
 | [image-loading.md](docs/image-loading.md) | The image loader: requests, components, interceptors, event listeners, slots, `async_image`, the dispatcher, cancellation and window wakes, and how its pipeline follows Coil |
 | [animated-images.md](docs/animated-images.md) | Animated GIF, WebP, APNG and AVIF on desktop and web (`wasm32`) |

@@ -2510,6 +2510,7 @@ dependencies = [
  "rune",
  "rune-intui",
  "ruwel-app-core",
+ "ruwel-test",
  "serde_json",
  "zip",
 ]
@@ -2553,6 +2554,15 @@ dependencies = [
  "ruwel-app-core",
  "serde_json",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "ruwel-test"
+version = "0.0.1"
+dependencies = [
+ "rune",
+ "rune-intui",
+ "serde_json",
 ]
 
 [[package]]

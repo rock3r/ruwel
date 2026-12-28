@@ -1,0 +1,17 @@
+# The test driver for apps that use Ruwel: an app takes it as a dev-dependency. See ../../docs/testing-apps.md.
+[package]
+name = "ruwel-test"
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+ruwel = { package = "rune-intui", path = ".." }
+rune = { workspace = true }
+serde_json = "1"
+
+# A sample app with its tests in one file. `cargo test` runs them.
+[[example]]
+name = "todo"
+test = true

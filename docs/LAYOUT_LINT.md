@@ -127,6 +127,9 @@ trips a lint rule, `parity/allowed_lint.json` records that specific control and 
 
 `LintLedger` enforces the same rules as the allowed differences in `parity/allowed/`:
 
-- Every entry names a `scope` (`fixture` or `showcase`), `rule`, `target` (`fixture`, `scene`, and `path` or `key` for fixtures; `scene` and `path` or `key` for showcase, with `*` wildcards), `allow` (`{ "max_overflow_pt": N }` with `N > 0` for numeric rules, or `{}` for categorical rules in `BOOLEAN_RULES`: `duplicate-key`, `focus-occluded`, `text-hygiene`, `a11y-unnamed-control`, `a11y-input-role`, and `invisible-text-contrast`), one-line `reason`, and a dedicated open `owner` issue (never a broad epic). Prefer explicit keys (`key`) over positional `#0/#1` paths so layout refactors do not silently retarget an allowance.
+- Every entry in `parity/allowed_lint.json` names a `scope` (`fixture` or `showcase`), `rule`, `target` (`fixture`, `scene`, and `path` or `key` for fixtures; `scene` and `path` or `key` for showcase, with `*` wildcards), `allow` (`{ "max_overflow_pt": N }` with `N > 0` for numeric rules, or `{}` for categorical rules in `BOOLEAN_RULES`: `duplicate-key`, `focus-occluded`, `text-hygiene`, `a11y-unnamed-control`, `a11y-input-role`, and `invisible-text-contrast`), one-line `reason`, and a dedicated open `owner` issue (never a broad epic). Prefer explicit keys (`key`) over positional `#0/#1` paths so layout refactors do not silently retarget an allowance.
 - An entry that matches nothing, or whose `max_overflow_pt` is smaller than the measured `overflow_pt`, fails the run.
+- The scope `app` is for the file of an app that tests its layout with `ruwel-test`
+  ([testing-apps.md](testing-apps.md)). Its `target` has only a `path` or a `key`, its `owner` is any text, and an entry
+  that matches nothing is not reported.
 - `tools/check_owners.py` checks on every run and in nightly CI that every `owner` in `parity/allowed_lint.json` is an open GitHub issue.
