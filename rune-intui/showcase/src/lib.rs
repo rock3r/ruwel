@@ -17,6 +17,7 @@ mod notifications;
 #[cfg_attr(target_arch = "wasm32", path = "registry_missing.rs")]
 mod registry;
 mod showcase;
+mod usage;
 pub use showcase::*;
 
 /// Browser entry point: the showcase, mounted on a canvas Rune creates (WebGPU), or the image

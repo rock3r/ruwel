@@ -20,7 +20,7 @@ ruwel = { package = "rune-intui", path = ".." }
 rune = { workspace = true }
 # The Actions and Notifications pages.
 ruwel-app = { path = "../app" }
-ruwel-app-core = { path = "../app-core", features = ["keys", "notifications", "scope"] }
+ruwel-app-core = { path = "../app-core", features = ["keys", "notifications", "scope", "usage"] }
 # The Images and Image loading pages make their own pictures. The same versions as the library's.
 png = "0.17"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }

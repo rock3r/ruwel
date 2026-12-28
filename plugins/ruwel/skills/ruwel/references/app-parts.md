@@ -15,6 +15,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | Log files, and a viewer for them | `ruwel_app_core::logs`, `ruwel_app::log_viewer` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | A report after a crash, and a bug report dialog | `ruwel_app_core::{crash, report}`, `ruwel_app::bug_report` | [Logs, crashes and bug reports](#logs-crashes-and-bug-reports) |
 | An About dialog | `ruwel_app::about` | [About](#about) |
+| How much memory and CPU the app uses, in the status bar | `ruwel_app_core::usage`, `ruwel_app::usage::{UsageIndicator, usage_indicator, usage_tooltip}` | `docs/usage.md` in Ruwel's repository |
 | Advanced settings and feature flags | `ruwel_app_core::flags`, `ruwel_app::registry` | [Flags](#flags) |
 
 Most parts need a line in three places: in the state, in `AppSpec::poll`, and as a popup at the window's root. **When a part does
@@ -22,7 +23,7 @@ nothing, look first for the missing line in the poll.** On the web only the acti
 toolbar, the command palette, the page with the shortcuts and the shortcut field work.
 
 **These keys belong to the parts:** `about`, `bug_report`, `command_palette`, `keymap_page`, `log_viewer`, `notifications`, `notification_history`,
-`registry` and `tasks`, also with a dot and more after them. An element of yours with such a key breaks the part.
+`registry`, `tasks` and `usage`, also with a dot and more after them. An element of yours with such a key breaks the part.
 
 ## Commands, tasks and notifications
 

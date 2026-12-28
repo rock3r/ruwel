@@ -25,5 +25,7 @@ mod log_viewer;
 mod notifications;
 #[path = "../../showcase/src/registry_missing.rs"]
 mod registry;
+#[path = "../../showcase/src/usage_missing.rs"]
+mod usage;
 
 fn main() { showcase::run(); }

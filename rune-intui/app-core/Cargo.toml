@@ -25,6 +25,8 @@ crash = []
 tasks = ["dep:rune"]
 # Typed settings that the command line, the environment, the user or a file can change (`flags`).
 flags = []
+# How much memory and CPU the app uses now (`usage`). `src/usage.rs` compiles also alone, with only these packages.
+usage = ["dep:libc", "dep:windows-sys"]
 # What the app tells its user, with a history (`notifications`).
 notifications = ["dep:rune"]
 
@@ -34,17 +36,17 @@ rune = { workspace = true, optional = true }
 # The version that the library has too. This feature is only what it needs to compress.
 zip = { version = "=9.3.0", optional = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_SystemServices", "Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
-# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `notifications`, `report` and `tasks`, also without the packages that turn them on.
-ruwel-app-core = { path = ".", features = ["crash", "flags", "logs", "notifications", "report", "tasks"] }
+# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `notifications`, `report`, `tasks` and `usage`, also without the packages that turn them on.
+ruwel-app-core = { path = ".", features = ["crash", "flags", "logs", "notifications", "report", "tasks", "usage"] }
 
 [[test]]
 name = "scope"
@@ -81,6 +83,14 @@ required-features = ["flags"]
 [[test]]
 name = "notifications"
 required-features = ["notifications"]
+
+[[test]]
+name = "usage"
+required-features = ["usage"]
+
+[[example]]
+name = "usage"
+required-features = ["usage"]
 
 [[example]]
 name = "report"
