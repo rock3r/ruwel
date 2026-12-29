@@ -44,7 +44,11 @@ pub struct MarkdownImages {
     window: Option<WakerRegistration>,
     /// The revisions of the images that are gone.
     gone: u64,
+    hold: Option<Hold>,
 }
+
+/// Runs on a thread of its own, after the debounce of a changed source and before its load.
+type Hold = Arc<dyn Fn() + Send + Sync>;
 
 /// One image of the document.
 struct Occurrence { source: String, load: Arc<Load>, settle: Latest<()> }
@@ -140,12 +144,21 @@ impl MarkdownImages {
 
     /// Images that `loader` loads, with their sources resolved by `resolver`.
     pub fn new(loader: &ImageLoader, resolver: impl ImageSourceResolver + 'static) -> Self {
-        MarkdownImages { loader: loader.clone(), resolver: Arc::new(resolver), items: Vec::new(), window: None, gone: 0 }
+        MarkdownImages { loader: loader.clone(), resolver: Arc::new(resolver), items: Vec::new(), window: None, gone: 0, hold: None }
     }
 
     /// The window that shows the images, which `waker` wakes as they load: the one that
     /// `AppSpec::setup` gives.
     pub fn set_waker(&mut self, waker: Waker) { self.window = Some(self.loader.register_waker(waker)) }
+
+    /// For a test with a clock of its own: `hold` returns when a changed source may load. The debounce takes real
+    /// time, so without it the image changes at any moment of a slow test.
+    #[doc(hidden)]
+    pub fn hold_changes(&mut self, hold: impl Fn() + Send + Sync + 'static) { self.hold = Some(Arc::new(hold)) }
+
+    /// For the same tests: whether image `n` has a changed source that doesn't load yet.
+    #[doc(hidden)]
+    pub fn is_held(&self, n: usize) -> bool { self.items.get(n).is_some_and(|item| { let state = item.load.lock(); state.wanted != state.data }) }
 
     /// Goes up when what an image shows changes. An app with a poll hook compares it with the last one
     /// there, to know that its view has to run.
@@ -172,7 +185,12 @@ impl MarkdownImages {
 
     fn edit(&self, item: Occurrence, source: &str) -> Occurrence {
         item.load.lock().wanted = self.resolve(source);
-        item.settle.request_opt(item.load.clone(), |load| { load.settle(); None });
+        let hold = self.hold.clone();
+        item.settle.request_opt(item.load.clone(), move |load| {
+            if let Some(hold) = &hold { hold() }
+            load.settle();
+            None
+        });
         Occurrence { source: source.to_owned(), ..item }
     }
 

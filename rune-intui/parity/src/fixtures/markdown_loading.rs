@@ -4,7 +4,8 @@
 //! time. One that starts with `fixture://bad` fails. The fixture is timed, and starts without images.
 //!
 //! The debounce and the loads run on other threads. So the clock's hook waits for each one that is due
-//! before the frame is drawn, and a load ends on the fixture's clock.
+//! before the frame is drawn, and a load ends on the fixture's clock. A changed source waits for that clock too, after its
+//! debounce: a slow test would else see the image change between two drawings of one state.
 use super::Spec;
 use rune::{Cx, El, Image, ImageCache, col, row};
 use ruwel::image::{ComponentRegistry, DataSource, DefaultImageSourceResolver, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, LoadError, MarkdownImageState, MarkdownImages, Options};
@@ -48,7 +49,14 @@ fn source(shots: &[Shot]) -> String {
 
 /// The fixture's clock, in ms, and the loads that started, with the time of each.
 #[derive(Default)]
-struct Net { clock: f64, started: Vec<(String, f64)> }
+struct Net {
+    clock: f64, started: Vec<(String, f64)>,
+    /// When the document changed.
+    changed: f64,
+}
+
+/// Jewel's `SOURCE_DEBOUNCE`, in ms.
+const DEBOUNCE: f64 = 300.0;
 
 #[derive(Clone, Default)]
 struct Fetchers(Arc<Mutex<Net>>);
@@ -101,8 +109,6 @@ pub struct State {
     pub ix: Ix, scrolls: Scrolls,
     net: Fetchers, images: MarkdownImages,
     shots: &'static [Shot], document: MarkdownDocument,
-    /// When the document changed, on the fixture's clock.
-    changed: f64,
     /// The document that comes next, and when.
     next: Option<(f64, &'static [Shot])>,
     /// Whether the images are neither loaded nor failed, as an extension can say.
@@ -114,8 +120,15 @@ impl Default for State {
     fn default() -> Self {
         let net = Fetchers::default();
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(net.clone())).build();
-        let images = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
-        State { ix: Ix::default(), scrolls: Scrolls::default(), net, images, shots: &[], document: MarkdownDocument::parse("No images."), changed: 0.0, next: None, dropped: false, dark: false }
+        let mut images = MarkdownImages::new(&loader, DefaultImageSourceResolver::default());
+        // It ends with the fixture, whose clock stops.
+        let clock = Arc::downgrade(&net.0);
+        images.hold_changes(move || {
+            while clock.upgrade().is_some_and(|net| { let net = Fetchers(net); let net = net.lock(); net.clock < net.changed + DEBOUNCE }) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        State { ix: Ix::default(), scrolls: Scrolls::default(), net, images, shots: &[], document: MarkdownDocument::parse("No images."), next: None, dropped: false, dark: false }
     }
 }
 impl HasIx for State {
@@ -135,10 +148,14 @@ fn wait(what: &str, done: impl Fn() -> bool) {
 impl State {
     fn show(&mut self, shots: &'static [Shot]) {
         (self.shots, self.document) = (shots, MarkdownDocument::parse(&source(shots)));
+        {
+            let mut net = self.net.lock();
+            net.changed = net.clock;
+        }
         self.images.set(self.document.image_sources());
-        self.changed = self.net.lock().clock;
         for (n, (_, url, _)) in shots.iter().enumerate() {
-            if matches!(self.images.state(n), MarkdownImageState::Loading) { wait(url, || self.net.count(url) > 0) }
+            // A changed source loads later, when the clock has moved.
+            if matches!(self.images.state(n), MarkdownImageState::Loading) && !self.images.is_held(n) { wait(url, || self.net.count(url) > 0) }
         }
     }
 
@@ -180,7 +197,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (t, scale) = (if s.dark { Theme::dark() } else { Theme::light() }, cx.env().scale);
     let show = DOCUMENTS.iter().map(|&(name, shots)| button(s, &t, format!("ml_{}", name.to_lowercase()), name, ButtonKind::Outlined, true, move |s: &mut State| {
         s.show(shots);
-        s.next = (name == "Typed").then(|| (s.changed + TYPING, DOCUMENTS[3].1));
+        s.next = (name == "Typed").then(|| (s.net.lock().changed + TYPING, DOCUMENTS[3].1));
     }));
     let retry = button(s, &t, "ml_retry", "Retry", ButtonKind::Outlined, true, State::retry);
     let drop = button(s, &t, "ml_drop", "Drop", ButtonKind::Outlined, true, |s: &mut State| s.dropped = true);
@@ -211,7 +228,8 @@ impl Spec for State {
         let before = self.pending();
         for &n in &before {
             let (_, url, _) = self.shots[n];
-            if self.net.due(url).is_none() && clock_ms >= self.changed + 300.0 { wait(url, || self.net.count(url) > 0) }
+            let settled = clock_ms >= self.net.lock().changed + DEBOUNCE;
+            if self.net.due(url).is_none() && settled { wait(url, || self.net.count(url) > 0) }
             if self.net.due(url).is_some_and(|at| at <= clock_ms) { wait(url, || self.is(n, &self.last(n))) }
         }
         self.pending() != before
@@ -225,4 +243,33 @@ impl Spec for State {
         loads.sort();
         into.insert("loads".into(), loads.into());
     }
+}
+
+/// The debounce ends in real time, and a slow test can take longer than that for one step.
+#[test]
+fn a_changed_source_waits_for_the_fixtures_clock() {
+    let mut s = State::default();
+    s.show(DOCUMENTS[4].1);
+    s.tick(64.0);
+    assert_eq!(s.state(0), "failed");
+    s.show(DOCUMENTS[3].1);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!((s.state(0).as_str(), s.net.lock().started.len()), ("failed", 1), "the clock has not moved");
+    s.tick(368.0);
+    assert_eq!(s.state(0), "loading");
+    s.tick(688.0);
+    assert_eq!(s.state(0), "96x48");
+}
+
+#[test]
+fn a_source_can_change_while_the_image_loads() {
+    let mut s = State::default();
+    s.show(DOCUMENTS[1].1);
+    s.tick(32.0);
+    assert_eq!(s.state(0), "loading");
+    s.show(DOCUMENTS[3].1);
+    assert_eq!(s.net.lock().started.len(), 1, "the new source waits");
+    s.tick(332.0);
+    s.tick(652.0);
+    assert_eq!(s.state(0), "96x48");
 }
