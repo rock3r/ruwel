@@ -129,6 +129,42 @@
       },
       "reason": "The fixture gives a 20 by 20 px image a size of 40 by 60 px in the text, which stretches it, as Jewel's extension does (ContentScale.FillBounds).",
       "owner": "#625"
+    },
+    {
+      "id": "showcase-popup-tab",
+      "scope": "showcase",
+      "rule": "unreachable-control",
+      "target": {
+        "scene": "scene:popups*",
+        "key": "sc_popup_*"
+      },
+      "allow": {},
+      "reason": "In an open popup, Tab goes to the popup's own key handler, which takes every key, so the focus doesn't move between the controls in it.",
+      "owner": "#982"
+    },
+    {
+      "id": "showcase-got-it-tab",
+      "scope": "showcase",
+      "rule": "unreachable-control",
+      "target": {
+        "scene": "scene:got-it*",
+        "key": "sc_got_it_*"
+      },
+      "allow": {},
+      "reason": "In an open popup, Tab goes to the popup's own key handler, which takes every key, so the focus doesn't move between the controls in it.",
+      "owner": "#982"
+    },
+    {
+      "id": "showcase-got-it-tab-stays",
+      "scope": "showcase",
+      "rule": "focus-trap",
+      "target": {
+        "scene": "scene:got-it*",
+        "key": "sc_got_it_*"
+      },
+      "allow": {},
+      "reason": "In an open popup, Tab goes to the popup's own key handler, which takes every key, so the focus doesn't move between the controls in it.",
+      "owner": "#982"
     }
   ]
 }

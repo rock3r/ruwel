@@ -167,11 +167,63 @@ Correct the layout when you can. When a problem is there on purpose, write it in
 
 - `target` has a `key` or a `path`. Both take `*`. The message of a failure gives both.
 - `allow` is `{}` for a rule that has no measure: `duplicate-key`, `focus-occluded`, `text-hygiene`,
-  `a11y-unnamed-control`, `a11y-input-role`, `invisible-text-contrast` and `stale-image`.
+  `a11y-unnamed-control`, `a11y-input-role`, `invisible-text-contrast` and `stale-image`, and for the rules of [the accessibility check](#accessibility).
 - `owner` is any text, such as an issue of the app.
 
 An entry that no test needs any more is not reported, because each test sees only its own window. The check of
 `hover-shift` is not part of this. It needs two states to compare: `ruwel::layout_lint::lint_hover_stability` does it.
+
+## Accessibility
+
+`ui.check_accessibility()` checks what the window gives to people who use a screen reader or a keyboard, and whether its text
+is easy to read. Call it on each state of the app that a user can meet:
+
+```rust
+let mut ui = TestWindow::new(800.0, 600.0).open_app(app());
+ui.check_accessibility();
+ui.click(role("button", "Settings"));
+ui.check_accessibility();
+```
+
+It is a call of its own, and not a part of each action, because it presses Tab and Shift+Tab until the focus comes round. The
+focus can be elsewhere afterwards, and a text area that types a tab has one more in its text. So call it last, or on a window
+that the test opens for it.
+
+| Rule | What is wrong | What to do |
+|---|---|---|
+| `unnamed-control` | A screen reader has no name for a button, a field or another control | Give it a `label`. A text field takes its placeholder too |
+| `unnamed-image` | A screen reader says that there is an image, but not which | Give it a `label`. If it only decorates, hide it with `.a11y_hidden()` |
+| `label-in-name-mismatch` | The name of a control doesn't have the text that shows on it, so a user who speaks to the computer can't say what they see | Put the text in the name: "Wrap long lines: Enabled" |
+| `pressable-group` | A press does something, but a screen reader calls the element a group | Give it the role of what it is, such as `button` |
+| `low-text-contrast` | Text has a contrast under 4.5:1. For large text, from 24 points or from 18.66 points in bold, the limit is 3:1 | Use another colour of the theme |
+| `focus-trap` | Neither Tab nor Shift+Tab gets the focus out of a control | Let one of them go through in `on_key` |
+| `unreachable-control` | Tab doesn't get to a control that takes the focus | Look for a control before it that keeps the key |
+
+A problem that the app has to live with goes in the same file as the [layout problems](#layout-problems), with `"allow": {}`.
+
+What the rules leave out:
+
+- **Disabled controls and placeholders** can have any contrast. The contrast of a text over an image or an effect isn't
+  known, so it isn't checked. For translucent text, and text in a faded group, the rule measures the colours that show. Text
+  with an opacity of 5% or less counts as hidden.
+- **The colours of Jewel's own components.** Some of them have less contrast than the rule asks for, such as the default button
+  with 4.28:1. Ruwel draws them as Jewel does. `ruwel::a11y_audit::KNOWN_CONTRASTS` has the list, with each measured contrast.
+  The rule knows only the colours, so text of the app with exactly the same text and background colours isn't reported either.
+- **Rows, tabs and choices.** The arrows go from one to the next, so it is enough that Tab gets to one of them. In a menu, only
+  the arrows move.
+- **What is behind an open popup.** The popup keeps the keyboard until it closes.
+- **The order** in which Tab goes through the window. Read it yourself.
+
+Three rules of Rune's own check are off:
+
+- `focus-role-mismatch` reports what takes the focus and is not a control. In Ruwel that is the rows and tabs that the arrows
+  reach, by design. `pressable-group` finds the real mistakes.
+- `small-target` wants 24 points in each direction. Jewel decides the sizes of the components, and many are smaller. The
+  layout linter reports a control under 12 points as `tiny-hit-target`.
+- `duplicate-sibling-name` reports two rows of a list or a tree with the same name. That can be right: two folders can each
+  have a file with the same name.
+
+A test can't say how a screen reader sounds. Try the app with one too.
 
 ## Snapshots
 

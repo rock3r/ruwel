@@ -28,7 +28,7 @@ pub use find::{Element, Find, key, role, text};
 
 use rune::clipboard::MemoryClipboard;
 use rune::{App, Cx, El, ElementInfo, Env, KeyEvent, Mods, PhysicalInput, PointerButton, Runtime, Tx};
-use ruwel::layout_lint::{AllowEntry, LintLedger, Scope, lint_runtime, load_allowances};
+use ruwel::layout_lint::{AllowEntry, LintLedger, Scope, Violation, lint_runtime, load_allowances};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -348,13 +348,27 @@ impl<S: 'static> Ui<S> {
         if let Err(why) = snapshot::check(&package().join("tests/snapshots").join(format!("{name}.txt")), &self.tree(), update) { panic!("{why}") }
     }
 
+    /// Checks what the window gives to people who use a screen reader or a keyboard, or who need a good contrast.
+    /// `docs/testing-apps.md` has the rules. The problems that the app allows are in the file of
+    /// [`TestWindow::allowed_lint`]. It presses Tab until the focus comes round, so the focus can be elsewhere afterwards.
+    #[track_caller]
+    pub fn check_accessibility(&mut self) {
+        let problems = ruwel::a11y_audit::audit(&mut self.rt);
+        self.judge(problems, "the window has accessibility problems (docs/testing-apps.md in Ruwel explains the rules)");
+    }
+
     #[track_caller]
     fn lint(&self) {
-        let Some(allowed) = &self.allowed else { return };
-        let mut ledger = LintLedger::new(allowed, Scope::App);
-        let found: Vec<String> = lint_runtime(&self.rt, self.rt.viewport()).iter().filter(|v| !ledger.judge(None, "", v).ok)
+        if self.allowed.is_some() { self.judge(lint_runtime(&self.rt, self.rt.viewport()), "the layout has problems (docs/LAYOUT_LINT.md in Ruwel explains the rules)") }
+    }
+
+    /// Fails with the problems that the app doesn't allow.
+    #[track_caller]
+    fn judge(&self, problems: Vec<Violation>, heading: &str) {
+        let mut ledger = LintLedger::new(self.allowed.as_deref().unwrap_or_default(), Scope::App);
+        let found: Vec<String> = problems.iter().filter(|v| !ledger.judge(None, "", v).ok)
             .map(|v| format!("{}: {} (path {}, {:.1} pt): {}", v.rule, v.key, v.path, v.overflow_pt, v.detail)).collect();
-        assert!(found.is_empty(), "the layout has problems (docs/LAYOUT_LINT.md in Ruwel explains the rules):\n  {}", found.join("\n  "));
+        assert!(found.is_empty(), "{heading}:\n  {}", found.join("\n  "));
     }
 
     #[track_caller]

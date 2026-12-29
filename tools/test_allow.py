@@ -339,7 +339,10 @@ class LimitTest(AllowTest):
     def test_the_boolean_rules_match_the_linter(self):
         source = (REPO / "rune-intui/src/ruwel/layout_lint.rs").read_text()
         rules = re.search(r"pub const BOOLEAN_RULES: &\[&str\] = &\[(.*?)\];", source, re.S)[1]
-        self.assertEqual(allow.BOOLEAN_RULES, set(re.findall(r'"([^"]+)"', rules)))
+        # Only tests run the accessibility check, never the parity run, so its rules are in no report that allow.py reads.
+        accessibility = {"low-text-contrast", "unnamed-control", "unnamed-image", "label-in-name-mismatch",
+                         "pressable-group", "focus-trap", "unreachable-control"}
+        self.assertEqual(allow.BOOLEAN_RULES | accessibility, set(re.findall(r'"([^"]+)"', rules)))
 
 
 class RaiseTest(AllowTest):

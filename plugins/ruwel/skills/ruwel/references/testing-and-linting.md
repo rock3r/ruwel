@@ -3,6 +3,7 @@
 ## Contents
 - [Test an app with `ruwel-test`](#test-an-app-with-ruwel-test)
 - [The layout linter](#the-layout-linter)
+- [The accessibility check](#the-accessibility-check)
 - [Tests with the `Runtime`](#tests-with-the-runtime)
 - [The inspector](#the-inspector)
 
@@ -65,6 +66,25 @@ element with a key, write `"target": { "key": "files" }`. `allow` is `{}` for a 
 | `invisible-text-contrast` | Text with almost the colour of its background | Colours of the `Theme` |
 | `hover-shift` | A border or an element that appears on hover | Reserve its space, with a transparent border |
 | `stale-image` | A picture in `memo_pure` without the revision of its slot in the props | Add `slot.revision()` to the props |
+
+## The accessibility check
+
+Call `ui.check_accessibility()` in a test, on each state of the window that a user can meet. It is not part of the layout linter,
+because it presses Tab and Shift+Tab until the focus comes round. Call it last: the focus can be elsewhere afterwards, and a
+text area that types a tab has one more.
+
+| Rule | Correction |
+| --- | --- |
+| `unnamed-control` | `.label(..)`. A text field can have a placeholder instead |
+| `unnamed-image` | `.label(..)`, or `.a11y_hidden()` for decoration |
+| `label-in-name-mismatch` | Put the text that shows in the name |
+| `pressable-group` | `.role("button")`, or the role of what it is |
+| `low-text-contrast` | A colour of the `Theme` with 4.5:1, or 3:1 for large text |
+| `focus-trap` | Let Tab or Shift+Tab go through in `on_key` |
+| `unreachable-control` | Look for a control before it that keeps Tab |
+
+A finding that has to stay goes in the same file as those of the layout linter, with `"allow": {}`. `docs/testing-apps.md` says
+what the rules leave out.
 
 ## Tests with the `Runtime`
 

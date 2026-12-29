@@ -20,6 +20,7 @@ pub mod info_text;
 pub mod inspector;
 pub mod wrapping;
 pub mod lazy_tree;
+pub mod a11y_audit;
 pub mod layout_lint;
 pub mod view_times;
 #[cfg(test)]

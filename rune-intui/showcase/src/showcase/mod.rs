@@ -3379,6 +3379,8 @@ mod tests {
         let entries = load_allowances(allowed_path).unwrap();
         let mut ledger = LintLedger::new(&entries, Scope::Showcase);
         let mut failures = Vec::new();
+        // The colours of `KNOWN_CONTRASTS` that a page or a scene has.
+        let mut known = std::collections::HashSet::new();
         let make_icons = || {
             Icons::with_sources(
                 std::sync::Arc::new(|| {}),
@@ -3398,7 +3400,14 @@ mod tests {
             }
             rt.settle_all();
             rt.frame(1.0 / 60.0);
-            for v in lint_runtime(&rt, size) {
+            let mut problems = lint_runtime(&rt, size);
+            if size == (720.0, 420.0) && scale == 2.0 {
+                let (theirs, new): (Vec<_>, Vec<_>) = crate::ruwel::a11y_audit::low_contrasts(&rt, &rt.elements()).into_iter().partition(|(_, known)| known.is_some());
+                known.extend(theirs.into_iter().filter_map(|(_, known)| known.map(|k| k.what)));
+                // Another theme changes the contrast, but no name and no way of the Tab key, which take most of the time.
+                if rt.state.mode == Mode::Light { problems.extend(crate::ruwel::a11y_audit::audit(&mut rt)) } else { problems.extend(new.into_iter().map(|(problem, _)| problem)) }
+            }
+            for v in problems {
                 if !ledger.judge(None, scene_id, &v).ok {
                     failures.push(format!(
                         "{scene_id} [{}] key={:?} display={} path={} ({:.1}pt): {}",
@@ -3471,9 +3480,10 @@ mod tests {
             .filter(|r| r["ok"] != true)
             .map(|r| format!("{}: {}", r["id"].as_str().unwrap_or("?"), r["status"].as_str().unwrap_or("?")))
             .collect();
+        let gone: Vec<&str> = crate::ruwel::a11y_audit::KNOWN_CONTRASTS.iter().map(|k| k.what).filter(|what| !known.contains(what)).collect();
         assert!(
-            failures.is_empty() && bad_entries.is_empty(),
-            "showcase layout lint failed:\nunallowed violations ({}):\n  {}\nbad allowed_lint.json showcase entries ({}):\n  {}",
+            failures.is_empty() && bad_entries.is_empty() && gone.is_empty(),
+            "showcase layout lint failed (no page has these KNOWN_CONTRASTS any more: {gone:?}):\nunallowed violations ({}):\n  {}\nbad allowed_lint.json showcase entries ({}):\n  {}",
             failures.len(),
             failures.join("\n  "),
             bad_entries.len(),

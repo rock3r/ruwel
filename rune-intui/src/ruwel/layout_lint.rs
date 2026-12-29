@@ -63,7 +63,7 @@ use std::collections::HashMap;
 /// Tolerance in points for box comparisons (sub-pixel rounding, 1 pt borders).
 pub const TOL: f32 = 1.5;
 
-/// Every rule name [`lint`] and [`lint_runtime`] can report.
+/// Every rule name that [`lint`], [`lint_runtime`] and `ruwel::a11y_audit` can report.
 pub const RULES: &[&str] = &[
     "text-overflow",
     "clip",
@@ -85,6 +85,13 @@ pub const RULES: &[&str] = &[
     "invisible-text-contrast",
     "hover-shift",
     "stale-image",
+    "low-text-contrast",
+    "unnamed-control",
+    "unnamed-image",
+    "label-in-name-mismatch",
+    "pressable-group",
+    "focus-trap",
+    "unreachable-control",
 ];
 
 /// Categorical rules that report `overflow_pt == 0.0` and use `"allow": {}` in
@@ -97,6 +104,13 @@ pub const BOOLEAN_RULES: &[&str] = &[
     "a11y-input-role",
     "invisible-text-contrast",
     "stale-image",
+    "low-text-contrast",
+    "unnamed-control",
+    "unnamed-image",
+    "label-in-name-mismatch",
+    "pressable-group",
+    "focus-trap",
+    "unreachable-control",
 ];
 
 /// One layout problem found in a settled frame.
@@ -764,14 +778,7 @@ pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Vi
     let a11y = rt.accessibility_value();
     let disabled_paths = lint_a11y(&a11y, &els, &mut out);
     let instances = window_instances(rt);
-    let ctx = PaintCtx {
-        instances: &instances,
-        els: &els,
-        scale: rt.env.scale.max(0.25),
-        srgb: rt.srgb_blend(),
-        clear: rt.clear_color(),
-        disabled_paths: &disabled_paths,
-    };
+    let ctx = paint_ctx(rt, &instances, &els, &disabled_paths);
     lint_instances(&ctx, &mut out);
     #[cfg(debug_assertions)]
     out.extend(super::image::async_image_lint::stale().into_iter().map(|at| Violation {
@@ -887,7 +894,7 @@ pub fn lint_hover_stability(rest: &[ElementInfo], hovered: &[ElementInfo]) -> Ve
     out
 }
 
-fn violation_for(rule: &str, e: &ElementInfo, overflow_pt: f32, detail: String) -> Violation {
+pub(super) fn violation_for(rule: &str, e: &ElementInfo, overflow_pt: f32, detail: String) -> Violation {
     Violation {
         rule: rule.to_owned(),
         element_key: e.key.clone(),
@@ -906,6 +913,16 @@ struct A11yWalk<'a> {
 }
 
 impl<'a> A11yWalk<'a> {
+    fn new(els: &'a [ElementInfo]) -> Self {
+        let mut by_key = HashMap::new();
+        for e in els.iter().filter(|e| !e.exiting && !e.virtual_extent && !is_inline_span(&e.path)) {
+            if let Some(k) = e.key.as_deref() {
+                by_key.entry(k).or_insert(e);
+            }
+        }
+        A11yWalk { els, by_key, disabled_paths: Vec::new() }
+    }
+
     fn match_el(&self, key: Option<&str>, bounds: Option<[f32; 4]>) -> Option<&'a ElementInfo> {
         if let Some(k) = key
             && let Some(&e) = self.by_key.get(k)
@@ -927,6 +944,35 @@ impl<'a> A11yWalk<'a> {
     }
 }
 
+/// What a screen reader gets for one element.
+pub(super) struct A11yNode<'a> {
+    pub role: String,
+    pub key: Option<String>,
+    pub name: Option<String>,
+    pub pressable: bool,
+    pub element: Option<&'a ElementInfo>,
+}
+
+/// Every node that a screen reader gets for the frame (`els` are its elements), parents first.
+pub(super) fn a11y_nodes<'a, S: 'static>(rt: &Runtime<S>, els: &'a [ElementInfo]) -> Vec<A11yNode<'a>> {
+    fn add<'a>(walk: &A11yWalk<'a>, node: &Value, out: &mut Vec<A11yNode<'a>>) {
+        let text = |field: &str| node.get(field).and_then(Value::as_str).map(str::to_owned);
+        let list = |field: &str| node.get(field).and_then(Value::as_array).into_iter().flatten();
+        let key = text("key");
+        out.push(A11yNode {
+            role: text("role").unwrap_or_default(),
+            name: text("name"),
+            pressable: list("actions").any(|action| action == "click"),
+            element: walk.match_el(key.as_deref(), a11y_bounds(node)),
+            key,
+        });
+        for child in list("children") { add(walk, child, out) }
+    }
+    let mut out = Vec::new();
+    add(&A11yWalk::new(els), &rt.accessibility_value(), &mut out);
+    out
+}
+
 fn a11y_bounds(node: &Value) -> Option<[f32; 4]> {
     let arr = node.get("bounds")?.as_array()?;
     if arr.len() != 4 {
@@ -944,13 +990,7 @@ fn lint_a11y(a11y: &Value, els: &[ElementInfo], out: &mut Vec<Violation>) -> Vec
     if a11y.is_null() {
         return Vec::new();
     }
-    let mut by_key = HashMap::new();
-    for e in els.iter().filter(|e| !e.exiting && !e.virtual_extent && !is_inline_span(&e.path)) {
-        if let Some(k) = e.key.as_deref() {
-            by_key.entry(k).or_insert(e);
-        }
-    }
-    let mut walk = A11yWalk { els, by_key, disabled_paths: Vec::new() };
+    let mut walk = A11yWalk::new(els);
     walk_a11y_node(&mut walk, a11y, true, false, "#a11y", out);
     walk.disabled_paths
 }
@@ -1205,28 +1245,11 @@ fn inside_rounded_px(px: f32, py: f32, rect: [f32; 4], radii: [f32; 4]) -> bool 
 }
 
 fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
-    const NO_CLIP: [f32; 4] = [-1e6, -1e6, 1e6, 1e6];
     let instances = ctx.instances;
     let els = ctx.els;
     let scale = ctx.scale;
 
-    let mut stack: Vec<([f32; 4], f32)> = Vec::new();
-    let mut eff: Vec<([f32; 4], f32)> = Vec::with_capacity(instances.len());
-    for inst in instances {
-        let (top_clip, top_op) = stack.last().copied().unwrap_or((NO_CLIP, 1.0));
-        let kind = inst.params[1];
-        if (kind - KIND_LAYER).abs() < 0.01 {
-            let lc = intersect_clip(top_clip, inst.clip);
-            let lo = (top_op * inst.fill[3].clamp(0.0, 1.0)).clamp(0.0, 1.0);
-            eff.push((lc, lo));
-            stack.push((lc, lo));
-        } else if (kind - KIND_LAYER_END).abs() < 0.01 {
-            eff.push((top_clip, top_op));
-            stack.pop();
-        } else {
-            eff.push((intersect_clip(top_clip, inst.clip), top_op));
-        }
-    }
+    let eff = clips_and_opacities(instances);
 
     let by_path: HashMap<&str, usize> = els.iter().enumerate().map(|(i, e)| (e.path.as_str(), i)).collect();
     let parent_of = |e: &ElementInfo| -> Option<&ElementInfo> {
@@ -1480,9 +1503,146 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
         }
     }
 
-    // 18. Invisible text contrast behind enabled text: the layers are composited as the pipeline
-    // blends them, in sRGB under sRGB blending and in linear light otherwise (#489), and the
-    // luminance is taken in linear light. The clear colour is in the blending space already.
+    // 18. Text that is nearly invisible.
+    for TextContrast { element, ratio, text, background } in text_contrasts(ctx, els, &eff, false) {
+        if ratio < 1.9 {
+            out.push(violation_for("invisible-text-contrast", element, 0.0, format!("contrast {ratio:.2}:1 (< 1.9:1) between text {} and background {}", text.hex(), background.hex())));
+        }
+    }
+}
+
+fn paint_ctx<'a, S: 'static>(rt: &Runtime<S>, instances: &'a [Instance], els: &'a [ElementInfo], disabled_paths: &'a [String]) -> PaintCtx<'a> {
+    PaintCtx { instances, els, scale: rt.env.scale.max(0.25), srgb: rt.srgb_blend(), clear: rt.clear_color(), disabled_paths }
+}
+
+/// The contrast of each enabled text in the frame (`els` are its elements), translucent text too.
+pub(super) fn contrasts<'a, S: 'static>(rt: &Runtime<S>, els: &'a [ElementInfo]) -> Vec<TextContrast<'a>> {
+    let disabled_paths = lint_a11y(&rt.accessibility_value(), els, &mut Vec::new());
+    let instances = window_instances(rt);
+    text_contrasts(&paint_ctx(rt, &instances, els, &disabled_paths), els, &clips_and_opacities(&instances), true)
+}
+
+/// The clip and the opacity that each instance is drawn with, with those of the layers around it.
+fn clips_and_opacities(instances: &[Instance]) -> Vec<([f32; 4], f32)> {
+    const NO_CLIP: [f32; 4] = [-1e6, -1e6, 1e6, 1e6];
+    let mut stack: Vec<([f32; 4], f32)> = Vec::new();
+    let mut eff: Vec<([f32; 4], f32)> = Vec::with_capacity(instances.len());
+    for inst in instances {
+        let (top_clip, top_op) = stack.last().copied().unwrap_or((NO_CLIP, 1.0));
+        let kind = inst.params[1];
+        if (kind - KIND_LAYER).abs() < 0.01 {
+            let lc = intersect_clip(top_clip, inst.clip);
+            let lo = (top_op * inst.fill[3].clamp(0.0, 1.0)).clamp(0.0, 1.0);
+            eff.push((lc, lo));
+            stack.push((lc, lo));
+        } else if (kind - KIND_LAYER_END).abs() < 0.01 {
+            eff.push((top_clip, top_op));
+            stack.pop();
+        } else {
+            eff.push((intersect_clip(top_clip, inst.clip), top_op));
+        }
+    }
+    eff
+}
+
+/// A text and what is behind it.
+pub(super) struct TextContrast<'a> {
+    pub element: &'a ElementInfo,
+    /// The WCAG 2 contrast ratio, from 1 to 21.
+    pub ratio: f32,
+    pub text: rune::Color,
+    pub background: rune::Color,
+}
+
+/// What an instance puts on a point.
+enum Paint {
+    Nothing,
+    /// A colour in the pipeline's blending space, and its alpha.
+    Color([f32; 3], f32),
+    /// An image or an effect.
+    Unknown,
+}
+
+fn paint_at(inst: &Instance, (px, py): (f32, f32), clip: [f32; 4], opacity: f32) -> Paint {
+    if px < clip[0] || px > clip[2] || py < clip[1] || py > clip[3] || !inside_rounded_px(px, py, inst.rect, inst.radii) {
+        return Paint::Nothing;
+    }
+    let kind = inst.params[1];
+    let is = |k: f32| (kind - k).abs() < 0.01;
+    if is(KIND_LAYER) || is(KIND_LAYER_END) || is(KIND_RECT) && inst.uv[2] < 0.0 {
+        Paint::Nothing
+    } else if is(KIND_RECT) {
+        let (src, a) = unpremul(inst.fill, opacity);
+        Paint::Color(src, a)
+    } else if is(KIND_GRADIENT) {
+        let pm = if inst.params[0] > 0.0 {
+            inst.fill
+        } else {
+            let t = ((py - inst.rect[1]) / inst.rect[3].max(1.0)).clamp(0.0, 1.0);
+            std::array::from_fn(|i| inst.fill[i] + (inst.uv[i] - inst.fill[i]) * t)
+        };
+        let (src, a) = unpremul(pm, opacity);
+        Paint::Color(src, a)
+    } else if is(KIND_IMAGE) || is(KIND_RADIAL) || is(KIND_BACKDROP_BLUR) || is(KIND_EFFECT) {
+        Paint::Unknown
+    } else {
+        Paint::Nothing
+    }
+}
+
+/// The colour of a point in the window or in a layer, which the pipeline draws on its own and then puts on what is below it
+/// with the layer's opacity.
+#[derive(Clone, Copy)]
+struct Layer { opacity: f32, premul: [f32; 4], known: bool }
+
+impl Layer {
+    fn put(&mut self, src: [f32; 3], a: f32) { self.put_layer(Self { opacity: 1.0, premul: [src[0] * a, src[1] * a, src[2] * a, a], known: true }) }
+
+    fn put_layer(&mut self, above: Self) {
+        let a = above.premul[3] * above.opacity;
+        self.known = above.known && (self.known || a >= 0.995);
+        self.premul = std::array::from_fn(|i| above.premul[i] * above.opacity + self.premul[i] * (1.0 - a));
+    }
+}
+
+/// The colours of a point with a text on it and without, where `text` is the instance of its glyph; none over an image or an effect.
+fn text_and_background(ctx: &PaintCtx<'_>, eff: &[([f32; 4], f32)], text: usize, at: (f32, f32), (color, alpha): ([f32; 3], f32)) -> Option<([f32; 3], [f32; 3])> {
+    let [r, g, b, a] = ctx.clear;
+    let mut layers = vec![Layer { opacity: 1.0, premul: [r, g, b, 1.0], known: a >= 0.95 }];
+    for (inst, (clip, _)) in ctx.instances[..text].iter().zip(eff) {
+        let kind = inst.params[1];
+        if (kind - KIND_LAYER).abs() < 0.01 {
+            layers.push(Layer { opacity: inst.fill[3].clamp(0.0, 1.0), premul: [0.0; 4], known: true });
+        } else if (kind - KIND_LAYER_END).abs() < 0.01 && layers.len() > 1 {
+            if let (Some(layer), Some(below)) = (layers.pop(), layers.last_mut()) { below.put_layer(layer) }
+        } else if let Some(top) = layers.last_mut() {
+            match paint_at(inst, at, *clip, 1.0) {
+                Paint::Nothing => {}
+                Paint::Color(src, a) => top.put(src, a),
+                Paint::Unknown => top.known = false,
+            }
+        }
+    }
+    let shown = |mut layers: Vec<Layer>| {
+        while layers.len() > 1 {
+            if let (Some(layer), Some(below)) = (layers.pop(), layers.last_mut()) { below.put_layer(layer) }
+        }
+        layers.first().filter(|l| l.known).map(|l| [l.premul[0], l.premul[1], l.premul[2]])
+    };
+    let background = shown(layers.clone())?;
+    if let Some(top) = layers.last_mut() { top.put(color, alpha) }
+    Some((shown(layers)?, background))
+}
+
+/// The contrast of each enabled text that shows, where the background is known: not over an image or an effect. The linter
+/// leaves out `translucent` text, and takes the opacity of a layer as that of each thing in it.
+fn text_contrasts<'a>(ctx: &PaintCtx<'_>, els: &'a [ElementInfo], eff: &[([f32; 4], f32)], translucent: bool) -> Vec<TextContrast<'a>> {
+    // Text with less opacity counts as hidden.
+    let least = if translucent { 0.05 } else { 0.85 };
+    let (instances, scale) = (ctx.instances, ctx.scale);
+    let mut found = Vec::new();
+    // The layers are composited as the pipeline blends them, in sRGB under sRGB blending and in
+    // linear light otherwise (#489), and the luminance is taken in linear light. The clear colour is in the blending space already.
     let clear_base = if ctx.clear[3] >= 0.95 {
         let [r, g, b, _] = ctx.clear;
         Some([r, g, b])
@@ -1491,7 +1651,7 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
     };
 
     for e in els {
-        if !candidate(e) || !has_visible_area(e) || e.inert || e.opacity <= 0.85 || e.role != "text" {
+        if !candidate(e) || !has_visible_area(e) || e.inert || e.opacity <= least || e.role != "text" {
             continue;
         }
         if !e.text.as_deref().is_some_and(|t| t.chars().any(|c| !c.is_whitespace())) {
@@ -1500,11 +1660,11 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
         if ctx.disabled_paths.iter().any(|dp| e.path == *dp || is_ancestor_path(dp, &e.path)) {
             continue;
         }
-        let Some(tc) = e.text_color.filter(|c| c.a > 0.85) else { continue };
+        let Some(tc) = e.text_color.filter(|c| c.a > least) else { continue };
         let [vx, vy, vw, vh] = e.visible;
         let (vx0, vy0, vx1, vy1) = (vx * scale, vy * scale, (vx + vw) * scale, (vy + vh) * scale);
         let Some((gi, g_inst)) = instances.iter().enumerate().find(|&(gi, inst)| {
-            if (inst.params[1] - KIND_GLYPH).abs() >= 0.01 || inst.uv[2] != 0.0 || eff[gi].1 <= 0.85 {
+            if (inst.params[1] - KIND_GLYPH).abs() >= 0.01 || inst.uv[2] != 0.0 || eff[gi].1 <= least {
                 return false;
             }
             let (gx, gy) = (inst.rect[0] + inst.rect[2] * 0.5, inst.rect[1] + inst.rect[3] * 0.5);
@@ -1512,7 +1672,7 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
                 return false;
             }
             let (glin, ga) = unpremul_linear(inst.fill, eff[gi].1, ctx.srgb);
-            ga > 0.8
+            ga > least - 0.05
                 && (glin[0] - tc.r).abs() <= 0.06
                 && (glin[1] - tc.g).abs() <= 0.06
                 && (glin[2] - tc.b).abs() <= 0.06
@@ -1524,89 +1684,45 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
         let px = if vx1 - vx0 > 4.0 { gx_mid.clamp(vx0 + 2.0, vx1 - 2.0) } else { (vx0 + vx1) * 0.5 };
         let py = (vy0 + vy1) * 0.5;
 
-        let mut bg = clear_base.unwrap_or([0.0; 3]);
-        let mut bg_known = clear_base.is_some();
-        for (bi, inst) in instances[..gi].iter().enumerate() {
-            let (clip, layer_op) = eff[bi];
-            if layer_op <= 0.005 || px < clip[0] || px > clip[2] || py < clip[1] || py > clip[3] {
-                continue;
-            }
-            let kind = inst.params[1];
-            if (kind - KIND_LAYER).abs() < 0.01 || (kind - KIND_LAYER_END).abs() < 0.01 {
-                continue;
-            }
-            if !inside_rounded_px(px, py, inst.rect, inst.radii) {
-                continue;
-            }
-            if (kind - KIND_RECT).abs() < 0.01 {
-                if inst.uv[2] < 0.0 {
+        let text = to_blend_space([tc.r, tc.g, tc.b], ctx.srgb);
+        let (fg, bg, alpha) = if translucent {
+            // The glyph's alpha has the opacity of the elements around it, too.
+            let alpha = unpremul(g_inst.fill, 1.0).1;
+            let Some((fg, bg)) = text_and_background(ctx, eff, gi, (px, py), (text, alpha)) else { continue };
+            (fg, bg, alpha * eff[gi].1)
+        } else {
+            let mut bg = clear_base.unwrap_or([0.0; 3]);
+            let mut bg_known = clear_base.is_some();
+            for (inst, &(clip, layer_op)) in instances[..gi].iter().zip(eff) {
+                if layer_op <= 0.005 {
                     continue;
                 }
-                let (src, a) = unpremul(inst.fill, layer_op);
-                if a >= 0.995 {
-                    bg = src;
-                    bg_known = true;
-                } else if a > 1e-3 && bg_known {
-                    bg = [
-                        src[0] * a + bg[0] * (1.0 - a),
-                        src[1] * a + bg[1] * (1.0 - a),
-                        src[2] * a + bg[2] * (1.0 - a),
-                    ];
+                match paint_at(inst, (px, py), clip, layer_op) {
+                    Paint::Nothing => {}
+                    Paint::Color(src, a) if a >= 0.995 => {
+                        bg = src;
+                        bg_known = true;
+                    }
+                    Paint::Color(src, a) => {
+                        if a > 1e-3 && bg_known {
+                            bg = std::array::from_fn(|i| src[i] * a + bg[i] * (1.0 - a));
+                        }
+                    }
+                    Paint::Unknown => bg_known = false,
                 }
-            } else if (kind - KIND_GRADIENT).abs() < 0.01 {
-                let pm = if inst.params[0] > 0.0 {
-                    inst.fill
-                } else {
-                    let t = ((py - inst.rect[1]) / inst.rect[3].max(1.0)).clamp(0.0, 1.0);
-                    [
-                        inst.fill[0] + (inst.uv[0] - inst.fill[0]) * t,
-                        inst.fill[1] + (inst.uv[1] - inst.fill[1]) * t,
-                        inst.fill[2] + (inst.uv[2] - inst.fill[2]) * t,
-                        inst.fill[3] + (inst.uv[3] - inst.fill[3]) * t,
-                    ]
-                };
-                let (src, a) = unpremul(pm, layer_op);
-                if a >= 0.995 {
-                    bg = src;
-                    bg_known = true;
-                } else if a > 1e-3 && bg_known {
-                    bg = [
-                        src[0] * a + bg[0] * (1.0 - a),
-                        src[1] * a + bg[1] * (1.0 - a),
-                        src[2] * a + bg[2] * (1.0 - a),
-                    ];
-                }
-            } else if (kind - KIND_IMAGE).abs() < 0.01
-                || (kind - KIND_RADIAL).abs() < 0.01
-                || (kind - KIND_BACKDROP_BLUR).abs() < 0.01
-                || (kind - KIND_EFFECT).abs() < 0.01
-            {
-                bg_known = false;
             }
-        }
-        if !bg_known {
-            continue;
-        }
-        let text = to_blend_space([tc.r, tc.g, tc.b], ctx.srgb);
-        let fg = [
-            text[0] * tc.a + bg[0] * (1.0 - tc.a),
-            text[1] * tc.a + bg[1] * (1.0 - tc.a),
-            text[2] * tc.a + bg[2] * (1.0 - tc.a),
-        ];
+            if !bg_known {
+                continue;
+            }
+            (std::array::from_fn(|i| text[i] * tc.a + bg[i] * (1.0 - tc.a)), bg, tc.a)
+        };
         let (fg, bg) = (to_linear(fg, ctx.srgb), to_linear(bg, ctx.srgb));
         let lum = |c: [f32; 3]| (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(0.0, 1.0);
         let (l_fg, l_bg) = (lum(fg), lum(bg));
-        let contrast = (l_fg.max(l_bg) + 0.05) / (l_fg.min(l_bg) + 0.05);
-        if contrast < 1.9 {
-            let bg_hex = rune::Color { r: bg[0], g: bg[1], b: bg[2], a: 1.0 }.hex();
-            out.push(violation_for(
-                "invisible-text-contrast",
-                e,
-                0.0,
-                format!("contrast {contrast:.2}:1 (< 1.9:1) between text {} and background {bg_hex}", tc.hex()),
-            ));
-        }
+        let ratio = (l_fg.max(l_bg) + 0.05) / (l_fg.min(l_bg) + 0.05);
+        found.push(TextContrast { element: e, ratio, text: rune::Color { a: alpha, ..tc }, background: rune::Color { r: bg[0], g: bg[1], b: bg[2], a: 1.0 } });
     }
+    found
 }
 
 fn covers_rect(cover: [f32; 4], target: [f32; 4]) -> bool {
