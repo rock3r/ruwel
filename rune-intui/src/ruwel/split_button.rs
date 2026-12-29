@@ -76,15 +76,15 @@ pub fn split_button<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>
     let (m, c) = (&style.button.metrics, &style.button.colors);
     let open = b.enabled && (b.open)(s);
     let mut st = s.ix().state(&b.key, b.enabled);
-    st.focused |= open;
+    st.focused |= open && !super::interaction::is_shown(&b.key);
     let content = c.content_for(st);
     let mut r = row().key(b.key.as_str()).role("button").label(b.label.clone()).focusable(b.enabled).disabled(!b.enabled)
         .min_w(m.min_size.width).h(m.min_size.height).radius(m.corner_size).border(m.border_width, c.border_for(st))
         .center().no_focus_ring()
         .child(row().pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
             .child(text(b.label.clone()).font(t.body()).rounded_lines().trim_lines().color(content)))
-        .child(chevron(cx, t, icons, b, style, menu.state_mut));
-    if st.focused && b.enabled {
+        .child(chevron(cx, t, icons, b, st.enabled, style, menu.state_mut));
+    if st.focused && st.enabled {
         // As `button`: an outline of globalMetrics.outlineWidth on the shape grown by
         // focusOutlineExpand, aligned on its edge by focusOutlineAlignment.
         let w = t.global_metrics.outline_width;
@@ -109,14 +109,14 @@ pub fn split_button<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>
 }
 
 /// `SplitButtonChevron`: the divider and the chevron icon, in a box as wide as the button is tall.
-fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, style: &SplitButtonStyle,
+fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, looks_enabled: bool, style: &SplitButtonStyle,
                      state_mut: impl MenuStateMut<S>) -> El {
     let (sc, sm) = (&style.colors, &style.metrics);
     let scale = cx.env().scale;
     let size = style.button.metrics.min_size.height;
     let path = "expui/general/chevronDown.svg";
     let hints = IconHints::int_ui(t.is_dark);
-    let icon = if !b.enabled {
+    let icon = if !looks_enabled {
         let d = &t.disabled_appearance_values;
         icons.icon_disabled(path, &hints, 16.0, scale, [d.brightness, d.contrast, d.alpha])
     } else {
@@ -127,7 +127,7 @@ fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, s
     };
     let divider = el().w(sm.divider_metrics.thickness)
         .pin(Some(0.0), Some(sm.divider_padding), None, Some(sm.divider_padding))
-        .fill(if b.enabled { sc.divider_color } else { sc.divider_disabled_color });
+        .fill(if looks_enabled { sc.divider_color } else { sc.divider_disabled_color });
     let r = row().key(b.chevron_key.as_str()).role("button").label("Chevron").disabled(!b.enabled).w(size).h(size).center()
         .child(divider).child(icon.a11y_hidden());
     if !b.enabled { return r }

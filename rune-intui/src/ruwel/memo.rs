@@ -54,7 +54,9 @@ pub fn memo_pure<P: Hash>(id: impl Into<String>, props: P, render: fn(&P) -> El)
     #[cfg(debug_assertions)]
     let (memo, rendered) = ((id.clone(), caller), Cell::new(false));
     let name = super::view_times::measures().then(|| id.clone());
-    let e = rune::memo::memo(id, (&props, tracking), || {
+    // A control in the subtree looks different while the inspector shows it in another state.
+    let shown = super::interaction::shown();
+    let e = rune::memo::memo(id, (&props, tracking, shown), || {
         let _scope = super::inspector::enter_memo_render(visit);
         #[cfg(debug_assertions)]
         {

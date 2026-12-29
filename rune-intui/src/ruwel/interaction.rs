@@ -22,7 +22,7 @@ use rune::El;
 /// component (a checkbox's toggle state, a radio button's selection), not by `Ix`.
 ///
 /// The default is Jewel's `ButtonState.of()`: enabled and active, nothing else.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ComponentState {
     pub enabled: bool,
     pub focused: bool,
@@ -170,6 +170,31 @@ impl Default for Ix {
     }
 }
 
+/// Runs `build` with one control in a state that it isn't in, for the inspector. Only its look changes: its handlers stay.
+pub(super) fn shown_in<R>(state: Option<(UiKey, ComponentState)>, build: impl FnOnce() -> R) -> R {
+    struct Before(Option<(UiKey, ComponentState)>);
+    impl Drop for Before { fn drop(&mut self) { SHOWN_IN.set(self.0.take()) } }
+    let _before = Before(SHOWN_IN.replace(state));
+    build()
+}
+
+/// The control that [`shown_in`] shows in another state, and that state. A cached view depends on it.
+pub(super) fn shown() -> Option<(UiKey, ComponentState)> { SHOWN_IN.with_borrow(Clone::clone) }
+
+/// Whether the inspector shows the control `key` in another state. Then the look comes from that state only, also where an open menu
+/// would keep the control's focus look.
+pub(super) fn is_shown(key: &UiKey) -> bool { SHOWN_IN.with_borrow(|shown| shown.as_ref().is_some_and(|(k, _)| k == key)) }
+
+/// Rune's focus ring on the control `key`, whose state is `state`, just outside it. While the inspector shows the control in another state, the control draws
+/// the ring of that state itself, because Rune draws its ring for the element that has the focus and for no other.
+pub(super) fn focus_ring(el: rune::El, key: &UiKey, state: ComponentState, width: f32, color: rune::Color) -> rune::El {
+    match (is_shown(key), state.focused) {
+        (false, _) => el.focus_ring(width, 0.0, color),
+        (true, false) => el.no_focus_ring(),
+        (true, true) => el.no_focus_ring().outline(width, 0.0, color),
+    }
+}
+
 impl Ix {
     /// An `Ix` for an app whose root calls [`track_window_activation`]: its components are active
     /// from the first frame. Rune reports the window's focus only when it changes, so an app that
@@ -200,6 +225,13 @@ impl Ix {
             _ => {}
         }
         drop(since);
+        super::inspector::note_state(key);
+        let shown = SHOWN_IN.with_borrow(|shown| shown.as_ref().filter(|(k, _)| k.as_str() == key).map(|(_, state)| *state));
+        if let Some(f) = shown {
+            let enabled = enabled && f.enabled;
+            // A disabled control has no other look.
+            return ComponentState { enabled, focused: enabled && f.focused, hovered: enabled && f.hovered, pressed: enabled && f.pressed, active: self.active(), ..f };
+        }
         match &self.forced {
             Some((k, f)) if k == key => ComponentState { enabled, active: f.active && self.active(), ..*f },
             _ => ComponentState {
@@ -231,6 +263,8 @@ thread_local! {
     /// that mounts any element with one, and a handler on every row of a list would cost a commit
     /// each time a row scrolls into view.
     static HELD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// The state that the inspector shows a control in, while the view of the app builds ([`shown_in`]).
+    static SHOWN_IN: std::cell::RefCell<Option<(UiKey, ComponentState)>> = const { std::cell::RefCell::new(None) };
     /// How many mount handlers `interactive` gave on this thread, for the tests.
     #[cfg(test)]
     static MOUNT_HANDLERS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };

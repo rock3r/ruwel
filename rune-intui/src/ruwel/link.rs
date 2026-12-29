@@ -44,7 +44,8 @@ pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
 #[track_caller]
 pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, icons: &Icons, scale: f32, key: impl Into<UiKey>,
                                           label: impl Into<Label>, enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
-    let icon = link_icon(t, style, icons, scale, style.icons.external_link.new_ui_path, enabled);
+    let key: UiKey = key.into();
+    let icon = link_icon(t, style, icons, scale, style.icons.external_link.new_ui_path, s.ix().state(&key, enabled).enabled);
     link_impl(s, t, style, scale, key, label.into(), Some(icon), enabled, on_click)
 }
 
@@ -61,7 +62,7 @@ pub fn dropdown_link<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t:
                                enabled: bool, open: impl Fn(&S) -> bool + 'static, on_open: impl Fn(&mut S) + Clone + 'static, menu: &MenuProps<S, A, M>,
                                entries: Vec<MenuEntry<S>>) -> El {
     let key: UiKey = key.into();
-    let icon = link_icon(t, &t.link, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
+    let icon = link_icon(t, &t.link, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, s.ix().state(&key, enabled).enabled);
     let open = std::rc::Rc::new(open);
     let is_open = open.clone();
     let mut r = link_impl(s, t, &t.link, scale, key.clone(), label.into(), Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| if !is_open(s) { on_open(s) });
@@ -110,13 +111,12 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: imp
     // (`InputMode.Keyboard`), so a click focuses it without a halo: Rune's focus ring is the same,
     // drawn only for keyboard focus.
     let mut r = row().key(key.as_str()).role("button").label(label.clone()).focusable(enabled).disabled(!enabled)
-        .radius(m.focus_halo_corner_size).focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
-        .center_y().gap(m.text_icon_gap).child(text(label).font(font).rounded_lines().trim_lines().color(color));
+        .radius(m.focus_halo_corner_size).center_y().gap(m.text_icon_gap).child(text(label).font(font).rounded_lines().trim_lines().color(color));
     // The underline runs under the text only: it is pinned in the row, short of the icon by the
     // icon and the gap, and as far down as the text sits once the row centres it beside the icon.
     // Rune rounds that centring to device pixels, as Compose does (rune-pixel-centring.patch), and
     // the underline is out of the flow, so it takes the same rounding here.
-    if underline && enabled {
+    if underline && f.enabled {
         let (icon_w, icon_h) = icon.as_ref().map_or((0.0, 0.0), |i| (i.width + m.text_icon_gap, i.height));
         // The label is one trimmed line (`El::trim_lines`), as tall as Compose's: 15.5 pt at 2x.
         let line = t.default_text_style.compose_lines(scale).map_or(font.line_height, |c| c.single / scale);
@@ -125,6 +125,7 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: imp
         r = r.child(el().pin(Some(0.0), Some(text_top + top), Some(icon_w), None).h(thickness).fill(color));
     }
     if let Some(icon) = icon { r = r.child(icon.el); }
+    let r = super::interaction::focus_ring(r, &key, f, t.global_metrics.outline_width, t.global_colors.outlines.focused);
     let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r; }
     let press = on_click.clone();

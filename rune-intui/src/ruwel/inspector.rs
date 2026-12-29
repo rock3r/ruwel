@@ -225,6 +225,8 @@ pub struct InspectMeta {
     pub state: Option<ComponentState>,
     pub popup_scope: Option<super::UiKey>,
     pub props: Vec<(&'static str, String)>,
+    /// It takes its state from [`Ix::state`], so [`Inspector::hold`] works on it.
+    pub holds: bool,
 }
 
 /// Cumulative [`memo_pure`](super::memo_pure) cache statistics for a memo id.
@@ -248,6 +250,8 @@ struct PassCollector {
     by_key: HashMap<ScopedMetaKey, InspectMeta>,
     memos: Vec<MemoVisit>,
     open_memos: Vec<String>,
+    /// The keys whose state was read.
+    states: std::collections::HashSet<String>,
 }
 
 thread_local! {
@@ -312,9 +316,16 @@ pub fn record_component(
                 state,
                 popup_scope,
                 props: built_props,
+                holds: false,
             },
         );
     });
+}
+
+/// Tells an inspected view pass that a control read its state from `Ix`.
+#[inline]
+pub(super) fn note_state(key: &str) {
+    if TRACKING.get() { COLLECTOR.with_borrow_mut(|c| if !c.states.contains(key) { c.states.insert(key.to_owned()); }) }
 }
 
 /// Records that [`memo_pure`](super::memo_pure) visited `id` during a tracked view pass. Returns
@@ -391,11 +402,14 @@ fn run_tracked_pass<R>(
         c.by_key.clear();
         c.memos.clear();
         c.open_memos.clear();
+        c.states.clear();
     });
     let _g = Guard(TRACKING.replace(true));
     let out = build();
-    let (by_key, memos) = COLLECTOR
-        .with_borrow_mut(|c| (std::mem::take(&mut c.by_key), std::mem::take(&mut c.memos)));
+    let (by_key, memos) = COLLECTOR.with_borrow_mut(|c| {
+        for ((_, key), meta) in &mut c.by_key { meta.holds = c.states.contains(key) }
+        (std::mem::take(&mut c.by_key), std::mem::take(&mut c.memos))
+    });
     bridge.record_pass(by_key, memos);
     out
 }
@@ -1122,6 +1136,8 @@ pub enum RemoteCmd {
     SetAnimations(bool),
     /// The speed, the time or the recording of the animations changed.
     DrawAnimations,
+    /// Shows a control in another state.
+    Hold(Option<(super::UiKey, ComponentState)>),
     Close,
 }
 
@@ -1177,6 +1193,8 @@ pub struct Inspector {
     pub paused: bool,
     /// The panel shows the animations in place of the tree.
     pub animations: bool,
+    /// The control that shows in another state than its own, by its key, while the inspector is open. See [`Inspector::hold`].
+    pub held: Option<(super::UiKey, ComponentState)>,
     pub show_overlay: bool,
     pub show_memo_in_sheet: bool,
     pub more_open: bool,
@@ -1226,6 +1244,7 @@ impl Default for Inspector {
             ctrl_alt_held: false,
             paused: false,
             animations: false,
+            held: None,
             show_overlay: true,
             show_memo_in_sheet: true,
             more_open: false,
@@ -1340,6 +1359,13 @@ impl Inspector {
             snap.pick_at(window_x, window_y, prefer_comp).map(|n| n.info.path.clone());
     }
 
+    /// Shows one control in `state`, such as hovered, until `None` or until the inspector closes. Only its look changes: it still
+    /// does what it does, and `selected` and `active` stay its own.
+    pub fn hold(&mut self, control: Option<(super::UiKey, ComponentState)>) {
+        self.held = control.clone();
+        self.emit_remote(RemoteCmd::Hold(control));
+    }
+
     /// Resolves the currently selected [`NodeRecord`] in `snap`, falling back to the first component.
     pub fn resolve_selected<'a>(&self, snap: &'a InspectorSnapshot) -> Option<&'a NodeRecord> {
         if let Some(sel) = &self.selected_path
@@ -1366,6 +1392,7 @@ impl Inspector {
         }
         self.pick_mode = false;
         self.hovered_path = None;
+        if !self.open { self.held = None }
     }
 
     /// The detached window's own state before the window opens again. Hide and the close button
@@ -1410,10 +1437,12 @@ impl Inspector {
             RemoteCmd::Hover(hov) => self.hovered_path = hov,
             RemoteCmd::SetAnimations(on) => self.animations = on,
             RemoteCmd::DrawAnimations => {}
+            RemoteCmd::Hold(control) => self.held = control,
             RemoteCmd::Close => {
                 self.open = false;
                 self.pick_mode = false;
                 self.hovered_path = None;
+                self.held = None;
                 if let Some(close) = &self.window_closer {
                     close();
                 }
@@ -1952,6 +1981,7 @@ struct DetachedUiSync {
     tree_mode: TreeFilterMode,
     show_memo_in_sheet: bool,
     animations: bool,
+    held: Option<(super::UiKey, ComponentState)>,
     /// The app's shortcuts, so the detached inspector window takes the same keys (#553).
     shortcuts: InspectorShortcuts,
 }
@@ -1968,6 +1998,7 @@ impl DetachedUiSync {
             tree_mode: insp.tree_mode,
             show_memo_in_sheet: insp.show_memo_in_sheet,
             animations: insp.animations,
+            held: insp.held.clone(),
             shortcuts: insp.shortcuts.clone(),
         }
     }
@@ -2026,6 +2057,9 @@ fn apply_detached_ui_sync(
     if prev.is_none_or(|p| p.animations != ui.animations) {
         local.animations = ui.animations;
     }
+    if prev.is_none_or(|p| p.held != ui.held) {
+        local.held = ui.held.clone();
+    }
     if prev.is_none_or(|p| p.shortcuts != ui.shortcuts) {
         local.shortcuts = ui.shortcuts;
     }
@@ -2046,6 +2080,7 @@ pub fn handle_window_key<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx)
         if !insp.open {
             insp.pick_mode = false;
             insp.hovered_path = None;
+            insp.held = None;
             if let Some(close) = &insp.window_closer {
                 close();
             }
@@ -2169,7 +2204,11 @@ pub fn wrap<S: HasInspector>(
     let insp = s.inspector();
     let active = insp.enabled && (insp.open || insp.is_picking());
     let picking = insp.is_picking();
-    let app_root = run_tracked_pass(active || (insp.enabled && insp.collect), picking, &insp.bridge, || build(s, cx));
+    // Picking with the keys while the inspector is closed shows no control in another state.
+    let held = if insp.enabled && insp.open { insp.held.clone() } else { None };
+    let app_root = run_tracked_pass(active || (insp.enabled && insp.collect), picking, &insp.bridge, || {
+        super::interaction::shown_in(held, || build(s, cx))
+    });
     if !active {
         if insp.collect { animations::at_full_speed(insp) }
         return app_root;
@@ -2177,8 +2216,10 @@ pub fn wrap<S: HasInspector>(
 
     let app_root = animations::at_speed(insp, app_root);
     let snap = insp.bridge.snapshot();
+    // The tint would hide the look of the state.
+    let covers = |node: &&NodeRecord| insp.held.as_ref().filter(|_| insp.open).is_none_or(|(key, _)| node.info.key.as_deref() != Some(key.as_str()));
     let sel_node = if insp.open && insp.show_overlay && !insp.animations && !picking {
-        insp.resolve_selected(&snap)
+        insp.resolve_selected(&snap).filter(covers)
     } else {
         None
     };
@@ -2186,6 +2227,7 @@ pub fn wrap<S: HasInspector>(
         .hovered_path
         .as_deref()
         .and_then(|p| snap.find(p))
+        .filter(covers)
         .filter(|h| sel_node.is_none_or(|sn| sn.info.path != h.info.path));
     let lint_mode = insp.filter.text.trim() == ":lint";
 
@@ -2559,7 +2601,7 @@ fn render_panel<S: HasInspector>(s: &S, cx: &Cx<S>, t: &Theme, in_own_window: bo
     }
     let filter_bar = render_filter_bar(s, t, scale);
     let tree_pane = render_tree_pane::<S>(s, t, &snap, selected, scale);
-    let prop_sheet = render_property_sheet::<S>(s, t, &snap, selected, scale);
+    let prop_sheet = render_property_sheet::<S>(s, cx, t, &snap, selected, scale);
     let breadcrumbs = render_breadcrumbs::<S>(t, &snap, selected, panel_w);
 
     let horizontal_split = insp.dock == DockMode::Bottom;
@@ -2800,6 +2842,7 @@ fn render_header<S: HasInspector>(s: &S, t: &Theme, snap: &InspectorSnapshot, sc
                 i.more_open = false;
                 i.pick_mode = false;
                 i.hovered_path = None;
+                i.held = None;
                 if let Some(close) = &i.window_closer {
                     close();
                 }
@@ -3650,6 +3693,7 @@ fn render_breadcrumbs<S: HasInspector>(
 
 fn render_property_sheet<S: HasInspector>(
     s: &S,
+    cx: &Cx<S>,
     t: &Theme,
     snap: &InspectorSnapshot,
     selected: Option<&NodeRecord>,
@@ -3707,6 +3751,9 @@ fn render_property_sheet<S: HasInspector>(
             section.details.iter().filter(shown).filter(|d| d.matches(prop_q)).map(|d| detail_row::<S>(insp, t, d)).collect();
         if section.id == "layout" && prop_q.is_empty() {
             items.insert(0, render_box_model_diagram(t, node));
+        }
+        if section.id == "state" && prop_q.is_empty() {
+            items.extend(render_hold(s, cx, t, node));
         }
         if !items.is_empty() {
             sheet = sheet.child(render_collapsible_section::<S>(insp, t, scale, section.id, section.title, None, items));
@@ -3931,6 +3978,32 @@ fn middle_ellipsis(s: &str, max_chars: usize) -> String {
     let start: String = chars[..head].iter().collect();
     let end: String = chars[chars.len() - tail..].iter().collect();
     format!("{start}…{end}")
+}
+
+/// The states that the selected control can show, for a control that has a key and a state.
+const HOLDS: [(&str, &str); 4] = [("__insp_hold_hovered", "Hovered"), ("__insp_hold_pressed", "Pressed"), ("__insp_hold_focused", "Focused"), ("__insp_hold_disabled", "Disabled")];
+
+fn render_hold<S: HasInspector>(s: &S, cx: &Cx<S>, t: &Theme, node: &NodeRecord) -> Option<El> {
+    let key = super::UiKey::from(node.info.key.clone()?);
+    if !node.meta.as_ref()?.holds { return None }
+    let normal = ComponentState::default();
+    let held = s.inspector().held.as_ref().filter(|(of, _)| *of == key).map_or(normal, |(_, state)| *state);
+    let on = [held.hovered, held.pressed, held.focused, !held.enabled];
+    let chip = |i: usize| {
+        let key = key.clone();
+        super::toggleable_chip(s, cx, t, HOLDS[i].0, HOLDS[i].1, on[i], true, move |s: &mut S| {
+            let mut next = held;
+            match i {
+                0 => next.hovered = !next.hovered,
+                1 => next.pressed = !next.pressed,
+                2 => next.focused = !next.focused,
+                _ => next.enabled = !next.enabled,
+            }
+            s.inspector_mut().hold((next != normal).then(|| (key.clone(), next)));
+        })
+    };
+    let chips = col().gap(6.0).items_start().child(row().gap(6.0).child(chip(0)).child(chip(1))).child(row().gap(6.0).child(chip(2)).child(chip(3)));
+    Some(row().key("__insp_hold").w_full().gap(8.0).items_start().child(label_cell(t, "Show as")).child(chips))
 }
 
 fn label_cell(t: &Theme, k: &str) -> El {
@@ -4338,7 +4411,7 @@ mod tests {
             rt.frame(1.0);
             let json = snap.node_json(snap.find(key).unwrap());
             let els = rt.elements();
-            let sheet = els.iter().filter(|e| !e.exiting && e.path.contains(PROP_SCROLL_KEY) && !e.path.contains("__insp_box_diagram"));
+            let sheet = els.iter().filter(|e| !e.exiting && e.path.contains(PROP_SCROLL_KEY) && !e.path.contains("__insp_box_diagram") && !e.path.contains("__insp_hold"));
             let mut panel = sheet.filter_map(|e| e.text.clone().map(|text| (text, e.text_color))).collect::<Vec<_>>().into_iter();
             let next = |panel: &mut std::vec::IntoIter<(String, Option<Color>)>| panel.next().unwrap_or_else(|| panic!("the panel ends too early for {key}")).0;
             let of = |json: &serde_json::Value| json.as_str().unwrap().to_owned();
@@ -4367,6 +4440,98 @@ mod tests {
                 }
             }
             assert_eq!(panel.next(), None, "the panel shows more than the JSON for {key}");
+        }
+    }
+
+    /// "Show as" gives a control the look of another state, and only its look.
+    #[test]
+    fn a_control_shows_in_a_state_that_it_is_not_in() {
+        let mut state = Demo::default();
+        state.insp.open = true;
+        state.insp.select("btn_ok");
+        let mut rt = open_demo(state);
+        let look = |rt: &mut Runtime<Demo>| {
+            sync_runtime(rt);
+            settle(rt);
+            let snap = sync_runtime(rt);
+            let node = snap.find("btn_ok").unwrap();
+            (node.meta.as_ref().unwrap().state.unwrap(), rt.capture_subtree_pixels("btn_ok").unwrap().to_rgba().unwrap().2)
+        };
+        let (normal, plain) = look(&mut rt);
+        assert_eq!((normal.hovered, normal.pressed, normal.focused, normal.enabled), (false, false, false, true));
+        let mut looks = vec![plain.clone()];
+        for (key, _) in HOLDS {
+            rt.click(key);
+            let (state, pixels) = look(&mut rt);
+            let held = [state.hovered, state.pressed, state.focused, !state.enabled];
+            assert_eq!(held, HOLDS.map(|(k, _)| k == key), "{key}");
+            assert!(!looks.contains(&pixels), "{key} has a look of its own");
+            looks.push(pixels);
+            rt.click(key);
+            settle(&mut rt);
+        }
+        assert_eq!(look(&mut rt), (normal, plain.clone()));
+
+        // It still works while it looks disabled, and a control without a hold doesn't change.
+        rt.click("__insp_hold_disabled");
+        settle(&mut rt);
+        let clicks = rt.state.clicks;
+        rt.click("btn_ok");
+        settle(&mut rt);
+        assert_eq!(rt.state.clicks, clicks + 1);
+        // The overlay is gone meanwhile, as it covers the control.
+        let covered = |rt: &Runtime<Demo>| rt.elements().iter().any(|e| !e.exiting && e.path.contains(OVERLAY_KEY));
+        rt.state.insp.hovered_path = rt.state.insp.selected_path.clone();
+        settle(&mut rt);
+        assert!(!covered(&rt));
+        rt.click("__insp_hold_disabled");
+        settle(&mut rt);
+        assert!(covered(&rt));
+
+        // Only the open inspector does this.
+        let closed = |held: Option<(super::super::UiKey, ComponentState)>| {
+            let mut state = Demo::default();
+            state.insp.held = held;
+            let mut rt = open_demo(state);
+            settle(&mut rt);
+            rt.capture_subtree_pixels("btn_ok").unwrap().to_rgba().unwrap()
+        };
+        assert_eq!(closed(None), closed(Some(("btn_ok".into(), ComponentState { enabled: false, ..Default::default() }))));
+
+        // Each way to close it ends the other look, so it isn't back when the inspector opens again.
+        let hold = |rt: &mut Runtime<Demo>| {
+            rt.update(|s, _| {
+                s.insp.open = true;
+                s.insp.hold(Some(("btn_ok".into(), ComponentState { enabled: false, ..Default::default() })));
+            });
+            settle(rt);
+        };
+        rt.on_key = Some(handle_window_key::<Demo>);
+        hold(&mut rt);
+        rt.key(KeyEvent { key: Key::Function(12), mods: Mods::default() });
+        settle(&mut rt);
+        assert_eq!((rt.state.insp.open, &rt.state.insp.held), (false, &None));
+        hold(&mut rt);
+        rt.click("__insp_btn_close");
+        settle(&mut rt);
+        assert_eq!((rt.state.insp.open, &rt.state.insp.held), (false, &None));
+        hold(&mut rt);
+        rt.update(|s, _| s.insp.apply_remote_cmd(RemoteCmd::Close));
+        assert_eq!((rt.state.insp.open, &rt.state.insp.held), (false, &None));
+    }
+
+    /// A control that doesn't take its state from `Ix::state` has no "Show as".
+    #[test]
+    fn show_as_is_there_only_where_it_works() {
+        let mut state = Demo::default();
+        state.insp.open = true;
+        let mut rt = open_demo(state);
+        for (key, there) in [("btn_ok", true), ("chk_all", true), ("sld_vol", true), ("tf_user", false), ("memo_a", false)] {
+            rt.update(|s, _| s.insp.select(key));
+            settle(&mut rt);
+            sync_runtime(&mut rt);
+            settle(&mut rt);
+            assert_eq!(rt.find("__insp_hold").is_some(), there, "{key}");
         }
     }
 
@@ -4658,6 +4823,10 @@ mod tests {
 
         detached.emit_remote(RemoteCmd::SetAnimations(true));
         assert!(main_insp.lock().unwrap().animations);
+
+        let held = Some(("btn_ok".into(), ComponentState { hovered: true, ..Default::default() }));
+        detached.hold(held.clone());
+        assert_eq!((&main_insp.lock().unwrap().held, &detached.held), (&held, &held));
 
         detached.select("btn_ok");
         assert_eq!(main_insp.lock().unwrap().selected_path.as_deref(), Some("btn_ok"));
@@ -5096,6 +5265,17 @@ mod tests {
             .expect("outer_btn metadata updated");
         assert_eq!(outer2.component, "OutlinedButton");
 
+        // "Show as" builds the cached view again when it starts and when it ends.
+        let enabled = |rt: &mut Runtime<MemoMetaApp>| {
+            settle(rt);
+            sync_runtime(rt).find("cached_btn").unwrap().meta.as_ref().unwrap().state.unwrap().enabled
+        };
+        assert!(enabled(&mut rt));
+        rt.update(|s, _| s.insp.hold(Some(("cached_btn".into(), ComponentState { enabled: false, ..Default::default() }))));
+        assert!(!enabled(&mut rt));
+        rt.update(|s, _| s.insp.hold(None));
+        assert!(enabled(&mut rt));
+
         // Unmounting cached_card removes cached_btn from BridgeInner::last_meta.
         rt.update(|s, tx| {
             tx.instant();
@@ -5273,11 +5453,13 @@ mod tests {
         main.dock = DockMode::Window;
         main.pick_mode = true;
         main.hovered_path = Some("btn_ok".into());
+        main.held = Some(("btn_ok".into(), ComponentState::default()));
         assert!(main.is_picking());
         main.detached_window_closed();
         assert!(!main.open);
         assert_eq!(main.dock, DockMode::Right);
         assert!(!main.is_picking(), "no pick veil stays over the app");
+        assert_eq!(main.held, None, "every control has its own look again");
         assert_eq!(main.hovered_path, None);
 
         // The window's own state after Hide and a Dock Bottom, then Window again.
@@ -5314,6 +5496,7 @@ mod tests {
         let mut local_dark = false;
         let ui = DetachedUiSync {
             animations: true,
+            held: None,
             dark: true,
             selected_path: Some("btn_ok".to_owned()),
             hovered_path: None,

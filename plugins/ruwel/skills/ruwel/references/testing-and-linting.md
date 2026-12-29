@@ -118,6 +118,7 @@ An app that starts with `ruwel::inspector::attach` has it in debug builds. It sh
 - A component of the app shows up with `inspector::component(&key, "GuestRow", || props)` in a function with `#[track_caller]`.
 - The clock button shows the animations: it records each value that moves, plays it again, and slows the app down. As data:
   `inspector.bridge.start_recording_animations()`, `stop_recording_animations()`, and `set_animation_speed(0.1)` in a handler.
+- **Show as** gives the selected control the look of another state, such as hovered. As code: `inspector.hold(Some((key.into(), state)))`.
 - For a release build, call `ruwel::inspector::enable_in_release()` once before the window opens.
 - `inspector.bridge.snapshot()` has the same details as data: `query`, `to_json` and `node_json`. Set `inspector.collect = true` to have it
   without the panel. `bridge.changed` waits for the next change.

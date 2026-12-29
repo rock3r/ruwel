@@ -119,7 +119,7 @@ fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: impl
         .radius(m.corner_size).border(m.border_width, border_col)
         .center().no_focus_ring()
         .child(content_slot(&Content { color: content, font: t.body(), state: st, theme: t }));
-    if st.focused && enabled {
+    if st.focused && st.enabled {
         // Jewel: an outline of globalMetrics.outlineWidth on the shape grown by focusOutlineExpand,
         // aligned on that shape's edge by focusOutlineAlignment. Rune's offset is where the
         // stroke's inner edge sits, outside the button.

@@ -244,7 +244,7 @@ impl<'a, S: HasIx> IconButton<'a, S> {
         let child = match body {
             Body::Icon(icon) => {
                 let hints = IconHints::int_ui(t.is_dark);
-                let glyph = if enabled {
+                let glyph = if st.enabled {
                     match stroke {
                         Some(color) => icons.icon_themed_stroked(icon.new_ui_path(), &hints, icon_size, scale, rgba(color)),
                         None => icons.icon_themed(icon.new_ui_path(), &hints, icon_size, scale),
@@ -260,7 +260,7 @@ impl<'a, S: HasIx> IconButton<'a, S> {
             // each pixel; Rune has no filter for a subtree, so the slot gets the content colour
             // through the same filter, and draws its icons with [`IconButton::slot_icon`].
             Body::Content(content) => {
-                let color = if enabled { t.content_color } else { disabled_color(t, t.content_color) };
+                let color = if st.enabled { t.content_color } else { disabled_color(t, t.content_color) };
                 // The state the slot sees carries the kind's selection, as the colours above do.
                 let state = kind.selected().map_or(st, |on| st.with_selected(on));
                 content(&Content { color, font: t.body(), state, theme: t })

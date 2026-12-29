@@ -99,7 +99,7 @@ fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, labe
     // Jewel draws the border inside the shape, wider when selected, and only while the chip does not
     // have focus. With focus it draws its focus outline instead: the global outline width, outside
     // the shape, in the focused outline colour.
-    if st.focused && enabled {
+    if st.focused && st.enabled {
         b = b.outline(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused);
     } else {
         b = b.border(if selected { m.border_width_selected } else { m.border_width }, c.border_for(st));

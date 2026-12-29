@@ -46,7 +46,7 @@ fn badge_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, lab
     b = b.label(label).role("button").focusable(enabled).disabled(!enabled);
     // Jewel's `focusOutline`: the global outline width, outside the shape, in the focused outline
     // colour, and only when the keyboard moved focus (`InputMode.Keyboard`), as Rune's focus ring is.
-    b = b.focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused);
+    b = super::interaction::focus_ring(b, &key, st, t.global_metrics.outline_width, t.global_colors.outlines.focused);
     let b = interactive::<S>(b, key.clone(), enabled);
     if !enabled { return b; }
     let press = on_click.clone();

@@ -35,12 +35,12 @@ pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>,
     let st = ix.state(&key, enabled);
     let (cm, cc) = (&t.segmented_control.metrics, &t.segmented_control.colors);
     let (bm, bc) = (&t.segmented_control_button.metrics, &t.segmented_control_button.colors);
-    let control_focused = st.focused && enabled;
+    let control_focused = st.focused && st.enabled;
 
     let mut items = row().center_y();
     for (i, (button_key, label)) in buttons.iter().enumerate() {
         let (button_key, label): (UiKey, &str) = (button_key.clone().into(), label.as_ref());
-        let bs = ix.state(&button_key, enabled).with_selected(i == selected);
+        let bs = ix.state(&button_key, st.enabled).with_selected(i == selected);
         let content = row().min_h(bm.min_size.height.unwrap_or(0.0))
             .pl(bm.segmented_button_padding.start).pr(bm.segmented_button_padding.end)
             .pt(bm.segmented_button_padding.top).pb(bm.segmented_button_padding.bottom).center()

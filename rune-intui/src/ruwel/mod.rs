@@ -109,6 +109,8 @@ mod pixel_centring_tests;
 #[cfg(test)]
 mod scoped_motion_tests;
 #[cfg(test)]
+mod shown_state_tests;
+#[cfg(test)]
 mod window_activation_tests;
 
 /// The accessibility tree as a `serde_json` value. Rune dumps it as its own `rune_json::Value`;

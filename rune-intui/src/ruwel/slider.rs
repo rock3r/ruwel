@@ -57,8 +57,8 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Int
     // The track and its filled part are lines with round caps, along the middle of the thumb.
     let (track_y, half) = (thumb_h / 2.0 + bw, m.track_height / 2.0);
     let (start, end) = (thumb_w / 2.0, w - thumb_w / 2.0);
-    let track = if enabled { c.track } else { c.track_disabled };
-    let filled = if enabled { c.track_filled } else { c.track_filled_disabled };
+    let track = if st.enabled { c.track } else { c.track_disabled };
+    let filled = if st.enabled { c.track_filled } else { c.track_filled_disabled };
     // Accessibility tools see a slider, with its value and range, as Compose exposes Jewel's
     // `progressSemantics` and `setProgress`.
     // The element that takes focus, keys and the accessibility node, filling the slider behind
@@ -82,7 +82,7 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Int
     // The thumb, its border outside its shape, and with focus Jewel's focus outline over that border.
     let radius = t.slider.thumb_shape.top_start.resolve(thumb_w, thumb_h);
     let mut thumb = el().absolute((w - thumb_w) * f, bw).size(thumb_w, thumb_h).radius(radius).fill(c.thumb_fill_for(st));
-    thumb = if st.focused && enabled {
+    thumb = if st.focused && st.enabled {
         thumb.outline(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
     } else {
         thumb.outline(bw, 0.0, c.thumb_border_for(st))

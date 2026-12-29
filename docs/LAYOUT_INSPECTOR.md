@@ -145,6 +145,25 @@ println!("{}", recording.to_json());
 `animation.at(time)` gives the value and the place at a time of the recording. As for the rest of the data, the inspector must be
 open, or `collect` must be on.
 
+## Show a control in another state
+
+Select a control. Under **State**, **Show as** gives it another look: **Hovered**, **Pressed**, **Focused** or **Disabled**. You can
+combine them. So you can look at a hovered button while the pointer is somewhere else.
+
+![A button in the showcase shows as hovered, pressed, focused and disabled.](img/inspector-states.webp)
+
+- Only the look changes. A button that shows as disabled still does its job.
+- One control at a time has another look. It keeps it until you turn it off, choose this for another control, or close the inspector.
+- **Selected** and **Active** stay as they are, because they come from the app and from its window.
+- **Show as** is there only for controls that take their look from Ruwel's `Ix::state`. Text fields, and the rows of lists and trees,
+  don't.
+- The frame around the selected element is away while that element has another look.
+
+To see how a control of your own gets to a state, start an [animation recording](#animations) first. A Ruwel button changes its look in
+one frame, as in Jewel, so there is nothing to record.
+
+A test does the same with `inspector.hold(Some((key.into(), ComponentState { hovered: true, ..Default::default() })))`.
+
 ## The same data for a test or an agent
 
 All that the panel shows is also there as data, as values in Rust or as JSON. The panel draws its rows from the same function,

@@ -138,7 +138,7 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
     let (m, c) = (&style.metrics, &style.colors);
     let corner = m.corner_size.resolve(m.min_size.width, m.min_size.height);
     // `ComboBoxLabelText`: the content colour, or the disabled border colour when disabled.
-    let label_color = if enabled { c.content_for(st) } else { c.border_disabled };
+    let label_color = if st.enabled { c.content_for(st) } else { c.border_disabled };
     let pad = &m.content_padding;
     let label_box = row().h(m.min_size.height).center_y().shrink().min_w(0.0)
         .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().single_line().truncate().color(label_color)
@@ -153,7 +153,7 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
         .child(label_box)
         .child(el().grow(1.0))
         .child(row().size(m.arrow_area_size.width, m.arrow_area_size.height).center().child(chevron));
-    if st.focused && enabled {
+    if st.focused && st.enabled {
         // Jewel's focus outline, centred on the field's edge (`Stroke.Alignment.Center`).
         // Rune's offset is where the stroke's inner edge sits: half its width inside the field.
         let w = t.global_metrics.outline_width;

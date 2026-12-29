@@ -283,7 +283,7 @@ pub fn window_bar<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, key: im
     });
     let titles: Vec<_> = titles.into_iter().zip(&enabled).enumerate().map(|(i, ((key, title), &enabled))| {
         let mut st = s.ix().state(&key, enabled);
-        st.hovered |= open == Some(i);
+        st.hovered |= open == Some(i) && !super::interaction::is_shown(&key);
         let d = &t.title_bar.dropdown_style;
         let c = &d.colors;
         let pad = d.metrics.content_padding.start;

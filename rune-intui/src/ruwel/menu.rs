@@ -837,7 +837,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     let st: ComponentState = ix.state(&key, enabled);
     let held = ix.pressed.as_ref().or(ix.press_left.as_ref());
     let open = (lv.state)(s).path.get(depth) == Some(&key);
-    let st = ComponentState { hovered: st.hovered && held.is_none_or(|k| *k == key), focused: st.focused || open, ..st };
+    let st = ComponentState { hovered: st.hovered && held.is_none_or(|k| *k == key), focused: st.focused || (open && !super::interaction::is_shown(&key)), ..st };
     let (c, im) = (&ms.colors.item_colors, &ms.metrics.item_metrics);
     let content = st.choose(c.content, c.content_disabled, c.content_focused, c.content_pressed, c.content_hovered, c.content);
     let background = st.choose(c.background, c.background_disabled, c.background_focused, c.background_pressed, c.background_hovered, c.background);
@@ -848,7 +848,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     let mut r = row().gap(4.0).center_y().min_h(im.min_height).pl(cp.start).pr(cp.end).pt(cp.top).pb(cp.bottom).child(back);
     if lv.any_icon {
         r = r.child(match icon {
-            Some(k) if enabled => icons.icon_key(k, t.is_dark, im.icon_size, lv.scale),
+            Some(k) if st.enabled => icons.icon_key(k, t.is_dark, im.icon_size, lv.scale),
             Some(k) => {
                 let d = &t.disabled_appearance_values;
                 icons.icon_disabled(k.new_ui_path(), &super::IconHints::int_ui(t.is_dark), im.icon_size, lv.scale, [d.brightness, d.contrast, d.alpha])
