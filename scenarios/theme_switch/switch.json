@@ -1,0 +1,13 @@
+{
+  "name": "switch",
+  "doc": "Each click gives the open window the next theme, and the pictures compare every control with Jewel after each switch, back to the first theme. Then Space switches the theme from the keyboard. The button keeps the focus, and its ring takes the colour of the new theme.",
+  "steps": [
+    {"op": "click", "key": "ts_next", "snap": "to_light_header"},
+    {"op": "click", "key": "ts_next", "snap": "to_dark"},
+    {"op": "move", "key": "ts_title", "snap": "dark"},
+    {"op": "click", "key": "ts_next", "snap": "back_to_light"},
+    {"op": "key", "name": "Space", "snap": "light_header_by_key"},
+    {"op": "key", "name": "Space", "snap": "dark_by_key"},
+    {"op": "key", "name": "Tab", "snap": "dark_next_focused"}
+  ]
+}

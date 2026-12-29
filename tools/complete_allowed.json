@@ -4,7 +4,8 @@
     "glyph_offsets": "a measuring fixture for where glyphs land at fractional pens (#449), not a component",
     "remount": "a behaviour fixture for a control that unmounts and mounts again (#555), not a component",
     "disable": "a behaviour fixture for a control disabled during a gesture (#443), not a component",
-    "animated_section": "a behaviour fixture for a section that a press on a control opens with an animation (#617), not a component"
+    "animated_section": "a behaviour fixture for a section that a press on a control opens with an animation (#617), not a component",
+    "theme_switch": "a behaviour fixture for a window whose theme changes while it is open (#21), not a component"
   },
   "aliases": {
     "async_image_scale": ["async image"],

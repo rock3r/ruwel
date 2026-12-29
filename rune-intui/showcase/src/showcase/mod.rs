@@ -3244,6 +3244,66 @@ mod tests {
         assert!(missing.is_empty(), "add these to rune-intui/icons.txt: {missing:#?}");
     }
 
+    /// Each page follows the theme while it is shown (#21): from light to the light header, to dark and back to light, it looks as a page
+    /// that always had that theme.
+    #[test]
+    fn each_page_follows_the_theme() {
+        // What takes real time: an icon that a worker makes, and the times of the log's records.
+        let deferred = icons::slow_icon();
+        deferred.finish_now();
+        let open = |section: usize, mode: Mode, logs: &LogPage| {
+            let app = App { section, mode, deferred: deferred.clone(), log_page: logs.with_same_logs(), icons: Some(Icons::new(std::sync::Arc::new(|| {})).blocking()), ..App::default() };
+            let mut rt = Box::new(crate::ruwel::fonts::runtime(app, view, (960.0, 1600.0), Env::new(false, 1.0)));
+            rt.poll = Some(poll);
+            run_as_window(&mut rt, 0.5, true);
+            rt
+        };
+        let look = |rt: &mut Runtime<App>| ["title_bar", "nav", "content"].map(|k| rt.capture_subtree_pixels(k).unwrap().to_rgba().unwrap());
+        let differences = |a: &[(u32, u32, Vec<u8>); 3], b: &[(u32, u32, Vec<u8>); 3]| {
+            let mut found = vec![];
+            for (part, (a, b)) in ["title bar", "list", "page"].iter().zip(a.iter().zip(b)) {
+                let at: Vec<_> = a.2.as_chunks::<4>().0.iter().zip(b.2.as_chunks::<4>().0).enumerate().filter(|(_, (a, b))| a != b)
+                    .map(|(n, (one, other))| (n % a.0 as usize, n / a.0 as usize, one, other)).collect();
+                if let Some(first) = at.first() { found.push(format!("{part}: {} pixels differ, such as {first:?}", at.len())); }
+                if (a.0, a.1) != (b.0, b.1) { found.push(format!("{part}: another size")); }
+            }
+            found
+        };
+        let check = |section: usize| {
+            let (name, logs, mut wrong) = (SECTIONS[section], LogPage::default(), vec![]);
+            let mut switched = open(section, Mode::Light, &logs);
+            let mut fresh = [Mode::LightHeader, Mode::Dark, Mode::Light].map(|mode| (mode, open(section, mode, &logs)));
+            for i in 0..3 {
+                let mode = fresh[i].0;
+                switched.update(|s, tx| { tx.instant(); s.mode = mode });
+                for (_, rt) in &mut fresh { rt.update(|_, tx| tx.instant()); }
+                // Pictures load on other threads, sooner in one window than in another, so windows that differ get more time.
+                // They are also built again: another test of this process may just have recorded a trace, and the page about
+                // tracing doesn't hear when that starts or ends.
+                let mut differ = vec![];
+                for _ in 0..40 {
+                    run_as_window(&mut switched, 0.5, true);
+                    // The others get the same time, as some pages move by themselves.
+                    for (_, rt) in &mut fresh { run_as_window(rt, 0.5, true); }
+                    differ = differences(&look(&mut switched), &look(&mut fresh[i].1));
+                    if differ.is_empty() { break }
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    for rt in std::iter::once(&mut switched).chain(fresh.iter_mut().map(|(_, rt)| rt)) { rt.update(|_, tx| tx.instant()); }
+                }
+                wrong.extend(differ.into_iter().map(|d| format!("{name}, {mode:?}, {d}")));
+            }
+            wrong
+        };
+        // The page about memory shows what this process uses, which changes all the time.
+        let sections: Vec<usize> = (0..SECTIONS.len()).filter(|&section| section != USAGE).collect();
+        let wrong: Vec<String> = std::thread::scope(|threads| {
+            let check = &check;
+            let parts: Vec<_> = sections.chunks(sections.len().div_ceil(4)).map(|part| threads.spawn(move || part.iter().flat_map(|&section| check(section)).collect::<Vec<_>>())).collect();
+            parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+        });
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// Every scene, then the pointer across the navigation rows and a click on each, each state
     /// checked by the shadow bypass check: the memoized rows must look as a fresh build does.
     fn walk_with_shadow_checks() {

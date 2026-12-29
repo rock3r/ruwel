@@ -31,6 +31,10 @@ impl Default for LogPage {
 fn send(logs: &Logs, level: Level, target: &str, message: &str) { logs.log(&Record::builder().level(level).target(target).args(format_args!("{message}")).build()) }
 
 impl LogPage {
+    /// Another page with the same records, which have the same times.
+    #[cfg(test)]
+    pub fn with_same_logs(&self) -> Self { Self { logs: self.logs.clone(), viewer: LogViewer::new(self.logs.clone()) } }
+
     pub fn set_waker(&mut self, waker: rune::Waker) { self.viewer.set_waker(move || waker()) }
     pub fn poll(&mut self, tx: &mut Tx) -> bool { self.viewer.poll(tx) }
 

@@ -86,7 +86,7 @@ object TitleBarFixture : Fixture {
  * controls. See docs/STATE.md.
  */
 @Composable
-fun JewelTitleBar(style: TitleBarStyle, gradientStartColor: Color, content: @Composable BoxScope.() -> Unit) {
+fun JewelTitleBar(style: TitleBarStyle, gradientStartColor: Color, key: String = "title_bar", content: @Composable BoxScope.() -> Unit) {
     val state = DecoratedWindowState.of(active = LocalWindowInfo.current.isWindowFocused)
     val background by style.colors.backgroundFor(state)
     val density = LocalDensity.current
@@ -102,7 +102,7 @@ fun JewelTitleBar(style: TitleBarStyle, gradientStartColor: Color, content: @Com
                 )
             }
         }
-    Box(Modifier.testTag("title_bar").background(backgroundBrush)
+    Box(Modifier.testTag(key).background(backgroundBrush)
         .height(style.metrics.height).fillMaxWidth()) {
         CompositionLocalProvider(
             LocalContentColor provides style.colors.content,

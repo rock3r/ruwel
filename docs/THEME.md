@@ -72,6 +72,34 @@ Value types follow Jewel:
 `TextStyle::to_rune()` turns a theme text style into Rune's. `Theme::body()` is the default text
 style as Rune draws it.
 
+## Changing the theme while the app runs
+
+Keep the choice in the app's state, and build the theme from it in the view. After a change, the next
+frame draws the whole window in the new theme. The app does not have to open its window again, and
+the focused control keeps the focus.
+
+```rust
+let t = if s.dark { Theme::dark() } else { Theme::light() };
+
+button(s, &t, "theme", "Dark theme", ButtonKind::Outlined, true, |s| s.dark = !s.dark);
+```
+
+![A window in the light theme, the light theme with a light title bar and the dark theme, in Jewel on the left and in Ruwel on the right](img/theme-switch.png)
+
+*One window whose theme changes while it is open: Jewel on the left, Ruwel on the right.*
+
+If you change values of a theme that is already on screen, call `Theme::touch` after it, or parts of
+the window that Ruwel reuses keep the old values. `change_tokens` does this for you.
+
+Two tests check a change of theme:
+
+- The parity scenario `scenarios/theme_switch/switch.json` changes the theme of one window with the
+  mouse and with the keyboard. It compares the pixels with Jewel's after each change.
+- `each_page_follows_the_theme` (`showcase/src/showcase/mod.rs`) opens each page of the showcase in the
+  light theme and changes it to the two others and back. Each time, the page must have the same pixels as
+  a page that had this theme from the start. The page Memory and CPU is left out, because its numbers
+  change all the time.
+
 ## How Ruwel's tokens are checked against Jewel
 
 ```mermaid
