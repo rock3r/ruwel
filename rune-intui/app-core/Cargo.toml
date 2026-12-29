@@ -39,6 +39,10 @@ upload = ["dep:bytes", "dep:getrandom", "dep:http-body", "dep:reqwest", "dep:tok
 markup = ["dep:rune"]
 # What the app tells its user, with a history (`notifications`).
 notifications = ["dep:rune"]
+# What the app does and when, for Perfetto (`trace`). It needs no other package.
+trace = []
+# The parts of each frame in the same recording (`trace::frames`).
+trace-frames = ["trace", "dep:rune"]
 
 [dependencies]
 log = { version = "0.4", optional = true, features = ["std"] }
@@ -65,8 +69,8 @@ windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_Syste
 image = { version = "0.25", default-features = false, features = ["png"] }
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
-# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `freeze`, `markup`, `notifications`, `report`, `safe-mode`, `settings`, `tasks`, `upload` and `usage`, also without the packages that turn them on.
-ruwel-app-core = { path = ".", features = ["crash", "flags", "freeze", "logs", "markup", "notifications", "report", "safe-mode", "settings", "tasks", "upload", "usage"] }
+# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `freeze`, `markup`, `notifications`, `report`, `safe-mode`, `settings`, `tasks`, `trace`, `upload` and `usage`, also without the packages that turn them on.
+ruwel-app-core = { path = ".", features = ["crash", "flags", "freeze", "logs", "markup", "notifications", "report", "safe-mode", "settings", "tasks", "trace-frames", "upload", "usage"] }
 
 [[test]]
 name = "scope"
@@ -121,6 +125,15 @@ name = "notifications"
 required-features = ["notifications"]
 
 [[test]]
+name = "trace"
+required-features = ["trace"]
+
+[[test]]
+name = "trace_frames"
+required-features = ["trace-frames"]
+harness = false
+
+[[test]]
 name = "outbox"
 required-features = ["upload"]
 
@@ -131,6 +144,10 @@ required-features = ["upload"]
 [[test]]
 name = "usage"
 required-features = ["usage"]
+
+[[example]]
+name = "trace_cost"
+required-features = ["trace"]
 
 [[example]]
 name = "upload"

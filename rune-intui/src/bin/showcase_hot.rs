@@ -25,6 +25,8 @@ mod log_viewer;
 mod notifications;
 #[path = "../../showcase/src/registry_missing.rs"]
 mod registry;
+#[path = "../../showcase/src/tracing_missing.rs"]
+mod tracing;
 #[path = "../../showcase/src/usage_missing.rs"]
 mod usage;
 #[path = "../../showcase/src/settings_missing.rs"]

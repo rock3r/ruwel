@@ -95,6 +95,7 @@ Using the components:
 | [background-tasks.md](docs/background-tasks.md) | Long work off the UI thread, with its progress in the status bar, a way to cancel it, and one outcome |
 | [uploads.md](docs/uploads.md) | How an app sends a file to its own server, and what the server must do |
 | [usage.md](docs/usage.md) | How much memory and CPU the app uses, in its status bar |
+| [tracing.md](docs/tracing.md) | Record what an app does and the parts of each frame, for Perfetto |
 | [feature-flags.md](docs/feature-flags.md) | Settings that the command line, the environment, the user or a file can change, and a page to change them |
 | [safe-mode.md](docs/safe-mode.md) | After failed starts, an app starts without the settings that the user changed |
 | [settings.md](docs/settings.md) | The settings dialog of an app: typed settings, a tree of pages, and a search that finds single options |

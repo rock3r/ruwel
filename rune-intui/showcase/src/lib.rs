@@ -19,6 +19,8 @@ mod registry;
 #[cfg_attr(target_arch = "wasm32", path = "settings_missing.rs")]
 mod settings;
 mod showcase;
+#[cfg_attr(target_arch = "wasm32", path = "tracing_missing.rs")]
+mod tracing;
 mod usage;
 pub use showcase::*;
 
