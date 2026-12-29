@@ -101,6 +101,50 @@ fn guest_row(app: &Guests, theme: &Theme, i: usize) -> El {
 `rune-intui/test/examples/inspected.rs` is the whole app. `cargo run -p ruwel-test --example inspected` opens it, and with
 `-- --watch` it prints each change as a line of JSON.
 
+## Animations
+
+The clock button in the header shows the animations in place of the tree.
+
+![An animation in the showcase is recorded, played again, and slowed down.](img/inspector-animations.webp)
+
+1. Click **Record Animations**, and use the app.
+2. Click **Stop Recording**. The list has each value that moved: which element, which property, when, and for how long.
+3. Select one. The chart shows its curve, and the lines below it show the first and the last value.
+4. Drag the slider, or click **Play**. The panel shows the value at that time, and a blue box in the app shows where the element was.
+
+The recording has the place, the size, the opacity, the scale, the corner radius, and the colors of the fill, the border and the text.
+
+**Speed** slows the animations of the app down, or holds them where they are. A closed inspector always leaves the app at full speed.
+The recording has the times at full speed, so you can record in slow motion too.
+
+| To know | |
+| --- | --- |
+| What counts | A value that changes in at least two frames, with less than a quarter of a second between them. A jump in one frame doesn't count. A value that the user drags does. |
+| The place | It is the place inside the parent. The children of a moving element don't count as moving. |
+| Boxes around it | A box that has no key, and that only grows with an element inside it, isn't in the list. |
+| The blue box | It shows while the element is in the window. For an element that is gone, it shows only during **Play**. |
+| Play and the slider | They move the recording. The app itself stays as it is, since Rune can't move an animation back. |
+| The curve | It is what was measured, frame by frame. Rune doesn't tell which easing or spring an animation has. |
+| Animations that the app moves itself, in its poll hook | They are recorded, but **Speed** doesn't slow them. `AnimatedSectionState` is one. Record these at 100%. |
+| Scrolling | It isn't recorded, and it keeps its speed. |
+| The end | A recording stops by itself after 200,000 values. |
+
+A test or an agent has the same recording:
+
+```rust
+let bridge = state.inspector().bridge.clone();
+bridge.start_recording_animations();
+// Use the app.
+let recording = bridge.stop_recording_animations();
+for animation in &recording.animations {
+    println!("{} {}: {:.0} ms", animation.element, animation.property.name(), animation.duration() * 1000.0);
+}
+println!("{}", recording.to_json());
+```
+
+`animation.at(time)` gives the value and the place at a time of the recording. As for the rest of the data, the inspector must be
+open, or `collect` must be on.
+
 ## The same data for a test or an agent
 
 All that the panel shows is also there as data, as values in Rust or as JSON. The panel draws its rows from the same function,
@@ -200,6 +244,11 @@ flowchart LR
    toolbar, tree selection, hover, and dock actions back to the inspected `AppHandle` via
    `RemoteCmd`.
 
+7. **Animations.** While a recording runs, `inspector/animations.rs` compares each snapshot with the one before. The speed is
+   `El::time_scale` on the root of the app, so the panel itself keeps its speed. The recording, the speed and the time that shows are
+   in the `InspectorBridge`, so the app and the detached window have the same ones. While it plays, the view asks for its next frame
+   with `Cx::wake_at_unix`.
+
 ## Tool window layout
 
 The inspector uses Ruwel's own Int UI components and theme tokens (`icon_action_button`,
@@ -207,7 +256,7 @@ The inspector uses Ruwel's own Int UI components and theme tokens (`icon_action_
 `horizontal_split_layout`, `t.lazy_tree`, `t.text_field`, `t.menu`, and `t.tooltip`):
 
 - **Header bar.** Shows `Inspector`, the problem status widget (`error.svg` and `warning.svg`
-  counts ordered highest severity first, hidden when `lint_count == 0`), `Locate` (pick mode),
+  counts ordered highest severity first, hidden when `lint_count == 0`), `Animations`, `Locate` (pick mode),
   `RefreshAuto` (live updates vs paused), `More` (layout guides, layout-only nodes, memo counters,
   and `Dock Right` / `Dock Bottom` / `Window`), and `Hide`.
 - **Filter row.** Filters the tree or the selected node's property rows, separated from the tree by

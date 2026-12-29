@@ -15,8 +15,10 @@
 //!   `TooltipStyle` tag, instant search/property filter (`:lint`, `:focused`, `:hovered`,
 //!   `:clipped`, `:memo`), and right, bottom, or separate OS window view modes.
 
+mod animations;
 mod data;
 mod window;
+pub use animations::{AnimatedProperty, AnimatedValue, Animation, AnimationRecording, AnimationSample};
 pub use window::InspectorWindow;
 pub use data::{Changes, Detail, DetailValue, Query, Section};
 use data::{fmt_num, human_lint_message, node_matches_query};
@@ -66,6 +68,7 @@ const ICON_LOCATE: IconKey = IconKey::intellij("general/locate.svg", "expui/gene
 const ICON_REFRESH_AUTO: IconKey =
     IconKey::intellij("actions/refresh.svg", "expui/general/refreshAuto.svg");
 const ICON_FILTER: IconKey = IconKey::intellij("general/filter.svg", "expui/general/filter.svg");
+const ICON_ANIMATIONS: IconKey = IconKey::intellij("vcs/history.svg", "expui/general/history.svg");
 const ICON_MORE: IconKey = IconKey::intellij("actions/more.svg", "expui/general/moreVertical.svg");
 const ICON_HIDE: IconKey =
     IconKey::intellij("general/hideToolWindow.svg", "expui/general/hide.svg");
@@ -631,6 +634,7 @@ struct BridgeInner {
     snapshot: Arc<InspectorSnapshot>,
     memo_totals: HashMap<String, MemoStats>,
     last_meta: HashMap<ScopedMetaKey, InspectMeta>,
+    animations: animations::Animations,
     /// The one that has the data in place of this one.
     moved: Option<InspectorBridge>,
 }
@@ -712,6 +716,7 @@ impl InspectorBridge {
         src.moved = Some(self.clone());
         other.news.notify_all();
         let mut dst = self.inner.lock().expect("inspector bridge lock");
+        dst.animations = std::mem::take(&mut src.animations);
         for (k, v) in &src.last_meta {
             dst.last_meta.insert(k.clone(), v.clone());
         }
@@ -729,10 +734,11 @@ impl InspectorBridge {
         paused: bool,
     ) -> Option<Arc<InspectorSnapshot>> {
         let mut guard = self.inner.lock().expect("inspector bridge lock");
-        if paused && guard.frame_seq > 0 {
+        if paused && guard.frame_seq > 0 && !guard.animations.is_recording() {
             return None;
         }
         let snap = build_snapshot(rt, &mut guard);
+        guard.animations.frame(&snap, rt.clock());
         let changed = snap.digest != guard.last_digest || guard.frame_seq <= 1;
         guard.last_digest = snap.digest;
         let arc = Arc::new(snap);
@@ -745,6 +751,7 @@ impl InspectorBridge {
     pub fn capture<S: HasIx>(&mut self, rt: &Runtime<S>) -> InspectorSnapshot {
         let mut guard = self.inner.lock().expect("inspector bridge lock");
         let snap = build_snapshot(rt, &mut guard);
+        guard.animations.frame(&snap, rt.clock());
         if snap.digest != guard.last_digest || guard.revision == 0 { guard.revision += 1; self.news.notify_all(); }
         guard.last_digest = snap.digest;
         guard.snapshot = Arc::new(snap.clone());
@@ -1111,6 +1118,10 @@ pub enum RemoteCmd {
     SetDock(DockMode),
     Select(Option<String>),
     Hover(Option<String>),
+    /// Shows the animations in place of the tree.
+    SetAnimations(bool),
+    /// The speed, the time or the recording of the animations changed.
+    DrawAnimations,
     Close,
 }
 
@@ -1164,6 +1175,8 @@ pub struct Inspector {
     pub pick_mode: bool,
     pub ctrl_alt_held: bool,
     pub paused: bool,
+    /// The panel shows the animations in place of the tree.
+    pub animations: bool,
     pub show_overlay: bool,
     pub show_memo_in_sheet: bool,
     pub more_open: bool,
@@ -1212,6 +1225,7 @@ impl Default for Inspector {
             pick_mode: false,
             ctrl_alt_held: false,
             paused: false,
+            animations: false,
             show_overlay: true,
             show_memo_in_sheet: true,
             more_open: false,
@@ -1394,6 +1408,8 @@ impl Inspector {
                 self.selected_path = sel;
             }
             RemoteCmd::Hover(hov) => self.hovered_path = hov,
+            RemoteCmd::SetAnimations(on) => self.animations = on,
+            RemoteCmd::DrawAnimations => {}
             RemoteCmd::Close => {
                 self.open = false;
                 self.pick_mode = false;
@@ -1935,6 +1951,7 @@ struct DetachedUiSync {
     show_overlay: bool,
     tree_mode: TreeFilterMode,
     show_memo_in_sheet: bool,
+    animations: bool,
     /// The app's shortcuts, so the detached inspector window takes the same keys (#553).
     shortcuts: InspectorShortcuts,
 }
@@ -1950,6 +1967,7 @@ impl DetachedUiSync {
             show_overlay: insp.show_overlay,
             tree_mode: insp.tree_mode,
             show_memo_in_sheet: insp.show_memo_in_sheet,
+            animations: insp.animations,
             shortcuts: insp.shortcuts.clone(),
         }
     }
@@ -2004,6 +2022,9 @@ fn apply_detached_ui_sync(
     }
     if prev.is_none_or(|p| p.show_memo_in_sheet != ui.show_memo_in_sheet) {
         local.show_memo_in_sheet = ui.show_memo_in_sheet;
+    }
+    if prev.is_none_or(|p| p.animations != ui.animations) {
+        local.animations = ui.animations;
     }
     if prev.is_none_or(|p| p.shortcuts != ui.shortcuts) {
         local.shortcuts = ui.shortcuts;
@@ -2150,11 +2171,13 @@ pub fn wrap<S: HasInspector>(
     let picking = insp.is_picking();
     let app_root = run_tracked_pass(active || (insp.enabled && insp.collect), picking, &insp.bridge, || build(s, cx));
     if !active {
+        if insp.collect { animations::at_full_speed(insp) }
         return app_root;
     }
 
+    let app_root = animations::at_speed(insp, app_root);
     let snap = insp.bridge.snapshot();
-    let sel_node = if insp.open && insp.show_overlay && !picking {
+    let sel_node = if insp.open && insp.show_overlay && !insp.animations && !picking {
         insp.resolve_selected(&snap)
     } else {
         None
@@ -2166,6 +2189,7 @@ pub fn wrap<S: HasInspector>(
         .filter(|h| sel_node.is_none_or(|sn| sn.info.path != h.info.path));
     let lint_mode = insp.filter.text.trim() == ":lint";
 
+    let ghost = if insp.open && insp.animations && !picking { animations::ghost(cx, t, insp) } else { None };
     let docked = insp.open && insp.dock != DockMode::Window;
     if !docked {
         let mut stage = col()
@@ -2173,7 +2197,7 @@ pub fn wrap<S: HasInspector>(
             .w_full()
             .h_full()
             .fill(t.global_colors.panel_background)
-            .child(col().key(STAGE_KEY).w_full().h_full().child(app_root));
+            .child(col().key(STAGE_KEY).w_full().h_full().child(app_root)).children(ghost);
         if sel_node.is_some() || hov_node.is_some() {
             stage = stage.child(render_viewport_overlay(
                 cx,
@@ -2197,7 +2221,8 @@ pub fn wrap<S: HasInspector>(
         .min_h(0.0)
         .h_full()
         .w_full()
-        .child(app_root);
+        .child(app_root)
+        .children(ghost);
     if sel_node.is_some() || hov_node.is_some() {
         stage = stage.child(render_viewport_overlay(
             cx,
@@ -2528,6 +2553,10 @@ fn render_panel<S: HasInspector>(s: &S, cx: &Cx<S>, t: &Theme, in_own_window: bo
     });
 
     let header = render_header(s, t, &snap, scale);
+    if insp.animations {
+        let root = col().key(PANEL_KEY).w_full().h_full().fill(panel_bg).child(header).child(panel_separator(t, "__insp_header_sep")).child(animations::panel(s, cx, t, panel_w));
+        return if insp.more_open { root.child(render_more_menu::<S>(s, t, scale, in_own_window)) } else { root };
+    }
     let filter_bar = render_filter_bar(s, t, scale);
     let tree_pane = render_tree_pane::<S>(s, t, &snap, selected, scale);
     let prop_sheet = render_property_sheet::<S>(s, t, &snap, selected, scale);
@@ -2682,7 +2711,25 @@ fn render_header<S: HasInspector>(s: &S, t: &Theme, snap: &InspectorSnapshot, sc
         bar = bar.child(status_btn);
     }
 
-    let (pick_btn, live_btn, more_btn, hide_btn) = with_icons(|icons| {
+    let (animations_btn, pick_btn, live_btn, more_btn, hide_btn) = with_icons(|icons| {
+        let animations_btn = toggleable_icon_action_button(
+            s,
+            t,
+            icons,
+            scale,
+            "__insp_btn_animations",
+            "Animations",
+            ICON_ANIMATIONS,
+            insp.animations,
+            true,
+            |s: &mut S| {
+                let i = s.inspector_mut();
+                let next = !i.animations;
+                i.animations = next;
+                i.emit_remote(RemoteCmd::SetAnimations(next));
+            },
+        );
+
         let pick_btn = toggleable_icon_action_button(
             s,
             t,
@@ -2759,10 +2806,10 @@ fn render_header<S: HasInspector>(s: &S, t: &Theme, snap: &InspectorSnapshot, sc
                 i.emit_remote(RemoteCmd::Close);
             },
         );
-        (pick_btn, live_btn, more_btn, hide_btn)
+        (animations_btn, pick_btn, live_btn, more_btn, hide_btn)
     });
 
-    bar.child(pick_btn).child(live_btn).child(more_btn).child(hide_btn)
+    bar.child(animations_btn).child(pick_btn).child(live_btn).child(more_btn).child(hide_btn)
 }
 
 fn render_more_menu<S: HasInspector>(s: &S, t: &Theme, scale: f32, in_own_window: bool) -> El {
@@ -4609,6 +4656,9 @@ mod tests {
         detached.emit_remote(RemoteCmd::SetShowOverlay(false));
         assert!(!main_insp.lock().unwrap().show_overlay);
 
+        detached.emit_remote(RemoteCmd::SetAnimations(true));
+        assert!(main_insp.lock().unwrap().animations);
+
         detached.select("btn_ok");
         assert_eq!(main_insp.lock().unwrap().selected_path.as_deref(), Some("btn_ok"));
 
@@ -4621,6 +4671,7 @@ mod tests {
         main.open = true;
         main.dock = DockMode::Window;
         main.paused = true;
+        main.animations = true;
         main.selected_path = Some("demo_root/btn_cancel".into());
         main.hovered_path = Some("demo_root/cb_all".into());
         let mut win_local = Inspector::enabled();
@@ -4634,6 +4685,7 @@ mod tests {
         );
         assert!(win_dark);
         assert!(win_local.paused);
+        assert!(win_local.animations);
         assert_eq!(win_local.selected_path.as_deref(), Some("demo_root/btn_cancel"));
         assert_eq!(win_local.hovered_path.as_deref(), Some("demo_root/cb_all"));
     }
@@ -5261,6 +5313,7 @@ mod tests {
 
         let mut local_dark = false;
         let ui = DetachedUiSync {
+            animations: true,
             dark: true,
             selected_path: Some("btn_ok".to_owned()),
             hovered_path: None,

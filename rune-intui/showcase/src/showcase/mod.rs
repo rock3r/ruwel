@@ -3660,6 +3660,35 @@ mod tests {
         assert!(bad.is_empty(), "showcase accessibility role issues:\n  {}", bad.join("\n  "));
     }
 
+    /// The animated components of the showcase show in the inspector (#420).
+    #[test]
+    fn the_inspector_records_the_animated_components() {
+        use crate::ruwel::inspector::{AnimatedProperty, Inspector};
+        let recorded = |section: usize, click: Option<&str>| {
+            let mut inspector = Inspector::enabled();
+            inspector.open = true;
+            let mut rt = crate::ruwel::fonts::runtime(App { section, inspector, ..App::default() }, view, (1180.0, 900.0), Env::new(false, 2.0));
+            rt.poll = Some(poll);
+            settle(&mut rt);
+            let bridge = rt.state.inspector.bridge.clone();
+            bridge.start_recording_animations();
+            if let Some(key) = click { rt.click(key) }
+            for _ in 0..50 {
+                rt.frame(1.0 / 60.0);
+                bridge.capture_if_changed(&rt, false);
+            }
+            bridge.stop_recording_animations().animations.clone()
+        };
+        let layout = recorded(LAYOUT, None);
+        assert!(layout.iter().any(|a| a.repeats && a.property == AnimatedProperty::X), "the indeterminate progress bar");
+        let section = recorded(ANIMATED_SECTION, Some("as_page_toggle"));
+        let height = section.iter().find(|a| a.path.ends_with("as_page_advanced") && a.property == AnimatedProperty::Height).expect("the section grows");
+        // The height is on whole pixels, and the tween starts and ends slowly.
+        assert!((0.22..0.31).contains(&height.duration()), "{}", height.duration());
+        // The boxes around it grow with it, and say nothing new.
+        assert_eq!(section.iter().filter(|a| a.property == AnimatedProperty::Height).count(), 1);
+    }
+
     #[test]
     fn ctrl_alt_click_on_showcase_opens_the_layout_inspector() {
         let app = App { inspector: crate::ruwel::inspector::Inspector::enabled(), ..App::default() };
