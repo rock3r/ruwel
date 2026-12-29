@@ -37,12 +37,21 @@ fn names(tools: &Tools) -> Vec<String> { tools.list().iter().map(|tool| tool["na
 #[test]
 fn a_session_only_looks_until_the_user_allows_more() {
     let (mut tools, asked) = session(LOOK);
-    assert_eq!(names(&tools), ["windows", "look", "wait", "check_accessibility", "picture"]);
+    assert_eq!(names(&tools), ["windows", "look", "wait", "quick_accessibility_check", "picture"]);
     assert!(tools.list().iter().all(|tool| tool["annotations"]["readOnlyHint"] == true));
     for (name, arguments) in [("press", json!({ "key": "add" })), ("click", json!({ "x": 1, "y": 1 })), ("type_text", json!({ "text": "a" }))] {
         assert!(tools.call(name, &arguments).unwrap_err().contains("--use"));
     }
     assert!(asked.lock().unwrap().is_empty(), "nothing went to the app");
+}
+
+#[test]
+fn the_accessibility_check_leaves_out_the_rules_that_ruwel_leaves_out() {
+    let (mut tools, asked) = session(LOOK);
+    tools.call("quick_accessibility_check", &json!({})).unwrap();
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked[0]["method"], "a11y.audit");
+    assert_eq!(asked[0]["params"], json!({ "contrast": true, "disable": ["focus-role-mismatch", "small-target", "duplicate-sibling-name"] }));
 }
 
 #[test]

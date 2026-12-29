@@ -15,7 +15,7 @@ Build your app and `ruwel-drive`, and give the agent this MCP server:
 
 | Start it with | The agent can |
 | --- | --- |
-| nothing | Look at the app: `windows`, `look`, `wait`, `check_accessibility`, `picture` |
+| nothing | Look at the app: `windows`, `look`, `wait`, `quick_accessibility_check`, `picture` |
 | `--use` | Also use it: `press`, `click`, `drag`, `scroll`, `type_text`, `press_key` |
 | `--no-pictures` | Not get pictures of the windows |
 
@@ -26,6 +26,8 @@ The arguments after the app go to the app. The app quits when the agent closes t
 - `press` needs a key, and a `look` at the same window before it. It fails when the window changed after that `look`.
 - An error about time does not mean that nothing happened. The agent must look before it tries again, or it can send something twice.
 - `click`, `drag` and `scroll` take the same units as the places in `look`.
+- `quick_accessibility_check` is Rune's own check. It finds names that are missing and text with a low contrast, also in Jewel's own colours. It
+  does not try the keyboard, and it does not find elements with a wrong role. [`ui.check_accessibility()`](testing-apps.md#accessibility) in a test finds these too.
 
 An app that starts with `ruwel::fonts::app` shows "(driven by a program)" in the title of its main window. An app that draws its own title must
 call `ruwel::automation::title("My app")`. `ruwel::automation::is_driven()` tells the app that a program can drive it, for example to

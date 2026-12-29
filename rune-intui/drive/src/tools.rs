@@ -46,7 +46,8 @@ impl Tools {
             tool("look", "What a window shows, as a tree with roles, names, keys, states and places (x, y, width, height)", true, json!({}), &[]),
             tool("wait", "Waits until a text or an element is there, or until the window is at rest", true, json!({
                 "text": text, "key": text, "idle": { "type": "boolean" }, "seconds": { "type": "number", "description": "10, and at most 60" } }), &[]),
-            tool("check_accessibility", "Problems for people who use a screen reader or the keyboard, and low contrast", true, json!({}), &[]),
+            tool("quick_accessibility_check", "Controls and images without a name for a screen reader, and text with a low contrast. It does not check the keyboard: \
+                ui.check_accessibility() in a test of the app checks more", true, json!({}), &[]),
         ];
         if self.rules.pictures { tools.push(tool("picture", "A picture of a window", true, json!({}), &[])) }
         if self.rules.act {
@@ -97,8 +98,10 @@ impl Tools {
                 if let Some(idle) = given.0.get("idle") { to["idle"] = idle.as_bool().ok_or("idle is true or false")?.into() }
                 say(&self.app.call("wait", to, Duration::from_secs_f64(seconds))?)
             }
-            "check_accessibility" => {
+            "quick_accessibility_check" => {
                 to["contrast"] = true.into();
+                // `ruwel::a11y_audit` leaves out the same rules: `docs/testing-apps.md` says why.
+                to["disable"] = json!(["focus-role-mismatch", "small-target", "duplicate-sibling-name"]);
                 say(&self.app.call("a11y.audit", to, Duration::ZERO)?["issues"])
             }
             "picture" => {

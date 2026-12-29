@@ -72,9 +72,12 @@ class Session:
 def look_only():
     session = Session()
     assert "driven by a program" in session.until(r'window ".*"').group(), "the sign is in the title"
-    assert session.tools == ["windows", "look", "wait", "check_accessibility", "picture"], session.tools
+    assert session.tools == ["windows", "look", "wait", "quick_accessibility_check", "picture"], session.tools
     assert session.refused("click", x=90, y=93) and session.refused("press", key="nav1")
     session.until(r'key="nav0" states=selected')
+    left_out = ("focus-role-mismatch", "small-target", "duplicate-sibling-name")
+    problems = json.loads(session.call("quick_accessibility_check")["text"])
+    assert not [p for p in problems if p["rule"] in left_out], problems
     picture = base64.b64decode(session.call("picture")["data"])
     width, height = struct.unpack(">II", picture[16:24])
     assert picture[:4] == b"\x89PNG" and width >= 720 and height >= 420, (width, height)
