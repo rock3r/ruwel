@@ -29,6 +29,8 @@ mod profiler;
 mod registry;
 #[path = "../../showcase/src/tracing_missing.rs"]
 mod tracing;
+#[path = "../../showcase/src/updates_missing.rs"]
+mod updates;
 #[path = "../../showcase/src/usage_missing.rs"]
 mod usage;
 #[path = "../../showcase/src/settings_missing.rs"]

@@ -22,4 +22,6 @@ pub mod settings;
 #[cfg(not(target_family = "wasm"))]
 pub mod tasks;
 pub mod toolbar;
+#[cfg(not(target_family = "wasm"))]
+pub mod updates;
 pub mod usage;

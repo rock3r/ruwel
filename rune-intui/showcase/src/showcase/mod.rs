@@ -26,6 +26,7 @@ use crate::registry::{self, RegistryPage};
 use crate::tracing::{self, TracingPage};
 use crate::profiler::{self, ProfilerPage};
 use crate::usage::{self, UsagePage};
+use crate::updates::{self, UpdatesPage};
 use crate::settings::{self, HasSettingsPage, SettingsPage};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
@@ -40,7 +41,7 @@ pub mod media_web_check;
 pub mod skeleton;
 pub mod typography;
 
-const SECTIONS: [&str; 48] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry", "Notifications", "Keymap", "Memory and CPU", "Settings", "Skeleton loading", "Tracing", "Profiler"];
+const SECTIONS: [&str; 49] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry", "Notifications", "Keymap", "Memory and CPU", "Settings", "Skeleton loading", "Tracing", "Profiler", "Updates"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -214,6 +215,7 @@ pub(crate) struct App {
     usage_page: UsagePage,
     tracing_page: TracingPage,
     profiler_page: ProfilerPage,
+    updates_page: UpdatesPage,
     settings_page: SettingsPage<App>,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: crate::ruwel::inspector::Inspector,
@@ -254,6 +256,7 @@ impl Default for App {
               usage_page: Default::default(),
               tracing_page: Default::default(),
               profiler_page: Default::default(),
+              updates_page: Default::default(),
               registry_page: Default::default(),
               notifications_page: Default::default(),
               settings_page: Default::default(),
@@ -569,6 +572,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         SETTINGS => body.child(settings::page(s, t)),
         TRACING => body.child(tracing::page(s, t, &s.tracing_page, |s: &mut App| &mut s.tracing_page)),
         PROFILER => body.child(profiler::page(s, t, &s.profiler_page, |s: &mut App| &mut s.profiler_page)),
+        UPDATES => body.child(updates::page(s, t, s.icons.as_ref(), cx.env().scale, |s: &App| &s.updates_page, |s: &mut App| &mut s.updates_page)),
         SKELETON => body.child(skeleton::page(s, cx, t, &s.skeleton, |s: &mut App| &mut s.skeleton)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
@@ -664,7 +668,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40", "nav41", "nav42", "nav43", "nav44", "nav45", "nav46", "nav47"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40", "nav41", "nav42", "nav43", "nav44", "nav45", "nav46", "nav47", "nav48"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -857,6 +861,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == LOG_VIEWER && let Some(levels) = log_viewer::popup(s, cx, t, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page) { return root.child(levels) }
     // And the About page's dialog.
     if s.section == ABOUT && let Some(icons) = &s.icons && let Some(dialog) = about::popup(s, cx, t, icons, |s: &App| &s.about, |s: &mut App| &mut s.about) { return root.child(dialog) }
+    if s.section == UPDATES && let Some(dialog) = updates::popup(s, cx, t, |s: &App| &s.updates_page, |s: &mut App| &mut s.updates_page) { return root.child(dialog) }
     // And the Actions page's context menu or command palette.
     if s.section == ACTIONS && let Some(menu) = actions::popup(s, cx, t, icons) { return root.child(menu) }
     // And the bug report dialog, which the crash banner opens on each page.
@@ -1778,6 +1783,8 @@ const SCENES: &[Scene] = &[
     ("profiler-dark", |s| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(false); s.mode = Mode::Dark }),
     ("profiler-frame", |s| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(true) }),
     ("profiler-frame-dark", |s| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(true); s.mode = Mode::Dark }),
+    ("updates", |s| { s.section = UPDATES; updates::open(s, |s| &mut s.updates_page) }),
+    ("updates-dark", |s| { s.section = UPDATES; s.mode = Mode::Dark; updates::open(s, |s| &mut s.updates_page) }),
     ("usage", |s| { s.section = USAGE; s.usage_page = UsagePage::sample() }),
     ("usage-dark", |s| { s.section = USAGE; s.usage_page = UsagePage::sample(); s.mode = Mode::Dark }),
     ("settings", |s| { s.section = SETTINGS; settings::sample(s) }), ("settings-dark", |s| { s.section = SETTINGS; s.mode = Mode::Dark; settings::sample(s) }),
@@ -1957,6 +1964,9 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     if s.section == PROFILER {
         return s.profiler_page.poll(clock, tx) || icons;
     }
+    if s.section == UPDATES {
+        return s.updates_page.poll(tx) || icons;
+    }
     if s.section == ACTIONS {
         return s.actions_page.poll(&theme(s.mode), clock, s.ix.presses, tx) || icons;
     }
@@ -1991,6 +2001,7 @@ const ANIMATED_SECTION: usize = 32;
 const SKELETON: usize = 45;
 const TRACING: usize = 46;
 const PROFILER: usize = 47;
+const UPDATES: usize = 48;
 /// The Images page's section.
 const IMAGES: usize = 33;
 /// The Markdown page's section.
@@ -2045,6 +2056,7 @@ fn showcase_spec() -> AppSpec<App> {
             s.images.register(waker.clone());
             s.markdown.set_waker(waker.clone());
             s.log_page.set_waker(waker.clone());
+            s.updates_page.set_waker(waker.clone());
             s.bug_report.set_waker(waker.clone());
             #[cfg(target_arch = "wasm32")]
             apply_url_scene(s);
@@ -2219,6 +2231,37 @@ mod tests {
         };
         for (key, record) in [("lv_error", "A record from the button ERROR"), ("lv_warn", "A record from the button WARN"), ("lv_info", "A record from the button INFO"),
                               ("lv_debug", "A record from the button DEBUG"), ("lv_trace", "A record from the button TRACE"), ("lv_fast", "Step ")] { press(key, record) }
+    }
+
+    /// The Updates page (#414): a check on its own shows the banner, and one that the user asks for opens the dialog. The page's
+    /// server has all three answers.
+    #[test]
+    fn the_updates_page_asks_its_server() {
+        let icons = app_icons(std::sync::Arc::new(|| {})).blocking();
+        let mut rt = crate::ruwel::fonts::runtime(App { section: UPDATES, icons: Some(icons), ..App::default() }, view, (900.0, 700.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        let wait = |rt: &mut Runtime<App>, text: &str| {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while !rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|shown| shown.contains(text))) {
+                assert!(std::time::Instant::now() < end, "{text}");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                rt.frame(1.0 / 60.0);
+            }
+            for _ in 0..30 { rt.frame(1.0 / 60.0); }
+        };
+        settle(&mut rt);
+        rt.click("up_quiet");
+        wait(&mut rt, "Ruwel showcase 0.2.0 is available.");
+        assert!(rt.find("updates.banner").is_some() && rt.find("updates.download").is_none());
+        for (answer, text) in [("up_new", "The first version, for all who missed it:"), ("up_none", "is the newest version."), ("up_forged", "the signature of the list of versions is wrong.")] {
+            rt.click(answer);
+            settle(&mut rt);
+            rt.click("up_check");
+            wait(&mut rt, text);
+            rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
+            settle(&mut rt);
+            assert!(rt.find("updates").is_none());
+        }
     }
 
     /// The About page (#394): the button opens the dialog, and Escape gives the focus back to it.

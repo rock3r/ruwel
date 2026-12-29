@@ -13,13 +13,13 @@ path = "src/lib.rs"
 # The members live in folders of this one, so they share its lock file and its target folder, and a
 # plain `cargo build`, `cargo test` or `cargo clippy` here covers them all.
 [workspace]
-members = ["agent-pack", "app", "app-core", "drive", "parity", "showcase", "test"]
-default-members = [".", "agent-pack", "app", "app-core", "drive", "parity", "showcase", "test"]
+members = ["agent-pack", "app", "app-core", "drive", "parity", "showcase", "test", "update"]
+default-members = [".", "agent-pack", "app", "app-core", "drive", "parity", "showcase", "test", "update"]
 # For ../hot.sh. Cargo ignores this line, because `members` names the same folders. Rune's rune-dev
 # doesn't: it leaves these packages out of its copy's members. Dioxus CLI patches the edited file's
 # package and each member that depends on it, and it fails for a member that it has not built. So the
 # copy must hold only this package, whose `showcase_hot` compiles the library and the pages.
-exclude = ["agent-pack", "app", "app-core", "drive", "parity", "showcase", "test"]
+exclude = ["agent-pack", "app", "app-core", "drive", "parity", "showcase", "test", "update"]
 resolver = "3"
 
 [workspace.dependencies]

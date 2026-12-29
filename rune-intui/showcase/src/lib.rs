@@ -23,6 +23,8 @@ mod settings;
 mod showcase;
 #[cfg_attr(target_arch = "wasm32", path = "tracing_missing.rs")]
 mod tracing;
+#[cfg_attr(target_arch = "wasm32", path = "updates_missing.rs")]
+mod updates;
 mod usage;
 pub use showcase::*;
 

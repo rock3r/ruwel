@@ -23,6 +23,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | Why the app is slow: a recording of its work and of each frame, for Perfetto | `ruwel_app_core::trace::{section, async_section, counter, start, stop, frames}` | `docs/tracing.md` in Ruwel's repository |
 | A file goes to the app's own server, with progress, cancel and an honest result | `ruwel_app_core::upload::{Uploader, UploadId, Receipt, UploadError}` | `docs/uploads.md` in Ruwel's repository |
 | Files wait on the disk until the app's server has them, also after a restart | `ruwel_app_core::outbox::{Outbox, Config, State}` | `docs/uploads.md` in Ruwel's repository |
+| The app says that a new version exists, from a feed that the developer signed | `ruwel_app::updates::{Updates, check, updates_banner, updates_dialog}`, with `ruwel_update::Checker` from the package `ruwel-update` | `docs/updates.md` in Ruwel's repository |
 | A settings dialog with pages and a search | `ruwel_app_core::settings`, `ruwel_app::settings` | [Settings](#settings) |
 | After failed starts, a start without the user's settings | `ruwel_app_core::safe_mode::{Start, Config}`, `ruwel_app::safe_mode::{SafeMode, safe_mode_banner}` | `docs/safe-mode.md` in Ruwel's repository |
 | Advanced settings and feature flags | `ruwel_app_core::flags`, `ruwel_app::registry` | [Flags](#flags) |

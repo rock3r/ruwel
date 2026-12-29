@@ -20,6 +20,8 @@ This page says where things are in the repository. The [README](../README.md) li
   dev-dependency, and so does `ruwel-app`. See [testing-apps.md](testing-apps.md).
 - `ruwel-drive`, in `rune-intui/drive/`, is a program: the MCP server for an agent that drives an app. It uses neither Rune nor Ruwel.
   See [automation.md](automation.md).
+- `ruwel-update`, in `rune-intui/update/`, tells an app that a new version exists, and has the program that signs the list of versions. It uses
+  neither Rune nor Ruwel, and `ruwel-app` shows the result. See [updates.md](updates.md).
 - `ruwel-agent-pack`, in `rune-intui/agent-pack/`, has only tests. It compiles and opens the examples of the
   agent plugin. See [AGENT_PLUGIN.md](AGENT_PLUGIN.md).
 
@@ -30,7 +32,7 @@ it gets the patched Rune from a fork. See "The fork" in [RUNE_PATCHES.md](RUNE_P
 ([about.md](about.md)), the data of a bug report ([report-data.md](report-data.md)), the marks on a screenshot ([bug-report.md](bug-report.md#add-a-screenshot)), the panic hook that writes crash
 reports ([crash-reports.md](crash-reports.md)), the reports of a window that hangs ([freeze-reports.md](freeze-reports.md)), the background tasks ([background-tasks.md](background-tasks.md)), the memory and CPU that the app uses ([usage.md](usage.md)), the times of the frames ([profiler.md](profiler.md)), the recordings for Perfetto ([tracing.md](tracing.md)), the feature flags
 ([feature-flags.md](feature-flags.md)), the safe mode after failed starts ([safe-mode.md](safe-mode.md)), the pages of the settings and their search ([settings.md](settings.md)), the uploads to the app's own server and their outbox ([uploads.md](uploads.md)), and the notifications ([notifications.md](notifications.md)). `ruwel-app` has the log viewer, the About dialog, and the menus and
-toolbar buttons of actions, which the same guides describe, the list of background tasks, the notification and the page after an [internal error](internal-errors.md), the memory and CPU in the status bar, the registry of the feature flags, the banner of the safe mode, the settings dialog, the balloons and the history of the notifications, and the bug report dialog ([bug-report.md](bug-report.md)). Parts that matter for security, such as an updater, get packages of their own, so that
+toolbar buttons of actions, which the same guides describe, the list of background tasks, the notification and the page after an [internal error](internal-errors.md), the memory and CPU in the status bar, the registry of the feature flags, the banner of the safe mode, the settings dialog, the balloons and the history of the notifications, and the bug report dialog ([bug-report.md](bug-report.md)). Parts that matter for security, such as `ruwel-update`, get packages of their own, so that
 an app cannot include them by accident.
 
 | Path | What it holds |

@@ -1,4 +1,4 @@
-"""`ruwel-app-core` works for any Rune app, so it must not depend on Ruwel.
+"""`ruwel-app-core` works for any Rune app, so it must not depend on Ruwel, and `ruwel-update` for any app at all.
 
 Run with: python3 -m unittest discover -s tools
 """
@@ -25,6 +25,11 @@ class AppCrates(unittest.TestCase):
         found = dependencies(RUNE_INTUI / "app-core/Cargo.toml")
         self.assertEqual([name for name, _ in found if name in RUWEL], [])
         self.assertEqual([name for name, optional in found if name == "rune" and not optional], [])
+
+    def test_the_updates_need_neither_rune_nor_ruwel(self):
+        found = {name for name, _ in dependencies(RUNE_INTUI / "update/Cargo.toml")}
+        self.assertIn("ring", found)
+        self.assertEqual(found & (RUWEL | {"rune", "ruwel-app-core"}), set())
 
     def test_a_renamed_dependency_counts(self):
         # `ruwel = { package = "rune-intui", … }` is how the other crates name the library.

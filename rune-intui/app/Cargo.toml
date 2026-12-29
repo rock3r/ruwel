@@ -16,6 +16,7 @@ rune = { workspace = true }
 # The bug report opens the file dialogs of the OS. Without this feature, Rune only answers with an error.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 ruwel-app-core = { path = "../app-core", features = ["upload"] }
+ruwel-update = { path = "../update" }
 rune = { workspace = true, features = ["native-file-dialog"] }
 
 [dev-dependencies]
