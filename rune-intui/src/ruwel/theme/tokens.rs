@@ -13,6 +13,37 @@ use serde_json::{Value, json};
 pub trait Tokens {
     /// Calls `out` once for every key under `path`, with the value as the dump writes it.
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value));
+    /// Calls `change` once for every key under `path`, with the value to change.
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>));
+}
+
+/// A theme value that [`Theme::change_tokens`](super::Theme::change_tokens) can change.
+#[non_exhaustive]
+#[derive(Debug)]
+pub enum TokenMut<'a> {
+    Color(&'a mut Color),
+    /// `None` is Compose's `Color.Unspecified`.
+    OptionalColor(&'a mut Option<Color>),
+    /// Dp, sp or a plain number.
+    Number(&'a mut f32),
+    /// `None` is `Dp.Unspecified` or `TextUnit.Unspecified`.
+    OptionalNumber(&'a mut Option<f32>),
+    Integer(&'a mut i32),
+    Flag(&'a mut bool),
+    /// A name or the path of an icon.
+    Text(&'a mut &'static str),
+    OptionalText(&'a mut Option<&'static str>),
+    Corner(&'a mut CornerSize),
+    /// One of a few values, such as a [`StrokeAlignment`].
+    Choice(&'a mut dyn Choice),
+}
+
+/// A value that is one of a few, by its name in Kotlin.
+pub trait Choice: std::fmt::Debug {
+    /// Every name that [`Choice::choose`] takes.
+    fn names(&self) -> &'static [&'static str];
+    /// Changes the value to the one with this name. Returns whether there is one.
+    fn choose(&mut self, name: &str) -> bool;
 }
 
 /// `focusOutlineExpand` and friends: the dump key of a Rust field name.
@@ -46,6 +77,10 @@ macro_rules! tokens {
                 $( $crate::ruwel::theme::tokens::Tokens::visit(&self.$field,
                     &$crate::ruwel::theme::tokens::key(path, stringify!($field)), out); )*
             }
+            fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, $crate::ruwel::theme::tokens::TokenMut<'_>)) {
+                $( $crate::ruwel::theme::tokens::Tokens::change(&mut self.$field,
+                    &$crate::ruwel::theme::tokens::key(path, stringify!($field)), change); )*
+            }
         }
     )*};
 }
@@ -53,37 +88,45 @@ pub(crate) use tokens;
 
 impl Tokens for Color {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) { out(path.into(), json!(color_hex(*self))) }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) { change(path, TokenMut::Color(self)) }
 }
 /// `None` is Compose's `Color.Unspecified`: the component falls back to another value or draws nothing.
 impl Tokens for Option<Color> {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) {
         match self { Some(c) => c.visit(path, out), None => out(path.into(), json!("unspecified")) }
     }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) { change(path, TokenMut::OptionalColor(self)) }
 }
 /// Dp, sp and plain numbers, at the shortest decimal that is this `f32` (0.1, not 0.10000000149).
 impl Tokens for f32 {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) {
         out(path.into(), json!(self.to_string().parse::<f64>().expect("a finite number")))
     }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) { change(path, TokenMut::Number(self)) }
 }
 /// `None` is `Dp.Unspecified` or `TextUnit.Unspecified`.
 impl Tokens for Option<f32> {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) {
         match self { Some(v) => v.visit(path, out), None => out(path.into(), json!("unspecified")) }
     }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) { change(path, TokenMut::OptionalNumber(self)) }
 }
 impl Tokens for i32 {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) { out(path.into(), json!(*self)) }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) { change(path, TokenMut::Integer(self)) }
 }
 impl Tokens for bool {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) { out(path.into(), json!(*self)) }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) { change(path, TokenMut::Flag(self)) }
 }
 impl Tokens for &'static str {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) { out(path.into(), json!(*self)) }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) { change(path, TokenMut::Text(self)) }
 }
 /// `None` is a Kotlin `null`.
 impl Tokens for Option<&'static str> {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) { out(path.into(), json!(*self)) }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) { change(path, TokenMut::OptionalText(self)) }
 }
 
 /// Jewel's `CornerSize`: a size in dp, or a percentage of the shape's shorter side, as Compose's
@@ -103,6 +146,7 @@ impl Tokens for CornerSize {
             CornerSize::Percent(p) => out(path.into(), json!({"percent": p.to_string().parse::<f64>().expect("a finite number")})),
         }
     }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) { change(path, TokenMut::Corner(self)) }
 }
 
 /// Enums are written with their Kotlin name.
@@ -113,6 +157,16 @@ macro_rules! token_enum {
         pub enum $name { $($(#[$vm])* $v),* }
         impl Tokens for $name {
             fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) { out(path.into(), json!(format!("{self:?}"))) }
+            fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, $crate::ruwel::theme::tokens::TokenMut<'_>)) {
+                change(path, $crate::ruwel::theme::tokens::TokenMut::Choice(self))
+            }
+        }
+        impl $crate::ruwel::theme::tokens::Choice for $name {
+            fn names(&self) -> &'static [&'static str] { &[$(stringify!($v)),*] }
+            fn choose(&mut self, name: &str) -> bool {
+                $( if name == stringify!($v) { *self = $name::$v; return true } )*
+                false
+            }
         }
     };
 }
@@ -171,6 +225,8 @@ pub fn flatten(t: &dyn Tokens) -> std::collections::BTreeMap<String, Value> {
 impl RoundedShape {
     /// The same corner on all four sides, as Compose's `RoundedCornerShape(size)`.
     pub const fn all(c: CornerSize) -> RoundedShape { RoundedShape { top_start: c, top_end: c, bottom_end: c, bottom_start: c } }
+    /// The corner radii in points of a shape `w` by `h` points, clockwise from the top start.
+    pub fn resolve(&self, w: f32, h: f32) -> [f32; 4] { [self.top_start, self.top_end, self.bottom_end, self.bottom_start].map(|c| c.resolve(w, h)) }
 }
 
 #[cfg(test)]

@@ -51,7 +51,7 @@ pub use got_it::{GotItColors, GotItMetrics, GotItTooltipStyle};
 pub use skeleton::{SkeletonColors, SkeletonMetrics, SkeletonStyle};
 pub use tooltip::{BiasAlignment, FixedCursorPoint, TooltipAutoHideBehavior, TooltipColors, TooltipMetrics, TooltipStyle};
 pub use scrollbar::{ScrollbarPlatform, ScrollbarStyle, ScrollbarStyles, SystemScrollbars, TrackClickBehavior, Visibility, VisibilityKind};
-pub use tokens::{CornerSize, FontStyle, IconKey, MinSize, Offset, Padding, RoundedShape, Size, StrokeAlignment, Tokens, UnderlineBehavior};
+pub use tokens::{CornerSize, FontStyle, IconKey, MinSize, Offset, Padding, RoundedShape, Size, StrokeAlignment, TokenMut, Tokens, UnderlineBehavior};
 pub use window::*;
 
 use rune::Color;
@@ -170,60 +170,98 @@ pub struct Theme {
     pub extras: Extras,
 }
 
+/// Runs `$do!(field, key)` for every field of [`Theme`] that has tokens.
+macro_rules! each_token_field {
+    ($do:ident) => {
+        $do!(name, "theme.name");
+        $do!(is_dark, "theme.is_dark");
+        $do!(global_colors, "global_colors");
+        $do!(global_metrics, "global_metrics");
+        $do!(disabled_appearance_values, "disabled_appearance_values");
+        $do!(content_color, "content_color");
+        $do!(default_text_style, "default_text_style");
+        $do!(editor_text_style, "editor_text_style");
+        $do!(console_text_style, "console_text_style");
+        $do!(typography, "typography");
+        $do!(button, "button");
+        $do!(split_button, "splitButton");
+        $do!(icon_button, "icon_button");
+        $do!(checkbox, "checkbox");
+        $do!(on_off_button, "on_off_button");
+        $do!(chip, "chip");
+        $do!(radio_button, "radio_button");
+        $do!(segmented_control, "segmented_control");
+        $do!(segmented_control_button, "segmented_control_button");
+        $do!(slider, "slider");
+        $do!(link, "link");
+        $do!(divider, "divider");
+        $do!(default_banner, "default_banner");
+        $do!(inline_banner, "inline_banner");
+        $do!(horizontal_progress_bar, "horizontal_progress_bar");
+        $do!(circular_progress, "circular_progress");
+        $do!(group_header, "group_header");
+        $do!(badge, "badge");
+        $do!(scrollbar, "scrollbar");
+        $do!(tab, "tab");
+        $do!(simple_list_item, "simple_list_item");
+        $do!(lazy_tree, "lazy_tree");
+        $do!(combo_box, "combo_box");
+        $do!(popup_container, "popup_container");
+        $do!(menu, "menu");
+        $do!(tooltip, "tooltip");
+        $do!(got_it_tooltip, "got_it_tooltip");
+        $do!(got_it_button, "got_it_button");
+        $do!(search_text_field, "search_text_field");
+        $do!(speed_search, "speed_search");
+        $do!(search_match, "search_match");
+        $do!(text_field, "text_field");
+        $do!(text_area, "text_area");
+        $do!(decorated_window, "decorated_window");
+        $do!(title_bar, "title_bar");
+    };
+}
+
 impl Tokens for Theme {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) {
-        let k = |f: &str| tokens::key(path, f);
-        self.name.visit(&k("theme.name"), out);
-        self.is_dark.visit(&k("theme.is_dark"), out);
-        self.global_colors.visit(&k("global_colors"), out);
-        self.global_metrics.visit(&k("global_metrics"), out);
-        self.disabled_appearance_values.visit(&k("disabled_appearance_values"), out);
-        self.content_color.visit(&k("content_color"), out);
-        self.default_text_style.visit(&k("default_text_style"), out);
-        self.editor_text_style.visit(&k("editor_text_style"), out);
-        self.console_text_style.visit(&k("console_text_style"), out);
-        self.typography.visit(&k("typography"), out);
-        self.button.visit(&k("button"), out);
-        self.split_button.visit(&k("splitButton"), out);
-        self.icon_button.visit(&k("icon_button"), out);
-        self.checkbox.visit(&k("checkbox"), out);
-        self.on_off_button.visit(&k("on_off_button"), out);
-        self.chip.visit(&k("chip"), out);
-        self.radio_button.visit(&k("radio_button"), out);
-        self.segmented_control.visit(&k("segmented_control"), out);
-        self.segmented_control_button.visit(&k("segmented_control_button"), out);
-        self.slider.visit(&k("slider"), out);
-        self.link.visit(&k("link"), out);
-        self.divider.visit(&k("divider"), out);
-        self.default_banner.visit(&k("default_banner"), out);
-        self.inline_banner.visit(&k("inline_banner"), out);
-        self.horizontal_progress_bar.visit(&k("horizontal_progress_bar"), out);
-        self.circular_progress.visit(&k("circular_progress"), out);
-        self.group_header.visit(&k("group_header"), out);
-        self.badge.visit(&k("badge"), out);
-        self.scrollbar.visit(&k("scrollbar"), out);
-        self.tab.visit(&k("tab"), out);
-        self.simple_list_item.visit(&k("simple_list_item"), out);
-        self.lazy_tree.visit(&k("lazy_tree"), out);
-        self.combo_box.visit(&k("combo_box"), out);
-        self.popup_container.visit(&k("popup_container"), out);
-        self.menu.visit(&k("menu"), out);
-        self.tooltip.visit(&k("tooltip"), out);
-        self.got_it_tooltip.visit(&k("got_it_tooltip"), out);
-        self.got_it_button.visit(&k("got_it_button"), out);
-        self.search_text_field.visit(&k("search_text_field"), out);
-        self.speed_search.visit(&k("speed_search"), out);
-        self.search_match.visit(&k("search_match"), out);
-        self.text_field.visit(&k("text_field"), out);
-        self.text_area.visit(&k("text_area"), out);
-        self.decorated_window.visit(&k("decorated_window"), out);
-        self.title_bar.visit(&k("title_bar"), out);
+        macro_rules! visit { ($field:ident, $key:literal) => { self.$field.visit(&tokens::key(path, $key), out) } }
+        each_token_field!(visit);
     }
+    fn change(&mut self, path: &str, change: &mut dyn FnMut(&str, TokenMut<'_>)) {
+        macro_rules! change { ($field:ident, $key:literal) => { self.$field.change(&tokens::key(path, $key), change) } }
+        each_token_field!(change);
+    }
+}
+
+#[cfg(debug_assertions)]
+type Change = std::rc::Rc<dyn Fn(&mut Theme)>;
+#[cfg(debug_assertions)]
+thread_local! {
+    static CHANGE: std::cell::RefCell<Option<Change>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with every built-in theme changed by `change` on this thread, to test which values the parity fixtures draw. Only in
+/// debug builds.
+#[doc(hidden)]
+#[cfg(debug_assertions)]
+pub fn with_changed_themes<R>(change: impl Fn(&mut Theme) + 'static, f: impl FnOnce() -> R) -> R {
+    struct Before(Option<Change>);
+    impl Drop for Before { fn drop(&mut self) { CHANGE.set(self.0.take()) } }
+    let _before = Before(CHANGE.replace(Some(std::rc::Rc::new(change))));
+    f()
+}
+
+#[cfg_attr(not(debug_assertions), allow(unused_mut))]
+fn changed(mut theme: Theme) -> Theme {
+    #[cfg(debug_assertions)]
+    if let Some(change) = CHANGE.with_borrow(Clone::clone) { change(&mut theme) }
+    theme
 }
 
 impl Theme {
     /// Jewel's light theme, with the dark header of `TitleBarStyle.light()`.
-    pub fn light() -> Theme {
+    pub fn light() -> Theme { changed(Theme::int_ui_light()) }
+
+    fn int_ui_light() -> Theme {
         let p = &palette::LIGHT;
         let global_colors = GlobalColors::light(p);
         let skeleton = SkeletonStyle::from_borders(&global_colors.borders);
@@ -283,11 +321,13 @@ impl Theme {
 
     /// Jewel's light theme with `TitleBarStyle.lightWithLightHeader()`.
     pub fn light_with_light_header() -> Theme {
-        Theme { generation: Theme::LIGHT_HEADER_GENERATION, title_bar: TitleBarStyle::light_with_light_header(&palette::LIGHT), ..Theme::light() }
+        changed(Theme { generation: Theme::LIGHT_HEADER_GENERATION, title_bar: TitleBarStyle::light_with_light_header(&palette::LIGHT), ..Theme::int_ui_light() })
     }
 
     /// Jewel's dark theme.
-    pub fn dark() -> Theme {
+    pub fn dark() -> Theme { changed(Theme::int_ui_dark()) }
+
+    fn int_ui_dark() -> Theme {
         let p = &palette::DARK;
         let global_colors = GlobalColors::dark(p);
         let skeleton = SkeletonStyle::from_borders(&global_colors.borders);
@@ -366,6 +406,24 @@ impl Theme {
 
     /// Every token with its dump key, sorted by key.
     pub fn tokens(&self) -> std::collections::BTreeMap<String, Value> { tokens::flatten(self) }
+
+    /// Calls `change` with the dump key and the value of every token, to change many of them at once, then gives the theme a new
+    /// [`Theme::generation`]. For a value or two, set the field and call [`Theme::touch`].
+    ///
+    /// ```
+    /// use ruwel::theme::{Theme, TokenMut};
+    /// let mut t = Theme::light();
+    /// let (blue, teal) = (t.palette.blue(4), t.palette.teal(4));
+    /// t.change_tokens(|_, token| match token {
+    ///     TokenMut::Color(c) | TokenMut::OptionalColor(Some(c)) if *c == blue => *c = teal,
+    ///     _ => {}
+    /// });
+    /// assert_eq!(t.button.default.colors.background, Some(teal));
+    /// ```
+    pub fn change_tokens(&mut self, mut change: impl FnMut(&str, TokenMut<'_>)) {
+        self.change("", &mut change);
+        self.touch();
+    }
 
     /// The default text style, as Rune draws it.
     pub fn body(&self) -> rune::TextStyle { self.default_text_style.to_rune() }

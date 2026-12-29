@@ -80,8 +80,8 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Int
     }
 
     // The thumb, its border outside its shape, and with focus Jewel's focus outline over that border.
-    let radius = t.slider.thumb_shape.top_start.resolve(thumb_w, thumb_h);
-    let mut thumb = el().absolute((w - thumb_w) * f, bw).size(thumb_w, thumb_h).radius(radius).fill(c.thumb_fill_for(st));
+    let corners = t.slider.thumb_shape.resolve(thumb_w, thumb_h);
+    let mut thumb = el().absolute((w - thumb_w) * f, bw).size(thumb_w, thumb_h).corners(corners).fill(c.thumb_fill_for(st));
     thumb = if st.focused && st.enabled {
         thumb.outline(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
     } else {
@@ -264,6 +264,25 @@ mod tests {
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
     }
     const ROWS: [&str; 3] = ["vol_0", "vol_1", "vol_2"];
+
+    /// A theme can give each corner of the thumb a radius of its own (#21).
+    #[test]
+    fn the_thumb_has_the_themes_four_corners() {
+        fn square_corner(s: &S, _: &mut Cx<S>) -> El {
+            let mut t = Theme::light();
+            t.slider.thumb_shape.bottom_end = crate::ruwel::theme::CornerSize::Dp(0.0);
+            col().padding(12.0).items_start().child(el().key("box").child(slider(s, &t, "sl", "Value", 0.5, (0.0, 1.0), 0, true, |_, _| {}, |_| {}).w(200.0)))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(S::default(), square_corner, (240.0, 120.0), Env::new(false, 2.0));
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let (w, _, px) = rt.capture_subtree_pixels("box").unwrap().to_rgba().unwrap();
+        // The thumb is 14 points wide and high, at x 93 and y 1.
+        let at = |x: f32, y: f32| { let i = ((y * 2.0) as usize * w as usize + (x * 2.0) as usize) * 4; [px[i], px[i + 1], px[i + 2], px[i + 3]] };
+        let fill = at(100.0, 8.0);
+        let filled = [(93.0, 1.0), (106.5, 1.0), (106.5, 14.5), (93.0, 14.5)].map(|(x, y)| at(x, y) == fill);
+        assert_ne!(fill, at(100.0, 0.0), "the thumb is there");
+        assert_eq!(filled, [false, false, true, false], "only the bottom end corner is square");
+    }
 
     /// Sliders built from rows, each callback capturing its row's index (#442): the arrows change
     /// and finish the focused row's value only.

@@ -54,6 +54,9 @@ pub struct Fixture {
     /// Lints the fixture's `normal` scene and every scenario snap (`ruwel::layout_lint`).
     #[cfg(test)]
     pub lint: fn(&[Value]) -> LintFrames,
+    /// Calls the function with the drawing of each settled frame of one part of the fixture, until it returns false.
+    #[cfg(test)]
+    pub drawn: fn(&crate::theme_use::Part, &mut dyn FnMut(crate::theme_use::Drawn) -> bool),
 }
 
 /// The app a fixture runs as through Rune's tooling (`--snap`, `--tree`, `--script`): its scenes,
@@ -105,6 +108,8 @@ impl Fixture {
             scenario: crate::tests::run::<S>,
             #[cfg(test)]
             lint: crate::tests::lint_fixture::<S>,
+            #[cfg(test)]
+            drawn: crate::theme_use::drawn::<S>,
         }
     }
 }

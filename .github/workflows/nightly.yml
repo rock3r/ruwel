@@ -186,6 +186,15 @@ jobs:
           { (cd rune-intui && cargo build --bin showcase --bin ruwel-drive) && python3 tools/drive_smoke.py; } 2>&1 | tee out-drive-smoke.log; s=${PIPESTATUS[0]}
           echo "step=drive-smoke status=$s" >> nightly-status.txt
 
+      # Which values of a theme reach the screen (docs/THEME.md). It plays every fixture in thousands of changed themes, without a window.
+      - name: Every theme value is drawn
+        working-directory: rune-intui
+        run: |
+          set +e
+          ulimit -n 10240
+          cargo test -p ruwel-parity --bin rune-intui -- --ignored every_value_of_a_theme 2>&1 | tee ../out-theme-values.log; s=${PIPESTATUS[0]}
+          echo "step=theme-values status=$s" >> ../nightly-status.txt
+
       # What a frame costs while a Markdown document streams in (docs/MARKDOWN_STREAM_BENCH.md). It opens no window and
       # has no limits to pass: only a crash fails this step. It runs last, so that nothing else runs at the same time.
       - name: Markdown stream benchmark
@@ -224,6 +233,8 @@ jobs:
             out/report.json
             out/stream.json
             out-stream-bench.log
+            out-drive-smoke.log
+            out-theme-values.log
             out/parity.log
             out/capture_*.log
             out/front_app.jsonl

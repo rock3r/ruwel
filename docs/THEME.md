@@ -49,6 +49,18 @@ t.button.default.colors.background_hovered = Some(t.palette.blue(5));
 t.link.colors.content_hovered = t.palette.blue(1);
 ```
 
+`Theme::change_tokens` changes values by their key, for example from a theme file. It calls you with
+each key and its value:
+
+```rust
+use ruwel::theme::TokenMut;
+
+t.change_tokens(|key, token| match (key, token) {
+    ("slider.metrics.trackHeight", TokenMut::Number(height)) => *height = 6.0,
+    _ => {}
+});
+```
+
 Value types follow Jewel:
 
 - `Color` for a colour, `Option<Color>` where Jewel allows `Color.Unspecified` (`None`). An
@@ -88,6 +100,26 @@ flowchart LR
    `committedCopyMatchesAFreshDump` checks the same, and runs every night on Linux.
 
 Colours are compared as `#RRGGBBAA` and numbers to 1e-4.
+
+### How the use of each value is checked
+
+A value that no component reads would do nothing when an app changes it. The test
+`every_value_of_a_theme_is_drawn` (`parity/src/theme_use.rs`) finds such values. It plays every parity
+fixture in changed themes, without a window:
+
+1. Every colour gets a colour of its own. A colour that a frame draws is used, even if its default is
+   equal to the default of another value.
+2. The other values change together, then in smaller groups, until the test knows which value changes a
+   frame. The test's own fixture with styles is also drawn with the colours of step 1, because a border
+   that has the colour of its background does not show its width.
+
+`parity/theme_not_drawn.json` lists the values that nothing draws, each with the reason. A name that ends
+with `*` stands for every value whose key starts so. The test fails for a value that is missing there,
+and for an entry with a value that is drawn. It takes minutes, so the nightly run has it:
+
+```sh
+cd rune-intui && cargo test -p ruwel-parity --bin rune-intui -- --ignored every_value_of_a_theme
+```
 
 ### When Jewel changes
 

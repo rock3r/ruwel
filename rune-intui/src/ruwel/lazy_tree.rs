@@ -192,7 +192,8 @@ pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(
     // The chevrons are drawn once here and cloned into the rows that show.
     let hints = IconHints::int_ui(t.is_dark);
     let chevron = |k: &super::theme::IconKey| icons.icon_themed(k.new_ui_path, &hints, 16.0, scale).size(16.0, 16.0);
-    let chevrons = (chevron(&t.lazy_tree.icons.chevron_collapsed), chevron(&t.lazy_tree.icons.chevron_expanded));
+    let ti = &t.lazy_tree.icons;
+    let chevrons = [[&ti.chevron_collapsed, &ti.chevron_selected_collapsed], [&ti.chevron_expanded, &ti.chevron_selected_expanded]].map(|keys| keys.map(chevron));
     // While the search's input has the focus, the tree still draws active, as it keeps the focus in
     // Jewel.
     let active = tr.focused || ss.is_some();
@@ -350,14 +351,15 @@ fn press_layer<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(tree: 
 fn mods(tx: &rune::Tx) -> Mods { let m = tx.mods(); Mods { shift: m.shift, ctrl: m.ctrl, meta: m.cmd } }
 
 /// Row `i` (`BasicLazyTree.kt:153-257`): the outer padding, the background with its corners, the
-/// inner padding and the indent, then the chevron of a node and the label.
+/// inner padding and the indent, then the chevron of a node and the label. `chevrons` has the closed and the open one, each
+/// without and with the selection.
 #[allow(clippy::too_many_arguments)]
-fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme, chevrons: &(El, El), tree_key: &'static str, access: T, search: Option<Q>,
+fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme, chevrons: &[[El; 2]; 2], tree_key: &'static str, access: T, search: Option<Q>,
                         r: &Row, active: bool) -> El {
     let hide = search.map(|a| (access, a));
     let (c, m) = (&t.lazy_tree.colors, &t.lazy_tree.metrics);
     let lm = &m.simple_list_item_metrics;
-    let content_color = c.content_for(r.selected, false).unwrap_or(t.content_color);
+    let content_color = c.content_for(r.selected, active).unwrap_or(t.content_color);
     let label = if r.matches.is_empty() { text(r.label.clone()).font(t.body()).rounded_lines().trim_lines().single_line().color(content_color) }
         else { super::selectable_list::matched_label(t, &r.label, content_color, &r.matches, super::selectable_list::MatchLine::ListRow) };
     let key = r.key.clone();
@@ -407,7 +409,7 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
                 access.on_double_click(s, &k3);
                 true
             })
-            .child(if r.open { chevrons.1.clone() } else { chevrons.0.clone() })
+            .child(chevrons[usize::from(r.open)][usize::from(r.selected)].clone())
             .child(chevron_press);
         content = content.child(chevron).child(el().w(m.chevron_content_gap));
     }
@@ -490,6 +492,38 @@ mod tests {
         for i in 0..6 { rt.frame(0.4 + f64::from(i) / 60.0); }
         assert_eq!(rt.state.clicks, [vec![], vec!["r1_b".to_string()]]);
         assert!(rt.state.trees[0].selection.anchor.is_none(), "row zero's tree keeps no selection");
+    }
+    /// A selected row of the focused tree takes the active content colour, and a selected node the chevron for a selection, as
+    /// Jewel's `contentFor` and `chevron(isExpanded, isSelected)` give them. The built-in themes give both the same values.
+    #[test]
+    fn a_selected_row_has_the_themes_active_colour_and_chevron() {
+        let active = rune::Color::srgb(0xFF0000);
+        // The colour of a's label, and the pixels of the chevrons of a and b, before and after a click on a.
+        let draw = || {
+            let mut rt = runtime();
+            let look = |rt: &mut Runtime<St>| {
+                let color = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("Alpha")).unwrap().text_color;
+                let mut chevron = |k: &str| {
+                    let (w, _, pixels) = rt.capture_subtree_pixels(k).unwrap().to_rgba().unwrap();
+                    pixels.chunks_exact(w as usize * 4).flat_map(|line| line[..32 * 4].to_vec()).collect::<Vec<u8>>()
+                };
+                (color, chevron("a"), chevron("b"))
+            };
+            let before = look(&mut rt);
+            click_label(&mut rt, "a");
+            assert!(rt.state.tree.focused);
+            (before, look(&mut rt))
+        };
+        let (before, after) = draw();
+        let (changed_before, changed_after) = crate::ruwel::theme::with_changed_themes(move |t| {
+            t.lazy_tree.colors.content_selected_active = Some(active);
+            t.lazy_tree.icons.chevron_selected_expanded = t.lazy_tree.icons.chevron_collapsed.clone();
+        }, draw);
+        assert_eq!(before, changed_before, "nothing is selected");
+        assert_ne!(after.0, Some(active));
+        assert_eq!(changed_after.0, Some(active));
+        assert_ne!(after.1, changed_after.1, "a's chevron");
+        assert_eq!(after.2, changed_after.2, "b's chevron, which is not selected");
     }
     /// Long enough that the next click is a click of its own.
     fn wait(rt: &mut Runtime<St>) { for _ in 0..40 { rt.frame(1.0 / 60.0); } }

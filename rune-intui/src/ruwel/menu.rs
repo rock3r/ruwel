@@ -887,7 +887,8 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
         Entry::Item(_) if lv.any_keybinding => {
             let tint = st.choose(c.keybinding_tint, c.keybinding_tint_disabled, c.keybinding_tint_focused, c.keybinding_tint_pressed,
                 c.keybinding_tint_hovered, c.keybinding_tint);
-            r = r.child(row().pl(im.keybindings_padding.start).child(text(hint.clone()).font(hint_style(t.body())).rounded_lines().trim_lines().color(tint)));
+            let kp = &im.keybindings_padding;
+            r = r.child(row().pl(kp.start).pr(kp.end).pt(kp.top).pb(kp.bottom).child(text(hint.clone()).font(hint_style(t.body())).rounded_lines().trim_lines().color(tint)));
         }
         Entry::Submenu(_) => {
             // The submenu's chevron, tinted as the item's icons are.
@@ -1197,6 +1198,37 @@ mod tests {
         let mut seen = vec![];
         for k in [Key::Down, Key::Down, Key::Down, Key::Up] { key(&mut rt, k); seen.push(rt.state.ix.focused.clone().map_or("-".to_string(), String::from)); }
         assert_eq!(seen, ["one", "two", "one", "two"]);
+    }
+
+    /// The theme's padding of the keybinding counts on all four sides, as in Jewel's `MenuItemLayout`. The built-in themes have
+    /// one only at the start.
+    #[test]
+    fn a_keybinding_has_the_themes_padding_on_each_side() {
+        fn shortcut_view(s: &St, cx: &mut Cx<St>) -> El {
+            thread_local! { static ICONS: Icons = Icons::new(std::sync::Arc::new(|| {})).blocking(); }
+            let entries = || vec![MenuEntry::Item(MenuItem::new("one", "One", |_: &mut St| {}).keybinding(&["K"]))];
+            let t = &Theme::light();
+            let b = button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; popup::opened(s, "menu") });
+            let mut root = col().w_full().h_full().padding(16.0).child(row().child(menu_opener(b, "open", |s| s.open, &props(), entries())));
+            if s.open { root = root.child(ICONS.with(|i| popup_menu(cx, s, t, i, props(), entries()))); }
+            root
+        }
+        // How far the shortcut's text is from the item's end, and from its middle.
+        let place = || {
+            let mut rt = crate::ruwel::fonts::runtime(St::default(), shortcut_view, (240.0, 200.0), Env::new(false, 2.0));
+            settle(&mut rt);
+            let (x, y) = rt.find("open").unwrap();
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+            let els = rt.elements();
+            let item = els.iter().find(|e| e.key.as_deref() == Some("one")).unwrap().rect;
+            let text = els.iter().find(|e| e.text.as_deref() == Some("K")).unwrap().rect;
+            (item[0] + item[2] - text[0] - text[2], text[1] + text[3] / 2.0 - item[1] - item[3] / 2.0)
+        };
+        let (end, middle) = place();
+        let padded = |change: fn(&mut crate::ruwel::theme::Theme)| crate::ruwel::theme::with_changed_themes(change, place);
+        assert_eq!(padded(|t| t.menu.metrics.item_metrics.keybindings_padding.end += 6.0), (end + 6.0, middle));
+        assert_eq!(padded(|t| t.menu.metrics.item_metrics.keybindings_padding.top += 4.0), (end, middle + 2.0));
+        assert_eq!(padded(|t| t.menu.metrics.item_metrics.keybindings_padding.bottom += 4.0), (end, middle - 2.0));
     }
 
     /// The menu's 1 pt border draws after its clipped items (`Menu.kt:180`), while keeping the

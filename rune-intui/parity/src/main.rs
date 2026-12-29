@@ -65,3 +65,5 @@ fn fail(msg: &str) -> ! {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod theme_use;

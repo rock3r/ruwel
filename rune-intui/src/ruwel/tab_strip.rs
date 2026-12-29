@@ -183,7 +183,7 @@ fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Th
         None => label,
     };
     let mut r = row().key(tab.key.as_str()).role("tab").label(tab.label.clone()).h(m.tab_height)
-        .pl(m.tab_padding.start).pr(m.tab_padding.end).gap(m.close_content_gap).center_y()
+        .pl(m.tab_padding.start).pt(m.tab_padding.top).pr(m.tab_padding.end).pb(m.tab_padding.bottom).gap(m.close_content_gap).center_y()
         .child(content);
     if let Some(bg) = c.background_for(st) { r = r.fill(bg); }
     if let Some(line) = c.underline_for(st) {
@@ -255,6 +255,26 @@ mod tests {
         rt
     }
     fn settle(rt: &mut Runtime<St>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+
+    /// The padding above and below a tab's content moves it inside the tab, whose height stays (#21).
+    #[test]
+    fn a_tab_has_the_themes_padding_above_and_below() {
+        fn padded(s: &St, cx: &mut Cx<St>) -> El {
+            let mut t = Theme::light();
+            (t.tab.default.metrics.tab_padding.top, t.tab.default.metrics.tab_padding.bottom) = (12.0, 2.0);
+            let bar = t.scrollbar.tab_strip_style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+            let actions = TabActions::new(|_: &mut St, _| {}, |_: &mut St, _| {});
+            col().child(tab_strip(s, cx, &t, &s.icons, 2.0, KEYS, TabKind::Default, &t.tab.default, &bar, &s.tabs, s.selected, actions).w(300.0))
+        }
+        let place = |view: fn(&St, &mut Cx<St>) -> El| {
+            let st = St { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), scrolls: Scrolls::default(), tabs: TABS.to_vec(), selected: 0, closed: vec![] };
+            let mut rt = crate::ruwel::fonts::runtime(st, view, (400.0, 100.0), Env::new(false, 2.0));
+            settle(&mut rt);
+            (rt.find("Tab 1").unwrap().1, rt.find("Tab 1_close").unwrap().1)
+        };
+        let ((tab, close), (same_tab, moved)) = (place(view), place(padded));
+        assert_eq!((same_tab, moved), (tab, close + 5.0));
+    }
 
     /// Tab strips built from rows, each selecting and closing through closures that capture its row's
     /// index (#442): a click on a tab selects it in its own row only.

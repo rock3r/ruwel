@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/rune");
-const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios");
+pub(crate) const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios");
 
 pub fn runtime<S: Spec>() -> Runtime<S> {
     // A caret holds still in the parity runs, as the oracles' does (`NoCaretBlink`, #239).
@@ -261,7 +261,7 @@ pub fn timed_steps(fixture: &str, clocked: bool, timed: bool, steps: &[Value]) -
 
 pub fn run<S: Spec>(sc: &Value) -> Vec<Value> { play::<S>(sc).0 }
 
-fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usize, &mut Runtime<S>)) -> (Vec<Value>, Runtime<S>) {
+pub(crate) fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usize, &mut Runtime<S>)) -> (Vec<Value>, Runtime<S>) {
     check_held_keys(sc["steps"].as_array().unwrap());
     check_held_buttons(sc["steps"].as_array().unwrap());
     let clock = timed_steps(S::NAME, S::CLOCKED, S::TIMED, sc["steps"].as_array().unwrap());
@@ -363,7 +363,7 @@ pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
     })
 }
 
-fn settled_scene_runtime<S: Spec>(scale: f32, setup: fn(&mut S)) -> Runtime<S> {
+pub(crate) fn settled_scene_runtime<S: Spec>(scale: f32, setup: fn(&mut S)) -> Runtime<S> {
     ruwel::caret::set_blink(false);
     let mut state = S::default();
     setup(&mut state);
@@ -452,7 +452,7 @@ fn a_double_click_step_is_a_double_click() {
     assert_eq!(probe(json!([{"op": "double_click", "key": "a"}, {"op": "click", "key": "a"}])), (2, 1), "so does the click after it");
 }
 
-fn json_files(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn json_files(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|d| d.map(|e| e.unwrap().path()).collect()).unwrap_or_default();
     v.retain(|p| p.extension().is_some_and(|x| x == "json"));
     v.sort();

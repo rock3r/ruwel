@@ -352,12 +352,10 @@ box, 2 points beyond it above and below. That box is the line untrimmed, 17 poin
 text, while the text itself takes only the trimmed line, Inter's ascent and descent. Rune's line box
 is that trimmed line, 15.5 points, so Ruwel adds the leading it lacks: 1.2 points above and 0.3
 below, in proportion to Inter's ascent and descent. Matches side by side on a line share one
-rectangle.
+rectangle. If the theme's `start_background` and `end_background` differ, the rectangle draws a
+gradient from left to right, as in Jewel. Int UI's two colours are the same.
 
 ### Where the search differs from Jewel
-
-A search match style whose start and end backgrounds differ draws a gradient in Jewel. Rune paints
-only vertical gradients, so Ruwel draws the start colour. Int UI's two colours are the same.
 
 Because the input is in the tree, an ancestor that clips the list clips the input too, which
 Jewel's popup escapes: a list in a scrolling container with no room above it can cut the input

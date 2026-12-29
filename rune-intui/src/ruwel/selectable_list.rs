@@ -203,11 +203,13 @@ pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matche
     for (x0, x1) in boxes {
         let h = t.global_metrics.row_height;
         let radius = mm.corner_size.resolve(x1 - x0, h);
-        // Int UI's start and end backgrounds are the same colour. Rune paints only vertical
-        // gradients, so a style whose colours differ draws its start colour (not done yet).
         // Compose draws the highlight at its exact sub-pixel edges (`drawRoundRect` behind the
         // text), so it doesn't snap to whole device pixels as a Rune box does by default.
-        let fill = el().fill(mc.start_background).pixel_snap(false);
+        let fill = el().pixel_snap(false);
+        // Int UI's two colours are the same.
+        let fill = if mc.start_background == mc.end_background { fill.fill(mc.start_background) } else {
+            fill.linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, mc.start_background), (1.0, mc.end_background)])
+        };
         stack = stack.child(fill.pin(Some(x0), Some(-mm.padding.top - above), None, Some(-mm.padding.bottom - below)).w(x1 - x0).radius(radius));
     }
     stack.child(text(label.to_string()).spans(spans).font(style).rounded_lines().trim_lines().single_line().truncate().color(content))
@@ -431,6 +433,27 @@ mod tests {
         for i in 0..6 { rt.frame(0.4 + f64::from(i) / 60.0); }
         assert!(rt.state.lists[0].selected_keys().is_empty(), "row zero's list keeps no selection");
         assert_eq!(rt.state.lists[1].selected_keys(), ["r1_b"]);
+    }
+
+    /// A match runs from the theme's start background to its end background (#21).
+    #[test]
+    fn a_match_with_two_backgrounds_draws_a_gradient() {
+        fn view(_: &(), _: &mut Cx<()>) -> El {
+            let mut t = Theme::light();
+            let color = |hex| rune::color::hex(hex).unwrap();
+            (t.search_match.colors.start_background, t.search_match.colors.end_background) = (color("#FF0000"), color("#0000FF"));
+            #[allow(clippy::single_range_in_vec_init)]
+            col().child(el().key("row").w(200.0).child(simple_list_item_matched(&t, "settings", false, true, &[0..8])))
+        }
+        let mut rt = crate::ruwel::fonts::runtime((), view, (240.0, 60.0), Env::new(false, 2.0));
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let (w, _, px) = rt.capture_subtree_pixels("row").unwrap().to_rgba().unwrap();
+        // A line of pixels in the padding above the text.
+        let line: Vec<[u8; 3]> = px.as_chunks::<4>().0.iter().skip(5 * w as usize).take(w as usize).filter(|p| p[3] == 255 && p[1] == 0).map(|p| [p[0], p[1], p[2]]).collect();
+        assert!(line.len() > 60, "the match is there: {}", line.len());
+        let (first, last) = (line[0], line[line.len() - 1]);
+        assert!(first[0] > 200 && first[2] < 90 && last[2] > 200 && last[0] < 90, "from red to blue: {first:?} {last:?}");
+        assert!(line.windows(2).all(|p| p[1][0] <= p[0][0].saturating_add(1)), "the red only goes down");
     }
 
     /// Inter 13 in a 17-point line: Rune's line box is 15.5 points, Inter's natural height 15.73.
