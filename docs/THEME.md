@@ -72,6 +72,21 @@ Value types follow Jewel:
 `TextStyle::to_rune()` turns a theme text style into Rune's. `Theme::body()` is the default text
 style as Rune draws it.
 
+Ruwel draws a text style's family, size, weight, slant, letter spacing and line height. It does not draw the other four
+values, in any theme:
+
+| Value | In Jewel | In Ruwel |
+| --- | --- | --- |
+| `color` | `Text` takes it when the call gives no colour | the component's own colour, such as `content_color` |
+| `background` | the colour behind the text | nothing |
+| `text_decoration` | a line under or through the text | nothing |
+| `line_height_style` | how the line height is shared above and below the text | always Compose's default |
+
+This is a decision ([#1004](https://github.com/rock3r/ruwel/issues/1004)). Jewel's Int UI themes set none of the four, so
+nothing looks different. Rune's text style has no place for them, so each component would have to set them on each of its
+texts. An app that wants a line under a text or a colour behind it sets that on the text's own element. The four values
+stay in `TextStyle`, so that the comparison with Jewel's theme finds it when Jewel starts to set one.
+
 ## Changing the theme while the app runs
 
 Keep the choice in the app's state, and build the theme from it in the view. After a change, the next
