@@ -61,7 +61,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         if !s.open[i] || !p.enabled { continue }
         let t = if is_dark { &dark } else { &light };
         let key = p.key.clone();
-        root = root.child(combo_box_popup(cx, t, p, || rows(t, &key)));
+        root = root.child(combo_box_popup(s, cx, t, p, || rows(t, &key)));
     }
     root
 }

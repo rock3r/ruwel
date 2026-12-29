@@ -69,18 +69,18 @@ impl Axis {
 /// a bounded height, as Jewel requires; the content takes the container's width, less the
 /// scrollbar's on macOS when it is always visible and the content overflows.
 #[track_caller]
-pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys,
                                                  style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, ([0.0; 4], 0.0), false)
+    container(s, cx, S::scrolls, scale, keys, style, content, Axis::Vertical, Fit::Fills, ([0.0; 4], 0.0), false)
 }
 
 /// A [`vertically_scrollable_container`] for `content` that grows at its end, such as a
 /// [document that streams in](super::MarkdownDocument::append): it opens at the bottom and stays there while the content
 /// grows. When the user scrolls up it stays where they are, until they are back at the bottom. Jewel has no such container.
 #[track_caller]
-pub fn bottom_following_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+pub fn bottom_following_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys,
                                                          style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, ([0.0; 4], 0.0), true)
+    container(s, cx, S::scrolls, scale, keys, style, content, Axis::Vertical, Fit::Fills, ([0.0; 4], 0.0), true)
 }
 
 /// Jewel's `TextAreaScrollableContainer`: [`vertically_scrollable_container`] whose scrollbar keeps
@@ -89,9 +89,9 @@ pub fn bottom_following_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &
 /// area scrolls its text field inside the border and the content padding, which stay still.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub(crate) fn text_area_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+pub(crate) fn text_area_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys,
                                                          style: &ScrollbarStyle, edges: [f32; 4], content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, false, (edges, 1.0), false)
+    container(s, cx, S::scrolls, scale, keys, style, content, Axis::Vertical, Fit::Fills, (edges, 1.0), false)
 }
 
 /// Jewel's `scrollbarContentSafePadding`: how much room content under `style`'s scrollbar keeps at
@@ -110,37 +110,59 @@ pub fn scrollbar_content_safe_padding(style: &ScrollbarStyle) -> f32 {
 /// Jewel's `HorizontallyScrollableContainer` with a `ScrollState`: `content` scrolls sideways, with
 /// a scrollbar along the container's bottom. Size the returned element with a bounded width.
 #[track_caller]
-pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys,
                                                    style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, false, ([0.0; 4], 0.0), false)
+    container(s, cx, S::scrolls, scale, keys, style, content, Axis::Horizontal, Fit::Fills, ([0.0; 4], 0.0), false)
 }
 
 /// A row that scrolls sideways with Jewel's `HorizontalScrollbar` over its top, as Jewel's
 /// `TabStrip` lays one out: the scrollbar never takes room from the content.
 #[track_caller]
-pub(crate) fn horizontal_scroll_with_top_bar<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+pub(crate) fn horizontal_scroll_with_top_bar<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys,
                                                          style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, true, false, ([0.0; 4], 0.0), false)
+    container(s, cx, S::scrolls, scale, keys, style, content, Axis::Horizontal, Fit::TopBar, ([0.0; 4], 0.0), false)
 }
 
 /// [`horizontally_scrollable_container`] as high as its content, and its scrollbar when that takes
 /// room, as Compose measures one in a column.
 #[track_caller]
-pub(crate) fn horizontal_scroll_around<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+pub(crate) fn horizontal_scroll_around<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys,
                                                   style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, true, ([0.0; 4], 0.0), false)
+    container(s, cx, S::scrolls, scale, keys, style, content, Axis::Horizontal, Fit::Hugs, ([0.0; 4], 0.0), false)
+}
+
+/// The content of a popup, as high as it is up to `max`, with a scrollbar over its end when it is higher: how Jewel's
+/// `PopupContainer` with a `maxHeight` lays its content out. The scrollbar takes no room. [`Ix`](super::Ix) keeps where it
+/// is scrolled to, so the app's state needs no [`Scrolls`] for it.
+#[track_caller]
+pub(super) fn popup_content_within<S: HasIx>(s: &S, cx: &Cx<S>, scale: f32, keys: ScrollKeys, style: &ScrollbarStyle, max: f32, content: El) -> El {
+    container(s, cx, |s| &s.ix().popup_scrolls.0, scale, keys, style, content, Axis::Vertical, Fit::Within(max), ([0.0; 4], 0.0), false)
+}
+
+/// How large a container is, and where its scrollbar goes.
+#[derive(Clone, Copy)]
+enum Fit {
+    /// As large as the caller makes it, with the scrollbar at its end.
+    Fills,
+    /// As high as its content, and its scrollbar when that takes room.
+    Hugs,
+    /// The scrollbar is over its top and never takes room.
+    TopBar,
+    /// As high as its content, up to a limit, with the scrollbar over its end.
+    Within(f32),
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys, style: &ScrollbarStyle,
-                       content: El, axis: Axis, bar_at_start: bool, hugs: bool, (edges, inset): ([f32; 4], f32), stick_bottom: bool) -> El {
+fn container<S: HasIx>(s: &S, cx: &Cx<S>, scrolls: fn(&S) -> &Scrolls, scale: f32, keys: ScrollKeys, style: &ScrollbarStyle,
+                       content: El, axis: Axis, how: Fit, (edges, inset): ([f32; 4], f32), stick_bottom: bool) -> El {
     let i = axis.i();
+    let bar_at_start = matches!(how, Fit::TopBar);
     // Along the axis the viewport is as long as the container, less `edges` there: the scrollbar
     // takes room across, and runs the container's length less `inset` at each end.
     let along = match axis { Axis::Vertical => edges[1] + edges[3], Axis::Horizontal => edges[0] + edges[2] };
     let track_extra = along - 2.0 * inset;
-    let kept = s.scrolls().kept(&keys.container);
+    let kept = scrolls(s).kept(&keys.container);
     let hovered = s.ix().state(&keys.scrollbar, true).hovered;
     let bar = Bar::new(style, hovered, cx.is_reduced_motion());
     let min_len = bar.min_len;
@@ -166,11 +188,13 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         (None, None, Some((viewport, max))) => (viewport[i], fit(viewport[i], viewport[i] + max[i])),
         _ => (0.0, (false, 0.0)),
     };
-    let reserves = !bar_at_start && can_scroll && style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible();
+    let reserves = matches!(how, Fit::Fills | Fit::Hugs) && can_scroll && style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible();
 
     let viewport = match axis {
-        Axis::Horizontal if hugs => row().w_full().min_w(0.0).scroll_x()
+        Axis::Horizontal if matches!(how, Fit::Hugs) => row().w_full().min_w(0.0).scroll_x()
             .child(row().key(keys.content.as_str()).role("presentation").child(content)),
+        Axis::Vertical if let Fit::Within(max) = how => col().grow(1.0).min_w(0.0).max_h(max).scroll(ScrollSpec { stick_bottom })
+            .child(col().key(keys.content.as_str()).role("presentation").w_full().child(content)),
         Axis::Vertical => col().h_full().grow(1.0).min_w(0.0).min_h(0.0).scroll(ScrollSpec { stick_bottom })
             .child(col().key(keys.content.as_str()).role("presentation").w_full().child(content)),
         Axis::Horizontal => row().w_full().grow(1.0).min_w(0.0).min_h(0.0).scroll_x()
@@ -207,7 +231,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         })
     } else { viewport };
 
-    let track = scrollbar::<S>(style, &bar, geometry, thumb_shows.then_some(first), &kept,
+    let track = scrollbar::<S>(style, &bar, geometry, thumb_shows.then_some(first), &kept, scrolls,
                                ScrollKeys { container: keys.container, content: keys.content, scrollbar: keys.scrollbar });
     // `edges` pad the viewport in from the container's edges; the scrollbar keeps `inset` from them.
     let viewport = if edges == [0.0; 4] { viewport } else {
@@ -241,7 +265,7 @@ fn lingers(style: &ScrollbarStyle) -> (Duration, Duration) {
 
 /// One scrollbar: its padded track, with the thumb at `first` (start and length along it) unless the thumb fills it.
 /// `kept` is what [`Scrolls`] keeps under `keys.container`.
-fn scrollbar<S: HasIx + HasScrolls>(style: &ScrollbarStyle, bar: &Bar, geometry: Geometry, first: Option<(f32, f32)>, kept: &Kept, keys: ScrollKeys) -> El {
+fn scrollbar<S: HasIx>(style: &ScrollbarStyle, bar: &Bar, geometry: Geometry, first: Option<(f32, f32)>, kept: &Kept, scrolls: fn(&S) -> &Scrolls, keys: ScrollKeys) -> El {
     let Geometry { axis, scale, .. } = geometry;
     let i = axis.i();
     // The thumb goes at once too, when it comes to fill its track.
@@ -262,7 +286,7 @@ fn scrollbar<S: HasIx + HasScrolls>(style: &ScrollbarStyle, bar: &Bar, geometry:
         let drag = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
             super::interaction::note_press(st, d.phase);
             tx.instant();
-            let kept = st.scrolls().kept(&container_key);
+            let kept = scrolls(st).kept(&container_key);
             if d.phase == rune::Phase::Down {
                 d.data = 0.0;
                 kept.unscrolled.set(0.0);
@@ -288,7 +312,7 @@ fn scrollbar<S: HasIx + HasScrolls>(style: &ScrollbarStyle, bar: &Bar, geometry:
     let (container_key, content_key, behavior) = (keys.container.clone(), keys.content.clone(), style.track_click_behavior);
     let press = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
         super::interaction::note_press(st, d.phase);
-        let Some(pos) = st.scrolls().kept(&container_key).pos.get() else { return };
+        let Some(pos) = scrolls(st).kept(&container_key).pos.get() else { return };
         let at = geometry.at(pos);
         let (pointer, _) = along(d, pos);
         let toward = geometry.direction(at, pointer);
@@ -364,7 +388,7 @@ pub fn two_way_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, sc
         if shows[i] {
             let first = (length < track - 0.25).then_some((0.0, length));
             let keys = ScrollKeys { container: kept_key.clone(), content: keys.content.clone(), scrollbar: bar_key.clone() };
-            let track = scrollbar::<S>(style, &bar, geometry, first, &kept, keys);
+            let track = scrollbar::<S>(style, &bar, geometry, first, &kept, S::scrolls, keys);
             tracks.push(match axis {
                 Axis::Vertical => track.pin(None, Some(0.0), Some(0.0), Some(corner)),
                 Axis::Horizontal => track.pin(Some(0.0), None, Some(corner), Some(0.0)),
@@ -720,6 +744,14 @@ impl Scrolls {
     pub(crate) fn set_revealed(&self, container: &UiKey, tab: UiKey, span: (f32, f32)) {
         *self.kept(container).revealed.borrow_mut() = Some((tab, span))
     }
+}
+
+/// The [`Scrolls`] of the popups that scroll their content themselves.
+#[derive(Clone, Default)]
+pub(super) struct PopupScrolls(Rc<Scrolls>);
+impl std::ops::Deref for PopupScrolls { type Target = Scrolls; fn deref(&self) -> &Scrolls { &self.0 } }
+impl std::fmt::Debug for PopupScrolls {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("PopupScrolls") }
 }
 
 /// An app state with [`Scrolls`] for its scrollable containers.

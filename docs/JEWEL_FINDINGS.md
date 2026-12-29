@@ -66,6 +66,30 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A popup with a height limit draws Compose's plain scrollbar
+
+- **Status:** open
+- **Found:** 2026-12-29, while working on [#1005](https://github.com/rock3r/ruwel/issues/1005)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/PopupContainer.kt`, line 3 imports
+  `androidx.compose.foundation.VerticalScrollbar`, and line 369 draws it
+- **Certainty:** measured on Linux with the `combo_box_heights` fixture, drawn without a window
+
+**What happens.** A `PopupContainer` with `useIntrinsicWidth` and a `maxHeight` shows Compose's own scrollbar when its
+content is higher. It is a rounded thumb, 8 points wide, black at 12 percent opacity in both themes. On a dark popup it is
+almost invisible.
+
+**What should happen.** The popup draws Jewel's `VerticalScrollbar` with `JewelTheme.scrollbarStyle`, as Jewel's other
+components that scroll do.
+
+**How we found it.** The pictures of the fixture showed a rounded thumb in Jewel and Int UI's in Ruwel.
+
+**Minimal repro.** In `IntUiTheme(isDark = true)`, open a `ComboBox` with `useIntrinsicPopupWidth = true`,
+`maxPopupHeight = 96.dp` and six rows of 24 points.
+
+**Effect on Ruwel.** A difference: Ruwel draws Int UI's scrollbar. The fixture gives Compose's scrollbar the looks of
+Int UI's, so that the rest can be compared.
+
 ### The keyboard doesn't get to the controls of a Got It tooltip
 
 - **Status:** open

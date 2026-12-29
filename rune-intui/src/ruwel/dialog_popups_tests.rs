@@ -46,7 +46,7 @@ fn view(s: &St, cx: &mut Cx<St>) -> El {
     root = root.child(dialog(cx, t, DialogSpec::new("dlg", "Options", 420.0), |s: &mut St, tx| { s.dismissed += 1; close(s, tx) },
         || row().gap(8.0).child(crate::ruwel::button::button_tx(s, t, "quit", "Quit", ButtonKind::Outlined, true, close)).child(field).child(base).child(menu.button),
         || vec![crate::ruwel::button::button_tx(s, t, "dlg_ok", "OK", ButtonKind::Default, true, close).autofocus()]));
-    let base_popup = || combo_box_popup(cx, t, BASE, || col().child(button(s, t, "base_button", "Apply", ButtonKind::Outlined, true, |_: &mut St| {})));
+    let base_popup = || combo_box_popup(s, cx, t, BASE, || col().child(button(s, t, "base_button", "Apply", ButtonKind::Outlined, true, |_: &mut St| {})));
     // Built inside `dialog_popups`, so that they belong to the dialog.
     let popups = || [s.list.open.then(|| list_combo_box_popup(s, cx, t, LIST)), s.base.then(base_popup), menu.menu].into_iter().flatten().collect::<Vec<_>>();
     if s.at_root { root.children(popups()) } else { root.child(dialog_popups(cx, "dlg", popups)) }

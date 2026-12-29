@@ -1,0 +1,14 @@
+{
+  "name": "limits",
+  "doc": "The popup of a combo box is at most as high as its limit (#1005). The first one's limit comes from the style: its list of six rows shows three, and two notches of the wheel scroll it. The pointer moves onto the field before the click that closes the list, as a real mouse does: without that, Jewel closes the list as the button goes down, and the same click opens it again. The second one's two rows fit, so it has no scrollbar. The third one's limit comes from the caller, which wins over the style.",
+  "steps": [
+    {"op": "click", "key": "style_limit", "snap": "style_limit_open"},
+    {"op": "wheel", "key": "style_limit_2", "dy": 2},
+    {"op": "wheel", "key": "style_limit_3", "dy": 10},
+    {"op": "move", "key": "style_limit"},
+    {"op": "click", "key": "style_limit"},
+    {"op": "click", "key": "fits", "snap": "fits_open"},
+    {"op": "click", "key": "fits"},
+    {"op": "click", "key": "caller_limit", "snap": "caller_limit_open"}
+  ]
+}

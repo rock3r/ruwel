@@ -9,7 +9,6 @@
   "comboBox.colors.backgroundPressed": "For an editable combo box, which Ruwel does not have.",
   "comboBox.colors.contentDisabled": "A disabled combo box draws its text in `borderDisabled`, as in Jewel.",
   "comboBox.icons.chevronDown.path": "The icon of the old UI. Ruwel draws only the icons of the new UI.",
-  "comboBox.metrics.maxPopupHeight": "A gap: https://github.com/rock3r/ruwel/issues/1005",
   "consoleTextStyle.*": "For the content of an app. No component reads it.",
   "consoleTextStyle.background": "A gap: https://github.com/rock3r/ruwel/issues/1004",
   "consoleTextStyle.color": "A gap: https://github.com/rock3r/ruwel/issues/1004",

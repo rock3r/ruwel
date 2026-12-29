@@ -160,13 +160,15 @@ pub struct Ix {
     /// on screen is the commit that first finds it held, not a mount: [`forget_unmounted`] reads
     /// this to tell the two apart. A view reads `Ix` through `&self`, hence the cell.
     held_since: std::cell::RefCell<Vec<(UiKey, u64)>>,
+    /// Where the content of each popup that is higher than its limit is scrolled to.
+    pub(super) popup_scrolls: super::scrollable_container::PopupScrolls,
 }
 
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None,
              popup: None, popup_in_window: false, hover_behind: None, hover_in_popup: None, on_popup: 0, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0,
-             hover_left: None, hover_kept: false, held_since: Default::default() }
+             hover_left: None, hover_kept: false, held_since: Default::default(), popup_scrolls: Default::default() }
     }
 }
 

@@ -9,6 +9,7 @@
   },
   "aliases": {
     "async_image_scale": ["async image"],
+    "combo_box_heights": ["combo box"],
     "context_submenus": ["context menu"],
     "got_it_balloon": ["got it"],
     "got_it_behaviour": ["got it"],

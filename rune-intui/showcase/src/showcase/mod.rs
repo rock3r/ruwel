@@ -168,6 +168,9 @@ pub(crate) struct App {
     ran: Option<&'static str>,
     /// The Combo boxes page: whether its list is open, and the day chosen in it.
     combo_open: bool,
+    /// The Combo boxes page's third one, whose popup has a height limit: whether it is open, and the hour chosen.
+    hour_open: bool,
+    hour: usize,
     combo_choice: usize,
     /// The Combo boxes page's list combo box.
     fruit: ListComboState,
@@ -229,7 +232,7 @@ impl Default for App {
               got_it_image: crate::ruwel::got_it::GotItImage::png("sc_got_it_rich_image", include_bytes!(concat!(env!("OUT_DIR"), "/got_it_image.png")),
                   Some("A sample image"), true),
               run_open: false, run_menu: Default::default(), ran: None,
-              sort_open: false, sort_menu: Default::default(), sort_by: "name", bn_more_open: false, bn_more_menu: Default::default(), combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
+              sort_open: false, sort_menu: Default::default(), sort_by: "name", bn_more_open: false, bn_more_menu: Default::default(), combo_open: false, hour_open: false, hour: 9, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
               search_tree: showcase_search_tree(), tree_search: Default::default(), tips: Default::default(),
               tasks: ["Write the spec", "Review the patch", "Run the gate"].iter().enumerate()
@@ -847,7 +850,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     // The Popups page's popup sits at the window root, after everything it covers.
     if s.section == POPUPS && s.menu_open { return root.child(popup_menu(s, cx, t)) }
     // So does the Combo boxes page's list.
-    if s.section == COMBO_BOXES && s.combo_open { return root.child(combo_box_popup(cx, t, COMBO, || weekday_rows(s, t))) }
+    if s.section == COMBO_BOXES && s.combo_open { return root.child(combo_box_popup(s, cx, t, COMBO, || weekday_rows(s, t))) }
+    if s.section == COMBO_BOXES && s.hour_open { return root.child(combo_box_popup(s, cx, t, HOUR, || hour_rows(s, t))) }
     if s.section == COMBO_BOXES && s.fruit.open { return root.child(list_combo_box_popup(s, cx, t, FRUIT)) }
     // And the Log viewer page's list of levels.
     if s.section == LOG_VIEWER && let Some(levels) = log_viewer::popup(s, cx, t, |s: &App| &s.log_page, |s: &mut App| &mut s.log_page) { return root.child(levels) }
@@ -1593,9 +1597,30 @@ fn combo_boxes_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
     body
         .child(caption(t, "Space or a click opens it; Down and Up choose; Escape closes it".into()).wrap())
         .child(caption(t, "The second is a list combo box: Down, Up, Home and End choose, Enter closes it".into()).wrap())
+        .child(caption(t, "The third has a list of a day's hours, at most 120 points high, which scrolls".into()).wrap())
         .child(row().gap(16.0)
             .child(combo_box(s, t, s.icons.as_ref(), scale, COMBO, WEEKDAYS[s.combo_choice].1).w(160.0))
-            .child(list_combo_box(s, t, s.icons.as_ref(), scale, FRUIT).w(160.0)))
+            .child(list_combo_box(s, t, s.icons.as_ref(), scale, FRUIT).w(160.0))
+            .child(combo_box(s, t, s.icons.as_ref(), scale, HOUR, &hour_label(s.hour)).w(100.0)))
+}
+
+/// The Combo boxes page's third combo box, whose popup is at most 120 points high.
+const HOUR: ComboBoxProps<App> = {
+    let props: ComboBoxProps<App> = ComboBoxProps::new("sc_hour", "sc_hour_popup", true, |s| s.hour_open, |s, o| s.hour_open = o, |s| s.hour = (s.hour + 1).min(23), |s| s.hour = s.hour.saturating_sub(1));
+    props.with_max_popup_height(120.0)
+};
+
+fn hour_label(hour: usize) -> String { format!("{hour:02}:00") }
+
+/// The hours of a day, as [`weekday_rows`].
+fn hour_rows(s: &App, t: &Theme) -> El {
+    col().pt(8.0).pb(8.0).w_full().children((0..24).map(|i| {
+        let mut r = row().key(format!("sc_hour_{i}")).label(hour_label(i)).w_full().h(24.0).pl(8.0).pr(8.0).center_y()
+            .child(text(hour_label(i)).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+            .on_press(move |s: &mut App, tx: &mut rune::Tx| { tx.instant(); s.hour = i; s.hour_open = false });
+        if let Some(bg) = t.simple_list_item.colors.background_for(i == s.hour, true) { r = r.fill(bg) }
+        r
+    }))
 }
 
 /// The Combo boxes page's list combo box (`ruwel::list_combo_box`), with a list of fruit.
@@ -1694,6 +1719,7 @@ const SCENES: &[Scene] = &[
     ("popups-dark", |s| { s.section = POPUPS; s.mode = Mode::Dark; s.menu_open = true; popup::opened(s, "sc_popup") }),
     ("combo-boxes", |s| { s.section = COMBO_BOXES; s.combo_choice = 2; s.combo_open = true }),
     ("combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.combo_choice = 2; s.combo_open = true }),
+    ("combo-box-height", |s| { s.section = COMBO_BOXES; s.hour = 2; s.hour_open = true }),
     ("list-combo-boxes", |s| { s.section = COMBO_BOXES; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("menus", |s| { s.section = MENUS; s.edit.open = true; s.edit.menu.path = vec!["sc_edit_find".into()]; popup::opened(s, "sc_edit_menu") }),
@@ -2976,6 +3002,25 @@ mod tests {
         assert_eq!(rt.state.ix.hovered.as_deref(), Some("nav3"), "the sidebar row outside the popup is hovered");
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); settle(&mut rt);
         assert_eq!(rt.state.ix.hovered.as_deref(), Some("nav3"), "the row under the pointer is hovered once the popup closes");
+    }
+
+    /// The Combo boxes page's third combo box: its list is 120 points high, and the wheel gets to an hour below that.
+    #[test]
+    fn an_hour_far_down_a_limited_popup_can_be_chosen() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: COMBO_BOXES, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..60 { rt.frame(1.0 / 60.0); };
+        settle(&mut rt);
+        rt.click("sc_hour"); settle(&mut rt);
+        assert!(rt.state.hour_open);
+        let rect = |rt: &Runtime<App>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
+        let list = rect(&rt, "sc_hour_popup.container");
+        assert_eq!(list[3], 120.0);
+        let (x, y) = (list[0] + 30.0, list[1] + 60.0);
+        rt.pointer_move(x, y); rt.wheel(x, y, -10_000.0); settle(&mut rt);
+        let last = rect(&rt, "sc_hour_23");
+        assert!(last[1] > list[1] && last[1] + last[3] < list[1] + list[3], "{last:?} in {list:?}");
+        rt.click("sc_hour_23"); settle(&mut rt);
+        assert_eq!((rt.state.hour, rt.state.hour_open), (23, false));
     }
 
     /// The Combo boxes page: a click opens the list, Down moves the choice while it is open, and a

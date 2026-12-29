@@ -141,7 +141,7 @@ let views = segmented_control(s, t, "views", &[("view_list", "List"), ("view_boa
 
 **`list_combo_box`**: more choices than fit. The state holds the selected index and whether the list is open.
 `ListComboBoxProps::new` takes literal items. For a popup with other content than a list of labels, use `combo_box` and
-`combo_box_popup`.
+`combo_box_popup`. Such a popup is as high as its content; `ComboBoxProps::with_max_popup_height` gives it a limit, and it scrolls.
 
 ```rust
 // State: folder: ListComboState = ListComboState::default()

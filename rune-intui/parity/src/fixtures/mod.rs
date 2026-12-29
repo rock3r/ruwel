@@ -157,6 +157,7 @@ registry! {
     popups,
     dialogs,
     combo_boxes,
+    combo_box_heights,
     list_combo_boxes,
     popup_menus,
     popup_submenus,

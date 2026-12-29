@@ -18,7 +18,7 @@ const DAYS: ComboBoxProps<App> = ComboBoxProps::new("days", "days_popup", true, 
 
 let field = combo_box(s, t, Some(&icons), scale, DAYS, DAY_NAMES[s.day]).w(160.0);
 // ... later, at the window root:
-if s.days_open { root = root.child(combo_box_popup(cx, t, DAYS, || day_rows(s, t))) }
+if s.days_open { root = root.child(combo_box_popup(s, cx, t, DAYS, || day_rows(s, t))) }
 ```
 
 `ComboBoxProps::new` takes `fn`s, in a `const`, or closures that capture what they need, such as the
@@ -54,6 +54,16 @@ while its list is open, and the content behind the list keeps its hover and its 
   edges. It opens 2 points from the field and at least as wide as it.
 - **The field takes no hover state,** as Jewel's doesn't: it tracks the pointer with its own
   `onHover`, not through the interaction source its colours read.
+
+- **A height limit:** without a limit, the popup is as high as its content. `ComboBoxProps::with_max_popup_height`
+  sets one, and the theme's `combo_box.metrics.max_popup_height` sets one for every combo box that has none of its own.
+  Higher content scrolls, under Int UI's scrollbar, which takes no room ([#1005](https://github.com/rock3r/ruwel/issues/1005)).
+  Jewel's default combo box cuts higher content off instead, and leaves the scrolling to the content. Jewel's scrolls
+  only with `useIntrinsicPopupWidth`, which Ruwel follows here, so that no content is lost. The list combo box counts
+  rows instead, as below. Jewel's popup draws Compose's plain scrollbar, which is hard to see on a dark popup
+  ([finding](JEWEL_FINDINGS.md)).
+
+![The showcase's third combo box: a list of a day's hours, cut at 120 points, with a scrollbar](img/combo-box-height.png)
 
 ## What it doesn't do yet
 
@@ -128,4 +138,4 @@ rule above (including that the popup's 1-point border draws over scrolled list r
 their layout bounds, as `PopupContainer`'s `Modifier.border` does), `menu_position.rs` checks the
 placement, and a showcase test chooses a day. The `list_combo_boxes` fixture checks the list combo
 box's keys, the pointer's preview and a click on an item, with `list_combo_box.rs`'s unit tests and
-a showcase test that chooses a fruit.
+a showcase test that chooses a fruit. The `combo_box_heights` fixture checks popups with a height limit.

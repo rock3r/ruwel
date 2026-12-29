@@ -13,6 +13,12 @@ pub const SEARCH_INPUT: &str = ".search_input";
 /// The key of the container of the combo box popup keyed `popup_key`.
 pub fn combo_box_popup_container(popup_key: &str) -> String { format!("{popup_key}{CONTAINER}") }
 
+/// The key of the container that scrolls the content of the combo box popup keyed `popup_key`.
+pub fn combo_box_popup_viewport(popup_key: &str) -> String { format!("{popup_key}.viewport") }
+
+/// The keys of the content that scrolls there, and of its scrollbar.
+pub fn combo_box_popup_scroll(popup_key: &str) -> [String; 2] { [format!("{popup_key}.content"), format!("{popup_key}.scrollbar")] }
+
 /// The key of the list in the list combo box popup keyed `popup_key`.
 pub fn combo_box_list(popup_key: &str) -> String { format!("{popup_key}{LIST}") }
 

@@ -25,6 +25,7 @@
 //! J is jewel-ui 0.42.0-263.7307.200, the version its line numbers are from.
 use super::interaction::track_press;
 use super::menu_position::{AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin};
+use super::scrollable_container::{ScrollKeys, popup_content_within};
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use super::{HasIx, Icons, Theme, UiKey};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, row, text};
@@ -49,13 +50,16 @@ pub struct ComboBoxProps<S, O = fn(&S) -> bool, W = fn(&mut S, bool), D = fn(&mu
     /// selection.
     pub on_arrow_down: D,
     pub on_arrow_up: U,
+    /// How high the popup may be, in points: Jewel's `maxPopupHeight`. None takes the theme's
+    /// `combo_box.metrics.max_popup_height`, which has no limit in the built-in themes. Higher content scrolls.
+    pub max_popup_height: Option<f32>,
     /// The app's state type, which only the callbacks name.
     _s: PhantomData<fn(&S)>,
 }
 impl<S, O: Copy, W: Copy, D: Copy, U: Copy> Clone for ComboBoxProps<S, O, W, D, U> {
     fn clone(&self) -> Self {
         ComboBoxProps { key: self.key.clone(), popup_key: self.popup_key.clone(), enabled: self.enabled, open: self.open, set_open: self.set_open,
-                        on_arrow_down: self.on_arrow_down, on_arrow_up: self.on_arrow_up, _s: PhantomData }
+                        on_arrow_down: self.on_arrow_down, on_arrow_up: self.on_arrow_up, max_popup_height: self.max_popup_height, _s: PhantomData }
     }
 }
 impl<S, O, W, D, U> ComboBoxProps<S, O, W, D, U>
@@ -64,13 +68,17 @@ where O: Fn(&S) -> bool + Copy + 'static, W: Fn(&mut S, bool) + Copy + 'static, 
     /// and set by `set_open`, and Down and Up while the list is open.
     #[allow(clippy::too_many_arguments)]
     pub const fn new(key: &'static str, popup_key: &'static str, enabled: bool, open: O, set_open: W, on_arrow_down: D, on_arrow_up: U) -> Self {
-        ComboBoxProps { key: UiKey::lit(key), popup_key: UiKey::lit(popup_key), enabled, open, set_open, on_arrow_down, on_arrow_up, _s: PhantomData }
+        ComboBoxProps { key: UiKey::lit(key), popup_key: UiKey::lit(popup_key), enabled, open, set_open, on_arrow_down, on_arrow_up, max_popup_height: None, _s: PhantomData }
     }
     /// [`ComboBoxProps::new`] with keys built at run time, such as a table row's (#584).
     #[allow(clippy::too_many_arguments)]
     pub fn keyed(key: impl Into<UiKey>, popup_key: impl Into<UiKey>, enabled: bool, open: O, set_open: W, on_arrow_down: D, on_arrow_up: U) -> Self {
-        ComboBoxProps { key: key.into(), popup_key: popup_key.into(), enabled, open, set_open, on_arrow_down, on_arrow_up, _s: PhantomData }
+        ComboBoxProps { key: key.into(), popup_key: popup_key.into(), enabled, open, set_open, on_arrow_down, on_arrow_up, max_popup_height: None, _s: PhantomData }
     }
+}
+impl<S, O, W, D, U> ComboBoxProps<S, O, W, D, U> {
+    /// With a popup at most `points` high, whatever the theme's limit is.
+    pub const fn with_max_popup_height(mut self, points: f32) -> Self { self.max_popup_height = Some(points); self }
 }
 
 type SetOpen<S> = Rc<dyn Fn(&mut S, bool)>;
@@ -203,11 +211,18 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
 
 /// The list's popup: Jewel's `PopupContainer` in its `PopupContainerStyle`, at least as wide as
 /// the field, placed by Jewel's `AnchorVerticalMenuPositionProvider`. `content` is built inside the
-/// popup's scope.
-pub fn combo_box_popup<S: HasIx + 'static, O, W, D, U>(cx: &Cx<S>, t: &Theme, p: ComboBoxProps<S, O, W, D, U>, content: impl FnOnce() -> El) -> El
+/// popup's scope. It may be as high as [`ComboBoxProps::max_popup_height`] or the theme allows, and scrolls
+/// when it is higher.
+pub fn combo_box_popup<S: HasIx + 'static, O, W, D, U>(s: &S, cx: &Cx<S>, t: &Theme, p: ComboBoxProps<S, O, W, D, U>, content: impl FnOnce() -> El) -> El
 where O: Fn(&S) -> bool + Copy + 'static, W: Fn(&mut S, bool) + Copy + 'static, D: Fn(&mut S) + Copy + 'static, U: Fn(&mut S) + Copy + 'static {
     let (key, popup_key) = (p.key.clone(), p.popup_key.clone());
-    popup(cx, t, &key, &popup_key, &Ops::of(p), None, content)
+    let max = p.max_popup_height.or(t.combo_box.metrics.max_popup_height);
+    popup(cx, t, &key, &popup_key, &Ops::of(p), None, || {
+        let Some(max) = max else { return content() };
+        let [content_key, scrollbar] = super::derived_keys::combo_box_popup_scroll(&popup_key);
+        let keys = ScrollKeys { container: super::derived_keys::combo_box_popup_viewport(&popup_key).into(), content: content_key.into(), scrollbar: scrollbar.into() };
+        popup_content_within(s, cx, cx.env().scale, keys, &t.scrollbar.system_style(cx), max, content())
+    })
 }
 
 /// [`combo_box_popup`] with its behaviour as [`Ops`], and a fixed width for the popup when
@@ -293,7 +308,7 @@ mod tests {
             for (r, (key, popup)) in [("c_0", "c_0_popup"), ("c_1", "c_1_popup")].into_iter().enumerate() {
                 let p = ComboBoxProps::new(key, popup, true, move |s: &Rows| s.open[r], move |s: &mut Rows, o| s.open[r] = o, |_: &mut Rows| {}, |_: &mut Rows| {});
                 root = root.child(combo_box(s, t, None, 2.0, p.clone(), "Pick").w(160.0));
-                if s.open[r] { root = root.child(combo_box_popup(cx, t, p, || col().h(24.0))) }
+                if s.open[r] { root = root.child(combo_box_popup(s, cx, t, p, || col().h(24.0))) }
             }
             root
         }
@@ -317,8 +332,8 @@ mod tests {
             .child(crate::ruwel::button(s, t, "behind", "Behind", crate::ruwel::ButtonKind::Outlined, true, |s: &mut St| s.behind += 1))
             .child(el().grow(1.0))
             .child(combo_box(s, t, None, 2.0, LOW, "Low").w(160.0));
-        if s.open[0] { root = root.child(combo_box_popup(cx, t, TOP, rows("top"))) }
-        if s.open[1] { root = root.child(combo_box_popup(cx, t, LOW, rows("low"))) }
+        if s.open[0] { root = root.child(combo_box_popup(s, cx, t, TOP, rows("top"))) }
+        if s.open[1] { root = root.child(combo_box_popup(s, cx, t, LOW, rows("low"))) }
         root
     }
 
@@ -353,6 +368,60 @@ mod tests {
         rt.deliver_popup_events();
         rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
         assert!(!rt.state.open[0], "closed, not closed and opened again");
+    }
+
+    /// #1005: Jewel's popup is at most `maxPopupHeight` high, the caller's or else the theme's. Higher content scrolls
+    /// under a scrollbar that takes no room, and starts at its top again when the popup opens again.
+    #[test]
+    fn a_popup_is_as_high_as_its_limit_and_scrolls_its_content() {
+        struct Tall { st: St, theme: Theme, caller: Option<f32>, rows: usize }
+        impl HasIx for Tall {
+            fn ix(&self) -> &Ix { &self.st.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.st.ix }
+        }
+        fn tall_view(s: &Tall, cx: &mut rune::Cx<Tall>) -> El {
+            let mut p = ComboBoxProps::new("tall", "tall_popup", true, |s: &Tall| s.st.open[0], |s: &mut Tall, o| s.st.open[0] = o, |_: &mut Tall| {}, |_: &mut Tall| {});
+            if let Some(h) = s.caller { p = p.with_max_popup_height(h) }
+            let root = col().w_full().h_full().padding(16.0).child(combo_box(s, &s.theme, None, 2.0, p.clone(), "Tall").w(160.0));
+            if !s.st.open[0] { return root }
+            root.child(combo_box_popup(s, cx, &s.theme, p, || col().children((0..s.rows).map(|i| el().key(format!("row_{i}")).w(100.0).h(20.0)))))
+        }
+        let run = |theme_limit: Option<f32>, caller: Option<f32>, rows: usize| {
+            let mut theme = Theme::light();
+            theme.combo_box.metrics.max_popup_height = theme_limit;
+            theme.touch();
+            let mut rt = crate::ruwel::fonts::runtime(Tall { st: St::default(), theme, caller, rows }, tall_view, (320.0, 400.0), Env::new(false, 2.0));
+            for _ in 0..10 { rt.frame(1.0 / 60.0); }
+            rt.update(|s, _| s.st.open[0] = true);
+            for _ in 0..30 { rt.frame(1.0 / 60.0); }
+            rt
+        };
+        let rect = |rt: &Runtime<Tall>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).map(|e| e.rect);
+        let height = |rt: &Runtime<Tall>| rect(rt, "tall_popup.container").unwrap()[3];
+        assert_eq!(height(&run(None, None, 10)), 200.0, "no limit");
+        assert_eq!(height(&run(Some(80.0), None, 10)), 80.0, "the theme's limit");
+        assert_eq!(height(&run(Some(80.0), Some(60.0), 10)), 60.0, "the caller's comes first");
+        assert_eq!(height(&run(Some(80.0), Some(120.0), 10)), 120.0, "also when it is higher");
+        let fits = run(Some(80.0), None, 2);
+        assert_eq!((height(&fits), rect(&fits, "tall_popup.scrollbar")), (40.0, None), "content that fits");
+
+        let mut rt = run(Some(80.0), None, 10);
+        let (popup, first) = (rect(&rt, "tall_popup.container").unwrap(), rect(&rt, "row_0").unwrap());
+        assert_eq!(rect(&rt, "tall_popup.content").unwrap()[2], popup[2], "the scrollbar takes no room");
+        assert!(rect(&rt, "tall_popup.scrollbar").is_some());
+        let at = (popup[0] + 40.0, popup[1] + 40.0);
+        rt.pointer_move(at.0, at.1);
+        rt.wheel(at.0, at.1, -50.0);
+        for _ in 0..60 { rt.frame(1.0 / 60.0); }
+        assert_eq!(rect(&rt, "row_0").unwrap()[1], first[1] - 50.0);
+        assert!(rt.state.st.open[0], "the wheel does not close it");
+        for open in [false, true] {
+            rt.update(|s, _| s.st.open[0] = open);
+            for _ in 0..30 { rt.frame(1.0 / 60.0); }
+        }
+        assert_eq!(rect(&rt, "row_0").unwrap()[1], first[1], "at the top again");
+        let scrolls = &rt.state.st.ix.popup_scrolls;
+        assert_eq!(scrolls.offset("tall_popup.viewport"), 0.0, "and so is the thumb");
     }
 
     /// Two combo box popups open in one frame, as when one closes while another opens, each key
