@@ -64,7 +64,7 @@ element with a key, write `"target": { "key": "files" }`. `allow` is `{}` for a 
 | `tiny-hit-target` | A control below 12 × 12 points | A larger box around the same icon |
 | `icon-raster-mismatch`, `icon-pixel-grid` | An icon at the wrong scale, or between two pixels | `icons.of(key).view(cx, t)`, or pass `cx.env().scale` |
 | `invisible-text-contrast` | Text with almost the colour of its background | Colours of the `Theme` |
-| `hover-shift` | A border or an element that appears on hover | Reserve its space, with a transparent border |
+| `hover-shift` | A border or an element that appears on hover | Reserve its space, with a transparent border. A `TestWindow` doesn't check this rule: `ruwel::layout_lint::lint_hover_stability` does |
 | `stale-image` | A picture in `memo_pure` without the revision of its slot in the props | Add `slot.revision()` to the props |
 
 ## The accessibility check

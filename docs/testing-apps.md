@@ -142,9 +142,33 @@ so that a typing mistake doesn't pass.
 ## Layout problems
 
 **The layout linter checks the window after each action**, so a test that only opens a state is also a test of its layout.
-Open the states that can break it: empty, long texts, a small window, an open menu. [LAYOUT_LINT.md](LAYOUT_LINT.md)
-explains the rules, and
-[which of them know Ruwel's components](LAYOUT_LINT.md#rules-for-any-rune-tree-and-for-ruwels-components).
+Open the states that can break it: empty, long texts, a small window, an open menu.
+
+| Rule | What is wrong | What to do |
+|---|---|---|
+| `text-overflow` | A text is larger than its box, or pushes what is beside it out of the row | Let it wrap or `truncate`, or give it more room |
+| `clip` | A text, a control, an icon or an image is cut off, and no scrolling shows the rest | Give the box that cuts it more room, or let it scroll |
+| `escape` | An element reaches out of the box that it is in, to the side | Make it narrower, or the box wider. What floats over the rest needs `raise` |
+| `offscreen` | Something is outside the window, where no scrolling gets to it | Let the content shrink or scroll in a small window |
+| `text-overlap` | Two texts are on top of each other | Give each its own place. What covers the text below needs an opaque fill |
+| `control-overlap` | Two controls are on top of each other, so a click can get to the wrong one | Give each its own place |
+| `duplicate-key` | Two elements have the same key, so a click, the focus or the state can go to the wrong one | Put the id of the row in the keys of the row |
+| `focus-occluded` | The control with the focus can't be seen: it is covered, cut off or without a size | Move the focus when you cover or hide a control |
+| `caret-clipped` | The caret of a text field is outside the field or the window | Make the field large enough for its text style |
+| `unnecessary-ellipsis` | A text ends with "…", although there is room beside it | Let the text grow, for example with `grow(1.0)` |
+| `text-hygiene` | A text has a `{}` that nothing filled in, a character that can't be shown, or spaces at the end | Correct the text |
+| `border-overpaint` | What is in a box covers the border of the box | Keep the content inside the border |
+| `a11y-unnamed-control` | A screen reader has no name for a control | Give it a `label` |
+| `a11y-input-role` | A text field of one line says that it has several | Add `single_line` to it |
+| `tiny-hit-target` | A control is smaller than 12 by 12 points, so it is hard to click | Make the control larger, or only what takes the click |
+| `icon-raster-mismatch` | An image is drawn more than 1.25 times as large as its pixels, so it looks blurred | Use a larger image, or one for a display with a scale of 2 |
+| `icon-pixel-grid` | An icon is between two pixels, so it looks blurred | Give what is before it a whole number of points |
+| `invisible-text-contrast` | A text has nearly the colour of what is behind it, with a contrast under 1.9:1 | Use a colour of the theme that is made for that background |
+| `stale-image` | An `async_image` in a `memo_pure` shows an old image | Add the slot's `revision()` to the props of the memo |
+| `hover-shift` | Something moves when the pointer is over a control | Keep the room for what the hover shows. A `TestWindow` doesn't check this rule: it needs two states, which `ruwel::layout_lint::lint_hover_stability` compares |
+
+[LAYOUT_LINT.md](LAYOUT_LINT.md) has the exact limits, and says
+[which rules know Ruwel's components](LAYOUT_LINT.md#rules-for-any-rune-tree-and-for-ruwels-components).
 
 Correct the layout when you can. When a problem is there on purpose, write it in a file of the app:
 
@@ -170,8 +194,7 @@ Correct the layout when you can. When a problem is there on purpose, write it in
   `a11y-unnamed-control`, `a11y-input-role`, `invisible-text-contrast` and `stale-image`, and for the rules of [the accessibility check](#accessibility).
 - `owner` is any text, such as an issue of the app.
 
-An entry that no test needs any more is not reported, because each test sees only its own window. The check of
-`hover-shift` is not part of this. It needs two states to compare: `ruwel::layout_lint::lint_hover_stability` does it.
+An entry that no test needs any more is not reported, because each test sees only its own window.
 
 ## Accessibility
 

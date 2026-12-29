@@ -103,6 +103,28 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_reader_and_a_keyboard_get_to_all_of_it() {
+        // The check presses Tab, which moves the focus, so each state has a window of its own.
+        for dark in [false, true] {
+            let open = |titles: &[&str]| if dark { TestWindow::new(420.0, 320.0).dark() } else { TestWindow::new(420.0, 320.0) }.open(Todo::new(titles), view);
+            open(&[]).check_accessibility();
+
+            let mut writing = open(&["Buy bread"]);
+            writing.click("new");
+            writing.type_text("Call Ada");
+            writing.check_accessibility();
+
+            let mut done = open(&["Buy bread", "Call Ada"]);
+            done.click(role("checkbox", "Buy bread"));
+            done.check_accessibility();
+
+            let mut menu = open(&["Buy bread"]);
+            menu.click("more");
+            menu.check_accessibility();
+        }
+    }
+
+    #[test]
     fn a_long_title_fits_in_the_dark_theme_too() {
         // The layout is checked at each step, so a test that only opens a state is a test of its layout.
         TestWindow::new(420.0, 320.0).dark().scale(1.0).open(Todo::new(&["Ask what the longest word in the whole of the dictionary is"]), view);
