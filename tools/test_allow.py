@@ -336,6 +336,11 @@ class LimitTest(AllowTest):
         entry = json.loads(self.read(allow.LINT))["entries"][-1]
         self.assertEqual(entry["allow"], {})
 
+    def test_the_boolean_rules_match_the_linter(self):
+        source = (REPO / "rune-intui/src/ruwel/layout_lint.rs").read_text()
+        rules = re.search(r"pub const BOOLEAN_RULES: &\[&str\] = &\[(.*?)\];", source, re.S)[1]
+        self.assertEqual(allow.BOOLEAN_RULES, set(re.findall(r'"([^"]+)"', rules)))
+
 
 class RaiseTest(AllowTest):
     def exceeded(self):

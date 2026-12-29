@@ -75,7 +75,7 @@ LINT_ROUNDING = 0.005
 
 # Rules whose entries have no limit (parity/allowed_lint.json: BOOLEAN_RULES in layout_lint.rs).
 BOOLEAN_RULES = {"duplicate-key", "focus-occluded", "text-hygiene", "a11y-unnamed-control",
-                 "a11y-input-role", "invisible-text-contrast"}
+                 "a11y-input-role", "invisible-text-contrast", "stale-image"}
 
 
 class Refusal(Exception):
