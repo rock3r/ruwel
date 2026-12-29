@@ -176,6 +176,8 @@ mod tests {
 - **When the user changes a shortcut,** make a new `Keymap` and new `Keys`, and call `tx.set_keymap(keys.rune())`.
 - **The names of the keys** in a shortcut are the letters and digits, `f1`, `enter`, `escape`, `delete`, `backspace`, `space`, `comma`,
   `plus`, `pageup`, `home`, `left` and so on. `mod+c`, `mod+v`, `mod+x`, `mod+a` and `mod+z` belong to the text fields.
+- **An action that works on the part with the focus,** such as the file of a pane: bind it once on the root, let each pane call
+  `provide_data(&FILE, id)` of `ruwel_app_core::scope`, and read it with `cx.data(&FILE, s)` and `tx.data(&FILE, s)`. See `docs/actions.md`.
 - **A shortcut that does nothing** has no `bind_action` between the element with the focus and the root, or there is no `use_keys`.
 - **In a dialog,** give it the keys with `DialogSpec::around(move |el| el.use_keys::<App>(&keys))`.
 - **An action of a notification** with `closing_action` also closes the balloon. With `action`, the balloon stays.

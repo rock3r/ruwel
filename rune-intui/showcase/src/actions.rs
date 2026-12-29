@@ -15,7 +15,7 @@ use ruwel_app_core::actions::{Action, Actions, Os};
 use ruwel_app_core::keymap::{Keymap, UserKeymap};
 use ruwel_app_core::keys::{ClaimKey, Keys, UseKeys};
 use ruwel_app_core::palette::RecentActions;
-use ruwel_app_core::scope::{BindAction, Binding};
+use ruwel_app_core::scope::{BindAction, Binding, DataKey, ProvideData, ReadData};
 use rune::{Cx, El, Tx, col, row, text};
 use std::rc::Rc;
 
@@ -119,6 +119,11 @@ impl<S: 'static> ActionsPage<S> {
     }
 }
 
+/// The file of the pane with the focus. The page binds Rename once, for both panes.
+fn file<S: HasActionsPage>() -> DataKey<S, &'static str> {
+    DataKey::new("file", |_, pane| match pane { "ac_left" => Some("left.txt"), "ac_right" => Some("right.txt"), _ => None })
+}
+
 fn bind<S: HasActionsPage>(el: El, place: &'static str, binding: Binding) -> El {
     [("duplicate", "Duplicate"), ("comment", "Comment")].into_iter()
         .fold(el, |el, (id, title)| el.bind_action(id, binding, move |s: &mut S, _| s.actions_page_mut().ran = Some(format!("{title}, in {place}"))))
@@ -132,6 +137,7 @@ pub fn page<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme,
         let focused = s.ix().focused.as_deref() == Some(key);
         let border = if focused { t.global_colors.outlines.focused } else { t.global_colors.borders.normal };
         let el = col().w(240.0).h(110.0).padding(12.0).gap(8.0).items_start().radius(4.0).border(1.0, border).role("group").label(title.to_owned()).focusable(true)
+            .provide_data(&file::<S>(), key)
             .on_focus_change(move |s: &mut S, on, _| {
                 let ix = s.ix_mut();
                 if on { ix.focused = Some(key.into()) } else if ix.focused.as_deref() == Some(key) { ix.focused = None }
@@ -167,7 +173,10 @@ pub fn page<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme,
     // An app does this on the window's root.
     bind::<S>(page, "the page", Binding::Enabled)
         .bind_action("find", Binding::Enabled, command_palette::open::<S>)
-        .bind_action("rename", Binding::Enabled, |s: &mut S, _| s.actions_page_mut().ran = Some("Rename, in the page".into()))
+        .bind_action("rename", Binding::Enabled, |s: &mut S, tx| {
+            let what = tx.data(&file::<S>(), s).map_or("Rename".to_owned(), |file| format!("Rename {file}"));
+            s.actions_page_mut().ran = Some(format!("{what}, in the page"));
+        })
         .bind_action("wrap", Binding::Enabled, |s: &mut S, _| { let p = s.actions_page_mut(); (p.wrap, p.ran) = (!p.wrap, Some("Wrap Lines, in the page".into())) })
         .use_keys::<S>(&p.keys)
 }

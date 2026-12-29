@@ -2,7 +2,7 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use ruwel::ruwel::{HasIx, popup, text_field};
-use ruwel_app_core::{actions::Actions, scope::CanRun};
+use ruwel_app_core::{actions::Actions, scope::{CanRun, run_only}};
 use rune::{ElementInfo, Tx};
 
 /// The place that the focus came from, and what could run there.
@@ -83,10 +83,10 @@ pub(crate) fn run_next<S: 'static>(pane: &RefCell<Pane>, back: bool, tx: &mut Tx
     let Some(Next { action, at, only }) = pane.borrow_mut().next.take() else { return };
     if !back || rune::commit_generation() > at + 1 { return }
     let Some(Only { binding, focus, disabled }) = only else { return tx.dispatch_action(action) };
-    if focus.is_some_and(|focus| !tx.focus_within(&focus)) || tx.running_binding(&action) != Some(binding) { return }
+    if focus.is_some_and(|focus| !tx.focus_within(&focus)) { return }
     // The `Tx` of `read_elements` doesn't know the focus.
     let path = tx.focused_path().map(str::to_owned);
-    tx.read_elements(move |_: &mut S, elements, tx| if disabled_around(elements, path.as_deref()) == disabled { tx.dispatch_action(action) });
+    tx.read_elements(move |s: &mut S, elements, tx| if disabled_around(elements, path.as_deref()) == disabled { run_only(s, &action, binding, tx) });
 }
 
 /// Closes the popup that acts on the pane. A text field other than `own` that has the focus by now, which `Ix` doesn't

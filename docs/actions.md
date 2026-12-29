@@ -63,6 +63,32 @@ a release build on a busy Mac. Bind an action in the pane that it belongs to rat
 focus is in a disabled element and that element or one around it has a `Blocking` binding, because Rune skips the
 handlers of a disabled element but not its key context.
 
+### What the action works on
+
+An action of the window often works on the part that has the focus: the file of a pane, or the selected row of a list. That part
+can say what it is about, so the app binds the action once instead of in every pane.
+
+```rust
+use ruwel_app_core::scope::{BindAction, Binding, DataKey, ProvideData, ReadData};
+
+const FILE: DataKey<App, File> = DataKey::new("file", |s, id| s.files.iter().find(|f| f.id == id).cloned());
+
+let rename = if cx.data(&FILE, s).is_some() { Binding::Enabled } else { Binding::Disabled };
+root.bind_action("file.rename", rename, |s: &mut App, tx| if let Some(file) = tx.data(&FILE, s) { s.rename(file) })
+    .children(s.open.iter().map(|file| pane(s, file).provide_data(&FILE, &file.id)))
+```
+
+- **`provide_data`** says which one the element is about, as a text such as an id.
+- **`data`** gives the data for the nearest element that provides the key, from the one with the focus to the root. The view is built
+  again when the focus gets to an element with other data.
+- **The data comes from the app's state,** through the function of the key. The function runs only when something asks for the data.
+- **An element with nothing to say** doesn't call `provide_data`. Then an element further out counts. When the function finds
+  nothing, `data` gives `None`, and doesn't look further out.
+- **From a menu, a toolbar or the command palette,** the action gets the data of the pane that it runs in.
+- **A disabled element** still provides its data.
+
+This is what `Modifier.provideData` does in Jewel for the IDE's actions. There, an element gives the values themselves.
+
 ## Menus
 
 `ruwel_app::menu` makes the items of a menu from the ids of actions. An item has the action's title and the first

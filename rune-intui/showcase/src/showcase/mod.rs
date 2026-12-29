@@ -2227,7 +2227,7 @@ mod tests {
         let mut rt = crate::ruwel::fonts::runtime(App { section: ACTIONS, ..App::default() }, view, (900.0, 700.0), Env::new(false, 2.0));
         rt.poll = Some(poll);
         settle(&mut rt);
-        for (binding, ran, disabled) in [("ac_enabled", "Ran: Duplicate, in the left pane", false), ("ac_disabled", "Ran: Duplicate, in the page", false), ("ac_blocking", "Ran: Rename, in the page", true)] {
+        for (binding, ran, disabled) in [("ac_enabled", "Ran: Duplicate, in the left pane", false), ("ac_disabled", "Ran: Duplicate, in the page", false), ("ac_blocking", "Ran: Rename left.txt, in the page", true)] {
             click(&mut rt, binding, PointerButton::Primary);
             click(&mut rt, "ac_left", PointerButton::Primary);
             press(&mut rt, Key::Function(9));

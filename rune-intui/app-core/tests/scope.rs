@@ -1,5 +1,5 @@
 //! What an action does in each part of a window: a pane in a window, with the focus in the pane.
-use ruwel_app_core::scope::{BindAction, Binding, CanRun};
+use ruwel_app_core::scope::{BindAction, Binding, CanRun, run_only};
 use rune::{Cx, El, Env, Key, KeyEvent, Keymap, Mods, Runtime, col, el};
 use std::cell::Cell;
 
@@ -108,4 +108,42 @@ fn a_blocking_binding_on_a_disabled_element_hides_a_binding_that_runs() {
     rt.frame(0.01);
     assert_eq!(dispatch(&mut rt), ["window"]);
     assert_eq!(available(&mut rt), (false, false));
+}
+
+#[test]
+fn only_the_binding_that_was_asked_for_runs_also_when_two_actions_wait() {
+    fn view(_: &Vec<&'static str>, _: &mut Cx<Vec<&'static str>>) -> El {
+        ["one", "two"].into_iter().fold(col().size(100.0, 100.0), |el, id| el.bind_action(id, Binding::Enabled, move |ran: &mut Vec<_>, _| ran.push(id)))
+            .child(el().key("field").size(50.0, 20.0).focusable(true))
+    }
+    let open = || {
+        let mut rt = Runtime::new(vec![], view, (100.0, 100.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.focus("field", false));
+        rt.frame(0.01);
+        rt
+    };
+    let (mut rt, mut other) = (open(), open());
+    for (one, two, runs) in [(true, true, vec!["one", "two"]), (false, true, vec!["two"]), (true, false, vec!["one"]), (false, false, vec![])] {
+        rt.update(move |s, tx| for (id, right) in [("one", one), ("two", two)] {
+            let binding = if right { tx.running_binding(id).unwrap() } else { "another".into() };
+            run_only(s, id, binding, tx);
+        });
+        for _ in 0..3 { rt.frame(0.01); }
+        assert_eq!(std::mem::take(&mut rt.state), runs);
+        // Plain starts of the same action beside it run.
+        if !one {
+            rt.update(|s, tx| { tx.dispatch_action("one"); run_only(s, "one", "another".into(), tx); tx.dispatch_action("two") });
+            // Another window of the same thread has nothing to do with it.
+            other.update(|_, tx| tx.dispatch_action("one"));
+            other.frame(0.01);
+            assert_eq!(std::mem::take(&mut other.state), ["one"]);
+            for _ in 0..3 { rt.frame(0.01); }
+            assert_eq!(std::mem::take(&mut rt.state), ["one", "two"]);
+        }
+        // A later start is free.
+        rt.update(|_, tx| tx.dispatch_action("one"));
+        for _ in 0..3 { rt.frame(0.01); }
+        assert_eq!(std::mem::take(&mut rt.state), ["one"]);
+    }
 }
