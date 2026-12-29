@@ -10,7 +10,7 @@
 //! - A press on a track that jumps centres the thumb on the pointer.
 //! - A move over the content keeps a thumb that shows for another `linger_duration`.
 //! - The thumb's place and length are cut to whole device pixels, where the container's are rounded.
-use super::scrollable_container::{Axis, SCROLL_ENDS, Showing, by_user, differ};
+use super::scrollable_container::{Expansion, Axis, SCROLL_ENDS, Showing, by_user, differ};
 use super::theme::{ScrollbarPlatform, ScrollbarStyle, TrackClickBehavior, Visibility};
 use super::{HasIx, HasScrolls, Orientation, ScrollKeys, Scrolls, UiKey};
 use rune::{Color, Curve, Cx, Easing, El, Live, Phase, ScrollPos, col, el};
@@ -44,7 +44,7 @@ pub fn scroll_indicator<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, scale: f32, ke
     let kept = s.scrolls().1.kept(&keys.container);
     let v = style.visibility.metrics();
     let always = style.visibility.is_always_visible();
-    let (look, times) = (Look::new(style), Times::new(style));
+    let (look, times) = (Look::new(style), Times::new(style, cx.is_reduced_motion()));
     // Collapsed, and expanded.
     let geometry = [false, true].map(|expanded| Geometry { axis, scale, min_len: style.metrics.min_thumb_length, padding: look.padding(expanded) });
     let millis = |ms: i32| Duration::from_millis(ms.max(0) as u64);
@@ -90,13 +90,14 @@ pub fn scroll_indicator<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, scale: f32, ke
     }
 
     let animation = tween(times.expansion);
-    let thickness = kept.thickness(widths, expanded);
+    let thickness = kept.track.thickness(widths, expanded);
     // A wheel over the indicator scrolls the content.
     let mut track = el().w_full().h_full().wheel_passes_below()
-        .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(look.track).live_opacity(kept.track.smooth_with(tween(times.track))));
+        // The resting colour shows only as the track expands. In Jewel an indicator at rest has no track at all.
+        .children(kept.track.looks([expanded.then_some(look.track[0]), Some(look.track[1])], times.track));
     // It has its new length at once when the content grows, as in Jewel.
     let thumb = || match axis { Axis::Vertical => el().absolute(0.0, 0.0).w_full().h(length), Axis::Horizontal => el().absolute(0.0, 0.0).h_full().w(length) }.motion(rune::Spring::NONE).live_offset(&kept.offset);
-    let looks = thumb().children(look.thumb(axis, expanded, length, &kept.showing));
+    let looks = thumb().children(look.thumb(axis, expanded, length, times.thumb, &kept.showing));
     // What takes the presses is clear while the thumb is hidden, also as it fades out, and Rune passes over it then.
     let mut handle = thumb().wheel_passes_below();
     if !always { handle = handle.live_opacity(kept.showing.active.smooth_with(tween(0))); }
@@ -130,13 +131,15 @@ pub fn scroll_indicator<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, scale: f32, ke
 /// The waits and animations of a style, in milliseconds.
 struct Times { thumb: i32, track: i32, expansion: i32, expand_delay: i32, collapse_delay: i32 }
 impl Times {
-    fn new(style: &ScrollbarStyle) -> Self {
-        match &style.visibility {
+    /// With `still`, for reduced motion, nothing takes time to change.
+    fn new(style: &ScrollbarStyle, still: bool) -> Self {
+        let times = match &style.visibility {
             Visibility::AlwaysVisible(v) => Times { thumb: v.thumb_color_animation_duration, track: v.track_color_animation_duration,
                 expansion: v.expand_animation_duration, expand_delay: v.expand_delay, collapse_delay: v.collapse_delay },
             Visibility::WhenScrolling(v) => Times { thumb: v.thumb_color_animation_duration, track: v.track_color_animation_duration,
                 expansion: v.expand_animation_duration, expand_delay: v.expand_delay, collapse_delay: v.collapse_delay },
-        }
+        };
+        if still { Times { thumb: 0, track: 0, expansion: 0, ..times } } else { times }
     }
 }
 
@@ -144,7 +147,7 @@ impl Times {
 const FOREVER: Duration = Duration::from_secs(u32::MAX as u64);
 
 /// Compose's linear tween of `ms`.
-fn tween(ms: i32) -> rune::Anim {
+pub(super) fn tween(ms: i32) -> rune::Anim {
     if ms > 0 { Curve::tween(ms as f32 / 1000.0, Easing::LINEAR).into() } else { rune::Spring::NONE.into() }
 }
 
@@ -255,7 +258,8 @@ struct Look<'a> {
     /// when-scrolling thumb is clear then.
     active: (Color, Color),
     resting: Option<(Color, Color)>,
-    track: Color,
+    /// The track's resting colour and its expanded one.
+    track: [Color; 2],
 }
 impl<'a> Look<'a> {
     fn new(style: &'a ScrollbarStyle) -> Self {
@@ -263,9 +267,9 @@ impl<'a> Look<'a> {
         match style.visibility {
             Visibility::AlwaysVisible(_) => Look {
                 style, active: (c.thumb_opaque_background_hovered, c.thumb_opaque_border_hovered),
-                resting: Some((c.thumb_opaque_background, c.thumb_opaque_border)), track: c.track_opaque_background_hovered,
+                resting: Some((c.thumb_opaque_background, c.thumb_opaque_border)), track: [c.track_opaque_background, c.track_opaque_background_hovered],
             },
-            Visibility::WhenScrolling(_) => Look { style, active: (c.thumb_background_active, c.thumb_border_active), resting: None, track: c.track_background_expanded },
+            Visibility::WhenScrolling(_) => Look { style, active: (c.thumb_background_active, c.thumb_border_active), resting: None, track: [c.track_background, c.track_background_expanded] },
         }
     }
     /// Start, top, end, bottom.
@@ -277,13 +281,12 @@ impl<'a> Look<'a> {
         [p.start, p.top, p.end, p.bottom]
     }
     /// The thumb's looks, one over the other, across an element as wide as the track: `showing` fades between them.
-    fn thumb(&self, axis: Axis, expanded: bool, length: f32, showing: &Showing) -> Vec<El> {
+    fn thumb(&self, axis: Axis, expanded: bool, length: f32, fade: i32, showing: &Showing) -> Vec<El> {
         let v = self.style.visibility.metrics();
         let [start, top, end, bottom] = self.padding(expanded);
         let across = match axis { Axis::Vertical => (Some(start), Some(0.0), Some(end), Some(0.0)), Axis::Horizontal => (Some(0.0), Some(top), Some(0.0), Some(bottom)) };
         let thickness = v.track_thickness_expanded - match axis { Axis::Vertical => start + end, Axis::Horizontal => top + bottom };
         let radius = self.style.metrics.thumb_corner_size.resolve(thickness, length);
-        let fade = Times::new(self.style).thumb;
         let (rise, fade) = (if self.resting.is_some() { fade } else { 0 }, fade);
         let shape = |(background, border): (Color, Color), shows: &Live<f32>| {
             let thumb = el().pin(across.0, across.1, across.2, across.3).radius(radius);
@@ -316,29 +319,18 @@ struct Kept {
     dragged: Cell<[f32; 2]>,
     expanded: Cell<bool>,
     offset: Live<[f32; 2]>,
-    /// How much of the expanded track's colour shows.
-    track: Live<f32>,
-    /// The track's thickness, with the collapsed and the expanded one it was made for.
-    thickness: RefCell<Option<([f32; 2], Live<f32>)>>,
+    track: Expansion,
 }
 impl Default for Kept {
     fn default() -> Self {
         Kept { pos: Cell::default(), showing: Showing::default(), until: Cell::default(), dragged: Cell::default(), expanded: Cell::default(),
-               offset: Live::new([0.0; 2]), track: Live::new(0.0), thickness: RefCell::default() }
+               offset: Live::new([0.0; 2]), track: Expansion::default() }
     }
 }
 impl Kept {
-    fn thickness(&self, widths: [f32; 2], expanded: bool) -> Live<f32> {
-        let mut kept = self.thickness.borrow_mut();
-        match &*kept {
-            Some((made_for, live)) if *made_for == widths => live.clone(),
-            _ => kept.insert((widths, Live::new(widths[expanded as usize]))).1.clone(),
-        }
-    }
     fn expand(&self, expanded: bool, geometry: &[Geometry; 2], widths: [f32; 2]) {
         self.expanded.set(expanded);
-        self.track.set(if expanded { 1.0 } else { 0.0 });
-        self.thickness(widths, expanded).set(widths[expanded as usize]);
+        self.track.expand(expanded, widths);
         if let Some(at) = self.pos.get() { self.offset.set(geometry[expanded as usize].live_offset(at)); }
     }
     /// Forgets the pointer: the track goes back, and the thumb after `linger`.
@@ -500,6 +492,29 @@ mod tests {
         rt.pointer_move(x, 80.0);
         run(rt, 400);
         assert_eq!((strip(rt), track(rt), shown(rt)), (14.0, 1.0, 1.0), "the pointer expands the track");
+    }
+
+    /// Jewel's `trackBackground` goes from the resting colour to the expanded one, and an indicator at rest has no track.
+    #[test]
+    fn an_expanding_track_starts_in_its_resting_colour() {
+        let mut rt = app(App::default());
+        let looks = |rt: &rune::Runtime<App>| {
+            let resting = Theme::light().scrollbar.mac_os.colors.track_background;
+            (rt.elements().iter().filter(|e| e.fill == resting).map(|e| e.opacity).fold(0.0, f32::max), track(rt))
+        };
+        assert_eq!(looks(&rt), (0.0, 0.0));
+        rt.pointer_move(115.0, 80.0);
+        while strip(&rt) == 11.0 { rt.frame(0.01); }
+        let (resting, expanded) = looks(&rt);
+        assert!(resting > 0.5 && expanded < 0.5 && (resting + expanded - 1.0).abs() < 0.01, "{resting} and {expanded}");
+        run(&mut rt, 400);
+        assert_eq!(looks(&rt), (0.0, 1.0));
+        rt.set_system_reduced_motion(true);
+        rt.pointer_move(20.0, 80.0);
+        run(&mut rt, 1500);
+        rt.pointer_move(115.0, 80.0);
+        while strip(&rt) == 11.0 { rt.frame(0.01); }
+        assert_eq!((strip(&rt), track(&rt)), (14.0, 1.0), "with reduced motion");
     }
 
     /// Jewel's `LaunchedEffect(enabled)`.

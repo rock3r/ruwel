@@ -15,7 +15,9 @@
 //!   thumb takes its resting colours, clear on macOS, until the user scrolls the content or the
 //!   pointer comes over its padded track. Then it takes the active ones, and keeps them for the
 //!   style's `linger_duration` after (#825). While the pointer is over the padded track, the track
-//!   expands to `track_thickness_expanded` with the expanded padding and tint. A thumb whose border
+//!   expands to `track_thickness_expanded` with the expanded padding. Its colour goes from the resting one to the
+//!   expanded one in the style's `track_color_animation_duration`, and its thickness takes
+//!   `expand_animation_duration` (#1003). A thumb whose border
 //!   colour differs from its background draws a 1 pt border inside its edge, and its track takes
 //!   `track_padding_with_border`.
 //!
@@ -26,6 +28,7 @@
 //! assistive technology.
 use super::theme::{ScrollbarStyle, TrackClickBehavior, Visibility};
 use super::{HasIx, Theme, UiKey};
+use super::scroll_indicator::tween;
 use super::markdown::Synced;
 use rune::{Anim, Color, Cx, El, Live, ScrollPos, ScrollSource, ScrollSpec, Spring, col, el, row};
 use std::cell::{Cell, RefCell};
@@ -139,7 +142,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     let track_extra = along - 2.0 * inset;
     let kept = s.scrolls().kept(&keys.container);
     let hovered = s.ix().state(&keys.scrollbar, true).hovered;
-    let bar = Bar::new(style, hovered);
+    let bar = Bar::new(style, hovered, cx.is_reduced_motion());
     let min_len = bar.min_len;
     let pad = bar.pad_along(axis);
     let track_len = move |view: f32| (view + track_extra - pad).max(0.0);
@@ -243,7 +246,7 @@ fn scrollbar<S: HasIx + HasScrolls>(style: &ScrollbarStyle, bar: &Bar, geometry:
     let i = axis.i();
     // The thumb goes at once too, when it comes to fill its track.
     let mut inner = el().key(keys.scrollbar.as_str()).grow(1.0).child_exit_motion(Anim::INSTANT);
-    inner = match axis { Axis::Vertical => inner.w(bar.thumb_thickness).h_full(), Axis::Horizontal => inner.h(bar.thumb_thickness).w_full() };
+    inner = match axis { Axis::Vertical => inner.w_full().h_full(), Axis::Horizontal => inner.h_full().w_full() };
     // Where the pointer is along the axis and how far it went, in an element's own points from where the content
     // starts: its right end in a right-to-left layout.
     let along = move |d: &rune::Drag, pos: ScrollPos| match axis {
@@ -315,9 +318,13 @@ fn scrollbar<S: HasIx + HasScrolls>(style: &ScrollbarStyle, bar: &Bar, geometry:
     let inner = if first.is_some() { inner.on_drag(press) } else { inner };
     let mut track = match axis { Axis::Vertical => col(), Axis::Horizontal => row() }
         .pl(bar.padding[0]).pt(bar.padding[1]).pr(bar.padding[2]).pb(bar.padding[3])
-        .a11y_hidden().child(inner);
-    if let Some(fill) = bar.track_fill.filter(|_| first.is_some()) { track = track.fill(fill); }
-    match axis { Axis::Vertical => track.w(bar.thickness), Axis::Horizontal => track.h(bar.thickness) }
+        .a11y_hidden();
+    if first.is_some() { track = track.children(kept.track.looks(bar.track, bar.track_change)); }
+    let track = track.child(inner);
+    // The view decides, as an open popup takes the hover from a track behind it. Setting the values it has changes nothing.
+    kept.track.expand(bar.expanded, bar.widths);
+    let thickness = kept.track.thickness(bar.widths, bar.expanded).smooth_with(tween(bar.widen));
+    match axis { Axis::Vertical => track.live_width(thickness), Axis::Horizontal => track.live_height(thickness) }
 }
 
 /// Jewel's `Scrollable2DContainer` with a `Scroll2DState`: `content` scrolls along both axes in a container keyed
@@ -348,7 +355,7 @@ pub fn two_way_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, sc
         // `Scrolls::offsets` reads the position.
         let kept_key = match axis { Axis::Vertical => &keys.container, Axis::Horizontal => bar_key };
         let kept = s.scrolls().kept(kept_key);
-        let bar = Bar::new(style, s.ix().state(bar_key, true).hovered);
+        let bar = Bar::new(style, s.ix().state(bar_key, true).hovered, cx.is_reduced_motion());
         let geometry = Geometry { axis, scale, min_len: bar.min_len, pad: bar.pad_along(axis), track_extra: taken[i] - corner };
         let view = size[i] - taken[i];
         let (offset, max) = (kept.pos.get().map_or(0.0, |at| at.offset[i]), (full[i] - view).max(0.0));
@@ -482,25 +489,28 @@ pub(super) const SCROLL_ENDS: Duration = Duration::from_millis(50);
 
 /// The thumb at `span` (start and length along the track, in points): two thumbs in one place, the
 /// active over the resting, and `showing` fades between them without building the view again.
-fn thumb(bar: &Bar, span: (f32, f32), axis: Axis, showing: &Showing) -> El {
-    let [x, y, w, h] = rect_of(axis, span, bar.thumb_thickness);
-    // It has its new length at once when the content grows, as in Jewel.
-    let at = el().absolute(x, y).w(w).h(h).motion(Spring::NONE);
+fn thumb(bar: &Bar, (start, length): (f32, f32), axis: Axis, showing: &Showing) -> El {
+    let at = match axis {
+        Axis::Vertical => el().absolute(0.0, start).w_full().h(length),
+        Axis::Horizontal => el().absolute(start, 0.0).h_full().w(length),
+    };
+    let radius = bar.corner.resolve(bar.thumb_thickness, length);
     let over = |seconds: f32| if seconds > 0.0 { Spring::new(seconds, 0.0) } else { Spring::NONE };
     let fade = |live: &Live<f32>| live.smooth(over(bar.rise)).rest(over(bar.fade));
-    at.child(thumb_box(bar, w, h, bar.resting).live_opacity(fade(&showing.resting)))
-        .child(thumb_box(bar, w, h, bar.colors).live_opacity(fade(&showing.active)))
+    // It has its new length at once when the content grows, as in Jewel.
+    at.motion(Spring::NONE)
+        .child(thumb_box(radius, bar.resting).live_opacity(fade(&showing.resting)))
+        .child(thumb_box(radius, bar.colors).live_opacity(fade(&showing.active)))
 }
 
 /// A rounded box in the thumb's background, inside a 1 pt border when the border colour differs,
-/// as Jewel's `drawThumb`.
-fn thumb_box(bar: &Bar, w: f32, h: f32, (background, border): (Color, Color)) -> El {
-    let radius = bar.corner.resolve(w, h);
-    let t = el().absolute(0.0, 0.0).w(w).h(h).radius(radius).motion(Spring::NONE);
+/// as Jewel's `drawThumb`. It is as large as the element it is in, whose thickness the track's expansion changes.
+fn thumb_box(radius: f32, (background, border): (Color, Color)) -> El {
+    let fill = |inset: f32| el().pin(Some(inset), Some(inset), Some(inset), Some(inset)).motion(Spring::NONE);
+    let t = fill(0.0).radius(radius);
     if differ(background, border) {
         // The background inset by the border, so a translucent border does not draw over it.
-        t.border(1.0, border)
-            .child(el().pin(Some(1.0), Some(1.0), Some(1.0), Some(1.0)).radius((radius - 2.0).max(0.0)).fill(background).motion(Spring::NONE))
+        t.border(1.0, border).child(fill(1.0).radius((radius - 2.0).max(0.0)).fill(background))
     } else {
         t.fill(background)
     }
@@ -508,11 +518,6 @@ fn thumb_box(bar: &Bar, w: f32, h: f32, (background, border): (Color, Color)) ->
 
 /// Jewel compares a thumb's two colours as ARGB ints: two clear colours of different hues differ.
 pub(super) fn differ(background: Color, border: Color) -> bool { background.hex() != border.hex() }
-
-/// `[x, y, w, h]` of a thumb at `(start, len)` along the track and `thickness` across it.
-fn rect_of(axis: Axis, (start, len): (f32, f32), thickness: f32) -> [f32; 4] {
-    match axis { Axis::Vertical => [0.0, start, thickness, len], Axis::Horizontal => [start, 0.0, len, thickness] }
-}
 
 /// Jewel's `SliderAdapter` and `thumbPixelRange`: the thumb's start and length along a track
 /// `track` points long, for a viewport `viewport` long over content `content` long scrolled to
@@ -543,7 +548,11 @@ fn thumb_px(track: f32, viewport: f32, content: f32, offset: f32, max: f32, min_
 /// What a scrollbar draws in its current state: Jewel's `BaseScrollbar`.
 #[derive(Clone, Copy, Debug)]
 struct Bar {
-    thickness: f32,
+    /// Whether the pointer is over the track, and the track's collapsed and expanded thickness.
+    expanded: bool,
+    widths: [f32; 2],
+    /// How long the track takes from one to the other, in milliseconds.
+    widen: i32,
     thumb_thickness: f32,
     /// Start, top, end, bottom.
     padding: [f32; 4],
@@ -554,16 +563,20 @@ struct Bar {
     /// How long the thumb takes to become active and to go back, in seconds.
     rise: f32,
     fade: f32,
-    track_fill: Option<Color>,
+    /// The track's colour, before the pointer comes over it and after. Only a hovered track draws.
+    track: [Option<Color>; 2],
+    /// How long the track takes from one to the other, in milliseconds.
+    track_change: i32,
     corner: super::theme::CornerSize,
     min_len: f32,
 }
 
 impl Bar {
-    fn new(style: &ScrollbarStyle, hovered: bool) -> Bar {
+    /// With `still`, for reduced motion, its colours change at once.
+    fn new(style: &ScrollbarStyle, hovered: bool, still: bool) -> Bar {
         let c = &style.colors;
         let v = style.visibility.metrics();
-        let seconds = |ms: i32| ms as f32 / 1000.0;
+        let seconds = |ms: i32| if still { 0.0 } else { ms as f32 / 1000.0 };
         let (colors, resting, rise, fade) = match &style.visibility {
             Visibility::AlwaysVisible(a) => {
                 let change = seconds(a.thumb_color_animation_duration);
@@ -574,19 +587,22 @@ impl Bar {
         let has_border = differ(colors.0, colors.1);
         let pad = if hovered && v.track_padding_expanded != v.track_padding { &v.track_padding_expanded } else if has_border { &v.track_padding_with_border } else { &v.track_padding };
         let thickness = if hovered { v.track_thickness_expanded } else { v.track_thickness };
-        let track_fill = hovered.then_some(match &style.visibility {
-            Visibility::AlwaysVisible(_) => c.track_opaque_background_hovered,
-            Visibility::WhenScrolling(_) => c.track_background_expanded,
-        });
+        let (track, track_change, widen) = match &style.visibility {
+            Visibility::AlwaysVisible(a) => ([c.track_opaque_background, c.track_opaque_background_hovered], a.track_color_animation_duration, a.expand_animation_duration),
+            Visibility::WhenScrolling(w) => ([c.track_background, c.track_background_expanded], w.track_color_animation_duration, w.expand_animation_duration),
+        };
         Bar {
-            thickness,
+            expanded: hovered,
+            widths: [v.track_thickness, v.track_thickness_expanded],
+            widen: if still { 0 } else { widen },
             thumb_thickness: (thickness - pad.start - pad.end).max(0.0),
             padding: [pad.start, pad.top, pad.end, pad.bottom],
             colors,
             resting,
             rise,
             fade,
-            track_fill,
+            track: track.map(|colour| hovered.then_some(colour)),
+            track_change: if still { 0 } else { track_change },
             corner: style.metrics.thumb_corner_size,
             min_len: style.metrics.min_thumb_length,
         }
@@ -603,7 +619,7 @@ impl Bar {
 /// the tab it last scrolled into view, with where that tab was in its row.
 #[derive(Clone)]
 struct Kept {
-    pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>>, showing: Rc<Showing>, revealed: Rc<RefCell<Option<Revealed>>>,
+    pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>>, showing: Rc<Showing>, track: Rc<Expansion>, revealed: Rc<RefCell<Option<Revealed>>>,
     on_scroll: Rc<RefCell<Option<OnScroll>>>, synced: Rc<Synced>,
 }
 /// What another pane does when this one scrolls ([`sync_markdown_scrolling`](super::sync_markdown_scrolling)).
@@ -642,6 +658,37 @@ impl Showing {
     }
 }
 
+/// How a track expands while the pointer is over it: the opacity of a layer in its resting colour and of one in its
+/// expanded colour, and its thickness, with the collapsed and the expanded one it was made for.
+pub(super) struct Expansion { resting: Live<f32>, expanded: Live<f32>, thickness: RefCell<Option<([f32; 2], Live<f32>)>> }
+impl Default for Expansion {
+    fn default() -> Self { Expansion { resting: Live::new(1.0), expanded: Live::new(0.0), thickness: RefCell::default() } }
+}
+impl Expansion {
+    pub(super) fn expand(&self, expanded: bool, widths: [f32; 2]) {
+        self.expanded.set(if expanded { 1.0 } else { 0.0 });
+        self.resting.set(if expanded { 0.0 } else { 1.0 });
+        self.thickness(widths, expanded).set(widths[expanded as usize]);
+    }
+    pub(super) fn thickness(&self, widths: [f32; 2], expanded: bool) -> Live<f32> {
+        let mut kept = self.thickness.borrow_mut();
+        match &*kept {
+            Some((made_for, live)) if *made_for == widths => live.clone(),
+            _ => kept.insert((widths, Live::new(widths[expanded as usize]))).1.clone(),
+        }
+    }
+    /// The layers, in the resting colour and the expanded one, over the element they are in. They are there without
+    /// colours too, so that a fade goes on from where it is when the pointer comes back before its end.
+    pub(super) fn looks(&self, colours: [Option<Color>; 2], ms: i32) -> [El; 2] {
+        let i = Some(0.0);
+        let layer = |shows: &Live<f32>, colour: Option<Color>| {
+            let layer = el().pin(i, i, i, i).inert().motion(Spring::NONE).live_opacity(shows.smooth_with(tween(ms)));
+            match colour { Some(colour) => layer.fill(colour), None => layer }
+        };
+        [layer(&self.resting, colours[0]), layer(&self.expanded, colours[1])]
+    }
+}
+
 /// What an app's scrollable containers keep between views, by container key. Rune reports scroll
 /// offsets to a callback that may not change the app's state, so this holds them on the side; put
 /// one in the app's state and return it from [`HasScrolls::scrolls`].
@@ -650,7 +697,7 @@ pub struct Scrolls(RefCell<HashMap<UiKey, Kept>>, pub(super) super::scroll_indic
 impl Scrolls {
     fn kept(&self, key: &UiKey) -> Kept {
         if let Some(k) = self.0.borrow().get(key) { return k.clone() }
-        self.0.borrow_mut().entry(key.clone()).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]), unscrolled: Default::default(), showing: Default::default(), revealed: Default::default(), on_scroll: Default::default(), synced: Default::default() }).clone()
+        self.0.borrow_mut().entry(key.clone()).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]), unscrolled: Default::default(), showing: Default::default(), track: Default::default(), revealed: Default::default(), on_scroll: Default::default(), synced: Default::default() }).clone()
     }
     /// The scroll offset in points of the container keyed `container`, along its axis, as Rune
     /// last reported it: 0 before it scrolls.
@@ -852,6 +899,54 @@ mod tests {
         assert_eq!(looks(&rt), (1.0, 0.0), "after");
     }
 
+    /// Jewel's `trackBackground`: a hovered track goes from its resting colour to its expanded one in the style's time,
+    /// 330 ms on Windows and Linux. The pointer leaves, and the track goes at once. Its colour takes the time back, so a
+    /// pointer that returns soon finds it on its way. With reduced motion the track has its colour at once.
+    #[test]
+    fn a_tracks_colour_fades_in_and_goes_on_from_where_it_is() {
+        let mut rt = overlay();
+        rt.update(|s, tx| { s.windows = true; tx.instant() });
+        run(&mut rt, 100);
+        let c = Theme::light().scrollbar.windows_and_linux.colors;
+        let looks = |rt: &rune::Runtime<Overlay>| (drawn(rt, c.track_background), drawn(rt, c.track_background_expanded));
+        let near = |(resting, expanded): (f32, f32), at: f32| (resting - (1.0 - at)).abs() < 0.07 && (expanded - at).abs() < 0.07;
+        assert_eq!(looks(&rt), (0.0, 0.0), "at rest there is no track");
+        rt.pointer_move(115.0, 60.0);
+        run(&mut rt, 160);
+        assert!(near(looks(&rt), 160.0 / 330.0), "half way: {:?}", looks(&rt));
+        run(&mut rt, 300);
+        assert_eq!(looks(&rt), (0.0, 1.0), "after");
+        rt.pointer_move(20.0, 60.0);
+        rt.frame(0.01);
+        assert_eq!(looks(&rt), (0.0, 0.0), "the pointer left");
+        run(&mut rt, 150);
+        rt.pointer_move(115.0, 60.0);
+        run(&mut rt, 20);
+        let back = looks(&rt).1;
+        assert!((0.4..0.7).contains(&back), "the pointer is back: {back}");
+        rt.set_system_reduced_motion(true);
+        rt.pointer_move(20.0, 60.0);
+        run(&mut rt, 20);
+        rt.pointer_move(115.0, 60.0);
+        run(&mut rt, 20);
+        assert_eq!(looks(&rt), (0.0, 1.0), "with reduced motion");
+    }
+
+    /// Measured in Jewel: macOS's track widens from 11 to 14 pt in 125 ms, and the thumb with it.
+    #[test]
+    fn a_track_widens_over_time_with_its_thumb() {
+        let mut rt = overlay();
+        let c = Theme::light().scrollbar.mac_os.colors;
+        let width = |rt: &rune::Runtime<Overlay>, fill: Color| rt.elements().iter().find(|e| e.fill == fill).map(|e| e.rect[2]);
+        rt.pointer_move(115.0, 60.0);
+        run(&mut rt, 60);
+        let (track, thumb) = (width(&rt, c.track_background_expanded).unwrap(), width(&rt, c.thumb_background_active).unwrap());
+        assert!((12.0..13.0).contains(&track), "{track}");
+        assert!((track - thumb - 4.0).abs() < 0.6, "2 pt of padding on each side: {track} and {thumb}");
+        run(&mut rt, 200);
+        assert_eq!((width(&rt, c.track_background_expanded), width(&rt, c.thumb_background_active)), (Some(14.0), Some(10.0)));
+    }
+
     /// The content comes to fit while the pointer is on the track, which takes the scrollbar away,
     /// and overflows again once the pointer is elsewhere.
     #[test]
@@ -893,7 +988,7 @@ mod tests {
         let mut rt = overlay();
         let tint = Theme::light().scrollbar.mac_os.colors.track_background_expanded;
         rt.pointer_move(115.0, 14.0);
-        run(&mut rt, 100);
+        run(&mut rt, 200);
         assert_eq!(drawn(&rt, tint), 1.0, "a thumb with room to move has a track");
         rt.update(|s, tx| { s.low = true; tx.instant() });
         run(&mut rt, 100);
@@ -1116,7 +1211,7 @@ mod tests {
         let t = Theme::dark();
         let style = t.scrollbar.style(super::super::theme::ScrollbarPlatform::MacOs, super::super::theme::VisibilityKind::WhenScrolling,
             super::super::theme::TrackClickBehavior::JumpToSpot);
-        let bar = Bar::new(&style, false);
+        let bar = Bar::new(&style, false, false);
         assert!(differ(bar.resting.0, bar.resting.1));
         assert_eq!(bar.padding, [1.0; 4]);
         assert_eq!(bar.thumb_thickness, 9.0);

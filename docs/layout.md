@@ -619,7 +619,18 @@ content or drags the thumb, and while the pointer is over the track
 the last scroll, as in Jewel, or as soon as the pointer leaves. Each change takes 330 milliseconds, and
 125 in a tab strip on macOS, so one notch of a wheel darkens the thumb only a little.
 
-These changes run on a spring as long as Jewel's, whose colours change at a steady rate. Jewel changes the
+The track has a colour of its own while the pointer is over it
+([#1003](https://github.com/rock3r/ruwel/issues/1003)). It goes from the resting colour, which is clear in the
+built-in themes, to the expanded one, in 125 milliseconds in macOS's style and 330 in the style of Windows and Linux.
+When the pointer leaves, the track goes at once, as in Jewel. If the pointer is back before the same time has passed, the
+colour goes on from where it was on its way back. An indicator's track fades out instead.
+
+In macOS's when-scrolling style, the track also widens from 11 to 14 points in 125 milliseconds, and the thumb with it. When the
+pointer leaves, it takes the same time to get narrower. Measured frame by frame, both changes run at Jewel's rate. Ruwel starts
+them in the first frame under the pointer, and Jewel two or three frames later. With reduced motion, the colours and the
+thickness change at once.
+
+The changes of the thumb run on a spring as long as Jewel's, whose colours change at a steady rate. Jewel changes the
 colours of one thumb. Ruwel fades between two thumbs, one over the other, so that it doesn't build the view
 again. The two are translucent, so halfway through a change the thumb is a little too faint: by at most 7 of 255
 in a colour channel, calculated from the theme's colours. Before and after the change, the colours are Jewel's.
@@ -760,6 +771,7 @@ the always visible container scrolled to its end and the horizontal one a column
 The `overlay_scrollbars` fixture has containers with a when-scrolling scrollbar in macOS's style and in
 the style of Windows and Linux. It runs on the scenario's clock, so its scenarios
 compare how long a scrollbar stays after the pointer leaves its container, or leaves it for the content.
+Its `track_fades` scenario takes pictures while the colour of a track changes, and after it.
 
 The `two_way_scrolling` fixture has, in a light half and a dark half, a container with always visible scrollbars, one
 whose scrollbars show while it scrolls, one in the style of Windows and Linux, one that needs only a vertical

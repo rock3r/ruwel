@@ -1,0 +1,14 @@
+{
+  "name": "track_fades",
+  "doc": "The pointer comes over the track of a scrollbar that shows when scrolling, and the track takes its colour over time (#1003). In the style of Windows and Linux that is 330 ms, and two pictures fall inside the change. Jewel starts it three frames after Ruwel, which is at most 2 of 255 in a colour. In macOS's style it is 125 ms, where three frames are too much of the change to compare, so its picture comes after the change. The pointer leaves the second track and is back soon after: the track goes at once, and its colour goes on from where it was.",
+  "steps": [
+    {"op": "move", "at": [126, 40]},
+    {"op": "clock", "ms": 208, "snap": "mac_track_there"},
+    {"op": "move", "at": [259, 40]},
+    {"op": "clock", "ms": 128, "snap": "win_track_coming"},
+    {"op": "clock", "ms": 320, "snap": "win_track_there"},
+    {"op": "move", "at": [220, 40]},
+    {"op": "clock", "ms": 128, "snap": "win_track_left"},
+    {"op": "move", "at": [259, 40], "snap": "win_track_back"}
+  ]
+}
