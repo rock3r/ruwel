@@ -239,6 +239,8 @@ fn a_save_takes_the_report_that_the_user_chose() {
     // The new one goes first, because it has the fewest tries.
     outbox.try_now();
     until(&mut ui, &|app| matches!(app.outbox.items()[1].state, State::Failed(_)));
+    // Then the old one goes again by itself. A `try_now` during that try changes nothing.
+    until(&mut ui, &|app| server.seen.lock().unwrap().requests.len() == 3 && matches!(app.outbox.items()[0].state, State::Queued(Some(_))));
     ui.click("bug_report.unsent.save");
     outbox.try_now();
     until(&mut ui, &|app| matches!(app.outbox.items()[0].state, State::Failed(_)));
