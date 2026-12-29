@@ -445,7 +445,7 @@ let bar = title_bar(t, "bar", s.ix.window_active, None, |b| row().w_full().h_ful
 ```
 
 **`animated_section`**: a part that opens and closes. Call `details.set(open)` in the handler, and `details.poll(clock)` in
-the app's poll, as for a tooltip.
+the app's poll, as for a tooltip. When the poll returns `true` first, also call `tx.instant()`, or the part takes twice as long.
 
 ```rust
 // State: details: AnimatedSectionState = AnimatedSectionState::new(true)

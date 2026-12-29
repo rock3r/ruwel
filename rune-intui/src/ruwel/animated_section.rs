@@ -9,7 +9,9 @@
 //! [`AnimatedSectionState`] keeps the motion: [`AnimatedSectionState::set`] from the handler
 //! that opens or closes the section, and [`AnimatedSectionState::poll`] from the app's poll
 //! hook, which steps it on the frame clock and says when to wake next, as
-//! [`TooltipState`](super::TooltipState) does. [`animated_section`] draws it.
+//! [`TooltipState`](super::TooltipState) does. [`animated_section`] draws it. When the poll changed
+//! something, the hook must call `tx.instant()`: Rune would else add its own spring to each step, and
+//! the section would take twice as long.
 //!
 //! The content stays in the tree, and in the accessibility tree, until the section has closed,
 //! as `AnimatedVisibility` keeps its content composed while it exits. Compose starts a tween on
@@ -71,7 +73,8 @@ impl AnimatedSectionState {
 
     /// Steps the motion to `clock`, the frame clock in seconds (`Tx::clock`, or the `clock` the
     /// poll hook gets). Returns whether what the section draws changed, and when to poll next:
-    /// the next frame while it moves, `clock` itself meaning as soon as possible.
+    /// the next frame while it moves, `clock` itself meaning as soon as possible. After a change, call
+    /// `Tx::instant` in the poll hook, or Rune smooths each step and the section takes twice as long.
     pub fn poll(&mut self, clock: f64) -> (bool, Option<f64>) {
         match self.phase {
             Phase::Still => (false, None),

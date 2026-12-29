@@ -554,10 +554,14 @@ col().gap(8.0)
 // The poll hook (`AppSpec::poll`): step the section, and wake for its next frame.
 fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
     let (changed, next) = s.advanced.poll(clock);
+    if changed { tx.instant() }
     if let Some(at) = next { tx.wake_at(at) }
     changed
 }
 ```
+
+The section already moves on its own tween, so `tx.instant()` is needed. Without it, Rune adds its own spring on top of each step, and
+the section takes about 600 ms instead of 300 ms.
 
 As in Compose, the tween starts on the frame after the first frame that shows the change: in that
 first frame only the gap before the section moves what follows. A section that closes while it

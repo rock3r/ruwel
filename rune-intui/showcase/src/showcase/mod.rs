@@ -1872,6 +1872,8 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     let (reveal, reveal_next) = s.reveal.poll(clock);
     let (animated, animated_next) = s.animated.poll(clock);
     for at in reveal_next.into_iter().chain(animated_next) { tx.wake_at(at) }
+    // They have their own tween, so Rune must not add a spring to each step.
+    if reveal || animated { tx.instant() }
     let skeleton = s.skeleton.poll(clock, s.section == SKELETON, tx);
     // On each page, because the crash banner is.
     let icons = s.bug_report.poll(tx) || icons || reveal || animated || skeleton;
@@ -2715,6 +2717,27 @@ mod tests {
         let moving = click(&mut rt);
         run_as_window(&mut rt, 1.0, moving);
         assert_eq!(section(&rt), None, "the section closed by itself");
+    }
+
+    /// Each frame shows the section, and what follows it, where the 300 ms tween is, with no spring of Rune's on top.
+    #[test]
+    fn the_animated_section_keeps_to_its_tween() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: ANIMATED_SECTION, ..App::default() }, view, (720.0, 900.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        rt.click("as_page_toggle");
+        let mut moving = 0;
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+            let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect);
+            let shown = rt.state.animated.advanced.shown();
+            if shown == 0.0 { continue }
+            let (section, content, button) = (rect("as_page_advanced").unwrap(), rect("as_page_advanced_content").unwrap(), rect("as_page_apply").unwrap());
+            assert_eq!(section[3], (content[3] * 2.0 * shown).round() / 2.0, "at {shown}");
+            assert_eq!(button[1], section[1] + section[3] + 8.0, "at {shown}");
+            moving += i32::from(shown < 1.0);
+        }
+        assert!((16..=18).contains(&moving), "300 ms are 18 frames: {moving}");
     }
 
     /// The Skeleton loading page's content comes after two seconds with no input, and again after a press on the button.
