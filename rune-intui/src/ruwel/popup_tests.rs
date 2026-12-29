@@ -398,7 +398,7 @@ fn keys_go_to_the_native_popup_and_escape_dismisses_it() {
     let mut rt = runtime();
     click(&mut rt, "open");
     key(&mut rt, Key::Tab);
-    assert_eq!((focused(&rt).as_deref(), rt.state.open), (Some("open"), true));
+    assert_eq!((focused(&rt).as_deref(), rt.state.open), (Some("item"), true));
     key(&mut rt, Key::Down);
     assert_eq!(rt.state.keys, vec!["Tab", "Down"]);
     click(&mut rt, "item");
@@ -453,6 +453,82 @@ fn open_captures_its_row() {
     rt.key(down);
     rt.frame(0.4);
     assert_eq!(rt.state.forwarded, [0, 1]);
+}
+
+/// A popup with three buttons, of which the last can be off or gone.
+fn three(s: &St, cx: &mut rune::Cx<St>) -> El {
+    let t = &Theme::light();
+    let b = |key: &'static str, on: bool| button(s, t, key, key, ButtonKind::Outlined, on, |_: &mut St| {});
+    let open = button_opener(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; opened(s, "popup") }),
+        "open", |s: &St| s.open, PopupProperties::FOCUSABLE, handlers());
+    let mut root = col().w_full().h_full().child(row().child(open).child(b("behind", true)));
+    if s.open {
+        let panel = || {
+            let first = row().child(b("one", true)).child(b("two", true));
+            if s.item == 2 { first } else { first.child(b("three", s.item == 0)) }
+        };
+        root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
+            PopupPlacement::Anchored { anchor: "open".into(), side: Side::Bottom, align: Align::Start, gap: 2.0 }, panel));
+    }
+    root
+}
+
+/// Where each Tab takes the focus, or each Shift+Tab.
+fn tabs(rt: &mut Runtime<St>, shift: bool, times: usize) -> Vec<String> {
+    (0..times).map(|_| {
+        let ev = KeyEvent { key: Key::Tab, mods: Mods { shift, ..Mods::default() } };
+        rt.key(ev.clone()); rt.key_up(ev); settle(rt);
+        focused(rt).unwrap_or_default()
+    }).collect()
+}
+
+/// As measured in Jewel's `PopupContainer` (#982): the first Tab goes to the first control, the first
+/// Shift+Tab to the last, and both go round in the popup. The opener shows its focus all along, and
+/// has it when the popup closes.
+#[test]
+fn tab_goes_round_the_controls_of_a_focusable_popup() {
+    for (shift, order) in [(false, ["one", "two", "three", "one"]), (true, ["three", "two", "one", "three"])] {
+        let mut rt = runtime_with(three, (320.0, 120.0));
+        click(&mut rt, "open");
+        assert_eq!(tabs(&mut rt, shift, 4), order);
+        assert!(rt.state.ix.state("open", true).focused, "the opener keeps its focus look");
+        key(&mut rt, Key::Escape);
+        assert_eq!((rt.state.open, focused(&rt).as_deref()), (false, Some("open")));
+    }
+}
+
+/// The focus stays in the popup when the control that has it is disabled or goes away.
+#[test]
+fn tab_stays_in_the_popup_after_its_focused_control_is_gone() {
+    for gone in [1, 2] {
+        let mut rt = runtime_with(three, (320.0, 120.0));
+        click(&mut rt, "open");
+        assert_eq!(tabs(&mut rt, true, 1), ["three"]);
+        rt.state.item = gone;
+        rt.invalidate(); settle(&mut rt);
+        let next = tabs(&mut rt, false, 2);
+        assert!(next == ["one", "two"], "{next:?}");
+    }
+}
+
+/// Tab has nowhere to go in a popup without controls, and doesn't get behind it.
+#[test]
+fn tab_does_not_leave_a_focusable_popup_without_controls() {
+    fn empty(s: &St, cx: &mut rune::Cx<St>) -> El {
+        let t = &Theme::light();
+        let open = button_opener(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; opened(s, "popup") }),
+            "open", |s: &St| s.open, PopupProperties::FOCUSABLE, handlers());
+        let mut root = col().w_full().h_full().child(row().child(open).child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |_: &mut St| {})));
+        if s.open {
+            root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
+                PopupPlacement::Anchored { anchor: "open".into(), side: Side::Bottom, align: Align::Start, gap: 2.0 }, || text("Nothing to press")));
+        }
+        root
+    }
+    let mut rt = runtime_with(empty, (320.0, 120.0));
+    click(&mut rt, "open");
+    assert_eq!(tabs(&mut rt, false, 2), ["open", "open"]);
+    assert_eq!(tabs(&mut rt, true, 1), ["open"]);
 }
 
 /// On a native host, Escape in the window reaches the handlers before any popup closes: Rune's

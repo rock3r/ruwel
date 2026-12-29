@@ -176,6 +176,9 @@ pub fn got_it_balloon<S: HasIx>(cx: &Cx<S>, style: &GotItTooltipStyle, key: impl
         panel = panel.child(arrow.a11y_hidden());
     }
     if let Some(k) = container_key { panel = panel.key(k) }
+    // Tab gets to the tooltip's controls, which Jewel leaves out of the keyboard's reach (#982). When the
+    // tooltip goes with the focus in it, the control that it points at gets the focus.
+    panel = panel.focus_return(anchor.as_str());
     let handlers = PopupHandlers::dismiss(|_: &mut S, _| {});
     popup_layer(cx, key, GOT_IT_POPUP, handlers, PopupPlacement::Provider { anchor, provider: Rc::new(provider) }, move || panel)
 }
@@ -435,10 +438,12 @@ impl GotItImage {
 /// look. Rune reports a press's focus change in its own steps, and a click that dismisses the
 /// tooltip can run between them: after a tooltip's control lost the focus in this commit
 /// (`Ix::focus_left`) and before the next one takes it, or before the control behind lost it,
-/// which is still `Ix::focused`.
+/// which is still `Ix::focused`. When the keyboard brought the focus to the tooltip, Rune
+/// gives it to the tooltip's anchor (`El::focus_return`): the control that had it before is only the one
+/// that Tab left last.
 fn give_focus_back<S: HasIx>(s: &mut S, tx: &mut rune::Tx) {
     let ix = s.ix_mut();
-    if ix.popup.is_some() { return }
+    if ix.popup.is_some() || tx.focus_visible() { return }
     let left_tooltip = ix.focus_left.as_ref().is_some_and(|l| l.popup.is_some() && l.at == rune::commit_generation());
     let in_tooltip = ix.focused_in.take().is_some() || left_tooltip;
     let back = if in_tooltip { ix.focused_behind.take() } else { ix.focused.clone() };
@@ -724,8 +729,12 @@ pub fn got_it_anchor<S: HasIx>(anchor: El, visible: bool, on_escape: Option<GotI
     // A box around the anchor, as Jewel's: the anchor's own key handlers, a button's activation
     // keys or a combo box's, stay its, and see every key the box's preview leaves.
     let anchor = row().child(anchor);
-    if !visible { return anchor }
-    anchor.on_key_preview(move |s: &mut S, k: &KeyEvent, tx| {
+    if visible { closed_by_escape(anchor, on_escape, on_dismiss) } else { anchor }
+}
+
+/// `el`, in which Escape runs `on_escape`, if any, and then `on_dismiss`, and goes no further.
+fn closed_by_escape<S: HasIx>(el: El, on_escape: Option<GotItAction<S>>, on_dismiss: impl Fn(&mut S) + 'static) -> El {
+    el.on_key_preview(move |s: &mut S, k: &KeyEvent, tx| {
         if k.key != Key::Escape { return false }
         tx.instant();
         if let Some(f) = &on_escape { f(s) }
@@ -769,6 +778,8 @@ pub fn got_it_tooltip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
     if !visible { return (anchor, None) }
     let content = || got_it_content(s, cx, t, icons, scale, &tip.content, on_dismiss.clone());
     let mut balloon = got_it_balloon(cx, &t.got_it_tooltip, tip.key.clone(), tip.anchor_key.clone(), tip.container_key.clone(), tip.position, tip.alignment, tip.offset, content);
+    // Escape in the tooltip, where Tab gets to and Jewel's doesn't (#982).
+    balloon = closed_by_escape(balloon, tip.on_escape.clone(), on_dismiss.clone());
     if let Some(f) = tip.on_show.clone() { balloon = balloon.on_mount(move |s: &mut S, _| f(s)) }
     (anchor, Some(balloon))
 }
@@ -873,6 +884,107 @@ mod tests {
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.3); rt.pointer_up(x, y);
         for i in 0..6 { rt.frame(0.4 + f64::from(i) / 60.0); }
         assert_eq!(rt.state.visible, vec![true, false]);
+    }
+
+    /// A tooltip beside three buttons, on the first of them: Tab goes through the window's controls and then
+    /// the tooltip's (#982). The tooltip doesn't take the focus when it opens.
+    #[derive(Default)]
+    struct Tip { ix: crate::ruwel::Ix, open: bool, more: u32, picked: u32 }
+    impl HasIx for Tip {
+        fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+    }
+    fn tip_view(s: &Tip, cx: &mut Cx<Tip>) -> El {
+        let t = Theme::light();
+        thread_local! { static ICONS: Icons = Icons::new(std::sync::Arc::new(|| {})).blocking(); }
+        let button = |k: &'static str| crate::ruwel::button(s, &t, k, k, crate::ruwel::ButtonKind::Outlined, true, move |s: &mut Tip| if k == "anchor" { s.open = true });
+        let tip = GotItTooltip {
+            key: "tip".into(), anchor_key: "anchor".into(), container_key: None,
+            content: GotItContent { body_key: "body".into(), body: GotItBody::default().append("A tip"), header: None, icon_or_step: None,
+                link: Some(GotItLink::Regular { key: "more".into(), label: "More".into(), action: Rc::new(|s: &mut Tip| s.more += 1) }),
+                primary: Some(GotItButton { key: "ok".into(), label: "Got It".into(), action: Rc::new(|s: &mut Tip| s.picked += 1) }),
+                secondary: Some(GotItButton { key: "skip".into(), label: "Skip".into(), action: Rc::new(|_: &mut Tip| {}) }),
+                max_width: None, timeout: None, image: None },
+            position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
+        };
+        let (anchor, balloon) = ICONS.with(|i| got_it_tooltip(s, cx, &t, i, 2.0, s.open, &tip, |s: &mut Tip| s.open = false, button("anchor")));
+        col().padding(8.0).gap(8.0).items_start().child(anchor).child(button("second")).child(button("third")).children(balloon)
+    }
+    fn tip_key(rt: &mut rune::Runtime<Tip>, key: Key, shift: bool) -> Option<String> {
+        let ev = KeyEvent { key, mods: rune::Mods { shift, ..rune::Mods::NONE } };
+        rt.key(ev.clone());
+        rt.key_up(ev);
+        for _ in 0..4 { rt.frame(1.0 / 60.0); }
+        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
+    }
+    /// The window with the tooltip open from the keyboard, the focus still on its anchor.
+    fn tip_open() -> rune::Runtime<Tip> {
+        let mut rt = crate::ruwel::fonts::runtime(Tip::default(), tip_view, (360.0, 360.0), rune::Env::new(false, 2.0));
+        for _ in 0..4 { rt.frame(1.0 / 60.0); }
+        tip_key(&mut rt, Key::Tab, false);
+        assert_eq!(tip_key(&mut rt, Key::Text(" ".into()), false).as_deref(), Some("anchor"));
+        assert!(rt.state.open);
+        rt
+    }
+
+    #[test]
+    fn tab_goes_from_the_window_to_the_tooltip_and_back() {
+        let mut rt = tip_open();
+        let forward: Vec<_> = (0..6).filter_map(|_| tip_key(&mut rt, Key::Tab, false)).collect();
+        assert_eq!(forward, ["second", "third", "more", "ok", "skip", "anchor"]);
+        let back: Vec<_> = (0..3).filter_map(|_| tip_key(&mut rt, Key::Tab, true)).collect();
+        assert_eq!(back, ["skip", "ok", "more"]);
+    }
+
+    /// The control that the tooltip points at gets the focus, not the one that Tab left last.
+    #[test]
+    fn the_anchor_gets_the_focus_when_a_tooltip_closes_with_the_focus_in_it() {
+        let mut rt = tip_open();
+        for _ in 0..4 { tip_key(&mut rt, Key::Tab, false); }
+        assert_eq!(tip_key(&mut rt, Key::Text(" ".into()), false).as_deref(), Some("anchor"), "with its button");
+        assert_eq!((rt.state.picked, rt.state.open), (1, false));
+        let mut rt = tip_open();
+        for _ in 0..4 { tip_key(&mut rt, Key::Tab, false); }
+        rt.update(|s, _| s.open = false);
+        for _ in 0..4 { rt.frame(1.0 / 60.0); }
+        assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key).as_deref(), Some("anchor"), "when the app hides it");
+        // A tooltip that closes without the focus leaves it where it is.
+        let mut rt = tip_open();
+        tip_key(&mut rt, Key::Tab, false);
+        rt.update(|s, _| s.open = false);
+        assert_eq!(tip_key(&mut rt, Key::Down, false).as_deref(), Some("second"));
+    }
+
+    /// The controls that look focused.
+    fn tip_looks(rt: &rune::Runtime<Tip>) -> Vec<&'static str> {
+        ["anchor", "second", "third", "more", "ok", "skip"].into_iter().filter(|k| rt.state.ix.state(k, true).focused).collect()
+    }
+
+    /// The control that Tab left keeps no focus look, as one that a press in the tooltip took the focus from does.
+    #[test]
+    fn one_control_looks_focused_after_tab() {
+        let mut rt = tip_open();
+        for _ in 0..3 { tip_key(&mut rt, Key::Tab, false); }
+        assert_eq!(tip_looks(&rt), ["more"]);
+        let (x, y) = rt.find("more").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        for _ in 0..4 { rt.frame(1.0 / 60.0); }
+        assert_eq!((rt.state.more, tip_looks(&rt)), (1, vec!["more"]), "a click after Tab");
+        let mut rt = tip_open();
+        let (x, y) = rt.find("more").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        for _ in 0..4 { rt.frame(1.0 / 60.0); }
+        assert_eq!(tip_looks(&rt), ["anchor", "more"], "a click alone, as in Jewel");
+        tip_key(&mut rt, Key::Tab, false);
+        assert_eq!(tip_looks(&rt), ["ok"], "Tab after a click");
+    }
+
+    #[test]
+    fn escape_in_the_tooltip_closes_it() {
+        let mut rt = tip_open();
+        for _ in 0..4 { tip_key(&mut rt, Key::Tab, false); }
+        assert_eq!(tip_key(&mut rt, Key::Escape, false).as_deref(), Some("anchor"));
+        assert_eq!((rt.state.open, rt.state.picked), (false, 0));
     }
 
     /// A body with code, an icon and a browser link: the tree names it with their alternate text,

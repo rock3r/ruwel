@@ -34,8 +34,12 @@ Jewel's sources and measures them on screen, and Ruwel copies each of them:
   button too, and both show focus.
 - **While the popup is open, it receives every key.** No popup window takes the system's focus.
   The keys go to the main window, which passes each one to the topmost focusable popup. The content
-  behind receives no key, and that includes Tab. When nothing in the popup handles Escape, Escape
-  closes the popup.
+  behind receives no key. When nothing in the popup handles Escape, Escape closes the popup.
+- **Tab goes round the popup's controls.** The first Tab goes to the first one, Shift+Tab to the last,
+  and neither leaves the popup. A popup that isn't focusable gets no key while the focus is outside it,
+  so a user can get to its controls with the keyboard only through the window's Tab order: they come
+  after the window's own. In Jewel they can't be reached at all. Set `focusable` for a popup with
+  controls. A [Got It tooltip](got-it-tooltip.md) isn't focusable, as Jewel's.
 - **A click outside the popup reaches what it lands on, and then closes the popup.** The popup
   closes when the button comes up, of any mouse button, and only when it saw that button go down
   outside it while it was open. So the release of the right button that opened a context menu
@@ -178,10 +182,6 @@ it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs`
   focus, so this shows only in an app that opens one (#623, epic #8).
 - **A popup that opens while another element has focus, or none has.** Its keys need a way to
   reach it without the opener's handler. That needs Rune: the request is our issue #225.
-- **Tab inside the popup.** In Compose, Tab moves the popup's focus from one of its controls to the
-  next. Ruwel's popup takes the Tab key and moves the focus nowhere, unless the popup's own key
-  handler moves it, as the menu's does. A modal popup (`PopupProperties::modal`, which a dialog
-  sets) does move the focus with Tab ([dialogs.md](dialogs.md)).
 - **The window's shadow.** Rune's macOS host opens its panels without a shadow (`setHasShadow(false)`
   in rune-popup-macos.patch), where macOS draws one around Jewel's popup window. No frame of either
   side holds the shadow, so the parity run does not see it.
@@ -194,7 +194,8 @@ it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs`
 The `popups` parity fixture opens Jewel's `PopupContainer` and Ruwel's popup from a button. Its
 scenario `open_and_pick` opens the popup, presses its item, and closes it with a click on the opener
 and with the middle button outside it. Its scenario `keys_and_escape` opens the popup, presses Space,
-which the popup takes and the button behind it doesn't, and closes the popup with Escape. Both
+which the popup takes and the button behind it doesn't, and closes the popup with Escape. Its scenario
+`tab_between_controls` goes round the popup's three buttons with Tab and Shift+Tab. All of them
 compare the tree, the behaviour and the pixels with Jewel's at each step.
 
 Each side writes a snap's popups as frames of their own, listed in `<snap>.popups.json` with their

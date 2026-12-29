@@ -1,5 +1,5 @@
 // Popups: the harness fixture for in-window popups (#206). A button opens Jewel's PopupContainer,
-// drawn inside the window as Jewel's popups are by default, with one keyed button inside. It checks
+// drawn inside the window as Jewel's popups are by default, with three keyed buttons inside. It checks
 // that the oracles dump, aim at and observe a popup's nodes; it is not a Jewel component of its own.
 // Rune side: rune-intui/parity/src/fixtures/popups.rs. Scenarios: scenarios/popups/.
 package fixtures
@@ -26,7 +26,7 @@ import org.jetbrains.jewel.ui.component.styling.PopupContainerMetrics
 
 object PopupsFixture : Fixture {
     override val name = "popups"
-    override val height = 140
+    override val height = 180
 
     override val scenes = listOf(Scene("normal"))
 
@@ -47,8 +47,10 @@ object PopupsFixture : Fixture {
                     OutlinedButton({ open = !open }, Modifier.testTag("popup_open"), interactionSource = states.source("popup_open")) { Text("Open") }
                     if (open) {
                         PopupContainer(onDismissRequest = { open = false }, horizontalAlignment = Alignment.Start) {
-                            Box(Modifier.padding(8.dp)) {
+                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 OutlinedButton({ itemClicks++ }, Modifier.testTag("popup_item"), interactionSource = states.source("popup_item")) { Text("Item") }
+                                OutlinedButton({}, Modifier.testTag("popup_second"), interactionSource = states.source("popup_second")) { Text("Second") }
+                                OutlinedButton({}, Modifier.testTag("popup_third"), interactionSource = states.source("popup_third")) { Text("Third") }
                             }
                         }
                     }

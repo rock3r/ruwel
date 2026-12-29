@@ -1,5 +1,5 @@
 //! Popups: the harness fixture for popups (#206), the same layout as the Jewel oracle's
-//! `PopupsFixture.kt`. A button opens a popup with one keyed button inside. Ruwel draws the popup in
+//! `PopupsFixture.kt`. A button opens a popup with three keyed buttons inside. Ruwel draws the popup in
 //! a native popup window (#389), whose panel is keyed `popup`, so its nodes sit where the oracle
 //! puts the nodes of Jewel's popup root. Scenarios: `scenarios/popups/`.
 //!
@@ -47,7 +47,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.open {
         // Jewel's light popup background: gray 14.
         let panel = || col().padding(8.0).fill(t.palette.gray(14)).border(ruwel::popup::native_border(t).0, ruwel::popup::native_border(t).1).radius(CORNER)
-            .child(button(s, t, "popup_item", "Item", ButtonKind::Outlined, true, |s| s.item_clicks += 1));
+            .gap(4.0).items_start()
+            .child(button(s, t, "popup_item", "Item", ButtonKind::Outlined, true, |s| s.item_clicks += 1))
+            .child(button(s, t, "popup_second", "Second", ButtonKind::Outlined, true, |_| {}))
+            .child(button(s, t, "popup_third", "Third", ButtonKind::Outlined, true, |_| {}));
         root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
             PopupPlacement::Anchored { anchor: "popup_open".into(), side: Side::Bottom, align: Align::Start, gap: OFFSET_Y }, panel));
     }
@@ -56,7 +59,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 impl Spec for State {
     const NAME: &'static str = "popups";
-    const SIZE: (f32, f32) = (240.0, 140.0);
+    const SIZE: (f32, f32) = (240.0, 180.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, into: &mut Map<String, Value>) {
@@ -87,7 +90,7 @@ mod tests {
         let rect = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no {k}")).rect;
         let (anchor, popup, item) = (rect("popup_open"), rect("popup"), rect("popup_item"));
         assert_eq!((popup[0], popup[1]), (anchor[0], anchor[1] + anchor[3] + OFFSET_Y), "{popup:?} under {anchor:?}");
-        assert_eq!(popup, [16.0, 46.0, 88.0, 44.0], "the box the oracle dumps for Jewel's popup");
+        assert_eq!(popup, [16.0, 46.0, 88.0, 108.0], "the box the oracle dumps for Jewel's popup");
         let path = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).unwrap().path.clone();
         assert!(path("popup_item").starts_with(&format!("{}/", path("popup"))), "the item is inside the popup");
         assert!(item[1] > popup[1] && item[1] + item[3] < popup[1] + popup[3]);

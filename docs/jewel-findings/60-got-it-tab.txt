@@ -1,0 +1,9 @@
+# Finding: the keyboard doesn't get to the controls of a Got It tooltip
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+A window with the buttons Before, Anchor and After. A click on Anchor shows its Got It tooltip, with the link More and the
+buttons Got it and Skip. Then Tab, six times: there are six controls.
+The focus after each Tab: After > Before > Anchor > After > Before > Anchor
+
+Result: the focus goes round the window's three buttons. It never gets to More, Got it or Skip.

@@ -66,6 +66,27 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### The keyboard doesn't get to the controls of a Got It tooltip
+
+- **Status:** open
+- **Found:** 2026-12-29, while working on [#982](https://github.com/rock3r/ruwel/issues/982)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/gotit/GotItTooltip.kt`, the `Popup` with `focusable = false`
+- **Certainty:** measured with a headless Compose test, where the popup is drawn in the window
+
+**What happens.** While a Got It tooltip with a link and two buttons shows, Tab goes round the window's own controls.
+It never gets to the link, to "Got it" or to "Skip". Escape on the anchor closes the tooltip, and nothing else in it works
+without a mouse.
+
+**What should happen.** Tab gets to the tooltip's controls as well. The tooltip needn't take the focus when it opens.
+
+**How we found it.** The accessibility check of #410 reported the controls of Ruwel's tooltip, which Tab didn't reach either.
+
+**Minimal repro.** `GotItFindingsTest.tabDoesNotGetToTheTooltip` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/60-got-it-tab.txt`.
+
+**Effect on Ruwel.** A difference: Tab goes from the window's controls to the tooltip's, and back.
+
 ### A banner doesn't tell a screen reader which kind it is
 
 - **Status:** open

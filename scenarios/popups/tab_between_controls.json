@@ -1,0 +1,14 @@
+{
+  "name": "tab_between_controls",
+  "doc": "Tab in an open popup (#982). A click opens the popup, and the Open button keeps its focus. Tab goes to the popup's first button and on to the second, Shift+Tab goes back, and once more to the last button, as the focus goes round inside the popup. Tab from there gets to the first one, and Space clicks it. The Open button keeps its focus outline throughout. Escape closes the popup.",
+  "steps": [
+    {"op": "click", "key": "popup_open"},
+    {"op": "key", "name": "Tab", "snap": "real_popup_tab_first"},
+    {"op": "key", "name": "Tab", "snap": "real_popup_tab_second"},
+    {"op": "key", "name": "Tab", "mods": ["shift"], "snap": "real_popup_tab_back"},
+    {"op": "key", "name": "Tab", "mods": ["shift"], "snap": "real_popup_tab_last"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space", "snap": "real_popup_tab_clicked"},
+    {"op": "key", "name": "Escape", "snap": "real_popup_tab_escaped"}
+  ]
+}

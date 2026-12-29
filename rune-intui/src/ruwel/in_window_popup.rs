@@ -439,16 +439,17 @@ mod tests {
         assert_eq!(top(&rt), scrolled);
     }
 
-    /// While the popup is open, every key goes to it through the opener: Tab doesn't move the focus,
-    /// Space doesn't press the opener, the popup's handler hears the keys, and Escape dismisses it.
+    /// While the popup is open, every key goes to it through the opener: Space doesn't press the
+    /// opener, Tab moves the focus to the popup's control, the popup's handler hears the keys, and Escape
+    /// dismisses it.
     #[test]
     fn keys_go_to_the_popup_and_escape_dismisses_it() {
         let mut rt = runtime();
         click(&mut rt, "open");
-        key(&mut rt, Key::Tab);
-        assert_eq!((focused(&rt).as_deref(), rt.state.open), (Some("open"), true));
         key(&mut rt, Key::Text(" ".into()));
         assert_eq!((rt.state.ix.pressed.as_deref(), rt.state.open), (None, true), "Space doesn't press the opener");
+        key(&mut rt, Key::Tab);
+        assert_eq!((focused(&rt).as_deref(), rt.state.open), (Some("item"), true));
         key(&mut rt, Key::Down);
         assert_eq!(rt.state.keys.len(), 3);
         key(&mut rt, Key::Escape);

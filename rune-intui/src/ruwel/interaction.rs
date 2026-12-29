@@ -484,13 +484,15 @@ pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &UiKey, popup: Option<&UiKe
     if focused && other_popup { ix.focused_behind = None }
     // With no focusable popup open, a control built in a popup takes the focus in one that isn't
     // focusable. The control it came from behind keeps its focus look, and keeps it while the focus
-    // moves between popups' controls; a control behind that takes the focus ends it.
+    // moves between popups' controls; a control behind that takes the focus ends it. After Tab only the
+    // control with the focus looks focused: Jewel has no such case, as Tab doesn't get there (#982).
     let now = rune::commit_generation();
     let left = ix.focus_left.clone().filter(|l| l.at == now).map(|l| (l.key, l.popup));
     if focused && ix.popup.is_none() {
         match popup {
             Some(_) => {
                 match left {
+                    _ if tx.focus_visible() => ix.focused_behind = None,
                     Some((k, None)) => ix.focused_behind = Some(k),
                     Some((_, Some(_))) => {}
                     None => ix.focused_behind = None,

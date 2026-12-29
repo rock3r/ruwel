@@ -43,7 +43,7 @@ if s.tip_open {
 - **Its shape.** A rounded rectangle with 8 pt corners and an arrow 16 pt wide and 8 pt tall on the
   side facing the anchor, kept clear of the corners. The fill is `got_it_tooltip.colors.background`,
   and the 1 pt border is `balloon_border_color`, which Int UI makes the same colour.
-- **What closes it.** Nothing in or around it: it takes no focus, and neither a press outside nor
+- **What closes it.** Nothing in or around it: it doesn't take the focus when it opens, and neither a press outside nor
   Escape closes it, as Jewel's popup sets them (`GOT_IT_POPUP`). The app hides it, here with the
   same button.
 
@@ -94,6 +94,10 @@ what it needs, such as the row a tooltip belongs to. So may the body's links and
   has the external link icon after its text. A press on any of them focuses it, as in Jewel, and the control that
   had the focus keeps its focus look meanwhile; it takes the focus back when the tooltip is
   dismissed.
+- **With the keyboard.** Tab goes from the window's last control to the link and the buttons, and then to the
+  window's first control. Escape closes the tooltip from its own controls too. When it closes after Tab got
+  into it, its anchor gets the focus, not the control that Tab left. Jewel's tooltip can only be used with a mouse,
+  apart from Escape on the anchor (see [the differences](#where-it-differs-from-jewel)).
 
 ### An image
 
@@ -228,6 +232,11 @@ differences remain, both recorded as allowed differences owned by #329, which ha
   plain rounded rectangle it doesn't.
 - The arrow has no shadow in Ruwel, as Rune draws a shadow around an element's rounded rectangle
   only. It is about 0.6% of the balloon's pixels.
+
+Tab gets to the tooltip's link and buttons in Ruwel, and not in Jewel (#982, docs/JEWEL_FINDINGS.md). Ruwel doesn't
+copy it: a user without a mouse has to be able to use them too. Escape works there as well. After a press in the
+tooltip, the control that had the focus still looks focused, as in Jewel. After Tab it doesn't, so that one control
+looks focused.
 
 Two differences in the tree come with the inline content. A browser link has the role link and its
 text as its name, which Compose's link has not (#343, as for `link`). And Compose puts the node of
