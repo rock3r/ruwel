@@ -359,7 +359,7 @@ pub(crate) fn rename(path: &mut PathBuf, from: &str, to: &str) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn ann() -> Redactor { let mut redactor = Redactor::none(); redactor.hide("ann", "<user>"); redactor }
@@ -378,7 +378,7 @@ mod tests {
     }
 
     /// The process has one hook, so one test at a time sets it.
-    static HOOK: Mutex<()> = Mutex::new(());
+    pub(crate) static HOOK: Mutex<()> = Mutex::new(());
 
     /// It can hold a lock that the window waits for.
     #[test]

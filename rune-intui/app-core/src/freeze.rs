@@ -6,7 +6,7 @@
 use std::{
     io,
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError, atomic::{AtomicU32, Ordering::SeqCst}, mpsc::{self, Receiver, RecvTimeoutError, Sender}},
+    sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, AtomicU32, Ordering::SeqCst}, mpsc::{self, Receiver, RecvTimeoutError, Sender}},
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -43,6 +43,8 @@ struct Shared {
     expected: AtomicU32,
     /// The report of the last freeze.
     last: Mutex<Option<Report>>,
+    /// The app ends by itself, so it makes no new report.
+    ended: AtomicBool,
 }
 
 struct Report { number: u32, path: PathBuf, text: String, stack: String }
@@ -61,7 +63,7 @@ impl Freezes {
 
     /// After another time. The least is two seconds.
     pub fn after(crashes: &Crashes, after: Duration) -> Self {
-        let shared = Shared { crashes: crashes.clone(), expected: AtomicU32::new(0), last: Mutex::default() };
+        let shared = Shared { crashes: crashes.clone(), expected: AtomicU32::new(0), last: Mutex::default(), ended: AtomicBool::new(false) };
         Self(Arc::new(Inner { shared: Arc::new(shared), after: after.max(2 * SURE), watch: Mutex::default() }))
     }
 
@@ -97,6 +99,7 @@ impl Drop for Inner {
     /// The app ends by itself, so it doesn't hang.
     fn drop(&mut self) {
         if let Some((_, watcher)) = self.watch.get_mut().unwrap_or_else(PoisonError::into_inner).take() { let _ = watcher.send(Event::End); }
+        self.shared.ended.store(true, SeqCst);
         if let Some(mut last) = lock_soon(&self.shared.last) && let Some(report) = &mut *last { crash::rename(&mut report.path, HANGS, HUNG) }
     }
 }
@@ -175,8 +178,12 @@ impl Watcher {
         let message = format!("The app did not respond for {} seconds{phase}. {STILL}", self.after.as_secs_f64());
         let crashes = &self.shared.crashes.0;
         let text = crashes.text(time, &self.name, None, &message);
+        // An app that ends now waits for the new file, to give it the other name. Only the end of the app holds the lock for long.
+        let Some(mut last) = lock_soon(&self.shared.last) else { return };
+        if self.shared.ended.load(SeqCst) { return }
         let path = match crashes.new_file(HANGS, time, &format!("{text}{NO_STACK}\n")) { Ok(path) => path, Err(error) => return complain(&error) };
-        if let Some(mut last) = lock_soon(&self.shared.last) { *last = Some(Report { number, path, text, stack: NO_STACK.to_owned() }) }
+        *last = Some(Report { number, path, text, stack: NO_STACK.to_owned() });
+        drop(last);
         crashes.prune();
         let Some(thread) = self.thread.clone() else { return };
         let (send, shared) = (self.send.clone(), self.shared.clone());
@@ -206,5 +213,39 @@ impl Shared {
             report.text = report.text.replacen(STILL, &format!("Then it went on, after {:.1} seconds in all.", after.as_secs_f64()), 1);
             true
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app can end at any time while its report is written. The next start must not say that it hung.
+    #[test]
+    fn an_app_that_ends_gets_no_report_that_it_does_not_know() {
+        let dir = std::env::temp_dir().join(format!("ruwel-freeze-end-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let one = crash::tests::HOOK.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = std::panic::take_hook();
+        let crashes = Crashes::install(crash::Config::new(&dir, "Notes 1.4"));
+        std::panic::set_hook(before);
+        drop(one);
+        let freezes = Freezes::new(&crashes);
+        let (send, events) = mpsc::channel();
+        let watcher = Watcher { events, send, shared: freezes.0.shared.clone(), after: freezes.0.after, thread: None, name: "main".to_owned() };
+        let reports = || std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|file| file.file_name().into_string().unwrap()).collect::<Vec<_>>();
+
+        let ends = watcher.shared.last.lock().unwrap();
+        watcher.write(1, None);
+        assert_eq!(reports(), [""; 0], "the end of the app holds the lock");
+        drop(ends);
+
+        watcher.write(2, None);
+        assert!(reports().len() == 1 && reports()[0].starts_with(HANGS), "{:?}", reports());
+        drop(freezes);
+        assert!(reports().len() == 1 && reports()[0].starts_with(HUNG), "{:?}", reports());
+        watcher.write(3, None);
+        assert_eq!(reports().len(), 1, "the app has ended");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
