@@ -2082,6 +2082,8 @@ fn recover(app: rune::App<App>) -> rune::App<App> {
 }
 
 pub fn run() {
+    // Linux finds the icon of the window by the ID of the package (docs/packaging.md).
+    rune::set_app_id("dev.ruwel.showcase");
     bug_report::keep_crashes();
     registry::read_flags();
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the

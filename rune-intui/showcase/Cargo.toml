@@ -8,6 +8,14 @@ license = "Apache-2.0"
 publish = false
 build = "build.rs"
 
+# The packages of the showcase. ../../tools/package.py adds the icon and the category of each system.
+# See ../../docs/packaging.md.
+[package.metadata.rune.bundle]
+name = "Ruwel Showcase"
+id = "dev.ruwel.showcase"
+bin = "showcase"
+copyright = "Ruwel contributors"
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 
