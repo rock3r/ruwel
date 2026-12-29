@@ -24,6 +24,8 @@ pub mod outbox;
 pub mod palette;
 #[cfg(all(any(feature = "crash", feature = "logs"), not(target_family = "wasm")))]
 mod place;
+#[cfg(all(feature = "profiler", not(target_family = "wasm")))]
+pub mod profiler;
 #[cfg(all(any(feature = "crash", feature = "logs", feature = "report", feature = "system"), not(target_family = "wasm")))]
 pub mod redact;
 #[cfg(all(feature = "report", not(target_family = "wasm")))]

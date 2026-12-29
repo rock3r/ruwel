@@ -57,13 +57,18 @@ pub struct Gpu {
 
 static GPU: OnceLock<Gpu> = OnceLock::new();
 
+pub(crate) fn note_gpu(meta: &rune::GpuMeta) {
+    let _ = GPU.set(Gpu { name: meta.adapter_name.to_string(), backend: meta.backend.to_owned() });
+}
+
 /// Remembers which GPU draws the app's window, for [`SystemInfo::collect`]. It takes the place of the app's own
 /// [`rune::App::on_frame_observation_when`], and stops after the first frame that says which GPU it is.
+/// An app with the profiler calls `profiler::frames` in its place, which remembers the GPU too.
 pub fn watch_gpu<S: 'static>(app: rune::App<S>) -> rune::App<S> {
     let gate = FrameGate::new(true);
     let seen = gate.clone();
     app.on_frame_observation_when(gate, move |observation| if let FrameObservation::GpuMeta(meta) = observation {
-        let _ = GPU.set(Gpu { name: meta.adapter_name.to_string(), backend: meta.backend.to_owned() });
+        note_gpu(meta);
         seen.set_enabled(false);
     })
 }

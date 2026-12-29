@@ -53,6 +53,7 @@ pub fn memo_pure<P: Hash>(id: impl Into<String>, props: P, render: fn(&P) -> El)
     let visit = super::inspector::note_memo_visit(&id, caller);
     #[cfg(debug_assertions)]
     let (memo, rendered) = ((id.clone(), caller), Cell::new(false));
+    let name = super::view_times::measures().then(|| id.clone());
     let e = rune::memo::memo(id, (&props, tracking), || {
         let _scope = super::inspector::enter_memo_render(visit);
         #[cfg(debug_assertions)]
@@ -60,7 +61,10 @@ pub fn memo_pure<P: Hash>(id: impl Into<String>, props: P, render: fn(&P) -> El)
             rendered.set(true);
             lint::begin();
         }
-        let built = render(&props);
+        let built = match &name {
+            Some(name) => super::view_times::timed_at(name, caller, || render(&props)),
+            None => render(&props),
+        };
         #[cfg(debug_assertions)]
         lint::end(&memo);
         built

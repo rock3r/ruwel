@@ -64,6 +64,7 @@ them.
 - **Displays** are known while a window is open. Rune says which display is the primary one, except on Wayland.
 - **GPU** is the one that draws the window. It is known after the first frame that the GPU draws, and only with
   `watch_gpu`. `watch_gpu` takes the place of the app's own `App::on_frame_observation_when`.
+  An app with the [profiler](profiler.md) calls `profiler::frames` instead, which remembers the GPU too.
 - **Rune** is the revision that `setup.sh` names, because Rune does not say its version.
 
 Reading all this took less than 0.3 ms on Linux and Windows, in a debug build, so it can run in the handler of a click.

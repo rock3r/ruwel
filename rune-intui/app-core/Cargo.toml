@@ -43,6 +43,8 @@ notifications = ["dep:rune"]
 trace = []
 # The parts of each frame in the same recording (`trace::frames`).
 trace-frames = ["trace", "dep:rune"]
+# How long each frame takes, and which part of it (`profiler`).
+profiler = ["dep:rune"]
 
 [dependencies]
 log = { version = "0.4", optional = true, features = ["std"] }
@@ -69,8 +71,8 @@ windows-sys = { version = "0.61", optional = true, features = ["Wdk_System_Syste
 image = { version = "0.25", default-features = false, features = ["png"] }
 # tests/shortcuts.rs checks that Rune's keymap reads every shortcut that this crate accepts.
 rune = { workspace = true }
-# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `freeze`, `markup`, `notifications`, `report`, `safe-mode`, `settings`, `tasks`, `trace`, `upload` and `usage`, also without the packages that turn them on.
-ruwel-app-core = { path = ".", features = ["crash", "flags", "freeze", "logs", "markup", "notifications", "report", "safe-mode", "settings", "tasks", "trace-frames", "upload", "usage"] }
+# `cargo test -p ruwel-app-core` must run the tests of `crash`, `flags`, `freeze`, `markup`, `notifications`, `profiler`, `report`, `safe-mode`, `settings`, `tasks`, `trace`, `upload` and `usage`, also without the packages that turn them on.
+ruwel-app-core = { path = ".", features = ["crash", "flags", "freeze", "logs", "markup", "notifications", "profiler", "report", "safe-mode", "settings", "tasks", "system", "trace-frames", "upload", "usage"] }
 
 [[test]]
 name = "scope"
@@ -131,6 +133,11 @@ required-features = ["trace"]
 [[test]]
 name = "trace_frames"
 required-features = ["trace-frames"]
+harness = false
+
+[[test]]
+name = "profiler"
+required-features = ["profiler", "system"]
 harness = false
 
 [[test]]

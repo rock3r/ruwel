@@ -2,6 +2,7 @@
 
 An app can record what it does and when: its own work on each thread, and the parts of each frame. The file opens in
 [Perfetto](https://ui.perfetto.dev), the viewer that Android uses. So a developer sees which work made a frame slow.
+For a quick look inside the app, there is the [profiler](profiler.md).
 
 It works on macOS, Windows and Linux. In a browser the same calls compile and do nothing. `ruwel_app_core::trace` needs the `trace`
 feature of `ruwel-app-core`, and neither Ruwel nor Rune. The parts of the frames need the `trace-frames` feature, and Rune.

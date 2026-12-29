@@ -24,6 +24,7 @@ use crate::log_viewer::{self, LogPage};
 use crate::notifications::{self, NotificationsPage};
 use crate::registry::{self, RegistryPage};
 use crate::tracing::{self, TracingPage};
+use crate::profiler::{self, ProfilerPage};
 use crate::usage::{self, UsagePage};
 use crate::settings::{self, HasSettingsPage, SettingsPage};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
@@ -39,7 +40,7 @@ pub mod media_web_check;
 pub mod skeleton;
 pub mod typography;
 
-const SECTIONS: [&str; 47] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry", "Notifications", "Keymap", "Memory and CPU", "Settings", "Skeleton loading", "Tracing"];
+const SECTIONS: [&str; 48] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section", "Images", "Markdown", "Log viewer", "About", "Actions", "Bug report", "Background tasks", "Registry", "Notifications", "Keymap", "Memory and CPU", "Settings", "Skeleton loading", "Tracing", "Profiler"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -209,6 +210,7 @@ pub(crate) struct App {
     notifications_page: NotificationsPage<App>,
     usage_page: UsagePage,
     tracing_page: TracingPage,
+    profiler_page: ProfilerPage,
     settings_page: SettingsPage<App>,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: crate::ruwel::inspector::Inspector,
@@ -248,6 +250,7 @@ impl Default for App {
               tasks_page: Default::default(),
               usage_page: Default::default(),
               tracing_page: Default::default(),
+              profiler_page: Default::default(),
               registry_page: Default::default(),
               notifications_page: Default::default(),
               settings_page: Default::default(),
@@ -562,6 +565,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         USAGE => body.child(usage::page(s, t, |s: &App| &s.usage_page, |s: &mut App| &mut s.usage_page)),
         SETTINGS => body.child(settings::page(s, t)),
         TRACING => body.child(tracing::page(s, t, &s.tracing_page, |s: &mut App| &mut s.tracing_page)),
+        PROFILER => body.child(profiler::page(s, t, &s.profiler_page, |s: &mut App| &mut s.profiler_page)),
         SKELETON => body.child(skeleton::page(s, cx, t, &s.skeleton, |s: &mut App| &mut s.skeleton)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
@@ -657,7 +661,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40", "nav41", "nav42", "nav43", "nav44", "nav45", "nav46"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32", "nav33", "nav34", "nav35", "nav36", "nav37", "nav38", "nav39", "nav40", "nav41", "nav42", "nav43", "nav44", "nav45", "nav46", "nav47"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -1744,6 +1748,10 @@ const SCENES: &[Scene] = &[
     ("notifications-history-dark", |s| { s.section = NOTIFICATIONS; s.notifications_page = NotificationsPage::sample(true, |s: &mut App| &mut s.notifications_page); s.mode = Mode::Dark }),
     ("tracing", |s| { s.section = TRACING; s.tracing_page = TracingPage::sample() }),
     ("tracing-dark", |s| { s.section = TRACING; s.tracing_page = TracingPage::sample(); s.mode = Mode::Dark }),
+    ("profiler", |s| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(false) }),
+    ("profiler-dark", |s| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(false); s.mode = Mode::Dark }),
+    ("profiler-frame", |s| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(true) }),
+    ("profiler-frame-dark", |s| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(true); s.mode = Mode::Dark }),
     ("usage", |s| { s.section = USAGE; s.usage_page = UsagePage::sample() }),
     ("usage-dark", |s| { s.section = USAGE; s.usage_page = UsagePage::sample(); s.mode = Mode::Dark }),
     ("settings", |s| { s.section = SETTINGS; settings::sample(s) }), ("settings-dark", |s| { s.section = SETTINGS; s.mode = Mode::Dark; settings::sample(s) }),
@@ -1918,6 +1926,9 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     if s.section == TRACING {
         return s.tracing_page.poll(clock, tx) || icons;
     }
+    if s.section == PROFILER {
+        return s.profiler_page.poll(clock, tx) || icons;
+    }
     if s.section == ACTIONS {
         return s.actions_page.poll(&theme(s.mode), clock, s.ix.presses, tx) || icons;
     }
@@ -1951,6 +1962,7 @@ const IMAGE_LOADING: usize = 31;
 const ANIMATED_SECTION: usize = 32;
 const SKELETON: usize = 45;
 const TRACING: usize = 46;
+const PROFILER: usize = 47;
 /// The Images page's section.
 const IMAGES: usize = 33;
 /// The Markdown page's section.
@@ -2034,10 +2046,10 @@ pub fn run() {
     registry::read_flags();
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
     // traffic lights inside our 40 dp bar, and only `.window_drag()` regions moving the window.
-    let app = about::watch_gpu(crate::ruwel::inspector::attach_with(showcase_spec(), |s| s.mode == Mode::Dark, registry::inspector_window()));
+    let app = crate::ruwel::inspector::attach_with(showcase_spec(), |s| s.mode == Mode::Dark, registry::inspector_window());
     crate::ruwel::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
     background_tasks::connect(&app, |s| s.tasks_page.tasks());
-    bug_report::watch(tracing::frames(recover(app))).chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
+    bug_report::watch(profiler::frames(tracing::frames(recover(app)))).chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
         .on_quit(|_, _| registry::ended())
         .run();
 }
@@ -2757,6 +2769,27 @@ mod tests {
         let recorded = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).into_owned();
         for name in ["Ruwel showcase", "Import Files pressed", "Read file", "Parse file", "parser 2", "Files left"] { assert!(recorded.contains(name), "{name}") }
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    /// The Profiler page finds the slow part of its own dots. This test's window has no real frames, so they come from the sample.
+    #[test]
+    fn the_profiler_page_finds_what_is_slow() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: PROFILER, ..App::default() }, view, (720.0, 900.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        rt.click("profiler.record");
+        rt.frame(1.0 / 60.0);
+        rt.click("pf_work");
+        for _ in 0..240 { rt.frame(1.0 / 60.0); }
+        rt.click("profiler.record");
+        rt.frame(1.0 / 60.0);
+        let views = rt.state.profiler_page.profiler.session().expect("a recording").views(None);
+        assert_eq!(views[0].name, "Slow part of the dots", "{views:?}");
+        assert!((10..=20).contains(&views[0].builds), "one in twelve frames of three seconds: {views:?}");
+        let sample = ProfilerPage::sample(true).profiler;
+        let session = sample.session().unwrap();
+        assert!(session.recorded.frames.len() > 100);
+        assert_eq!(session.views(sample.selected())[0].name, "Slow part of the dots");
     }
 
     /// The Got It page's timed tip closes after its timeout with no other input. Rune polls

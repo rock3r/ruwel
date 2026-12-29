@@ -10,6 +10,8 @@ pub mod keymap_page;
 pub mod menu;
 pub mod notifications;
 mod pane;
+#[cfg(not(target_family = "wasm"))]
+pub mod profiler;
 pub mod shortcut_field;
 #[cfg(not(target_family = "wasm"))]
 pub mod registry;

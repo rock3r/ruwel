@@ -7,8 +7,6 @@ use rune::{Cx, El, col, row, text};
 #[derive(Default)]
 pub struct AboutPage(Option<About>);
 
-pub fn watch_gpu<S: 'static>(app: rune::App<S>) -> rune::App<S> { ruwel_app_core::system::watch_gpu(app) }
-
 pub fn open<S: HasIx>(s: &mut S, get_mut: impl Fn(&mut S) -> &mut AboutPage) {
     let about = About::new(system_info("Ruwel showcase", env!("CARGO_PKG_VERSION")))
         .link("IntelliJ Platform UI Guidelines", "https://plugins.jetbrains.com/docs/intellij/ui-guidelines-welcome.html");

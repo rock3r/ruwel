@@ -5,8 +5,6 @@ use crate::ruwel::{Icons, Theme};
 #[derive(Default)]
 pub struct AboutPage;
 
-pub fn watch_gpu<S>(app: rune::App<S>) -> rune::App<S> { app }
-
 pub fn open<S>(_: &mut S, _: impl Fn(&mut S) -> &mut AboutPage) {}
 
 pub fn page<S>(_: &S, t: &Theme, _: impl Fn(&mut S) -> &mut AboutPage) -> El {

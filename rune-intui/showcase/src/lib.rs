@@ -14,6 +14,8 @@ mod bug_report;
 #[cfg_attr(target_arch = "wasm32", path = "log_viewer_missing.rs")]
 mod log_viewer;
 mod notifications;
+#[cfg_attr(target_arch = "wasm32", path = "profiler_missing.rs")]
+mod profiler;
 #[cfg_attr(target_arch = "wasm32", path = "registry_missing.rs")]
 mod registry;
 #[cfg_attr(target_arch = "wasm32", path = "settings_missing.rs")]

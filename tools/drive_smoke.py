@@ -94,22 +94,22 @@ def use():
     session.until(r'radio-button "Large".*states=(focused,)?checked')
 
     session.page("nav5")
-    field = session.place("text-input")
+    field = session.place('text-input "Your name"')
     session.call("click", **field)
     session.call("type_text", text="Buy bread")
-    session.until('text-input.* value="Buy bread"')
+    session.until('text-input "Your name" value="Buy bread"')
     # The session has its own clipboard, and what is in it at the start is empty.
     session.call("press_key", key="v", modifiers=["cmd"])
     session.call("press_key", key="Backspace")
-    session.until('text-input.* value="Buy brea"')
+    session.until('text-input "Your name" value="Buy brea"')
     session.call("press_key", key="a", modifiers=["cmd"])
     session.call("press_key", key="x", modifiers=["cmd"])
-    session.until('text-input value=""')
+    session.until('text-input "Your name" value=""')
     session.call("press_key", key="v", modifiers=["cmd"])
-    session.until('text-input.* value="Buy brea"')
+    session.until('text-input "Your name" value="Buy brea"')
     session.call("click", **field, kind="double-click")
     session.call("type_text", text="Bake")
-    session.until('text-input.* value="(Bake brea|Buy Bake)"')
+    session.until('text-input "Your name" value="(Bake brea|Buy Bake)"')
 
     row = r'tab "Buttons" key="nav0".*\[8 (-?\d+) '
     before = session.until(row).group(1)
@@ -126,7 +126,28 @@ def use():
     session.end()
 
 
-for check in (look_only, use):
+def profile():
+    """The profiler gets the frames of a real window, which no test without one has (#418)."""
+    session = Session("--use")
+    session.page("nav47")
+    session.look()
+    session.call("press", key="profiler.record")
+    session.until("Recording\\.")
+    session.call("press", key="pf_work")
+    session.until('key="pf_work" states=disabled')
+    session.until('key="pf_work" (?!states=disabled)', 10)
+    session.call("press", key="profiler.record")
+    frames = int(session.until(r"(\d+) frames in ").group(1))
+    # The dots move for three seconds. A slow computer draws fewer frames, but always some.
+    assert frames > 20, frames
+    session.call("press", key="profiler.slowest")
+    session.until(r"Slowest views in this frame")
+    said = session.until(r"Frame \d+ of \d+[^\"]*").group()
+    print(f"  {frames} frames, {said}")
+    session.end()
+
+
+for check in (look_only, use, profile):
     start = time.time()
     check()
     print(f"{check.__name__}: ok, {time.time() - start:.1f} s")

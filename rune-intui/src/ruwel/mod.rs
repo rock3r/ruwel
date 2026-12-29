@@ -21,6 +21,7 @@ pub mod inspector;
 pub mod wrapping;
 pub mod lazy_tree;
 pub mod layout_lint;
+pub mod view_times;
 #[cfg(test)]
 mod layout_lint_review;
 pub mod link;

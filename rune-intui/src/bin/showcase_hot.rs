@@ -23,6 +23,8 @@ mod bug_report;
 mod log_viewer;
 #[path = "../../showcase/src/notifications_missing.rs"]
 mod notifications;
+#[path = "../../showcase/src/profiler_missing.rs"]
+mod profiler;
 #[path = "../../showcase/src/registry_missing.rs"]
 mod registry;
 #[path = "../../showcase/src/tracing_missing.rs"]

@@ -72,5 +72,5 @@ The live check below passed on Linux (X11) and macOS. Windows and Wayland have n
 
 ```sh
 (cd rune-intui && cargo build --bin showcase --bin ruwel-drive)
-python3 tools/drive_smoke.py     # about 2 s
+python3 tools/drive_smoke.py     # about 10 s
 ```

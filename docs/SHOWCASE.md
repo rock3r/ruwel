@@ -18,13 +18,13 @@ These two images are headless renders (`--snap`) of the `buttons` and `menus-dar
 headless render has no traffic lights, so the title bar content starts further left than in the
 window.
 
-The showcase has 47 pages: Buttons, Checkboxes, Radio buttons, Links, Sliders, Text fields, Icons,
+The showcase has 48 pages: Buttons, Checkboxes, Radio buttons, Links, Sliders, Text fields, Icons,
 Icon patching, Theme icons, Icon layout, Icon paint, Icon layers, Icon shapes, Icon stroke, Icon
 keys, Icon animation, Layout, Scrolling, Lists, Speed search, Popups, Combo boxes, Menus, Split
 buttons, Tooltips, Context menus, Got It, Runtime list, Typography, Dialogs, Media, Image
 loading, Animated section, Images, Markdown, Log viewer, About, Actions, Bug report, Background tasks,
-Registry, Notifications, Keymap, Memory and CPU, Settings, Skeleton loading, and Tracing. The Log viewer, About, Bug report, Background tasks,
-Registry, Settings and Tracing pages are only in the desktop showcase, and the Actions, Notifications, Keymap and Memory and CPU
+Registry, Notifications, Keymap, Memory and CPU, Settings, Skeleton loading, Tracing, and Profiler. The Log viewer, About, Bug report, Background tasks,
+Registry, Settings, Tracing and Profiler pages are only in the desktop showcase, and the Actions, Notifications, Keymap and Memory and CPU
 pages are not in hot reload. A line of text is in their place.
 
 The Registry page can restart the showcase in [safe mode](safe-mode.md). The showcase also starts in it with `--safe-mode`, and after three
