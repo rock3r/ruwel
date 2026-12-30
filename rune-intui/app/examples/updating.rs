@@ -10,7 +10,7 @@ use std::{env, fs, io::Write, path::PathBuf, time::{Duration, Instant}};
 
 const VERSION: &str = match option_env!("UPDATING_VERSION") { Some(version) => version, None => "1.0.0" };
 
-/// A user needs longer to choose Update. Before that, the updater has read whether the last version failed.
+/// A user needs longer to choose Update.
 const THINKS: Duration = Duration::from_secs(2);
 
 /// The system must have heard "not yet" before the app says yes.
@@ -24,6 +24,9 @@ fn log(line: &str) {
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(argument(4)) { let _ = writeln!(file, "{VERSION} {line}"); }
 }
 fn wants(what: &str) -> bool { argument(5) == what }
+/// This version was here before, and the updater took the new one back. The app must say so before anybody asks for that one again. The
+/// updater needs some time to read it, and more on a slow computer.
+fn tried() -> bool { fs::read_to_string(argument(4)).is_ok_and(|log| log.lines().any(|line| line == format!("{VERSION} Restarting"))) }
 
 fn program() -> Program {
     Program {
@@ -72,7 +75,7 @@ fn main() {
     if option_env!("UPDATING_CRASHES").is_some() { std::process::abort() }
     let init = || {
         let checker = Checker::new("dev.ruwel.updating", VERSION, &argument(1), &[&argument(2)], PathBuf::from(argument(3)).join("updates.json")).expect("a feed");
-        State { began: Instant::now(), updates: Updates::new("Updating", checker), last: Step::Idle, asked: false, stopped: false, looked: false, refused: false, says_yes: None, quits: None }
+        State { began: Instant::now(), updates: Updates::new("Updating", checker), last: Step::Idle, asked: tried(), stopped: false, looked: false, refused: false, says_yes: None, quits: None }
     };
     let app = ruwel::fonts::app(AppSpec { setup: Some(|s: &mut State, waker| s.updates.set_waker(move || waker())), poll: Some(poll), ..AppSpec::new("Updating", (320.0, 120.0), init, |_, _| text(VERSION)) });
     let handle = app.handle();
