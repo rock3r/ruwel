@@ -1,8 +1,8 @@
 //! The feed: what is in it, and its signature.
-use ring::{rand::SystemRandom, signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey}};
+use ring::{digest, rand::SystemRandom, signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey}};
 use semver::Version;
 use serde::Deserialize;
-use std::{error::Error, fmt, time::{Duration, SystemTime}};
+use std::{collections::BTreeMap, error::Error, fmt, io::{self, Read}, net::IpAddr, time::{Duration, SystemTime}};
 
 /// The first line. The signature covers it too, so that nobody can use a signature that the key made for something else.
 const FIRST: &str = "app-update-feed 1\n";
@@ -10,6 +10,11 @@ const FIRST: &str = "app-update-feed 1\n";
 pub(crate) const MOST: usize = 1 << 20;
 /// The most signatures that are tried.
 const MOST_SIGNATURES: usize = 8;
+/// The names in `packages`: the system and the processor as in [`std::env::consts`]. On Linux also what kind of package it is.
+pub(crate) const PACKAGES: [&str; 8] = [
+    "macos-aarch64", "macos-x86_64", "windows-aarch64", "windows-x86_64",
+    "linux-aarch64-appimage", "linux-aarch64-folder", "linux-x86_64-appimage", "linux-x86_64-folder",
+];
 
 /// The key that checks a feed. It is in the app, and it is not a secret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +45,11 @@ impl PrivateKey {
     /// The file for the server: the JSON of a feed, with a signature of each key. It fails if an app could not read the feed.
     pub fn sign(keys: &[Self], json: &str) -> Result<String, FeedError> {
         if keys.is_empty() || keys.len() > MOST_SIGNATURES { return Err(FeedError::BadKey) }
-        Feed::read(json)?;
+        let feed = Feed::read(json)?;
+        // Only here: an app must be able to read a feed with a name that a later version added.
+        if let Some(name) = feed.releases.iter().flat_map(|release| release.packages.keys()).find(|name| !PACKAGES.contains(&name.as_str())) {
+            return Err(FeedError::Wrong(format!("the package {name:?} is none of {}", PACKAGES.join(", "))))
+        }
         let signed = format!("{FIRST}{json}");
         let signatures = keys.iter().map(|key| format!("signature {}\n", hex(key.pair.sign(signed.as_bytes()).as_ref()))).collect::<String>();
         let file = format!("{FIRST}{signatures}\n{json}");
@@ -101,12 +110,38 @@ pub struct Release {
     pub page: String,
     /// The systems it is for, as in [`std::env::consts::OS`]. Empty for all.
     pub systems: Vec<String>,
+    /// What an app can install itself, by the name of the system. See `docs/updates.md`.
+    pub packages: BTreeMap<String, Package>,
+}
+
+/// A file that has the whole app of one version for one system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Package {
+    /// It starts with `https`, or it is on this computer.
+    pub url: String,
+    /// In bytes.
+    pub size: u64,
+    pub sha256: [u8; 32],
+}
+impl Package {
+    /// The size and the hash of a file, as they are in the feed.
+    pub fn measure(mut file: impl Read) -> io::Result<(u64, String)> {
+        let (mut context, mut size, mut part) = (digest::Context::new(&digest::SHA256), 0, vec![0; 1 << 16]);
+        loop {
+            let read = file.read(&mut part)?;
+            if read == 0 { return Ok((size, hex(context.finish().as_ref()))) }
+            context.update(&part[..read]);
+            size += read as u64;
+        }
+    }
 }
 
 #[derive(Deserialize)]
+struct PackageJson { url: String, size: u64, sha256: String }
+#[derive(Deserialize)]
 struct FeedJson { app: String, number: u64, expires: String, releases: Vec<ReleaseJson> }
 #[derive(Deserialize)]
-struct ReleaseJson { version: String, date: String, #[serde(default)] notes: String, page: String, systems: Option<Vec<String>> }
+struct ReleaseJson { version: String, date: String, #[serde(default)] notes: String, page: String, systems: Option<Vec<String>>, #[serde(default)] packages: BTreeMap<String, PackageJson> }
 
 impl Feed {
     /// Reads a file from the server. Nothing in it is read as a feed before one of the keys agrees.
@@ -140,12 +175,27 @@ impl Feed {
             if let Some(other) = systems.iter().find(|system| !["linux", "macos", "windows"].contains(&system.as_str())) {
                 return Err(FeedError::Wrong(format!("the system {other:?} of {version} is not linux, macos or windows")))
             }
-            Ok(Release { version, date: release.date, notes: release.notes, page, systems })
+            let packages = release.packages.into_iter().map(|(name, package)| {
+                let wrong = |what: &str| FeedError::Wrong(format!("the package {name:?} of {version} {what}"));
+                let url = reqwest::Url::parse(&package.url).ok().filter(|url| is_safe(url) && url.username().is_empty() && url.password().is_none());
+                let url = url.ok_or_else(|| wrong("must have an https address"))?.to_string();
+                if package.size == 0 { return Err(wrong("has no size")) }
+                let sha256 = from_hex(&package.sha256).and_then(|hash| hash.try_into().ok()).ok_or_else(|| wrong("has no SHA-256 with 64 digits"))?;
+                Ok((name, Package { url, size: package.size, sha256 }))
+            }).collect::<Result<_, _>>()?;
+            Ok(Release { version, date: release.date, notes: release.notes, page, systems, packages })
         }).collect::<Result<_, _>>()?;
         // To the end of the day.
         let expires = SystemTime::UNIX_EPOCH + Duration::from_secs((day(&feed.expires)? + 1) * 24 * 60 * 60);
         Ok(Self { app: feed.app, number: feed.number, expires, releases })
     }
+}
+
+/// The network can't change what such an address gives.
+pub(crate) fn is_safe(address: &reqwest::Url) -> bool { address.scheme() == "https" || address.scheme() == "http" && is_this_computer(address) }
+fn is_this_computer(address: &reqwest::Url) -> bool {
+    let host = address.host_str().unwrap_or_default();
+    host == "localhost" || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// The days from 1970-01-01 to a day in UTC.
@@ -190,6 +240,30 @@ mod tests {
         let small = PrivateKey::sign(&keys, &json(0)).unwrap().len();
         assert_eq!(PrivateKey::sign(&keys, &json(MOST - small)).unwrap().len(), MOST);
         assert!(PrivateKey::sign(&keys, &json(MOST - small + 1)).unwrap_err().to_string().ends_with("it is larger than 1 MB, so leave out some old versions"));
+    }
+
+    #[test]
+    fn a_release_can_have_packages() {
+        let key = [PrivateKey::random().unwrap()];
+        let (size, sha256) = Package::measure(&b"abc"[..]).unwrap();
+        assert_eq!((size, sha256.as_str()), (3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+        let good = format!(r#"{{"app":"dev.notes","number":1,"expires":"2027-12-31","releases":[{{"version":"1.5.0","date":"2026-12-30","page":"https://notes.example",
+            "packages":{{"macos-aarch64":{{"url":"https://notes.example/a.tar.zst","size":{size},"sha256":"{sha256}"}}}}}}]}}"#);
+        let open = |feed: String| Feed::open(feed.as_bytes(), &[key[0].public()]).unwrap().releases.remove(0).packages;
+        let packages = open(PrivateKey::sign(&key, &good).unwrap());
+        let package = &packages["macos-aarch64"];
+        assert_eq!((package.url.as_str(), package.size, hex(&package.sha256)), ("https://notes.example/a.tar.zst", 3, sha256.clone()));
+        PrivateKey::sign(&key, &good.replace("https://notes.example/a", "http://127.0.0.1:80/a")).unwrap();
+        for (from, to) in [("https://notes.example/a", "http://notes.example/a"), ("https://notes.example/a", "file:///a"), ("https://notes.example/a", "https://me@notes.example/a"),
+            (r#""size":3"#, r#""size":0"#), (r#""size":3"#, r#""size":-3"#), ("ba7816", "a7816"), ("ba7816", "xa7816"), ("macos-aarch64", "darwin-aarch64")] {
+            let wrong = good.replace(from, to);
+            assert_ne!(wrong, good);
+            assert!(matches!(PrivateKey::sign(&key, &wrong), Err(FeedError::Wrong(_))), "{wrong}");
+        }
+        // An app of today still reads a feed with a name that only a later version knows.
+        let signed = format!("{FIRST}{}", good.replace("macos-aarch64", "plan9-mips"));
+        let signature = hex(key[0].pair.sign(signed.as_bytes()).as_ref());
+        assert_eq!(open(signed.replacen(FIRST, &format!("{FIRST}signature {signature}\n\n"), 1)).len(), 1);
     }
 
     #[test]

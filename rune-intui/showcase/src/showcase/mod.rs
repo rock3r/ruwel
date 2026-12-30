@@ -2253,7 +2253,7 @@ mod tests {
         };
         settle(&mut rt);
         rt.click("up_quiet");
-        wait(&mut rt, "Ruwel showcase 0.2.0 is available.");
+        wait(&mut rt, "Version 0.2.0 is available.");
         assert!(rt.find("updates.banner").is_some() && rt.find("updates.download").is_none());
         for (answer, text) in [("up_new", "The first version, for all who missed it:"), ("up_none", "is the newest version."), ("up_forged", "the signature of the list of versions is wrong.")] {
             rt.click(answer);
@@ -2263,6 +2263,24 @@ mod tests {
             rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
             settle(&mut rt);
             assert!(rt.find("updates").is_none());
+        }
+        // The installation that only looks like one, with each of its ends.
+        rt.click("up_new");
+        for (end, texts) in [("up_offline", &["can't be updated to 0.2.0: the server gave no answer."][..]), ("up_crash", &["0.2.0 is ready.", "The update to 0.2.0 did not work."])] {
+            rt.click(end);
+            settle(&mut rt);
+            rt.click("up_check");
+            wait(&mut rt, "Ruwel showcase 0.2.0 is available.");
+            rt.click("updates.install");
+            wait(&mut rt, "Downloading Ruwel showcase 0.2.0…");
+            wait(&mut rt, texts[0]);
+            if let Some(after) = texts.get(1) {
+                rt.click("updates.restart");
+                wait(&mut rt, after);
+            } else {
+                rt.click("updates.close");
+                settle(&mut rt);
+            }
         }
     }
 

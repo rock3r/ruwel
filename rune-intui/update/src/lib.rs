@@ -4,5 +4,5 @@ mod check;
 mod feed;
 
 pub use check::{BadSetup, CheckError, Checker};
-pub use feed::{Feed, FeedError, PrivateKey, PublicKey, Release};
+pub use feed::{Feed, FeedError, Package, PrivateKey, PublicKey, Release};
 pub use semver::Version;

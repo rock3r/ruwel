@@ -1,9 +1,9 @@
 //! Gets the feed from the server and compares it with the app that runs.
-use crate::feed::{Feed, FeedError, MOST, PublicKey, Release};
+use crate::feed::{Feed, FeedError, MOST, Package, PublicKey, Release, is_safe};
 use reqwest::{Client, Url, header, redirect};
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use std::{cmp::Reverse, env::consts::OS, error::Error, fmt, fs, io, net::IpAddr, path::PathBuf, sync::Mutex, time::{Duration, SystemTime}};
+use std::{cmp::Reverse, env::consts::OS, error::Error, fmt, fs, io, path::PathBuf, sync::{Arc, Mutex, MutexGuard, PoisonError}, time::{Duration, SystemTime}};
 
 /// How long a check can take in all.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -41,6 +41,8 @@ pub enum CheckError {
     OtherApp(String),
     /// An earlier check saw a newer feed. The server is wrong, or somebody hides a version.
     Older { seen: u64, got: u64 },
+    /// An earlier check saw a feed with this number and other content. The developer gave two feeds the same number, or somebody has the key.
+    Different(u64),
     /// The feed is too old, or the clock of this computer is wrong.
     Expired,
 }
@@ -51,6 +53,7 @@ impl fmt::Display for CheckError {
             Self::Feed(error) => error.fmt(f),
             Self::OtherApp(app) => write!(f, "the list of versions is for {app:?}"),
             Self::Older { seen, got } => write!(f, "the list of versions has number {got}, and an earlier one had {seen}"),
+            Self::Different(number) => write!(f, "there are two lists of versions with the number {number}"),
             Self::Expired => f.write_str("the list of versions is too old"),
         }
     }
@@ -60,11 +63,15 @@ impl Error for CheckError {}
 /// What stays on the disk between two starts.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
-struct Memory { number: u64, checked: u64, skipped: Option<Version> }
+struct Memory { number: u64, content: String, checked: u64, skipped: Option<Version> }
+
+/// The versions of the last good check, and the end of its feed.
+#[derive(Debug)]
+struct Last { until: SystemTime, releases: Arc<[Release]> }
 
 /// Looks for new versions of one app.
 #[derive(Debug)]
-pub struct Checker { app: String, running: Version, address: Url, keys: Vec<PublicKey>, file: PathBuf, previews: bool, turn: Mutex<()> }
+pub struct Checker { app: String, running: Version, address: Url, keys: Vec<PublicKey>, file: PathBuf, previews: bool, turn: Mutex<()>, last: Mutex<Option<Last>> }
 
 impl Checker {
     /// `app` is the id in the feed, and `running` the version of this app, such as `env!("CARGO_PKG_VERSION")`. The keys are the
@@ -75,7 +82,7 @@ impl Checker {
         let address = Url::parse(address).ok().filter(is_safe).ok_or(BadSetup::Address)?;
         if keys.is_empty() { return Err(BadSetup::Key(String::new())) }
         let keys = keys.iter().map(|key| PublicKey::parse(key).ok_or_else(|| BadSetup::Key((*key).to_owned()))).collect::<Result<_, _>>()?;
-        Ok(Self { app: app.to_owned(), previews: !running.pre.is_empty(), running, address, keys, file: file.into(), turn: Mutex::default() })
+        Ok(Self { app: app.to_owned(), previews: !running.pre.is_empty(), running, address, keys, file: file.into(), turn: Mutex::default(), last: Mutex::default() })
     }
 
     /// Whether versions such as `1.5.0-beta.1` count. At first only if one runs now.
@@ -83,6 +90,19 @@ impl Checker {
 
     /// The version that runs now.
     pub fn running(&self) -> &Version { &self.running }
+
+    /// Whether the last day of the feed that the last good check read is not over. After it, a new check must say again which versions
+    /// are good. Also true before the first check.
+    pub fn is_current(&self) -> bool { self.is_current_at(SystemTime::now()) }
+    fn is_current_at(&self, now: SystemTime) -> bool { self.last().as_ref().is_none_or(|last| now < last.until) }
+    fn last(&self) -> MutexGuard<'_, Option<Last>> { self.last.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    /// What the last good check gave, also if nobody took its result. `None` before the first one.
+    pub fn latest(&self) -> Option<Arc<[Release]>> { self.last().as_ref().map(|last| last.releases.clone()) }
+
+    /// As if the last day of the feed was over. For tests, which can't wait for it.
+    #[doc(hidden)]
+    pub fn end_feed(&self) { if let Some(last) = self.last().as_mut() { last.until = SystemTime::UNIX_EPOCH } }
 
     /// Whether the last good check is this long ago, for a check that the user did not ask for.
     pub fn due(&self, every: Duration) -> bool {
@@ -101,32 +121,47 @@ impl Checker {
     fn read(&self, file: &[u8], now: SystemTime, system: &str) -> Result<Vec<Release>, CheckError> {
         let feed = Feed::open(file, &self.keys).map_err(CheckError::Feed)?;
         if feed.app != self.app { return Err(CheckError::OtherApp(feed.app)) }
-        {
-            let _turn = self.turn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let memory = self.memory();
-            if feed.number < memory.number { return Err(CheckError::Older { seen: memory.number, got: feed.number }) }
-            if now >= feed.expires { return Err(CheckError::Expired) }
-            let checked = now.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
-            // Without the file, the next check can't see that a feed is older than this one. This feed is good all the same.
-            let _ = self.keep(&Memory { number: feed.number, checked, ..memory });
-        }
-        let mut releases = feed.releases;
+        let Feed { number, expires, mut releases, .. } = feed;
         releases.retain(|release| {
             let newer = release.version.cmp_precedence(&self.running).is_gt();
             newer && (self.previews || release.version.pre.is_empty()) && (release.systems.is_empty() || release.systems.iter().any(|one| one == system))
         });
         releases.sort_by_key(|release| Reverse(release.version.clone()));
+        {
+            let _turn = self.turn();
+            let memory = self.memory();
+            if number < memory.number { return Err(CheckError::Older { seen: memory.number, got: number }) }
+            // Without the signatures, as the same feed can get one more.
+            let content = Package::measure(file.split_at(file.windows(2).position(|two| two == b"\n\n").unwrap_or(0)).1).unwrap_or_default().1;
+            if number == memory.number && !memory.content.is_empty() && content != memory.content { return Err(CheckError::Different(number)) }
+            if now >= expires { return Err(CheckError::Expired) }
+            let checked = now.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
+            // Without the file, the next check can't see that a feed is older than this one. This feed is good all the same.
+            let _ = self.keep(&Memory { number, content, checked, ..memory });
+            *self.last() = Some(Last { until: expires, releases: releases.as_slice().into() });
+        }
         Ok(releases)
     }
 
     /// The user doesn't want to hear about this version again, nor about an older one.
     pub fn skip(&self, version: &Version) -> io::Result<()> {
-        let _turn = self.turn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _turn = self.turn();
+        if self.is_skipped(version) { return Ok(()) }
         self.keep(&Memory { skipped: Some(version.clone()), ..self.memory() })
     }
     /// Whether the user skipped this version, for a check that the user did not ask for.
     pub fn is_skipped(&self, version: &Version) -> bool { self.memory().skipped.is_some_and(|skipped| version.cmp_precedence(&skipped).is_le()) }
 
+    /// While this lives, no other thread and no other copy of the app changes the file. If the system can't lock a file there, only
+    /// this copy is sure.
+    fn turn(&self) -> (MutexGuard<'_, ()>, Option<fs::File>) {
+        let turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(folder) = self.file.parent() { let _ = fs::create_dir_all(folder); }
+        let mut name = self.file.clone().into_os_string();
+        name.push(".lock");
+        let lock = fs::File::options().create(true).truncate(false).write(true).open(name).ok().filter(|file| file.lock().is_ok());
+        (turn, lock)
+    }
     /// A file that is not there or that nobody can read is as no file.
     fn memory(&self) -> Memory { fs::read(&self.file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default() }
     fn keep(&self, memory: &Memory) -> io::Result<()> {
@@ -137,12 +172,6 @@ impl Checker {
         fs::write(&new, serde_json::to_vec(memory)?)?;
         fs::rename(&new, &self.file).inspect_err(|_| { let _ = fs::remove_file(&new); })
     }
-}
-
-fn is_safe(address: &Url) -> bool { address.scheme() == "https" || address.scheme() == "http" && is_this_computer(address) }
-fn is_this_computer(address: &Url) -> bool {
-    let host = address.host_str().unwrap_or_default();
-    host == "localhost" || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// The certificates and the proxy are those of the system. The request says nothing about the user, the computer or the version.
@@ -272,6 +301,8 @@ mod tests {
         assert_eq!(read(&one), Err(CheckError::Older { seen: 2, got: 1 }), "also after a new start of the app");
         assert_eq!(read(&signed(&[&test.key], "dev.other", 9, &[])), Err(CheckError::OtherApp("dev.other".to_owned())));
         assert_eq!(versions(read(&two)), ["1.5.0"], "the other app's number does not count");
+        assert_eq!(read(&test.feed(2, &[])), Err(CheckError::Different(2)), "nobody can take a version away without a new number");
+        assert_eq!(versions(read(&two)), ["1.5.0"], "the same feed again");
     }
 
     #[test]
@@ -279,7 +310,13 @@ mod tests {
         let test = Test::new("expires");
         let feed = test.feed(1, &[]);
         let read = |time| test.checker("1.4.0").read(&feed, time, "linux");
-        read(at(LAST) + Duration::from_secs(86_399)).unwrap();
+        let end = at(LAST) + Duration::from_secs(86_399);
+        read(end).unwrap();
+        // Also for an app that runs longer.
+        let checker = test.checker("1.4.0");
+        assert!(checker.is_current_at(at(LAST + 1)), "it has read no feed");
+        checker.read(&feed, end, "linux").unwrap();
+        assert_eq!((checker.is_current_at(end), checker.is_current_at(at(LAST + 1))), (true, false));
         assert_eq!(read(at(LAST + 1)), Err(CheckError::Expired));
     }
 
@@ -294,12 +331,39 @@ mod tests {
         let again = test.checker("1.4.0");
         assert!(!again.due(day) && again.due(Duration::ZERO));
         assert_eq!(["1.4.9", "1.5.0", "1.5.1"].map(|version| again.is_skipped(&Version::parse(version).unwrap())), [true, true, false]);
-        assert_eq!(fs::read_dir(test.folder.join("data")).unwrap().count(), 1, "no other file stays");
+        assert_eq!(fs::read_dir(test.folder.join("data")).unwrap().count(), 2, "only the lock is with it");
         // A clock that was a year ahead for the last check.
         checker.keep(&Memory { checked: checker.memory().checked + 365 * 86_400, ..checker.memory() }).unwrap();
         assert!(checker.due(day));
         fs::write(&checker.file, "not JSON").unwrap();
         assert!(checker.due(day) && !checker.is_skipped(&Version::new(1, 5, 0)));
+    }
+
+    #[test]
+    fn a_skipped_version_stays_skipped_after_an_older_one() {
+        let test = Test::new("skips");
+        let checker = test.checker("1.4.0");
+        for version in ["1.6.0", "1.5.0"] { checker.skip(&Version::parse(version).unwrap()).unwrap() }
+        assert!(checker.is_skipped(&Version::new(1, 6, 0)));
+    }
+
+    #[test]
+    fn two_copies_of_the_app_keep_what_the_other_one_writes() {
+        let test = Test::new("copies");
+        let (one, other) = (test.checker("1.4.0"), test.checker("1.4.0"));
+        one.skip(&Version::new(1, 4, 1)).unwrap();
+        let memory = one.memory();
+        std::thread::scope(|scope| {
+            let turn = one.turn();
+            let skip = scope.spawn(|| other.skip(&Version::new(1, 5, 0)).unwrap());
+            // Long enough for the other copy to write, if it did not wait.
+            let end = std::time::Instant::now() + Duration::from_millis(200);
+            while !skip.is_finished() && std::time::Instant::now() < end { std::thread::yield_now() }
+            one.keep(&Memory { number: 7, ..memory }).unwrap();
+            drop(turn);
+        });
+        let memory = one.memory();
+        assert_eq!((memory.number, memory.skipped), (7, Some(Version::new(1, 5, 0))));
     }
 
     #[test]

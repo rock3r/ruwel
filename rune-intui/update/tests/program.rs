@@ -38,5 +38,8 @@ fn it_makes_a_key_and_signs_with_it() {
     let wrong = run(&["sign", "feed.json", "feed.json", "feed"]);
     assert_eq!((wrong.0, wrong.2.as_str()), (Some(1), "feed.json: the text is not a key"));
     assert!(!format!("{again:?}{wrong:?}").contains(private.trim()));
+    fs::write(folder.join("app"), "abc").unwrap();
+    assert_eq!(run(&["package", "app"]).1, r#""size": 3, "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad""#);
+    assert_eq!(run(&["package", "none"]).0, Some(1));
     fs::remove_dir_all(&folder).unwrap();
 }
