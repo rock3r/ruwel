@@ -1260,7 +1260,7 @@ mod tests {
     }
 
     #[test]
-    fn text_field_exposes_single_line_role_and_strips_line_breaks() {
+    fn text_field_exposes_single_line_role_and_joins_pasted_lines() {
         fn collect_roles(node: &serde_json::Value, out: &mut Vec<String>) {
             if let Some(r) = node.get("role").and_then(|v| v.as_str()) { out.push(r.to_owned()); }
             if let Some(cs) = node.get("children").and_then(|v| v.as_array()) {
@@ -1280,6 +1280,8 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Mods::default() } });
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.edit.text, "helloworld");
+        // Compose shows a pasted line break as a space in a single-line field
+        // (`SingleLineCodepointTransformation`). Rune puts the space in the text.
+        assert_eq!(rt.state.edit.text, "hello world");
     }
 }

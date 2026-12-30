@@ -1,9 +1,9 @@
 diff --git a/crates/rune-media-av/src/video/linux/mod.rs b/crates/rune-media-av/src/video/linux/mod.rs
-index aa740bb3d9d0f29292448eab224f44352dbfb9ca..f52f8fb111373153d49dfea4499b94de913b4b3a 100644
+index 74b7c4bc57e844dbc9b353e582c7922f8e5b2922..9a8da0fa0b8eeba64926f580207a479b96dedf0a 100644
 --- a/crates/rune-media-av/src/video/linux/mod.rs
 +++ b/crates/rune-media-av/src/video/linux/mod.rs
-@@ -56,7 +56,7 @@ mod pool_tests;
- mod preroll_tests;
+@@ -63,7 +63,7 @@ mod probe;
+ pub(super) use probe::probe_info;
  pub(crate) mod state;
  #[cfg(target_os = "linux")]
 -mod still;
@@ -12,10 +12,10 @@ index aa740bb3d9d0f29292448eab224f44352dbfb9ca..f52f8fb111373153d49dfea4499b94de
  mod tests;
  
 diff --git a/crates/rune-media-av/src/video/linux/pipeline.rs b/crates/rune-media-av/src/video/linux/pipeline.rs
-index 365a40d01c849a7ef185cc7b71ac1376f725e520..c180f4d07d7fa49c6e84c9d438113f72a647157d 100644
+index 95d00a4327d01d7ebad39d3605062a6740e4a7c9..e0046332110e70ee78554786ba0da47d2b944309 100644
 --- a/crates/rune-media-av/src/video/linux/pipeline.rs
 +++ b/crates/rune-media-av/src/video/linux/pipeline.rs
-@@ -263,6 +263,15 @@ impl GstPipeline {
+@@ -269,6 +269,15 @@ impl GstPipeline {
          if let Some(gpu) = gpu {
              playbin.connect_gpu_decoder_sort(gpu);
          }
@@ -32,7 +32,7 @@ index 365a40d01c849a7ef185cc7b71ac1376f725e520..c180f4d07d7fa49c6e84c9d438113f72
              playbin.connect_skip_audio_autoplug();
          }
 diff --git a/crates/rune-media-av/src/video/linux/still.rs b/crates/rune-media-av/src/video/linux/still.rs
-index c14d61abe437e08aada7c25f84b1745a116636e5..f8a3d0c2e351a90cb1852ec0517f1212ebff9388 100644
+index 286cc57c6ba96c23f6003696b60511c34749b569..d08febd6246c0070ab6dfe9713180ad70f19adfc 100644
 --- a/crates/rune-media-av/src/video/linux/still.rs
 +++ b/crates/rune-media-av/src/video/linux/still.rs
 @@ -1,9 +1,10 @@
@@ -48,7 +48,7 @@ index c14d61abe437e08aada7c25f84b1745a116636e5..f8a3d0c2e351a90cb1852ec0517f1212
  use super::abi::{GstState, GstStateChange, gst_api};
  use super::ffi::BusEvent;
  use super::lifecycle::{
-@@ -13,7 +14,7 @@ use super::pipeline::{GstPipeline, POLL_NS};
+@@ -14,7 +15,7 @@ use super::pipeline::{GstPipeline, POLL_NS};
  use super::state::{
      GST_SECOND, normalize_duration_ns, resolve_source_for_open, sanitize_time, secs_to_gst_ns,
  };
@@ -57,7 +57,7 @@ index c14d61abe437e08aada7c25f84b1745a116636e5..f8a3d0c2e351a90cb1852ec0517f1212
  
  /// Maximum frames scanned forward in headless `decode_at` before stopping.
  const MAX_STILL_SCAN: usize = 512;
-@@ -167,6 +168,27 @@ impl StillDecoder {
+@@ -186,6 +187,27 @@ impl StillDecoder {
              .ok_or_else(|| "no video frame at that time".to_owned())
      }
  
@@ -85,7 +85,7 @@ index c14d61abe437e08aada7c25f84b1745a116636e5..f8a3d0c2e351a90cb1852ec0517f1212
      fn wait_async_done(&self) -> Result<(), String> {
          let start = rune_core::time::now();
          loop {
-@@ -221,4 +243,103 @@ fn clone_byte_frame(f: &ByteFrame) -> ByteFrame {
+@@ -242,4 +264,103 @@ fn clone_byte_frame(f: &ByteFrame) -> ByteFrame {
          color: f.color,
          planes: f.planes.clone(),
      }
@@ -192,10 +192,10 @@ index c14d61abe437e08aada7c25f84b1745a116636e5..f8a3d0c2e351a90cb1852ec0517f1212
 +    }
 +}
 diff --git a/crates/rune-media-av/src/video/mod.rs b/crates/rune-media-av/src/video/mod.rs
-index 9b1bc2f1908c11a98980eabfb9c267b8ae48a1b8..3dcddb636fa09dc9cab972aac0d960d4ce6688f3 100644
+index 5a87f25957875b9da5a2aa9591179ebc1afa1e91..f33fd6855fa4ac8f6b226127b0f4ebd8daebfa3f 100644
 --- a/crates/rune-media-av/src/video/mod.rs
 +++ b/crates/rune-media-av/src/video/mod.rs
-@@ -75,7 +75,7 @@ use self::linux as backend;
+@@ -83,7 +83,7 @@ use self::linux as backend;
  mod macos;
  #[cfg(any(all(target_os = "macos", feature = "macos-media"), all(target_os = "ios", feature = "ios-media")))]
  use macos as backend;
@@ -235,7 +235,7 @@ index dc3e7a58c63d65c4d7ebfbf1bf3116a89a78db8a..8fa52139dc11e649e330187c1f12e5e5
      )),
      allow(dead_code)
 diff --git a/crates/rune-media-av/src/video/thumbnails/batch.rs b/crates/rune-media-av/src/video/thumbnails/batch.rs
-index 417238e6e4736b6fb9c31d3a2136490db382af16..5896691c9778d4d055b8f64d5b2b5eac1513c720 100644
+index d7a808e4f5871aa30411ee9e893e034b40c5aae4..74ab1a7df37f347e74e8e396e13f39c15f3136c4 100644
 --- a/crates/rune-media-av/src/video/thumbnails/batch.rs
 +++ b/crates/rune-media-av/src/video/thumbnails/batch.rs
 @@ -1,6 +1,6 @@
@@ -290,7 +290,7 @@ index 417238e6e4736b6fb9c31d3a2136490db382af16..5896691c9778d4d055b8f64d5b2b5eac
      use super::UNSUPPORTED;
      use super::{BatchState, CANCELLED, DecodeStep, PHASE_DONE, PHASE_QUEUED, make_frames};
      use crate::lock::lock;
-@@ -318,7 +318,12 @@ mod worker {
+@@ -322,7 +322,12 @@ mod worker {
                  crate::video::windows::still::open_thumbnails(&self.source, &self.headers),
                  |d, at, max, prec| d.decode(at, max, prec),
              );

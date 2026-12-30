@@ -118,12 +118,16 @@ Debug builds of Rune print a line that starts with `rune:` on stderr when app co
 | Kind | Examples | The run |
 | --- | --- | --- |
 | Unexpected | hover rows, repeated commits during a scroll, a memo root with another key, an idle window that draws | fails |
-| Known | the hover-rows warning for `on_hover_change` | reports it |
+| Known | the hover-rows warning for `on_hover_change`; the warning that `on_key` or `on_key_up` re-ran the view and nothing changed | reports it |
 | Timing | `RUNE_COMMIT_BUDGET_MS` overruns, a blocked main thread, a slow first frame | reports it |
 | Canary | a warning that the check causes on purpose | proves that the check ran |
 
 The hover-rows warning for `on_hover_change` is known because Ruwel keeps hover in app state
-(`docs/STATE.md`). It stays known until Rune can paint hover without a commit. Timing warnings
+(`docs/STATE.md`). It stays known until Rune can paint hover without a commit. The two key
+warnings are known because a held key repeats without changing a button, and because a slider calls the
+app's `on_finished` when a key comes up. Ruwel does not use Rune's `Tx::live_only` for these keys. It
+would also hide what the app's own `on_key_preview` changed for the same key before the control got it.
+The warnings do not name the control, so this covers every `on_key` and `on_key_up`. Timing warnings
 depend on how busy the machine is, so they never fail a run.
 
 Rune prints warnings only in debug builds, and `RUNE_PERF_WARN=0` turns them off. The check

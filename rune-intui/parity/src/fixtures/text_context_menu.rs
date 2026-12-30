@@ -134,10 +134,10 @@ mod tests {
     }
 
     /// Paste from the menu takes the clipboard's text as a paste from the keyboard does: the field
-    /// is single-line, so its line breaks go (`TextEdit::paste` sanitises it), as
-    /// `text_field_exposes_single_line_role_and_strips_line_breaks` checks for the keyboard.
+    /// is single-line, so each line break becomes a space (`TextEdit::paste` sanitises it), as
+    /// `text_field_exposes_single_line_role_and_joins_pasted_lines` checks for the keyboard.
     #[test]
-    fn paste_from_the_menu_strips_line_breaks_in_a_single_line_field() {
+    fn paste_from_the_menu_joins_lines_in_a_single_line_field() {
         use crate::tests::{runtime, settle};
         use rune::PointerButton;
         let board = rune::clipboard::memory();
@@ -148,6 +148,6 @@ mod tests {
         rt.pointer_move(75.0, 30.0); rt.button_down(75.0, 30.0, PointerButton::Secondary); rt.button_up(75.0, 30.0, PointerButton::Secondary); settle(&mut rt);
         let (x, y) = rt.find("tcm_paste").expect("the menu's Paste");
         rt.pointer_move(x, y); settle(&mut rt); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
-        assert_eq!(rt.state.edit.text, "Hello ab world", "brave, which the press selected, replaced by the text without its line break");
+        assert_eq!(rt.state.edit.text, "Hello a b world", "brave, which the press selected, replaced by the text with a space for its line break");
     }
 }

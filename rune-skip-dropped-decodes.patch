@@ -64,7 +64,7 @@ index 9d53d17a7e1ceff363cf47cf4861944d3e9a3ea2..31b785a5fe6419c239b55766a562bd53
      Encoded(Arc<[u8]>),
      EncodedLimited(Arc<[u8]>, Box<ImageLimits>),
 diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
-index f68b7338dad80dfa36478ded45bcfd11c5a1b0a6..a13706bfc1594e0c83167fd9d85dd6163b2c769e 100644
+index c9569c6d63d0a08075621a9fab6d3dd4589afb47..fa7f926a385e900359396bb6e446c0bf087e7dd0 100644
 --- a/crates/rune-image/src/lib.rs
 +++ b/crates/rune-image/src/lib.rs
 @@ -331,6 +331,8 @@ mod webp {
@@ -91,10 +91,10 @@ index f68b7338dad80dfa36478ded45bcfd11c5a1b0a6..a13706bfc1594e0c83167fd9d85dd616
              let ptr = Arc::as_ptr(&ready_wait).addr();
              ACTIVE_READY_NOTIFY.try_with(|stack| stack.borrow_mut().push(ptr)).ok();
 diff --git a/crates/rune-image/src/runtime_stub/cache.rs b/crates/rune-image/src/runtime_stub/cache.rs
-index 0d32effa693926b5b78f76c85cdf8fd130f27db8..1473ed4f503e240be88e76a2e35bdfa054620251 100644
+index 19ff2ad011613e0e48366c2d3a8a8ba7f017bfb3..ba16aee47edc971790d86a2ddf0abe1e99fe6b3a 100644
 --- a/crates/rune-image/src/runtime_stub/cache.rs
 +++ b/crates/rune-image/src/runtime_stub/cache.rs
-@@ -587,6 +587,12 @@ pub(crate) mod image {
+@@ -643,6 +643,12 @@ pub(crate) mod image {
              Err(runtime_disabled_error_ref())
          }
  

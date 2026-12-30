@@ -1,8 +1,8 @@
 diff --git a/crates/rune-host/src/app/options.rs b/crates/rune-host/src/app/options.rs
-index 89b68b1bcdb0f6d21140a0cdaa532ffcf851164f..8d558b580765290d9f642c6c94255621e8cc3995 100644
+index 5c31d9c6d786664b54d6bd9ebb16ac4dfd003813..128b70488a09be55c37edb60738149c81ceadbb0 100644
 --- a/crates/rune-host/src/app/options.rs
 +++ b/crates/rune-host/src/app/options.rs
-@@ -346,6 +346,13 @@ impl<S: 'static> App<S> {
+@@ -358,6 +358,13 @@ impl<S: 'static> App<S> {
          self
      }
  
@@ -30,10 +30,10 @@ index ec2b7935f7f90d60732a7e7b41a560edf9e7f841..20d7cc1aaffe1236e52e155d4a817a76
          fit_content_height();
          /// Which edge or corner stays fixed when Rune resizes this window, like [`App::resize_anchor`].
 diff --git a/crates/rune-runtime/src/runtime/api/config.rs b/crates/rune-runtime/src/runtime/api/config.rs
-index ef51d102c3c28000ad81917e38f558bb69e73050..6436619effdf1a2d8203879628b17ee64a2c7819 100644
+index a91664f3fbccfed90013a24f6682dc22c87faada..ea3209c7fd494585d37796aa527b79df41e3e4be 100644
 --- a/crates/rune-runtime/src/runtime/api/config.rs
 +++ b/crates/rune-runtime/src/runtime/api/config.rs
-@@ -206,6 +206,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+@@ -214,6 +214,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
      #[doc(hidden)] pub test_id_attribute: Option<String>,
      /// See `App::skia_pens`.
      #[doc(hidden)] pub skia_pens: bool,
@@ -42,8 +42,8 @@ index ef51d102c3c28000ad81917e38f558bb69e73050..6436619effdf1a2d8203879628b17ee6
      #[doc(hidden)] pub dev_stats: Option<fn() -> String>,
      #[doc(hidden)] pub scene_setup: Option<crate::SceneSetup>,
      #[doc(hidden)] pub recover_panics: bool,
-@@ -327,6 +329,7 @@ fn default_core_config() -> CoreConfig {
-         key_scroll: crate::KeyScroll::new(),
+@@ -341,6 +343,7 @@ fn default_core_config() -> CoreConfig {
+         focus_reveal: crate::FocusReveal::new(),
          test_id_attribute: None,
          skia_pens: false,
 +        focus_fallback: true,
@@ -51,10 +51,10 @@ index ef51d102c3c28000ad81917e38f558bb69e73050..6436619effdf1a2d8203879628b17ee6
          scene_setup: None,
          recover_panics: false,
 diff --git a/crates/rune-runtime/src/runtime/api/settings.rs b/crates/rune-runtime/src/runtime/api/settings.rs
-index eb1946364eef7aaa42fbdd37edcd9b81e08a115e..862cdc8e7531f79cf84225cf8f2452316813289c 100644
+index a10c0bc464ab001a07ae3283fa886e832103e7f5..8fd2acf5cd677b18a63777704a43cd9a3bdb547c 100644
 --- a/crates/rune-runtime/src/runtime/api/settings.rs
 +++ b/crates/rune-runtime/src/runtime/api/settings.rs
-@@ -577,6 +577,10 @@ impl<S: 'static> Runtime<S> {
+@@ -580,6 +580,10 @@ impl<S: 'static> Runtime<S> {
          /// Overrides numeric text raster tuning (dilation weight, coverage gamma, and DirectWrite
          /// contrast) layered on top of [`Self::font_smoothing`] from the next frame.
          pub fn set_text_tuning(tuning: crate::text::TextTuning);
@@ -66,18 +66,18 @@ index eb1946364eef7aaa42fbdd37edcd9b81e08a115e..862cdc8e7531f79cf84225cf8f245231
          /// per-pixel outlines (`true` by default). Setting this to `false` keeps fixed-scale glides
          /// on cached atlas quads while actual scale animations still emit per-pixel outlines.
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 1c389a52089aca2f1ba74dd3df8ea751d743e4a4..7cdbf9a92188440f91986debd52b73c97ff63812 100644
+index 9eae98b0de3e8a8d7a39f4814fff33e396e2a159..fddf26e1a6f1ac675bad4e3cb7e4d0600f275f1a 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -139,6 +139,7 @@ impl RuntimeCore {
-             key_scroll,
+@@ -141,6 +141,7 @@ impl RuntimeCore {
+             focus_reveal,
              test_id_attribute,
              skia_pens,
 +            focus_fallback,
              dev_stats,
              scene_setup,
              recover_panics,
-@@ -161,6 +162,7 @@ impl RuntimeCore {
+@@ -163,6 +164,7 @@ impl RuntimeCore {
          self.set_font_smoothing(font_smoothing);
          self.set_text_tuning(text_tuning);
          self.set_skia_pens(skia_pens);
@@ -86,7 +86,7 @@ index 1c389a52089aca2f1ba74dd3df8ea751d743e4a4..7cdbf9a92188440f91986debd52b73c9
              self.set_emoji_family(Some(&emoji));
          }
 diff --git a/crates/rune-runtime/src/runtime/input/focus/set.rs b/crates/rune-runtime/src/runtime/input/focus/set.rs
-index 0a18661405a304ae1ecea743288d6b0fe7b9c0d6..111cb354d2f11e7961c8250f7bf686ecc6e8b24a 100644
+index 85d80d7bc3b61fff8fe6c0496bb2aea950ce93b7..7bd4a353a48e12622226504b8f0cc925f92f4d0d 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/set.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/set.rs
 @@ -5,6 +5,13 @@ use super::*;
@@ -120,7 +120,7 @@ index e46cbe014c668526c9009e8a08b9d061fbb93cd8..a12817f34501be9eb142c687f870fb51
          // its exit ends) counts as focused: the keyboard was on it, and nothing took focus since.
          let gone = self.kbd.focus.path().or_else(|| {
 diff --git a/crates/rune-runtime/src/runtime/input/focus_machine.rs b/crates/rune-runtime/src/runtime/input/focus_machine.rs
-index bf5e7310fba75c6fc26d72b7c0836b7024da8d5a..2d75ddf161d87bfc24fb21e66da2cd3416fe0b68 100644
+index c66d5f012b60f621dca38667fa0e31558658dacb..aaa8c1bd024d1d7b0a46039def472a887319854c 100644
 --- a/crates/rune-runtime/src/runtime/input/focus_machine.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus_machine.rs
 @@ -108,6 +108,9 @@ impl Default for Focus {
@@ -182,7 +182,7 @@ index 0000000000000000000000000000000000000000..22a3b579a6c365eae0c7cae02e67dd44
 +    assert_eq!(focus_after_clear(false), None);
 +}
 diff --git a/crates/rune/tests/runtime_input.rs b/crates/rune/tests/runtime_input.rs
-index 3e6cc4b93382ee39c85e9d9c771e52a4b2e38a1b..03c05b3218c778b8892ee8c9ba404f9e523f324a 100644
+index dfbc03e3e3fd6b6bfbca4cfa1e90f4426ccc9c67..d9724b4705816062b49a766a5528d7159abbef9e 100644
 --- a/crates/rune/tests/runtime_input.rs
 +++ b/crates/rune/tests/runtime_input.rs
 @@ -223,6 +223,8 @@ pub mod runtime {

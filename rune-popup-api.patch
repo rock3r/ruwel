@@ -1,5 +1,5 @@
 diff --git a/crates/rune-host/src/lib.rs b/crates/rune-host/src/lib.rs
-index dddaea5d7f502e5b1f2dea9692ce8bf306b42ebb..c40c8d2e8e0349f2465bcf73127a27346512977d 100644
+index 5526700c82e6b8efbd845f0c0e946f89f18e6709..79cd06364bc1eab51eccd17aa27fa2c663408651 100644
 --- a/crates/rune-host/src/lib.rs
 +++ b/crates/rune-host/src/lib.rs
 @@ -74,6 +74,8 @@ pub mod haptics;
@@ -138,10 +138,10 @@ index 0000000000000000000000000000000000000000..5fa1e70f68b49999313410520cc391db
 +    (target.read(&gpu.device), size)
 +}
 diff --git a/crates/rune-host/src/window/host.rs b/crates/rune-host/src/window/host.rs
-index 9e2d8a1105355479e6bfc25fe6513c81558ddf0d..b7733a6c61fee0cc4b351cad61b1cb26dcebe5ac 100644
+index 95dd4b021356656b29966fb7725d7b92d6e45fea..75700d0662c7cfa8ab5b877b6fd07fa7cf7a28fd 100644
 --- a/crates/rune-host/src/window/host.rs
 +++ b/crates/rune-host/src/window/host.rs
-@@ -229,6 +229,14 @@ use init::{HostInit, HostWaker};
+@@ -233,6 +233,14 @@ use init::{HostInit, HostWaker};
      #[doc(hidden)] pub meter: SurfaceMeter,
      /// Before `win`: drops and releases the platform hold (including Wayland `zwp_idle_inhibitor_v1`) before `Win` drops.
      #[doc(hidden)] pub idle_inhibit: crate::platform::idle_inhibit::IdleInhibit,
@@ -156,7 +156,7 @@ index 9e2d8a1105355479e6bfc25fe6513c81558ddf0d..b7733a6c61fee0cc4b351cad61b1cb26
      /// Before `win`: drops and releases any active shortcut grab, hook, tap, or Wayland inhibitor before `Win` drops.
      #[doc(hidden)] pub shortcuts_inhibit: crate::platform::shortcuts_inhibit::ShortcutsInhibit,
      /// Last `keyboard_layout_generation()` observed by this window once keycaps are read.
-@@ -304,6 +312,26 @@ use init::{HostInit, HostWaker};
+@@ -310,6 +318,26 @@ use init::{HostInit, HostWaker};
  }
  
  impl Host {
@@ -184,10 +184,10 @@ index 9e2d8a1105355479e6bfc25fe6513c81558ddf0d..b7733a6c61fee0cc4b351cad61b1cb26
      /// `App::unfocused_fps` cap lifts immediately on the next display refresh and active
      /// `FrameEncoded::input_to_frame` consumers track per-window dispatch latency.
 diff --git a/crates/rune-host/src/window/host/any_host.rs b/crates/rune-host/src/window/host/any_host.rs
-index 59e469539849444f68b32c3c03c65f25a23d7d1c..5ca9af85df7712ad96297d640d2b2d9e7457e88a 100644
+index fbcdccea95c2712b709d67b7ecdf31be451b4df9..f742c4c7fb3ab08d5c6e02bd5096e60f9df08bf8 100644
 --- a/crates/rune-host/src/window/host/any_host.rs
 +++ b/crates/rune-host/src/window/host/any_host.rs
-@@ -294,6 +294,8 @@ impl AnyHost for Host {
+@@ -301,6 +301,8 @@ impl AnyHost for Host {
              self.idle_inhibit.release(); self.release_shortcuts_inhibit();
              self.flush_wayland_external_links(None);
              self.frame_reports.clear_input();
@@ -197,10 +197,10 @@ index 59e469539849444f68b32c3c03c65f25a23d7d1c..5ca9af85df7712ad96297d640d2b2d9e
              #[cfg(all(target_os = "linux", feature = "dbus"))]
              {
 diff --git a/crates/rune-host/src/window/host/app.rs b/crates/rune-host/src/window/host/app.rs
-index b4aaf4d0f9008ad0893a4bdbbf543a6fd9afaaef..6f45a69b08e3a81798702d83fa54633a0491fac7 100644
+index d514daae46b3e86572c6a91154005891b8707e9d..2d8b5f874a27084a803d4992dcdfbfe0d0afee10 100644
 --- a/crates/rune-host/src/window/host/app.rs
 +++ b/crates/rune-host/src/window/host/app.rs
-@@ -279,6 +279,13 @@ pub(super) fn memory_warning_app_with_drop(
+@@ -281,6 +281,13 @@ pub(super) fn memory_warning_app_with_drop(
      fn has_dev_state(&self) -> bool;
      #[cfg(all(debug_assertions, not(target_os = "android")))]
      fn save_dev_state(&self) -> Option<Vec<u8>>;
@@ -215,10 +215,10 @@ index b4aaf4d0f9008ad0893a4bdbbf543a6fd9afaaef..6f45a69b08e3a81798702d83fa54633a
  
  impl DriverBridge for dyn WindowApp + '_ {
 diff --git a/crates/rune-host/src/window/host/app/typed.rs b/crates/rune-host/src/window/host/app/typed.rs
-index 7c8b735fb1e51b1b43871e895c5c7d37278aeadd..190d5a4d9756378ee0c320008fc2e2a8603c0842 100644
+index 6551dcbcb2b1aa82444291d9c8f3fcc5de2a207d..60d9df8c7227a21e850cb58fb24c14afe9d75cad 100644
 --- a/crates/rune-host/src/window/host/app/typed.rs
 +++ b/crates/rune-host/src/window/host/app/typed.rs
-@@ -627,6 +627,18 @@ impl<S: 'static> WindowApp for TypedWindowApp<S> {
+@@ -631,6 +631,18 @@ impl<S: 'static> WindowApp for TypedWindowApp<S> {
      fn save_dev_state(&self) -> Option<Vec<u8>> {
          self.dev_state.as_ref().map(|ds| self.rt.with_state_ref(|s| ds.save(s)))
      }
@@ -238,7 +238,7 @@ index 7c8b735fb1e51b1b43871e895c5c7d37278aeadd..190d5a4d9756378ee0c320008fc2e2a8
  
  #[derive(Default)]
 diff --git a/crates/rune-host/src/window/host/create/surface.rs b/crates/rune-host/src/window/host/create/surface.rs
-index b3a2d015f1e027126d5f1141db8c7a7154b6e8dd..3c5ee984cbf36a464c4e5897dd7afd83a01420f7 100644
+index 100a44502064675463f5408becad5d5d3e77e4fb..bc83fbed501cec51bffbe5f3836268a3457d14d2 100644
 --- a/crates/rune-host/src/window/host/create/surface.rs
 +++ b/crates/rune-host/src/window/host/create/surface.rs
 @@ -19,6 +19,8 @@ impl Host {
@@ -251,7 +251,7 @@ index b3a2d015f1e027126d5f1141db8c7a7154b6e8dd..3c5ee984cbf36a464c4e5897dd7afd83
              w.stop_pacing();
              // The old surface goes before the device that made it and before any replacement: a
 diff --git a/crates/rune-host/src/window/host/draw/frame.rs b/crates/rune-host/src/window/host/draw/frame.rs
-index d8ebf7ed1b773423da7588cd48155bf454c655d0..200fb9de9510e09719da35e35a77d7177fd01e3f 100644
+index c4fedd9330340f2538e85563e15699e85dbaced9..c3001a356942688060a3c4a154ea797b4d546932 100644
 --- a/crates/rune-host/src/window/host/draw/frame.rs
 +++ b/crates/rune-host/src/window/host/draw/frame.rs
 @@ -37,6 +37,20 @@ impl Drop for DrawGuard<'_> {
@@ -275,7 +275,7 @@ index d8ebf7ed1b773423da7588cd48155bf454c655d0..200fb9de9510e09719da35e35a77d717
  impl FrameHost for WindowFrame<'_> {
      type Drawable = rune_gpu::SurfaceTexture;
      type Prepared = PreparedWindowFrame;
-@@ -624,6 +638,7 @@ impl FrameHost for WindowFrame<'_> {
+@@ -633,6 +647,7 @@ impl FrameHost for WindowFrame<'_> {
          let resting = !self.state.live_resize && !self.host.frame_move_moving() && !self.host.frame_move_pending();
          self.host.app.rt_mut().host.window_resting = resting;
          crate::marks::mark_once(&FIRST_BUILD, "frame.first.build");
@@ -283,7 +283,7 @@ index d8ebf7ed1b773423da7588cd48155bf454c655d0..200fb9de9510e09719da35e35a77d717
          if self.state.hidden
              && self
                  .host
-@@ -728,6 +743,7 @@ impl FrameHost for WindowFrame<'_> {
+@@ -737,6 +752,7 @@ impl FrameHost for WindowFrame<'_> {
      ) -> RenderPrep<PreparedWindowFrame> {
          #[cfg(target_os = "windows")]
          {
@@ -291,7 +291,7 @@ index d8ebf7ed1b773423da7588cd48155bf454c655d0..200fb9de9510e09719da35e35a77d717
              let prep = self.prepare_render_inner(drawable, info);
              if matches!(prep, RenderPrep::Abort) {
                  self.state.frame_scope.end();
-@@ -736,7 +752,12 @@ impl FrameHost for WindowFrame<'_> {
+@@ -745,7 +761,12 @@ impl FrameHost for WindowFrame<'_> {
              prep
          }
          #[cfg(not(target_os = "windows"))]
@@ -305,7 +305,7 @@ index d8ebf7ed1b773423da7588cd48155bf454c655d0..200fb9de9510e09719da35e35a77d717
      }
  
      fn render(&mut self, prepared: &mut PreparedWindowFrame, info: &StepInfo) -> bool {
-@@ -744,7 +765,22 @@ impl FrameHost for WindowFrame<'_> {
+@@ -753,7 +774,22 @@ impl FrameHost for WindowFrame<'_> {
      }
  
      fn submit_and_present(&mut self, prepared: PreparedWindowFrame, info: &StepInfo) -> Instant {
@@ -330,7 +330,7 @@ index d8ebf7ed1b773423da7588cd48155bf454c655d0..200fb9de9510e09719da35e35a77d717
  
      fn present_targets(&mut self) -> (Option<&mut FrameClock>, &mut RuntimeCore) {
 diff --git a/crates/rune-host/src/window/host/draw/quiet.rs b/crates/rune-host/src/window/host/draw/quiet.rs
-index a610319fb9d71190d871d191e40395ce7e719564..e76b06d91534bf839f37dcee3f97e8b01ea502b0 100644
+index 2bb531a93912b965c14aa7e20a544fbe43e74cc3..caecb75d6696ca658713638445edcd198575320b 100644
 --- a/crates/rune-host/src/window/host/draw/quiet.rs
 +++ b/crates/rune-host/src/window/host/draw/quiet.rs
 @@ -159,6 +159,10 @@ impl WindowFrame<'_> {
@@ -344,7 +344,7 @@ index a610319fb9d71190d871d191e40395ce7e719564..e76b06d91534bf839f37dcee3f97e8b0
          // Only a timer or proven resting producer-only app invalidation woke the window, or an
          // untouched `DisplayTick` arrived with no new input/app work: step before acquiring a
          // drawable so an unchanged frame (0 px movement) never calls `nextDrawable()` or presents
-@@ -286,6 +290,25 @@ impl WindowFrame<'_> {
+@@ -295,6 +299,25 @@ impl WindowFrame<'_> {
          )
      }
  
@@ -370,7 +370,7 @@ index a610319fb9d71190d871d191e40395ce7e719564..e76b06d91534bf839f37dcee3f97e8b0
      #[doc(hidden)] pub fn run_step_quiet(&mut self) -> StepInfo {
          let _runtime = StageGuard::enter(FrameStage::Runtime);
          self.host.frame_reports.latch_input();
-@@ -293,6 +316,7 @@ impl WindowFrame<'_> {
+@@ -302,6 +325,7 @@ impl WindowFrame<'_> {
          self.state.now = Some(now);
          self.host.app.rt_mut().host.window_resting = !self.state.live_resize
              && !self.host.frame_move_moving() && !self.host.frame_move_pending();
@@ -379,10 +379,10 @@ index a610319fb9d71190d871d191e40395ce7e719564..e76b06d91534bf839f37dcee3f97e8b0
          #[cfg(target_os = "macos")]
          {
 diff --git a/crates/rune-host/src/window/host/events/window/keys.rs b/crates/rune-host/src/window/host/events/window/keys.rs
-index e5f114e91e55c0c1994db446018ad41a1c83497e..279fa53b7011d8d254ae04c83661f270011af30b 100644
+index 16934ecff0bb683099148521a6303c2077009452..f88a421abef08ba39c33c93a494646ffe1b8883c 100644
 --- a/crates/rune-host/src/window/host/events/window/keys.rs
 +++ b/crates/rune-host/src/window/host/events/window/keys.rs
-@@ -265,6 +265,13 @@ impl Host {
+@@ -383,6 +383,13 @@ impl Host {
          self.secure_input.set(focused && self.life.uncovered() && rt.has_secure_focus());
          rune_el::hooks::set_focus_claims_menu_keys(focused && rt.focus_claims_menu_keys());
          sync_chrome_core(rt, l, chrome, titlebar);
@@ -549,7 +549,7 @@ index 4ca7f46b5c80be9ee6aadf58a597635ae9472ed6..9fafa0882a170082bf577709801c7fb2
 +    }
 +}
 diff --git a/crates/rune-host/src/window/host/events/window/pointer.rs b/crates/rune-host/src/window/host/events/window/pointer.rs
-index c3d44823dbeb88eaee62e201c3f8539ad249ec65..f7f75fbaa1e46b96b200ef6a905a688e9d09098c 100644
+index 67a7f2ce268ad858feb108838e19b896cc1ab257..fd8d4a3eb5b333ba886358d56642c6f5e6097949 100644
 --- a/crates/rune-host/src/window/host/events/window/pointer.rs
 +++ b/crates/rune-host/src/window/host/events/window/pointer.rs
 @@ -132,6 +132,8 @@ impl Host {
@@ -580,7 +580,7 @@ index c3d44823dbeb88eaee62e201c3f8539ad249ec65..f7f75fbaa1e46b96b200ef6a905a688e
          // A hidden macOS panel briefly ordered in/out at alpha zero for `Panel::prewarm` still
          // receives `CursorLeft` from its tracking rect when the pointer rests inside its frame;
 diff --git a/crates/rune-host/src/window/host/gpu_loss.rs b/crates/rune-host/src/window/host/gpu_loss.rs
-index 85d201aff35de2272d651960fdeffe8637f25ab2..4f25362f4326a85468ca813d55e23e1aa6dd449b 100644
+index 2a995423d544325dd524193cf0911527c335a4b6..3e629f34474974f0261eeafaae343124307e7f54 100644
 --- a/crates/rune-host/src/window/host/gpu_loss.rs
 +++ b/crates/rune-host/src/window/host/gpu_loss.rs
 @@ -173,6 +173,9 @@ impl Host {
@@ -594,10 +594,10 @@ index 85d201aff35de2272d651960fdeffe8637f25ab2..4f25362f4326a85468ca813d55e23e1a
          self.clear_gpu_residency(lost_epoch);
          self.gpu = None;
 diff --git a/crates/rune-host/src/window/host/init.rs b/crates/rune-host/src/window/host/init.rs
-index bf7708aa30cd06563e6da25abb9dffe2ff1c3711..dec8e1e7e2b256e59828027994bd46e1c433af47 100644
+index 137893f5267348929c73a76b15bd2d8683fd1fb4..761aed23ec0e77075ade465156dccb8efbb5c54c 100644
 --- a/crates/rune-host/src/window/host/init.rs
 +++ b/crates/rune-host/src/window/host/init.rs
-@@ -731,6 +731,10 @@ impl Host {
+@@ -738,6 +738,10 @@ impl Host {
              inspect: super::inspect_state::HostInspectState::new(inspect_background_lock),
              meter,
              idle_inhibit,
@@ -609,10 +609,10 @@ index bf7708aa30cd06563e6da25abb9dffe2ff1c3711..dec8e1e7e2b256e59828027994bd46e1
              keyboard_layout_gen: None,
              stall_present: Default::default(),
 diff --git a/crates/rune-host/src/window/host/lifecycle/close.rs b/crates/rune-host/src/window/host/lifecycle/close.rs
-index 351488ed9052c5a896cbd73f64116914538d794a..4e27284711d042978a2750ca481d11fc5fc2e230 100644
+index a44b0bf519409572ad07b5cc0ca87e6434e00bc8..a36330b421e965a34967659132ae0a0b787d86aa 100644
 --- a/crates/rune-host/src/window/host/lifecycle/close.rs
 +++ b/crates/rune-host/src/window/host/lifecycle/close.rs
-@@ -615,6 +615,11 @@ impl Host {
+@@ -617,6 +617,11 @@ impl Host {
          if let Some(w) = &self.win { w.window.set_ime_allowed(false); }
          self.app.set_live_visible(false);
          self.app.rt_mut().cancel_timer_frame();
@@ -1055,7 +1055,7 @@ index 0000000000000000000000000000000000000000..2be965e63891ab2766a1d67b0c0fb160
 +    assert_eq!(r, Restack { close: vec![], make: names(&["c"]) });
 +}
 diff --git a/crates/rune-host/src/window/win32/cpu_frame/demote.rs b/crates/rune-host/src/window/win32/cpu_frame/demote.rs
-index b216cc01df5779f822a0cee26165adbfbfbc2509..bf1c8366a3ecf6af6d8b1f4e4d1493251942f82b 100644
+index 290ee71dee9c60fa95d2e3b92838cbb8eebcf216..e15ca34c9d59fc739c6e5e6fe9dceb64d6d6abb2 100644
 --- a/crates/rune-host/src/window/win32/cpu_frame/demote.rs
 +++ b/crates/rune-host/src/window/win32/cpu_frame/demote.rs
 @@ -97,6 +97,8 @@ impl Host {
@@ -1090,10 +1090,10 @@ index a44fb41504279f4b1a19601aa6e32f9d89b8f5fe..df3d6f409cf8f837a6cd544cc63b76e8
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune-runtime/src/runtime/commit.rs b/crates/rune-runtime/src/runtime/commit.rs
-index fdcca6e6dca583d098cfefd4253412a94edc3585..04b343261233e027992dad0fe642d6b184f9f508 100644
+index 0f5ad8d5041972f2caad8e92f9b29f8dc207600f..7dc9d28798a9a0ac1a327bdfdfe7cb3a278a745c 100644
 --- a/crates/rune-runtime/src/runtime/commit.rs
 +++ b/crates/rune-runtime/src/runtime/commit.rs
-@@ -620,6 +620,7 @@ impl RuntimeCore {
+@@ -621,6 +621,7 @@ impl RuntimeCore {
          let budget = crate::runtime::tooling_hooks::BudgetCommit::start();
          self.apply_playground(app);
          let _history = crate::memo::snapshot::enter();
@@ -1102,7 +1102,7 @@ index fdcca6e6dca583d098cfefd4253412a94edc3585..04b343261233e027992dad0fe642d6b1
          COMMITS.set(global_commit);
          self.host.companion.note_commit(global_commit);
 diff --git a/crates/rune-runtime/src/runtime/frame/drain.rs b/crates/rune-runtime/src/runtime/frame/drain.rs
-index 3c6f73bf221e36819faac2e96f0e15a2f0106eca..60e7efb1d753d21ac8e51ad8e5b4f0e07716c941 100644
+index 4e3810137e4f5b88a978ef69d1da3a0df61ad3e7..f084c371f443a0a2b5a8f4c6905aae4bfd79c74d 100644
 --- a/crates/rune-runtime/src/runtime/frame/drain.rs
 +++ b/crates/rune-runtime/src/runtime/frame/drain.rs
 @@ -319,6 +319,9 @@ impl RuntimeCore {
@@ -1115,7 +1115,7 @@ index 3c6f73bf221e36819faac2e96f0e15a2f0106eca..60e7efb1d753d21ac8e51ad8e5b4f0e0
                  if matches!(action, Action::Physical(crate::PhysicalInput::Modifiers(_), _, _)) {
                      self.defer_modifier_releases_cold(&mut pending_actions);
                  }
-@@ -472,6 +475,7 @@ impl RuntimeCore {
+@@ -476,6 +479,7 @@ impl RuntimeCore {
                      self.count_layout_echo(true, false);
                  }
              }
@@ -1137,7 +1137,7 @@ index 701963e9850226167515557e93095fd3f98596fb..bf8ec7a02c3fadcdf06dadde09b8f8be
          self.step_placeholder_clearance();
          let mut post_anim = build_anim | self.paint.drawn_rect_wrote | pre_obs_dirty | scroll_tell_followup | read_followup;
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 88248fe9bc85e5afd09a6aa25f9c47d81342c686..ad3c1f9163589fb29b5e14f169713e108001b2e3 100644
+index cccb3db1228970732917976d2682c0eb3c0c9cc1..5934badb93568dd0f0c48a8b9b396073c323aa8e 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
 @@ -91,6 +91,7 @@ impl RuntimeCore {

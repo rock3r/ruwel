@@ -38,7 +38,7 @@ index 752ac5a7a316e43d2b1e6ac0b5760192801bbeb9..01920b1b7392dd7aba2196b9f1956bc3
          /// `textCase`: `text("Text channels").text_case(TextCase::Uppercase)` draws "TEXT CHANNELS".
          /// The dev tree, tools and link labels keep the authored text, and [`Span`] and [`Link`]
 diff --git a/crates/rune-el/src/el/text_spec/storage.rs b/crates/rune-el/src/el/text_spec/storage.rs
-index 550081fa7a19a1bfe0cb4cd8c86a08904deeeda6..18a6cd1086018eec8dd265f98afbdc41dbd2449c 100644
+index e938e1717ff982ab371ce16dbd22872e3cc60326..38451bf269d8b3c2cb9a5aac3da1abf33ebd330a 100644
 --- a/crates/rune-el/src/el/text_spec/storage.rs
 +++ b/crates/rune-el/src/el/text_spec/storage.rs
 @@ -45,6 +45,9 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
@@ -51,7 +51,7 @@ index 550081fa7a19a1bfe0cb4cd8c86a08904deeeda6..18a6cd1086018eec8dd265f98afbdc41
      /// Set exclusively by [`TextSpec::conceal`] once `content` has been wiped and replaced with
      /// Rune's static bullet mask; cleared on any content replacement.
      #[doc(hidden)] pub secure_concealed: bool,
-@@ -181,6 +184,7 @@ impl Clone for TextCold {
+@@ -183,6 +186,7 @@ impl Clone for TextCold {
              align_y: self.align_y,
              mono_tab_columns: self.mono_tab_columns,
              secure_revealed: self.secure_revealed,
@@ -59,7 +59,7 @@ index 550081fa7a19a1bfe0cb4cd8c86a08904deeeda6..18a6cd1086018eec8dd265f98afbdc41
              secure_concealed: self.secure_concealed,
              no_drag_selection: self.no_drag_selection,
              lang: self.lang,
-@@ -317,6 +321,7 @@ impl Empty for TextCold {
+@@ -321,6 +325,7 @@ impl Empty for TextCold {
          align_y: Align::Start,
          mono_tab_columns: crate::text::DEFAULT_MONO_TAB_COLUMNS,
          secure_revealed: false,
@@ -68,7 +68,7 @@ index 550081fa7a19a1bfe0cb4cd8c86a08904deeeda6..18a6cd1086018eec8dd265f98afbdc41
          no_drag_selection: false,
          lang: None,
 diff --git a/crates/rune-el/src/memo/verify/diff.rs b/crates/rune-el/src/memo/verify/diff.rs
-index a93f999a029eca043494293213eb6d576e05055d..e0e60ad4ddf345313ee0d0e9c5066a3db9203859 100644
+index 068a9111a364126d77996b1d31f08e6a8853821f..a8ab0d7e46c550c8a40076dea0098c9e50e308ad 100644
 --- a/crates/rune-el/src/memo/verify/diff.rs
 +++ b/crates/rune-el/src/memo/verify/diff.rs
 @@ -414,6 +414,7 @@ fn same_text_cold(ta: &TextSpec, tb: &TextSpec) -> bool {
@@ -364,10 +364,10 @@ index 0000000000000000000000000000000000000000..88c7a03e58defb020d673196af5f97ab
 +    rounded(content_bottom(line).max(m.block_min_coord) - line_trim(l).0, spec.exact_lines)
 +}
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-index 5e9b18202771d347fa4e11383f2bc7636cf27b70..682e0356c0a48d92f8821e67773c32d9e1289a32 100644
+index cd22c846859ac5084fee20717550b7b7011eab41..f84b4050cc5af8e1baa6afa8e519d890e548c0da 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-@@ -203,7 +203,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -205,7 +205,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
      }
      let crate::el::TextCold {
          rare, selection, copy_prefix, span_radius, text_indent, fade_em,
@@ -376,7 +376,7 @@ index 5e9b18202771d347fa4e11383f2bc7636cf27b70..682e0356c0a48d92f8821e67773c32d9
          no_drag_selection, lang, isolates,
      } = &**b;
      a.selection == *selection
-@@ -215,6 +215,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -217,6 +217,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
          && a.align_y == *align_y
          && a.mono_tab_columns == *mono_tab_columns
          && a.secure_revealed == *secure_revealed
@@ -466,7 +466,7 @@ index d42f9c8e1304635ddfb16dfbda5f62a3c1c9c5ba..c5f8d2ab656990719e68026970fad15a
              if want_baseline {
                  leaf_baseline = measured_baseline;
 diff --git a/crates/rune-runtime/src/runtime/elements.rs b/crates/rune-runtime/src/runtime/elements.rs
-index 1757151e1586ab9891ac51c0537fcbc6e392672d..cdddf94395ce10137fde361c4fa334dde44e72d3 100644
+index ef8bf0b766a2c3f7e38ea236823a34572cc6f1e9..9f9cc8d28db2699aff89f6caafc3d37e9c549e9c 100644
 --- a/crates/rune-runtime/src/runtime/elements.rs
 +++ b/crates/rune-runtime/src/runtime/elements.rs
 @@ -305,7 +305,7 @@ impl RuntimeCore {
@@ -497,7 +497,7 @@ index 1757151e1586ab9891ac51c0537fcbc6e392672d..cdddf94395ce10137fde361c4fa334dd
                      b.is_finite().then_some(b)
                  })?;
 diff --git a/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs b/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs
-index 793177f4f1dbd74af6519b15005ebca4b9ba1f80..42a130ed133f1d71e20c8e3bafe750098f61c919 100644
+index 2eb236454fbacc743fffe6c7e5e2633cbfb8e963..ff0ae23916ee81126084e558d39f3d94d385ba6f 100644
 --- a/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs
 +++ b/crates/rune-runtime/src/runtime/motion/live_latch/cold.rs
 @@ -123,7 +123,7 @@ pub(super) fn save_live_placeholder(tn: &types::NodeText, elided_none: bool, sca
@@ -568,7 +568,7 @@ index 337ce8d2eeda6e715b31e6d75a080021e085b2f2..ac612565a1b6f4c9a7f1f6cc50b3ce8e
      }
  
 diff --git a/crates/rune-runtime/src/runtime/selection/field_lines.rs b/crates/rune-runtime/src/runtime/selection/field_lines.rs
-index 863fabb3667db852b67584415c81f3b215eac739..0520493310c60850b6122fac19420d84ff71c1d1 100644
+index 374dbbbcd030e6469c879d585f11cef5766a2685..d5dcc5edc44a78d62c29c72c7953426f7d41d733 100644
 --- a/crates/rune-runtime/src/runtime/selection/field_lines.rs
 +++ b/crates/rune-runtime/src/runtime/selection/field_lines.rs
 @@ -113,7 +113,7 @@ impl RuntimeCore {

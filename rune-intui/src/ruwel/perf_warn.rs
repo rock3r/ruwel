@@ -6,7 +6,7 @@
 //! | Kind | Lines | What the run does |
 //! | --- | --- | --- |
 //! | Unexpected | every warning that does not depend on timing: hover rows, repeated commits, a re-keyed memo root, an idle window that draws | fails |
-//! | Known | the hover-rows warning for `on_hover_change`, until Rune can paint hover without a commit | reports |
+//! | Known | the hover-rows warning for `on_hover_change`, until Rune can paint hover without a commit; the warning that `on_key` or `on_key_up` re-ran the view and nothing changed (see [`classify`]) | reports |
 //! | Timing | `RUNE_COMMIT_BUDGET_MS` overruns, stalls, a slow first frame | reports: they depend on machine load |
 //! | Canary | the warning [`canary`] causes on purpose | proves that the check ran |
 //!
@@ -48,7 +48,12 @@ pub fn classify(line: &str) -> Option<Kind> {
     if TIMING.iter().any(|t| line.contains(t)) { return Some(Kind::Timing); }
     if !line.contains(WARNING) { return None; }
     // Ruwel keeps hover in app state (see interaction.rs), so each hovered control commits.
-    Some(if line.contains("`on_hover_change` set at ") && line.contains(" committed the view for ") { Kind::Known } else { Kind::Unexpected })
+    let hover = line.contains("`on_hover_change` set at ") && line.contains(" committed the view for ");
+    // A held Space on a button changes nothing with each repeat, and a slider calls the app's `on_finished`
+    // when a key comes up. Ruwel can't use `Tx::live_only` there: it would also hide what the app's own
+    // `on_key_preview` changed for the same key before the control got it.
+    let key = (line.starts_with("rune: `on_key`") || line.starts_with("rune: `on_key_up`")) && line.contains(" re-ran the view ") && line.contains(" nothing changed: ");
+    Some(if hover || key { Kind::Known } else { Kind::Unexpected })
 }
 
 /// The Rune warnings of one run, sorted by kind.
@@ -145,6 +150,10 @@ mod tests {
         let hover = w("`on_hover_change` set at src/app.rs:3:4 committed the view for 8 elements (as \"#0/a\"): each one ...");
         assert_eq!(classify(&hover), Some(Kind::Known));
         assert_eq!(classify(&w("`on_hover` set at src/app.rs:3:4 committed the view for 8 elements")), Some(Kind::Unexpected));
+        let same = "re-ran the view 8 times in a row and nothing changed: call `tx.live_only()` when the handler changes nothing the view reads";
+        assert_eq!(classify(&w(&format!("`on_key_up` {same}"))), Some(Kind::Known));
+        assert_eq!(classify(&w(&format!("`on_key` {same}"))), Some(Kind::Known));
+        assert_eq!(classify(&w(&format!("`on_press` {same}"))), Some(Kind::Unexpected));
         assert_eq!(classify("rune: commit took 30.1 ms, over RUNE_COMMIT_BUDGET_MS=16: view 1"), Some(Kind::Timing));
         assert_eq!(classify(&w("`on_press` on \"#0/a\" blocked 20 ms (CPU 1 ms) on the main thread: move IO off it")), Some(Kind::Timing));
         assert_eq!(classify(&w("`poll` committed the view on 10 of 12 frames of a scroll: return true")), Some(Kind::Unexpected));
@@ -180,6 +189,39 @@ mod tests {
     fn buttons(s: &Buttons, _: &mut rune::Cx<Buttons>) -> El {
         let t = &crate::ruwel::Theme::light();
         rune::col().children(KEYS.map(|k| crate::ruwel::button(s, t, k, k, crate::ruwel::ButtonKind::Default, true, |_| {})))
+    }
+
+    #[derive(Default)]
+    struct Counted { ix: crate::ruwel::Ix, seen: usize }
+    impl crate::ruwel::HasIx for Counted {
+        fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+    }
+    /// A window that counts each key before its controls get it.
+    fn counted(s: &Counted, _: &mut rune::Cx<Counted>) -> El {
+        let t = &crate::ruwel::Theme::light();
+        rune::col().key("window")
+            .child(rune::text(format!("seen {}", s.seen)))
+            .child(crate::ruwel::button(s, t, "ok", "OK", crate::ruwel::ButtonKind::Default, true, |_| {}))
+            .child(crate::ruwel::segmented_control(s, t, "seg", &[("a", "A"), ("b", "B")], 0, true, |_, _| {}))
+            .on_key_preview(|s: &mut Counted, _, _| { s.seen += 1; false })
+    }
+
+    /// A control that changes nothing for a key doesn't hide what the app changed for the same key before it.
+    #[test]
+    fn the_app_sees_its_own_change_for_a_key_that_changes_no_control() {
+        let mut rt = crate::ruwel::fonts::runtime(Counted::default(), counted, (240.0, 200.0), rune::Env::new(false, 1.0));
+        let shown = |rt: &rune::Runtime<Counted>| rt.elements().iter().find_map(|e| e.text.as_deref().filter(|t| t.starts_with("seen")).map(str::to_owned)).unwrap();
+        let key = |key| rune::KeyEvent { key, mods: rune::Mods::default() };
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.focus("ok", false)); rt.frame(1.0 / 60.0);
+        rt.key(key(rune::Key::Text(" ".into()))); rt.frame(1.0 / 60.0);
+        for _ in 0..3 { rt.repeat_key(key(rune::Key::Text(" ".into()))); rt.frame(1.0 / 60.0); }
+        let held = shown(&rt);
+        rt.key_up(key(rune::Key::Text(" ".into()))); rt.frame(1.0 / 60.0);
+        rt.update(|_, tx| tx.focus("seg", false)); rt.frame(1.0 / 60.0);
+        rt.key(key(rune::Key::Right)); rt.frame(1.0 / 60.0);
+        assert_eq!([held, shown(&rt)], ["seen 4", "seen 5"]);
     }
 
     /// Rune names the site of a hover handler in its warning. With `#[track_caller]` on

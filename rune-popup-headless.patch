@@ -209,10 +209,10 @@ index b214ed2a58c512986cf32e28f7eee09bb63e4b92..c2f486397e44ef619972d81a450dfe54
          name: "--scene",
          value: FlagValue::Required("NAME"),
 diff --git a/crates/rune-runtime/src/runtime/driver.rs b/crates/rune-runtime/src/runtime/driver.rs
-index afe8560e463935d7810fad800cf8bed73d903680..9af50fa36720bb6254488c545dbf06bd8907f5c3 100644
+index 98b70cedafe4e343687b0cf1ea8de2c65632687b..9cc4f05406c0e41c880ffadc690c450b9099750e 100644
 --- a/crates/rune-runtime/src/runtime/driver.rs
 +++ b/crates/rune-runtime/src/runtime/driver.rs
-@@ -177,6 +177,9 @@ use crate::states::{States, StatesRef};
+@@ -181,6 +181,9 @@ use crate::states::{States, StatesRef};
      fn on_field_menu(&mut self, req: crate::FieldMenuRequest, tx: &mut Tx);
      fn has_on_popup_menu(&self) -> bool;
      fn on_popup_menu(&mut self, req: crate::PopupMenuRequest, tx: &mut Tx);
@@ -222,7 +222,7 @@ index afe8560e463935d7810fad800cf8bed73d903680..9af50fa36720bb6254488c545dbf06bd
      #[cfg(feature = "hot")]
      fn has_hot_setup(&self) -> bool;
      #[cfg(feature = "hot")]
-@@ -649,6 +652,12 @@ impl<S: 'static> AppDriver for AppRefMut<'_, S> {
+@@ -661,6 +664,12 @@ impl<S: 'static> AppDriver for AppRefMut<'_, S> {
          }
      }
  

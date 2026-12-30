@@ -59,10 +59,10 @@ index b55920442237736f3ad11cae6c4b65358c9dfa14..e791a44bc7f021b66bd03b6bdfd9b36e
          /// `tablist` (ARIA `aria-multiselectable`).
          ///
 diff --git a/crates/rune-runtime/src/runtime/input/focus/query.rs b/crates/rune-runtime/src/runtime/input/focus/query.rs
-index 622679670c538a311b6de21a043b6c807339b799..7fc086a3f635293be9e08e5a6d53fc8ff26b80ff 100644
+index fd914cc42578e2df8b180856a818e44e1964e806..f469c17e70831df1b40c727bfd1cda880b07b535 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/query.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/query.rs
-@@ -442,11 +442,15 @@ impl RuntimeCore {
+@@ -471,11 +471,15 @@ impl RuntimeCore {
      /// Whether press activation is disabled on node `i`: true when `i` or an ancestor is
      /// hard-disabled (`El::disabled`) or marked `El::aria_disabled(true)` without opting into
      /// `El::aria_disabled_pressable(true)`.
@@ -182,10 +182,10 @@ index 0000000000000000000000000000000000000000..75863f29fab2824bc6f1d6ab6a3fafc9
 +    assert!(press_disabled(&rt, "button"), "a hard disabled ancestor still stops presses");
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 1e17acb751c3a7991be5a60490af68999e390df8..630c38befb21dd9be5a8bcd4d014950081054f8a 100644
+index f16eaca405744493cd4019a5dab3d9449519135c..78f00b772673e17038457e8346ffba0f5b22eca3 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -43,6 +43,7 @@ mod input_clipboard;
+@@ -44,6 +44,7 @@ mod input_clipboard;
  mod input_ctrl_insert;
  mod input_shift_delete;
  mod instant_entrances;

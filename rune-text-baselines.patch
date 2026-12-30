@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
-index f516224329610549a46586928d0010d183bef527..cb22ff2bfa0701b25bd98e15228bea22b785f780 100644
+index 67b6d6d0f7f837718c942d2673e726a571243ca5..9b160fdb26c3963603bad5f14ddc89bf4926734d 100644
 --- a/crates/rune-el/src/el.rs
 +++ b/crates/rune-el/src/el.rs
 @@ -139,7 +139,7 @@ pub use selection_scope::{apply_selection_off, freeze_selected, selection_off};
@@ -64,7 +64,7 @@ index ef719cbdfd8de025c545d3f45ffb7436c169dc7d..437a9875387e55db69d2651c27eabd2b
          /// `textCase`: `text("Text channels").text_case(TextCase::Uppercase)` draws "TEXT CHANNELS".
          /// The dev tree, tools and link labels keep the authored text, and [`Span`] and [`Link`]
 diff --git a/crates/rune-el/src/el/text_spec.rs b/crates/rune-el/src/el/text_spec.rs
-index 69e7d473326482950044758abdba6bccb337b1be..c9ff3420254026bf5e1312e7c5d5296484a6b4bd 100644
+index 103d03ae1ef19e7384178fdffdfeb277e25c058e..399863fe990d49cca3bcc99babdbc157d06efc20 100644
 --- a/crates/rune-el/src/el/text_spec.rs
 +++ b/crates/rune-el/src/el/text_spec.rs
 @@ -24,7 +24,7 @@ pub use flags::{TextDir, TextDirEvent, TextFlags, step_text_dir};
@@ -77,7 +77,7 @@ index 69e7d473326482950044758abdba6bccb337b1be..c9ff3420254026bf5e1312e7c5d52964
  #[doc(hidden)] pub use style_ref::StyleRef;
  pub use text_str::{InlineTextStr, IntoTextStr, TextStr};
 diff --git a/crates/rune-el/src/el/text_spec/storage.rs b/crates/rune-el/src/el/text_spec/storage.rs
-index 039a1fad066b032e81209242d1213d992058bf75..48a23daf56e8fdec6b73a78312e71660bf357f8f 100644
+index 1a9e8a01db35b15e19d18fb18da562fdddfa0aaf..f824136d94dd65efd7d2d7102a71f94f8be238d7 100644
 --- a/crates/rune-el/src/el/text_spec/storage.rs
 +++ b/crates/rune-el/src/el/text_spec/storage.rs
 @@ -23,6 +23,33 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
@@ -131,7 +131,7 @@ index 039a1fad066b032e81209242d1213d992058bf75..48a23daf56e8fdec6b73a78312e71660
      /// Set exclusively by [`TextSpec::conceal`] once `content` has been wiped and replaced with
      /// Rune's static bullet mask; cleared on any content replacement.
      #[doc(hidden)] pub secure_concealed: bool,
-@@ -193,6 +220,7 @@ impl Clone for TextCold {
+@@ -195,6 +222,7 @@ impl Clone for TextCold {
              secure_revealed: self.secure_revealed,
              trim_lines: self.trim_lines,
              compose_caret: self.compose_caret,
@@ -139,7 +139,7 @@ index 039a1fad066b032e81209242d1213d992058bf75..48a23daf56e8fdec6b73a78312e71660
              secure_concealed: self.secure_concealed,
              no_drag_selection: self.no_drag_selection,
              lang: self.lang,
-@@ -289,6 +317,30 @@ impl Clone for TextExtra {
+@@ -293,6 +321,30 @@ impl Clone for TextExtra {
  }
  
  impl TextCold {
@@ -170,7 +170,7 @@ index 039a1fad066b032e81209242d1213d992058bf75..48a23daf56e8fdec6b73a78312e71660
      /// Whether any per-source-line layout override has a negative horizontal offset (outdent).
      #[inline]
      #[doc(hidden)] pub fn has_negative_line_layout(&self) -> bool {
-@@ -330,8 +382,8 @@ impl Empty for TextCold {
+@@ -334,8 +386,8 @@ impl Empty for TextCold {
          mono_tab_columns: crate::text::DEFAULT_MONO_TAB_COLUMNS,
          secure_revealed: false,
          trim_lines: false,
@@ -180,7 +180,7 @@ index 039a1fad066b032e81209242d1213d992058bf75..48a23daf56e8fdec6b73a78312e71660
          secure_concealed: false,
          no_drag_selection: false,
          lang: None,
-@@ -668,7 +720,7 @@ mod tests {
+@@ -674,7 +726,7 @@ mod tests {
      fn isolate_stays_in_text_cold_and_apply_clears_box_to_none() {
          assert!(std::mem::size_of::<TextCold>() <= 96);
          #[cfg(target_pointer_width = "64")]
@@ -190,7 +190,7 @@ index 039a1fad066b032e81209242d1213d992058bf75..48a23daf56e8fdec6b73a78312e71660
          let mut iso = text("hello world").isolate(0..5, crate::Direction::Ltr);
          let spec = iso.text.as_deref().unwrap();
 diff --git a/crates/rune-el/src/memo/verify/diff.rs b/crates/rune-el/src/memo/verify/diff.rs
-index 0b8e53204249e054fccb44d2813fab27453ec663..65a1b9355bd1b6c211ffc825aaf0aa0522972203 100644
+index 5f0e2ee42aa2b142112ce7ba2f9870d8de0b50ba..aecb457d479d771f00211556798bcdc429690c7a 100644
 --- a/crates/rune-el/src/memo/verify/diff.rs
 +++ b/crates/rune-el/src/memo/verify/diff.rs
 @@ -415,8 +415,8 @@ fn same_text_cold(ta: &TextSpec, tb: &TextSpec) -> bool {
@@ -204,10 +204,10 @@ index 0b8e53204249e054fccb44d2813fab27453ec663..65a1b9355bd1b6c211ffc825aaf0aa05
          || a.no_drag_selection != b.no_drag_selection
          || a.lang != b.lang
 diff --git a/crates/rune-layout/src/flex/align.rs b/crates/rune-layout/src/flex/align.rs
-index ca9de0824ac26b94d317415d02863be30808aa0b..54d4ac5a554d9940fb4f1cd3218e64eef9294322 100644
+index 2ccd42734c9e8614f34f2e3b34c1b4dee1d71969..f057c9342e111683228ed469c1514caaa586f794 100644
 --- a/crates/rune-layout/src/flex/align.rs
 +++ b/crates/rune-layout/src/flex/align.rs
-@@ -470,6 +470,7 @@ pub(super) fn step_final_layout_pass(
+@@ -476,6 +476,7 @@ pub(super) fn step_final_layout_pass(
          }
          let it = &mut solver.store.scratch.flex_items[item_idx];
          it.baseline = baseline;
@@ -216,7 +216,7 @@ index ca9de0824ac26b94d317415d02863be30808aa0b..54d4ac5a554d9940fb4f1cd3218e64ee
  
          let advance = om + margin.main_axis_sum(dir) + size.main_axis(dir);
 diff --git a/crates/rune-layout/src/flex/fast_row.rs b/crates/rune-layout/src/flex/fast_row.rs
-index 09203626ca2ab9cb55683e4b5efe6f2133adbbfc..43526969eb518063e2d3599c4cc740b528e91f32 100644
+index 0b41e08dd28e34c42023427adf51e2712d61dbed..6dbbc22d1bd941a0f7ffd9d5e30ee10831c9bdd7 100644
 --- a/crates/rune-layout/src/flex/fast_row.rs
 +++ b/crates/rune-layout/src/flex/fast_row.rs
 @@ -378,8 +378,8 @@ pub(crate) struct FastRowResumeState {
@@ -325,10 +325,10 @@ index b5c9597813cd3b95fdc3250103cb3665a99f0fe5..f2ee3cf8f9b07ad40760a4b75361142a
      align::collect_oof_candidates(solver, s.node, c, s.item_base as usize, s.item_end as usize, &mut candidates);
  
 diff --git a/crates/rune-layout/src/flex/setup.rs b/crates/rune-layout/src/flex/setup.rs
-index e241a24800ee141e584ddcf07e2db83c51c4ebf6..f20af1047a77bc38eab37f97c61dbd99f18b6f74 100644
+index d9af28dd16ed3722f0860156a10a2b855690941b..5befb104152fdd7ebb0e2fdc7a1cb9aeacbc9115 100644
 --- a/crates/rune-layout/src/flex/setup.rs
 +++ b/crates/rune-layout/src/flex/setup.rs
-@@ -460,6 +460,7 @@ pub(super) fn generate_anonymous_flex_items(
+@@ -474,6 +474,7 @@ pub(super) fn generate_anonymous_flex_items(
              outer_target_size: Size::ZERO,
              content_flex_fraction: 0.0,
              baseline: 0.0,
@@ -364,10 +364,10 @@ index d3e3d394785c4868adb64ea87e071b768d2a25d4..0e53bd430dbed42b7fd542af583fce18
          let y1 = l.height().max(min * s) - bottom * s;
          (bb.y0, bb.y1) = ((bb.y0 - lift).max(y0).min(y1), (bb.y1 - lift).min(y1).max(y0));
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-index afbdac45ff314e5574e0f63ee54688900ade7aad..06001aec0b5edf350274a6340492712e5828a4e1 100644
+index 92b5fd7a25f826f71778720bf10139eeffedbac4..58fe7a7188ee9f9248ab8642760816b08f35b45f 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-@@ -203,7 +203,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -205,7 +205,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
      }
      let crate::el::TextCold {
          rare, selection, copy_prefix, span_radius, text_indent, fade_em,
@@ -376,7 +376,7 @@ index afbdac45ff314e5574e0f63ee54688900ade7aad..06001aec0b5edf350274a6340492712e
          no_drag_selection, lang, isolates,
      } = &**b;
      a.selection == *selection
-@@ -216,8 +216,8 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -218,8 +218,8 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
          && a.mono_tab_columns == *mono_tab_columns
          && a.secure_revealed == *secure_revealed
          && a.trim_lines == *trim_lines

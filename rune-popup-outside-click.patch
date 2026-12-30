@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 53e9121d7b504005df68230ed1daf7385d289669..5bb53e429bfd5ee1bb7d9bdd23e61577323091ce 100644
+index a0a57e5d08b737cdb967b7949e8e430452a23fd9..7c6b010736e7b2841e727c03bb06eed52126194a 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
 @@ -49,6 +49,8 @@ use crate::states::downcast;
@@ -41,7 +41,7 @@ index 53e9121d7b504005df68230ed1daf7385d289669..5bb53e429bfd5ee1bb7d9bdd23e61577
      /// Escape and the focused element's handlers, as AWT's `KeyEventDispatcher` sees a window's
      /// keys before its focus owner. A tool around the whole view, such as an inspector in pick mode,
 diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index 5d1d63d1134e4182911d982d6ad252f5a77f0571..ffbe9f7273f4c53981cfc26c1b8456e9965468b1 100644
+index 0fd90321b5536c830368d30dc680427226a6dff8..44a2d354797335c72396b88323db8c5054d8950e 100644
 --- a/crates/rune-el/src/memo/verify/diff/handlers.rs
 +++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
 @@ -11,6 +11,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
@@ -89,7 +89,7 @@ index df3d6f409cf8f837a6cd544cc63b76e8ddaeb090..0693aa9f04bf43313371b65b5c54a784
      /// Each `El::on_any_press_seen` observer's rect, clipped by its ancestors as a hit target's is,
      /// and the number of hit targets registered before it, drawn under it: whether a press lands on it.
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index 0f07f5ed8e6d8315f0d91c82df648c453f148042..f396d0264b0d5122af1fbfc78c1c7d86a1dd4b58 100644
+index b3fceed4120c9b35b278b9ca380d4b00cc2571d3..10f618d19bfbef1bf0a0eb309a89d205be1f072a 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 @@ -13,6 +13,7 @@ use super::*;
@@ -109,10 +109,10 @@ index 0f07f5ed8e6d8315f0d91c82df648c453f148042..f396d0264b0d5122af1fbfc78c1c7d86
          && a.enabled == *enabled
          && a.opt_out == *opt_out
 diff --git a/crates/rune-runtime/src/runtime/frame/step.rs b/crates/rune-runtime/src/runtime/frame/step.rs
-index f25cd21f97307b496ba040f79905cb4a96246220..b7779b40fc0e01f3ee7b229df1bcd2c34a5b6426 100644
+index 811a362ab2a4715d04a03984725ac8f0d7a66826..a9bbe09efd3a5ae1878ade46d873930996b95cdd 100644
 --- a/crates/rune-runtime/src/runtime/frame/step.rs
 +++ b/crates/rune-runtime/src/runtime/frame/step.rs
-@@ -298,6 +298,8 @@ impl RuntimeCore {
+@@ -296,6 +296,8 @@ impl RuntimeCore {
                  &mut ran_other,
              );
          }
@@ -122,7 +122,7 @@ index f25cd21f97307b496ba040f79905cb4a96246220..b7779b40fc0e01f3ee7b229df1bcd2c3
          self.latch_requests(app, &mut tx);
          // A handler asked for a menu: the hover it takes ends in this commit, not a frame later.
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 7cdbf9a92188440f91986debd52b73c97ff63812..00d0e2d6d883c45b4b0832918d0fbddc6135c6e1 100644
+index fddf26e1a6f1ac675bad4e3cb7e4d0600f275f1a..9de85f93f44d815f3c69c762193fbc2b3a64fa7f 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
 @@ -88,6 +88,8 @@ impl RuntimeCore {
@@ -157,7 +157,7 @@ index d86e604b63604b8932426f7593648695ccac562d..5b9ee82301c5f45b06f5a8c5cde9066a
      #[doc(hidden)] pub fn note_button_up(&mut self, button: PointerButton) {
          if let PointerButton::Other(id) = button {
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index 2e8393f63712668a7f5b7364d71d2be3aefe7c43..7bf2f07fb288aea5d7203c8903f834ef91fa030e 100644
+index 5ab5128aa25cf32c82036a920e74ac910d16dffb..119f6cc8d5ec5bca57394fdd7bab6dcb219353c0 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
 @@ -783,6 +783,7 @@ impl RuntimeCore {

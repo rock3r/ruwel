@@ -21,7 +21,7 @@ index 2dcbe43b8e4dd47aab96d5761cd1b59b6a4ce4ca..33fb91902239cbb00eea23e3cd22990b
          /// from an exit) this element, while keeping later entrances inside the subtree animated.
          ///
 diff --git a/crates/rune-el/src/el/rare/clone.rs b/crates/rune-el/src/el/rare/clone.rs
-index 60509c3fb775b471120ada8d8cb9bfff8de0723e..8eb9920276145d5c11d401a29a5ada14ce552073 100644
+index eac7399a9c13b639a680e25f21667ca57be4bf92..52d6a45f9b0f536d49fb0cc26652eef0fcea63e3 100644
 --- a/crates/rune-el/src/el/rare/clone.rs
 +++ b/crates/rune-el/src/el/rare/clone.rs
 @@ -56,6 +56,7 @@ impl Clone for ElRare {
@@ -31,22 +31,22 @@ index 60509c3fb775b471120ada8d8cb9bfff8de0723e..8eb9920276145d5c11d401a29a5ada14
 +            keeps_motion: self.keeps_motion,
              mount_whole: self.mount_whole,
              modal_exempt: self.modal_exempt,
-             option_as_alt: self.option_as_alt,
+             contents: self.contents,
 diff --git a/crates/rune-el/src/el/rare/cold.rs b/crates/rune-el/src/el/rare/cold.rs
-index 7420e5b57c05d14f8f05f75fffa3c5f522da5610..0680dd36b7a2c5cc2d60a8f098166e7221a8d60d 100644
+index b2d9c656d36760032305315daecb4267742b67bf..34a33604593693f6cbe67988e99c83c8e7d0f4ab 100644
 --- a/crates/rune-el/src/el/rare/cold.rs
 +++ b/crates/rune-el/src/el/rare/cold.rs
 @@ -409,7 +409,7 @@ impl Empty for ElRare {
          looping: None, loop_times: None, transition: None, motion: None,
          ride_bottom: None, role: "group", live: Vec::new(), above: None, above_boundary: None,
          portal: None, span_y_of: None, frame_motion: None, opacity_motion: None, lead: None,
--        animated_changes: false, unmirrored: false, lang: None, text_wrap: None, font_synthesis: None, width_leads: false, instant_entrances: false, mount_whole: false, modal_exempt: false, option_as_alt: OptionAsAlt::None,
-+        animated_changes: false, unmirrored: false, lang: None, text_wrap: None, font_synthesis: None, width_leads: false, instant_entrances: false, keeps_motion: false, mount_whole: false, modal_exempt: false, option_as_alt: OptionAsAlt::None,
+-        animated_changes: false, unmirrored: false, lang: None, text_wrap: None, font_synthesis: None, width_leads: false, instant_entrances: false, mount_whole: false, modal_exempt: false, contents: false, option_as_alt: OptionAsAlt::None,
++        animated_changes: false, unmirrored: false, lang: None, text_wrap: None, font_synthesis: None, width_leads: false, instant_entrances: false, keeps_motion: false, mount_whole: false, modal_exempt: false, contents: false, option_as_alt: OptionAsAlt::None,
          ime_purpose: ImePurpose::Normal, window_drag_cold: WindowDrag::None, transition_motion: None,
          transition_opacity_motion: None, enter_in_instant: false, opacity_in_unprompted: false, matched: None,
-         matched_motion: None, wheel_scrolls: None, stick_bottom_stop: None, maintain_visible: None, scroll_snap: None, scroll_physics: None, key_scroll: None,
+         matched_motion: None, wheel_scrolls: None, stick_bottom_stop: None, maintain_visible: None, scroll_snap: None, scroll_physics: None, key_scroll: None, focus_reveal: None,
 diff --git a/crates/rune-el/src/el/rare/mod.rs b/crates/rune-el/src/el/rare/mod.rs
-index 1ebce273a9548c10ed1d18d2ca5baa8780ec713a..c828c87e17ead813c96771dc011b445f61fa5c23 100644
+index 37900f529186f39d1efff16448059a74f3e2508d..7b7d2f7bd0f8c2b15a05295c2b5f20ead6eb5a0d 100644
 --- a/crates/rune-el/src/el/rare/mod.rs
 +++ b/crates/rune-el/src/el/rare/mod.rs
 @@ -124,6 +124,8 @@ impl std::ops::DerefMut for ElCold {
@@ -59,7 +59,7 @@ index 1ebce273a9548c10ed1d18d2ca5baa8780ec713a..c828c87e17ead813c96771dc011b445f
      #[doc(hidden)] pub mount_whole: bool,
      /// `El::modal_exempt`: keep this subtree live outside active modal isolation.
 diff --git a/crates/rune-el/src/memo/verify/diff/props.rs b/crates/rune-el/src/memo/verify/diff/props.rs
-index ceaf6022563bfe457a10a3dfe40ec5616f00aac9..3ba9bde18ab938293c6a7b2e1c0112fad6a2422e 100644
+index 151f76270cba88cac71939d824b0309a42f0c5cc..a905cab9e2037d760bb33b6ba9c7771087c08460 100644
 --- a/crates/rune-el/src/memo/verify/diff/props.rs
 +++ b/crates/rune-el/src/memo/verify/diff/props.rs
 @@ -76,6 +76,7 @@ fn diff_el_rare_other(a: &ElRare, b: &ElRare, is_secure: bool) -> Option<String>
@@ -69,17 +69,17 @@ index ceaf6022563bfe457a10a3dfe40ec5616f00aac9..3ba9bde18ab938293c6a7b2e1c0112fa
 +        keeps_motion,
          mount_whole,
          modal_exempt,
-         option_as_alt,
-@@ -164,6 +165,7 @@ fn diff_el_rare_other(a: &ElRare, b: &ElRare, is_secure: bool) -> Option<String>
+         contents,
+@@ -166,6 +167,7 @@ fn diff_el_rare_other(a: &ElRare, b: &ElRare, is_secure: bool) -> Option<String>
      cmp_opt_eq!(a.font_synthesis, font_synthesis, "font_synthesis");
      cmp_eq!(a.width_leads, width_leads, "width_leads");
      cmp_eq!(a.instant_entrances, instant_entrances, "instant_entrances");
 +    cmp_eq!(a.keeps_motion, keeps_motion, "keeps_motion");
      cmp_eq!(a.mount_whole, mount_whole, "mount_whole");
      cmp_eq!(a.modal_exempt, modal_exempt, "modal_exempt");
-     cmp_eq!(a.option_as_alt, option_as_alt, "option_as_alt");
+     cmp_eq!(a.contents, contents, "contents");
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/drag_preview.rs b/crates/rune-runtime-paint/src/runtime/paint/build/drag_preview.rs
-index 2f888702741320b967633478b54fb35ab3ca4908..555da594dde5826156f9ab0b68ce132c5edc4046 100644
+index 50fc3d799c1c0ae217cd98a4c02020c1f45bdb45..6dc2b1dc4e22cee28aea90a97807d99a773176f4 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/drag_preview.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/drag_preview.rs
 @@ -125,7 +125,7 @@ fn clone_visual_node(
@@ -92,7 +92,7 @@ index 2f888702741320b967633478b54fb35ab3ca4908..555da594dde5826156f9ab0b68ce132c
  }
  
 diff --git a/crates/rune-runtime/src/runtime/commit/apply.rs b/crates/rune-runtime/src/runtime/commit/apply.rs
-index 5080db0ce9e832982e935f2299a910ee04070b55..8f163852dc9c6217f9fc3deca284c849b84a0ff0 100644
+index d57b72649275d09b531635651bebd3d582bb25f7..96ec8cd4beddbe276bf184b0196211d31fe57f48 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply.rs
 @@ -192,6 +192,9 @@ impl RuntimeCore {
@@ -120,7 +120,7 @@ index 5080db0ce9e832982e935f2299a910ee04070b55..8f163852dc9c6217f9fc3deca284c849
                  let layout_instant = lands || row_like || tx.relayout || is_virtual
                      || old_deferred_or_first_child
                      || (!self.tree.aspect_snap.is_empty() && self.tree.aspect_snap.contains(&id));
-@@ -920,7 +924,7 @@ impl RuntimeCore {
+@@ -926,7 +930,7 @@ impl RuntimeCore {
              above_fit_styles, root_authored_height, carried_non_reused, retained_rebuilt,
              retained_region_reads, eager_scroll_culls,
              #[cfg(debug_assertions)] retained_snapshots,
@@ -130,7 +130,7 @@ index 5080db0ce9e832982e935f2299a910ee04070b55..8f163852dc9c6217f9fc3deca284c849
          })
      }
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/exits/retire.rs b/crates/rune-runtime/src/runtime/commit/apply/exits/retire.rs
-index 55d20d6d00d6fadafcfc9d69076b2673c976dc9b..c8c16565a89daef2315506bbee03a4f3ad25f7ec 100644
+index c1827680b106210df5a35c50249ac78406a336cb..869236579db54d01970a59864ce20d007a36ae43 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/exits/retire.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/exits/retire.rs
 @@ -397,6 +397,7 @@ fn prepare_retiring_node(old: &mut Node, text: &mut TextSystem, old_box: rune_la
@@ -141,7 +141,7 @@ index 55d20d6d00d6fadafcfc9d69076b2673c976dc9b..c8c16565a89daef2315506bbee03a4f3
      drew_nothing: &[bool],
      exit_parents: &HashSet<NodeId>,
      park_scene_roots: &[u32],
-@@ -588,7 +589,7 @@ fn prepare_retiring_node(old: &mut Node, text: &mut TextSystem, old_box: rune_la
+@@ -593,7 +594,7 @@ fn prepare_retiring_node(old: &mut Node, text: &mut TextSystem, old_box: rune_la
                  let parent_now_instant = parent_node.is_some_and(Node::instant_changes);
                  let kept_its_exit = old_n.animated_changes() && !old_n.instant_changes();
                  let instant_cut = parent_now_instant && !kept_its_exit;
@@ -151,7 +151,7 @@ index 55d20d6d00d6fadafcfc9d69076b2673c976dc9b..c8c16565a89daef2315506bbee03a4f3
                  let is_exiting = !old_implicit && matches!(scene.phase(old_n.id), Some(PresencePhase::Exiting { .. }));
                  let unseen_cut = drew_nothing.get(oi).copied().unwrap_or(false);
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/finalize.rs b/crates/rune-runtime/src/runtime/commit/apply/finalize.rs
-index c517a1f5576a3aa87f83a8fe8e8195ef21fc160a..031134f8440f279da74c8072deb614f13cc2e841 100644
+index 6bf999fc8726ebe7ff7932c1f3c827033bd9d35a..8e1f77da98a18ca597b8f50173622c82333b6bed 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/finalize.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/finalize.rs
 @@ -31,6 +31,8 @@ mod cold;
@@ -172,7 +172,7 @@ index c517a1f5576a3aa87f83a8fe8e8195ef21fc160a..031134f8440f279da74c8072deb614f1
              prev_summary_valid, any_gone, mut drew_nothing, mut exit_parents, time_scaled,
              mut time_scales, landed, flying_idx,
          } = fin;
-@@ -173,6 +175,7 @@ impl RuntimeCore {
+@@ -185,6 +187,7 @@ impl RuntimeCore {
                      park_scene_roots: &park_scene_roots,
                      has_sticky_next: summary.flags.has_sticky(),
                      instant,
@@ -201,10 +201,10 @@ index 6756c75c0dc90338a5810722490e87406520dbc8..2f8f49c0368600489b17dde5398929ea
              ctx.exit_parents,
              ctx.park_scene_roots,
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch.rs
-index 1924e97f8b7d46291070576aca55326610ef8177..785d2f5dedd940b3bb77c5807a592cd1e78de40c 100644
+index f4c01f5a7186586fdaede6e7661a72dc5d35a080..73667f8fa0272a8d62753ac0637966166d3f0aa0 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch.rs
-@@ -177,7 +177,7 @@ fn same_node(
+@@ -209,7 +209,7 @@ fn same_node(
          id, path: _, key,
          handlers, cold, vis,
          taffy: _, epoch: _, flags, parent_idx: _, role_tag, vis_flags,
@@ -213,7 +213,7 @@ index 1924e97f8b7d46291070576aca55326610ef8177..785d2f5dedd940b3bb77c5807a592cd1
      } = new;
  
      // Text inputs never count as unchanged.
-@@ -193,6 +193,7 @@ fn same_node(
+@@ -225,6 +225,7 @@ fn same_node(
          || old.role_tag != *role_tag
          || !old.flags.same_for_epoch(*flags)
          || old.vis_flags != *vis_flags
@@ -235,7 +235,7 @@ index a8431e14a4d11fae919bf29ba4026fc7de3e83b0..91a53becb0d02ee66ca54f213e79c301
  }
  
 diff --git a/crates/rune-runtime/src/runtime/commit/flatten/enter.rs b/crates/rune-runtime/src/runtime/commit/flatten/enter.rs
-index 081dbf1f47666dda3e3bbcaa75000d394ce0957d..4ee38d0e2d6c3cbfd86d4abbf264eaf2782cd762 100644
+index d2de32fc15c22653229801694e1f292bc8f2afc8..574c1246b1bc502812e2c9bba961b21dc6378240 100644
 --- a/crates/rune-runtime/src/runtime/commit/flatten/enter.rs
 +++ b/crates/rune-runtime/src/runtime/commit/flatten/enter.rs
 @@ -34,6 +34,8 @@ pub(super) struct NodeHeader {
@@ -280,7 +280,7 @@ index 081dbf1f47666dda3e3bbcaa75000d394ce0957d..4ee38d0e2d6c3cbfd86d4abbf264eaf2
      if let Some((live_placeholder, live_text_seen)) = frozen_live_state
          && (live_placeholder.is_some() || live_text_seen.is_some())
 diff --git a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse.rs b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse.rs
-index dfc17259754beee152b2ef5bfbf61b0be98d698b..3598f5264a99335f512d1c71be25066a0aae70ce 100644
+index 3cd0e5c70c07185b1cc23a61e24b3f7cd33719b6..bd9e163b6d6ce6e411f3dacd6ad90aadf248b817 100644
 --- a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse.rs
 +++ b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse.rs
 @@ -256,6 +256,7 @@ pub fn is_plain_virtual_container(el: &El) -> bool {
@@ -290,8 +290,8 @@ index dfc17259754beee152b2ef5bfbf61b0be98d698b..3598f5264a99335f512d1c71be25066a
 +        && !r.keeps_motion
          && !r.mount_whole
          && !r.modal_exempt
-         && r.option_as_alt == crate::el::OptionAsAlt::None
-@@ -549,6 +550,7 @@ fn match_plain_root_with_ctx<const IS_VIRTUAL: bool, const IN_CONTAINER: bool>(
+         && !r.contents
+@@ -551,6 +552,7 @@ fn match_plain_root_with_ctx<const IS_VIRTUAL: bool, const IN_CONTAINER: bool>(
          }
      };
      let old_root = t.tree.node(slot);
@@ -300,7 +300,7 @@ index dfc17259754beee152b2ef5bfbf61b0be98d698b..3598f5264a99335f512d1c71be25066a
      let whole_col = el.style.whole_rows_column();
      if whole_col {
 diff --git a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/slot.rs b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/slot.rs
-index 92c3c9f67d2ffe6de10b4abcf80c0b494e6d4b27..6b625b52143cb0e53612b5e84cf7c1947a971644 100644
+index 78a00b0c7fdbf44bc26222cba77c3f71056702ea..b1c0436afe34ee676e4d9bb1e30ce99f73e1defa 100644
 --- a/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/slot.rs
 +++ b/crates/rune-runtime/src/runtime/commit/flatten/plain_reuse/slot.rs
 @@ -77,6 +77,7 @@ pub(super) struct PlainChildCtx {
@@ -328,7 +328,7 @@ index 92c3c9f67d2ffe6de10b4abcf80c0b494e6d4b27..6b625b52143cb0e53612b5e84cf7c194
          || !opt_bytes_eq(old_child.key.as_deref().map(str::as_bytes), child.key.as_bytes())
          || !taffy.can_reuse(old_child.id.0, cs_taffy)
 diff --git a/crates/rune-runtime/src/runtime/commit/memo_reuse.rs b/crates/rune-runtime/src/runtime/commit/memo_reuse.rs
-index 536d0f9aa0a5f29511c1bd829a62211fbca534e4..c96582528ed2827b1b22a12a21564ec1dfc73dc3 100644
+index 3f11c8d6a202dc8a72559ec1d95d247eb59a1d8d..25472400bf860781b83848bf838fe5dabafd4a1a 100644
 --- a/crates/rune-runtime/src/runtime/commit/memo_reuse.rs
 +++ b/crates/rune-runtime/src/runtime/commit/memo_reuse.rs
 @@ -61,6 +61,7 @@ impl ScrollXRootExpect {
@@ -356,7 +356,7 @@ index 536d0f9aa0a5f29511c1bd829a62211fbca534e4..c96582528ed2827b1b22a12a21564ec1
              inert,
              selection_off: parent.is_some_and(|p| nodes[p].selection_off()),
 diff --git a/crates/rune-runtime/src/runtime/commit/memo_reuse/same.rs b/crates/rune-runtime/src/runtime/commit/memo_reuse/same.rs
-index f524ef3e5dfaed0097a6ac375243029e18d17993..c48a225d76c2913327b4002266cfb97419051099 100644
+index 8b177277850fc260d8b1a9499da93d0c4245bfe8..78c630f44f5b306cc35672b5e17d13718db9669c 100644
 --- a/crates/rune-runtime/src/runtime/commit/memo_reuse/same.rs
 +++ b/crates/rune-runtime/src/runtime/commit/memo_reuse/same.rs
 @@ -389,6 +389,7 @@ fn same_el_rare(a: &crate::el::ElRare, b: &crate::el::ElRare, expanded_virtual_r
@@ -366,20 +366,20 @@ index f524ef3e5dfaed0097a6ac375243029e18d17993..c48a225d76c2913327b4002266cfb974
 +        keeps_motion,
          mount_whole,
          modal_exempt,
-         option_as_alt,
-@@ -480,6 +481,7 @@ fn same_el_rare(a: &crate::el::ElRare, b: &crate::el::ElRare, expanded_virtual_r
+         contents,
+@@ -482,6 +483,7 @@ fn same_el_rare(a: &crate::el::ElRare, b: &crate::el::ElRare, expanded_virtual_r
          && a.font_synthesis == *font_synthesis
          && a.width_leads == *width_leads
          && a.instant_entrances == *instant_entrances
 +        && a.keeps_motion == *keeps_motion
          && a.mount_whole == *mount_whole
          && a.modal_exempt == *modal_exempt
-         && a.option_as_alt == *option_as_alt
+         && a.contents == *contents
 diff --git a/crates/rune-runtime/src/runtime/commit/prune/flags.rs b/crates/rune-runtime/src/runtime/commit/prune/flags.rs
-index ebfceb65b1d8bb7c0c29360e52b3d5be34ef565f..f7d6b8b5f9d3c097316f9cbf2ab4daed8cd4008b 100644
+index 22701107db5dbfcd4680bc6573704bac84b8f148..cbe87771ead4960f6740270e8f4ad4f69ca14d75 100644
 --- a/crates/rune-runtime/src/runtime/commit/prune/flags.rs
 +++ b/crates/rune-runtime/src/runtime/commit/prune/flags.rs
-@@ -749,7 +749,7 @@ mod tests {
+@@ -788,7 +788,7 @@ mod tests {
              motion_idx: types::NodeTables::DEFAULT_MOTION,
              geom_flags: types::NodeGeomFlags::ZERO,
              layout_flags: types::NodeLayoutFlags::default(),
@@ -468,7 +468,7 @@ index 0f1bc10d61da4efbf139322e9c99775ce3912210..e612ec10b3b51812495710a4665761e2
  
  // Keep `Node` packed at 104 bytes on 64-bit (down from 120 B after moving root-space `target`
 diff --git a/crates/rune-runtime/src/runtime/types/accessors.rs b/crates/rune-runtime/src/runtime/types/accessors.rs
-index 0b42c3a724527eb035bae79ecea93c086ebba512..8f2ba9e7b72a56c1da12680235c4d3bf8f1301ea 100644
+index d91319deec4e8218e3cc016aed2a4dd612ef1ec8..ce31a35df0207876ea4b38a8ac5295ab38e26000 100644
 --- a/crates/rune-runtime/src/runtime/types/accessors.rs
 +++ b/crates/rune-runtime/src/runtime/types/accessors.rs
 @@ -106,6 +106,7 @@ impl Node {
@@ -479,7 +479,7 @@ index 0b42c3a724527eb035bae79ecea93c086ebba512..8f2ba9e7b72a56c1da12680235c4d3bf
      #[inline(always)] #[doc(hidden)] pub const fn streaming(&self) -> bool { self.flags.has(NodeFlags::STREAMING) }
      #[inline(always)] #[doc(hidden)] pub const fn whole(&self) -> bool { self.flags.has(NodeFlags::WHOLE) }
      #[inline(always)] #[doc(hidden)] pub const fn directed(&self) -> bool { self.flags.has(NodeFlags::DIRECTED) }
-@@ -261,7 +262,7 @@ impl Node {
+@@ -271,7 +272,7 @@ impl Node {
              motion_idx: NodeTables::DEFAULT_MOTION,
              geom_flags: NodeGeomFlags::ZERO,
              layout_flags: NodeLayoutFlags::default(),
@@ -502,10 +502,10 @@ index 255aa90eb2c19f52e5ec08d155d9c99dda2bded9..7707af387ee88f7426bf3b7ed4a15f75
      }
  
 diff --git a/crates/rune-runtime/src/runtime/types/flags.rs b/crates/rune-runtime/src/runtime/types/flags.rs
-index d635ae2a34052d58c5ec434a28eebe35a88bd2b1..fa3c1065ff2b39386ba0c564ff2cb402cc068e18 100644
+index 98ef6a3c1d58e1199c2b4a6795948096a132d2fd..7b90632a0e2dab84aa9c4328987cc0f8304ce333 100644
 --- a/crates/rune-runtime/src/runtime/types/flags.rs
 +++ b/crates/rune-runtime/src/runtime/types/flags.rs
-@@ -434,7 +434,7 @@ mod tests {
+@@ -437,7 +437,7 @@ mod tests {
              motion_idx: NodeTables::DEFAULT_MOTION,
              geom_flags: NodeGeomFlags::ZERO,
              layout_flags: marked,
@@ -515,10 +515,10 @@ index d635ae2a34052d58c5ec434a28eebe35a88bd2b1..fa3c1065ff2b39386ba0c564ff2cb402
          node.text_mut().unwrap().content = TextStr::from_static("line1\nline2");
          assert!(!node.layout_flags.text_no_hard_break(), "text_mut must clear TEXT_NO_HARD_BREAK");
 diff --git a/crates/rune-runtime/src/runtime/types/node_cold.rs b/crates/rune-runtime/src/runtime/types/node_cold.rs
-index f173cab7c76b7adc88b60547d01f4e3dd76b002f..9764db6e4ca0dd3548e55efb5ac8d01bec19bb41 100644
+index 565eabcaa84b66e58860e3a0494858e9b1cd637b..2cbd5fbdf03674dda2c379e1140532e2398ebf72 100644
 --- a/crates/rune-runtime/src/runtime/types/node_cold.rs
 +++ b/crates/rune-runtime/src/runtime/types/node_cold.rs
-@@ -706,7 +706,7 @@ mod pool_tests {
+@@ -713,7 +713,7 @@ mod pool_tests {
                  motion_idx: NodeTables::DEFAULT_MOTION,
                  geom_flags: NodeGeomFlags::ZERO,
                  layout_flags: NodeLayoutFlags::default(),
@@ -528,10 +528,10 @@ index f173cab7c76b7adc88b60547d01f4e3dd76b002f..9764db6e4ca0dd3548e55efb5ac8d01b
          }
  
 diff --git a/crates/rune-runtime/src/runtime/types/tree_state/topo.rs b/crates/rune-runtime/src/runtime/types/tree_state/topo.rs
-index 0b5ac5d5ca463a687d896a106f18ee7a5fb25e9e..709b3a4ca72ed90a5b0314b461c5e8dac3e52b8e 100644
+index 73fcbdeb909ae85b92ced36f34ec4e96c6b3f396..cca1215e340b0f646aeab50e27f24ffdc6458348 100644
 --- a/crates/rune-runtime/src/runtime/types/tree_state/topo.rs
 +++ b/crates/rune-runtime/src/runtime/types/tree_state/topo.rs
-@@ -956,7 +956,7 @@ mod tests {
+@@ -962,7 +962,7 @@ mod tests {
              motion_idx: NodeTables::DEFAULT_MOTION,
              geom_flags: NodeGeomFlags::ZERO,
              layout_flags: NodeLayoutFlags::default(),
@@ -698,10 +698,10 @@ index 0000000000000000000000000000000000000000..4bae5a32c6982e2082e270d0f7d59765
 +    assert_eq!(find(&rt, "section").unwrap().opacity, 1.0);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index a6f5482429f5092107554ae28c75c78731ae980b..1e17acb751c3a7991be5a60490af68999e390df8 100644
+index 29791077aba2a8843240d36568dfeb803d1afd8f..f16eaca405744493cd4019a5dab3d9449519135c 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -43,6 +43,7 @@ mod input_clipboard;
+@@ -44,6 +44,7 @@ mod input_clipboard;
  mod input_ctrl_insert;
  mod input_shift_delete;
  mod instant_entrances;

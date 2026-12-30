@@ -42,7 +42,7 @@ index bb7d0c0def93447491aca1261c8e2ae30852bc43..d170e136d4a11968c0b2715e1d19f7ee
                  .map(|mut res| {
                      if let (Ok(decoded), Some(intrinsic)) = (&mut res, intrinsic_override)
 diff --git a/crates/rune-image/src/cache/load.rs b/crates/rune-image/src/cache/load.rs
-index 4239db3613aacb766bc3dee1fb9d5a8c118f8c93..8e2951dd53294558fdaea549697437a5af577878 100644
+index bd2cfe95391eede0c57ad5bff7bc988f3c06f763..7b68e92f176af072cd61dbe3b277b5fc65da6b4f 100644
 --- a/crates/rune-image/src/cache/load.rs
 +++ b/crates/rune-image/src/cache/load.rs
 @@ -361,6 +361,64 @@ impl ImageCache {
@@ -450,7 +450,7 @@ index e23c69103164ddede7164532438a4a3ae7a24315..9d53d17a7e1ceff363cf47cf4861944d
      Some(DecodeOutcome::Decoded(res.map_err(DecodeFailure::from)))
  }
 diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
-index c443200bc5043fcaf9eb61025e5b06b4c8990b4d..f68b7338dad80dfa36478ded45bcfd11c5a1b0a6 100644
+index ed39870e284b03b3de0ea454c118eb85e8d6e597..c9569c6d63d0a08075621a9fab6d3dd4589afb47 100644
 --- a/crates/rune-image/src/lib.rs
 +++ b/crates/rune-image/src/lib.rs
 @@ -313,6 +313,8 @@ mod svg {
@@ -579,10 +579,10 @@ index 0000000000000000000000000000000000000000..3d7d3908f7eca1dc0931125d0bbae708
 +    assert!(first.iter().zip(&want.mips[0].pixels[..4]).all(|(a, b)| a.abs_diff(*b) <= 2), "swapped: {first:?}");
 +}
 diff --git a/crates/rune-image/src/runtime_stub/cache.rs b/crates/rune-image/src/runtime_stub/cache.rs
-index 2717e42c35933b6b7860ea7a741cff3516c0b887..0d32effa693926b5b78f76c85cdf8fd130f27db8 100644
+index 40ce29da301a0f831b96b8fbefd0408a9c3cd96f..19ff2ad011613e0e48366c2d3a8a8ba7f017bfb3 100644
 --- a/crates/rune-image/src/runtime_stub/cache.rs
 +++ b/crates/rune-image/src/runtime_stub/cache.rs
-@@ -299,6 +299,31 @@ impl ImageCache {
+@@ -355,6 +355,31 @@ impl ImageCache {
          Image::disabled()
      }
  

@@ -39,7 +39,7 @@ index 26563f2673afb1a652142ac6eb4e7c7d9ade2e5c..ef719cbdfd8de025c545d3f45ffb7436
          /// `textCase`: `text("Text channels").text_case(TextCase::Uppercase)` draws "TEXT CHANNELS".
          /// The dev tree, tools and link labels keep the authored text, and [`Span`] and [`Link`]
 diff --git a/crates/rune-el/src/el/text_spec/storage.rs b/crates/rune-el/src/el/text_spec/storage.rs
-index 541d0156f94a960f0974661536ace1a446efc006..039a1fad066b032e81209242d1213d992058bf75 100644
+index e272473aecf89d56eff7d79b17143ae0fe70dae1..1a9e8a01db35b15e19d18fb18da562fdddfa0aaf 100644
 --- a/crates/rune-el/src/el/text_spec/storage.rs
 +++ b/crates/rune-el/src/el/text_spec/storage.rs
 @@ -51,6 +51,10 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
@@ -53,7 +53,7 @@ index 541d0156f94a960f0974661536ace1a446efc006..039a1fad066b032e81209242d1213d99
      /// Set exclusively by [`TextSpec::conceal`] once `content` has been wiped and replaced with
      /// Rune's static bullet mask; cleared on any content replacement.
      #[doc(hidden)] pub secure_concealed: bool,
-@@ -188,6 +192,7 @@ impl Clone for TextCold {
+@@ -190,6 +194,7 @@ impl Clone for TextCold {
              mono_tab_columns: self.mono_tab_columns,
              secure_revealed: self.secure_revealed,
              trim_lines: self.trim_lines,
@@ -61,7 +61,7 @@ index 541d0156f94a960f0974661536ace1a446efc006..039a1fad066b032e81209242d1213d99
              secure_concealed: self.secure_concealed,
              no_drag_selection: self.no_drag_selection,
              lang: self.lang,
-@@ -326,6 +331,7 @@ impl Empty for TextCold {
+@@ -330,6 +335,7 @@ impl Empty for TextCold {
          secure_revealed: false,
          trim_lines: false,
          line_boxes: None,
@@ -70,7 +70,7 @@ index 541d0156f94a960f0974661536ace1a446efc006..039a1fad066b032e81209242d1213d99
          no_drag_selection: false,
          lang: None,
 diff --git a/crates/rune-el/src/memo/verify/diff.rs b/crates/rune-el/src/memo/verify/diff.rs
-index f1511a3f420ce30c996c3d9d8ea6c7356735041a..0b8e53204249e054fccb44d2813fab27453ec663 100644
+index 183b8790e16d4aaefc3dcc08636c49691ac0a0fb..5f0e2ee42aa2b142112ce7ba2f9870d8de0b50ba 100644
 --- a/crates/rune-el/src/memo/verify/diff.rs
 +++ b/crates/rune-el/src/memo/verify/diff.rs
 @@ -416,6 +416,7 @@ fn same_text_cold(ta: &TextSpec, tb: &TextSpec) -> bool {
@@ -131,10 +131,10 @@ index fe80d1229edb21d77eb73cdc54299dd48ab7589c..77f837f8de793708f8543af4e7978c9b
  /// method's area from the app's lines, from the field's top-left `r` (device pixels).
  fn geometry_caret(
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-index 9c7a1f1c44e5c94e44dd1c9e4b5e575923a483b4..afbdac45ff314e5574e0f63ee54688900ade7aad 100644
+index 4a4a1047663e409fb55054de59e12adca6704431..92b5fd7a25f826f71778720bf10139eeffedbac4 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-@@ -203,7 +203,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -205,7 +205,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
      }
      let crate::el::TextCold {
          rare, selection, copy_prefix, span_radius, text_indent, fade_em,
@@ -143,7 +143,7 @@ index 9c7a1f1c44e5c94e44dd1c9e4b5e575923a483b4..afbdac45ff314e5574e0f63ee5468890
          no_drag_selection, lang, isolates,
      } = &**b;
      a.selection == *selection
-@@ -217,6 +217,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -219,6 +219,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
          && a.secure_revealed == *secure_revealed
          && a.trim_lines == *trim_lines
          && a.line_boxes.map(|v| v.map(f32::to_bits)) == line_boxes.map(|v| v.map(f32::to_bits))

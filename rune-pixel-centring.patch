@@ -1,8 +1,8 @@
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-index 491ec1f88a3d43b9454015220133ff2010ef6e0a..04741e0a20505e9c78655d637f882f32863d04fd 100644
+index 7282a1d5cb581aaf7b1cd0b4ab480eb2cdc5ac20..4cc9aa190a768eb0cb03d2d9abb755729e1885f9 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-@@ -350,9 +350,9 @@ impl PaintNodeBoxInner for RuntimeCore {
+@@ -354,9 +354,9 @@ impl PaintNodeBoxInner for RuntimeCore {
              && cover.is_none()
              && n.handlers.get().is_none() && n.focus.get().is_none()
              && !n.vis_flags.hit() && n.help.is_none();
@@ -14,7 +14,7 @@ index 491ec1f88a3d43b9454015220133ff2010ef6e0a..04741e0a20505e9c78655d637f882f32
          };
          let rigid = [pixel_snap::quantize_px(pinh.rigid[0] * s), scroll_pose::quantize_rigid_y(pinh.rigid[1], pc_rigid_err, pc_phase, pc_phase_err, s)];
          let eff_shift = pixel_snap::rigid_shift_px(rigid, pc_corr, pc_gliding);
-@@ -370,7 +370,7 @@ impl PaintNodeBoxInner for RuntimeCore {
+@@ -374,7 +374,7 @@ impl PaintNodeBoxInner for RuntimeCore {
              let exact_off = if pinh.snap_shifted() || un_snapped_offset {
                  [0.0; 2]
              } else if let Some(p) = snap_rest.filter(|_| unscaled) {
@@ -144,10 +144,10 @@ index 40035c8db498785859d9c8060e2f48b359ece05c..562fb0354a8b3058676526e28aa3a973
  
  #[cold] #[inline(never)]
 diff --git a/crates/rune-runtime/src/runtime/anchor/layout.rs b/crates/rune-runtime/src/runtime/anchor/layout.rs
-index 715557ec327b1ce8db6b42fc15ac20d7b3ef2269..ba707e20d7d6b1927badc65205ec7019eda827f9 100644
+index a53dce97d61504127f87425ef6f0bdc0250f88ec..4b6f77eb47212945529ba02bf57f6b0e390aba06 100644
 --- a/crates/rune-runtime/src/runtime/anchor/layout.rs
 +++ b/crates/rune-runtime/src/runtime/anchor/layout.rs
-@@ -97,6 +97,126 @@ pub(super) fn next_preorder_within(nodes: &[Node], topo: &[types::SlotTopo], roo
+@@ -98,6 +98,126 @@ pub(super) fn next_preorder_within(nodes: &[Node], topo: &[types::SlotTopo], roo
      }
  }
  
@@ -274,7 +274,7 @@ index 715557ec327b1ce8db6b42fc15ac20d7b3ef2269..ba707e20d7d6b1927badc65205ec7019
  /// Summary collected during [`Measurement::place_for_solve`] so `solve_inner` skips empty
  /// `fit_anchored` scans and clean text slot ranges in O(1).
  #[doc(hidden)] pub struct PlaceSummary {
-@@ -163,7 +283,7 @@ pub(super) fn write_local_override_slot(
+@@ -164,7 +284,7 @@ pub(super) fn write_local_override_slot(
      rect: MRect, zero_target: bool, mut undo: Option<&mut UndoRecorder<'_>>,
  ) {
      let set = if zero_target { GF::HAS_LOCAL_OVERRIDE | GF::ZERO_TARGET } else { GF::HAS_LOCAL_OVERRIDE };
@@ -283,7 +283,7 @@ index 715557ec327b1ce8db6b42fc15ac20d7b3ef2269..ba707e20d7d6b1927badc65205ec7019
      let target_flags = GF((n.geom_flags.0 & !clear) | set);
      if n.geom_flags != target_flags && let Some(u) = undo.as_deref_mut() { u.record_node(slot, n); }
      let prev = overrides.insert(n.id, rect);
-@@ -196,6 +316,27 @@ fn write_placed_geom_slot(overrides: &mut HashMap<NodeId, MRect>, n: &mut Node,
+@@ -197,6 +317,27 @@ fn write_placed_geom_slot(overrides: &mut HashMap<NodeId, MRect>, n: &mut Node,
      write_plain_geom_slot(overrides, n, slot, target, undo);
  }
  
@@ -311,7 +311,7 @@ index 715557ec327b1ce8db6b42fc15ac20d7b3ef2269..ba707e20d7d6b1927badc65205ec7019
  #[allow(clippy::too_many_arguments)]
  fn write_anchor_slot(
      n: &mut Node, slot: usize, overrides: &mut HashMap<NodeId, MRect>, origin: &mut [f32; 2],
-@@ -434,7 +575,9 @@ impl Measurement<'_> {
+@@ -435,7 +576,9 @@ impl Measurement<'_> {
              if n.geom_flags != GF::ZERO || !origin_bits_eq(tree.root_origins[i], parent_origin) {
                  return false;
              }
@@ -322,7 +322,7 @@ index 715557ec327b1ce8db6b42fc15ac20d7b3ef2269..ba707e20d7d6b1927badc65205ec7019
              return false;
          }
          #[cfg(debug_assertions)]
-@@ -593,7 +736,7 @@ impl Measurement<'_> {
+@@ -604,7 +747,7 @@ impl Measurement<'_> {
                  let (tree, undo) = (&mut *self.tree, &mut self.undo);
                  let tl = tree.split_layout_mut();
                  let mut rec = UndoRecorder::new(undo, &mut scratch.skip_node_undo);
@@ -331,7 +331,7 @@ index 715557ec327b1ce8db6b42fc15ac20d7b3ef2269..ba707e20d7d6b1927badc65205ec7019
              }
              let (x, y) = (parent_origin[0] + l.x, parent_origin[1] + l.y);
              let prev_origin = self.tree.root_origins[i];
-@@ -745,7 +888,11 @@ impl Measurement<'_> {
+@@ -759,7 +902,11 @@ impl Measurement<'_> {
                          write_plain_geom_slot(tl.local_overrides, &mut tl.nodes[c], c, GF::ZERO, rec.as_mut());
                      } else {
                          let rtl_p = tl.nodes[c].parent().is_some_and(|p| tl.nodes[p].flow() == Flow::Rtl && tl.nodes[c].pin() == Pin::Flowing);
@@ -345,7 +345,7 @@ index 715557ec327b1ce8db6b42fc15ac20d7b3ef2269..ba707e20d7d6b1927badc65205ec7019
                      cur = next_preorder_within(tl.nodes, tl.topo, fit_idx, c, true);
                  }
 diff --git a/crates/rune-runtime/src/runtime/anchor/layout/incremental.rs b/crates/rune-runtime/src/runtime/anchor/layout/incremental.rs
-index f555dc7dcc5e4635769d5388f1cb08ca6ed68756..8b7edc1246e9306ceef5a490cc3093acfd9978e0 100644
+index 56553da29c0f92b093a5aa52f72da56f48899aac..7ad24cba687e3f353639f2bfd9a59ed2a9bf3543 100644
 --- a/crates/rune-runtime/src/runtime/anchor/layout/incremental.rs
 +++ b/crates/rune-runtime/src/runtime/anchor/layout/incremental.rs
 @@ -616,6 +616,16 @@ pub(super) fn try_place_incremental(
@@ -396,7 +396,7 @@ index fd9c0b9ddf00bd711a5c54db00a08cc6095f1074..9d2fb7c0eaddf339bf5494267e2d916c
          }
          if had_deferred {
 diff --git a/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs b/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs
-index 5fef1cd0b7d0f7b31e719bd7429f78975a4fd87d..19e72efbb5a6ada2fa460fcd43194e966d9ecc90 100644
+index 80208204cefbba3ab5b2cdbcb38c637ccdb8bc6b..d27858a6182613499d337e466540a2772befa346 100644
 --- a/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs
 +++ b/crates/rune-runtime/src/runtime/commit/live_size/reflow.rs
 @@ -638,7 +638,7 @@ fn subtree_has_escaping_fixed(taffy: &LayoutEngine, tree: &types::TreeState, cur
@@ -600,21 +600,21 @@ index 274b77b3c36a5f1f9ca5180d134e56ba668b1784..32ece57da8640938b7bcb318e1ec158f
  
      /// Whether any edge of this parent is still gliding.
 diff --git a/crates/rune-runtime/src/runtime/types/flags.rs b/crates/rune-runtime/src/runtime/types/flags.rs
-index 386226051cda3a2ee699e575d6b54e5e77486499..d635ae2a34052d58c5ec434a28eebe35a88bd2b1 100644
+index 987d2dbaa0bb51d413d832d99425d2ef67fe4154..98ef6a3c1d58e1199c2b4a6795948096a132d2fd 100644
 --- a/crates/rune-runtime/src/runtime/types/flags.rs
 +++ b/crates/rune-runtime/src/runtime/types/flags.rs
-@@ -377,6 +377,9 @@ impl NodeGeomFlags {
-     #[doc(hidden)] pub const ZERO_BOX: u8 = 1 << 3;
-     #[doc(hidden)] pub const HIDDEN_BOX: u8 = 1 << 4;
-     #[doc(hidden)] pub const ZERO_TARGET: u8 = 1 << 5;
+@@ -380,6 +380,9 @@ impl NodeGeomFlags {
+     /// Forces resolved padding+border `inset` to `[0.0; 4]` (used by active `El::contents()` nodes
+     /// whose union bounds live in `local_overrides` while their `LayoutStore` slot is detached).
+     #[doc(hidden)] pub const ZERO_INSET: u8 = 1 << 6;
 +    /// The local override is the node's own box with its centring rounded to whole device pixels
 +    /// (`anchor::layout::centred_on_pixels`). Set together with `HAS_LOCAL_OVERRIDE`.
-+    #[doc(hidden)] pub const CENTRED: u8 = 1 << 6;
++    #[doc(hidden)] pub const CENTRED: u8 = 1 << 7;
      #[doc(hidden)] pub const ZERO: Self = Self(Self::ZERO_BOX);
  
      const NON_RAW_SIZE_MASK: u8 =
 diff --git a/crates/rune-runtime/src/runtime/types/geom.rs b/crates/rune-runtime/src/runtime/types/geom.rs
-index 905bfe81820b4848a5c2b06a72f11852b93d35de..6a638987eff83de1fdc9e0ea827f279eac5f4f53 100644
+index 74fd8d9fbf62304236de97168ee19315fdf56ef5..7406cc765b2186dc6879484cb32e5a8208c6681c 100644
 --- a/crates/rune-runtime/src/runtime/types/geom.rs
 +++ b/crates/rune-runtime/src/runtime/types/geom.rs
 @@ -414,6 +414,7 @@ pub fn set_local_override(overrides: &mut HashMap<NodeId, MRect>, n: &mut Node,

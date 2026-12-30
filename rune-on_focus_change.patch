@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 768f313546edfaabd02935a43b4453da3e70fa9e..7af62a6a848c7b8e431aa173cd6a77e62f258e40 100644
+index 7d92194209070478f1e85f3bd7f83b2e11569ea0..27249ace4d117a4a9b368fba4238528d66f17d5c 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
 @@ -551,7 +551,10 @@ impl El {
@@ -53,7 +53,7 @@ index 5d020d1a3706614530a23d0d08beb6b29d10e533..a5fd6380c27b573f85b0056b0b9e17fb
  
      /// Requests declarative pointer lock on this element for relative mouse-look (games, 3D
 diff --git a/crates/rune-el/src/el/handlers/setters.rs b/crates/rune-el/src/el/handlers/setters.rs
-index 4cfc73aaa56752f646514390354407ed82f24e0d..aedda1390131782ee66cb41355a4df6a9cdfcaee 100644
+index f536a07a5b58a4febb7936dc604cbaba34fd9e4d..bef464bdb4f918bb7f655d6493a524715153b115 100644
 --- a/crates/rune-el/src/el/handlers/setters.rs
 +++ b/crates/rune-el/src/el/handlers/setters.rs
 @@ -71,10 +71,10 @@ macro_rules! define_took_chain_fns {

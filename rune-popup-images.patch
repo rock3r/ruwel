@@ -132,10 +132,10 @@ index 5fa1e70f68b49999313410520cc391db383a2cdc..d2d396c5d22f9d55b6b8233a65f50b5b
      popups.submit(&gpu.queue, encoder);
      (target.read(&gpu.device), size)
 diff --git a/crates/rune-host/src/window/host/draw/frame.rs b/crates/rune-host/src/window/host/draw/frame.rs
-index 200fb9de9510e09719da35e35a77d7177fd01e3f..c53c4799bc21d7fbe690f6a905a4446f9daee404 100644
+index c3001a356942688060a3c4a154ea797b4d546932..3fc96deb02bbfb1e87b6426de28c33762496dfa5 100644
 --- a/crates/rune-host/src/window/host/draw/frame.rs
 +++ b/crates/rune-host/src/window/host/draw/frame.rs
-@@ -771,9 +771,9 @@ impl FrameHost for WindowFrame<'_> {
+@@ -780,9 +780,9 @@ impl FrameHost for WindowFrame<'_> {
          self.host.restore_popup_stream();
          let host = &mut *self.host;
          if host.popups_hosted

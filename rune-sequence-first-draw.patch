@@ -103,7 +103,7 @@ index 534a5b1f07a18f8bcdd1be313af7b38ee09970e4..fcb32ac9e3a38d4018af07cfad37dc52
      /// Whether any beat moves the element (a translate or a rotate), so the runtime drives
      /// its offset and rotation from this sequence.
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs b/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
-index c1357789607806c05271596921b1ad73d3f7dd14..864074b865ab4493317ca7c0c855a1628e7e43f7 100644
+index 46aa396101da71a63f10190bca096039b9e8d6b6..0b67af3660384a34e63c1b529db78946a9f23d23 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/cold.rs
 @@ -709,6 +709,9 @@ pub(super) fn eval_loop_visibility_and_wake_cold(rt: &mut RuntimeCore, a: &LoopW
@@ -254,10 +254,10 @@ index 0000000000000000000000000000000000000000..6b89bb6bc7c28ab91d5d23c8fbd4f80f
 +    assert_eq!(after(&mut rt, 100), 0.5);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 630c38befb21dd9be5a8bcd4d014950081054f8a..5337b7be7ac05ac6bf9c8e476ddb054a0f8dd87e 100644
+index 78f00b772673e17038457e8346ffba0f5b22eca3..eecfa8d7a087d14eec3b2613a7753a966427704e 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -114,6 +114,7 @@ mod shimmer;
+@@ -115,6 +115,7 @@ mod shimmer;
  mod span_box_overline;
  mod span_styles;
  mod springs;
