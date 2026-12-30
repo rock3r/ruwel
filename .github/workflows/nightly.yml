@@ -58,7 +58,7 @@ jobs:
       contents: read
       issues: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Owners of allowed differences are open issues
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,21 +88,21 @@ jobs:
       - name: Use the rustup toolchain
         run: echo /opt/homebrew/opt/rustup/bin >> "$GITHUB_PATH"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Cache Rune checkout and icons JAR
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: vendor
           key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch', 'jewel-oracle/jewel.properties') }}
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21" # starts Gradle; Gradle provisions JDK 25 for the oracle
 
       - name: Cache Gradle (and the provisioned JDK 25)
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           cache-read-only: false
 
@@ -111,7 +111,7 @@ jobs:
 
       # After setup.sh: the cache runs `cargo metadata`, which needs the vendored Rune checkout.
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rune-intui
           shared-key: nightly-macos
@@ -223,7 +223,7 @@ jobs:
 
       - name: Upload artefacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos-parity-${{ github.run_number }}
           retention-days: 30
@@ -266,7 +266,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # The runner image carries SDKs this job never uses. The web build needs the room.
       - name: Free disk space
@@ -275,18 +275,18 @@ jobs:
           df -h /
 
       - name: Cache Rune checkout and icons JAR
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: vendor
           key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch', 'jewel-oracle/jewel.properties') }}
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21" # starts Gradle; Gradle provisions JDK 25 for the oracle
 
       - name: Cache Gradle (and the provisioned JDK 25)
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       # Install the toolchain and its components once, before any build. Otherwise parallel rustc
       # processes each try to install rust-src at the same time and the download collides (#40).
@@ -308,7 +308,7 @@ jobs:
 
       # After setup.sh: the cache runs `cargo metadata`, which needs the vendored Rune checkout.
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rune-intui
           shared-key: nightly-linux
@@ -349,7 +349,7 @@ jobs:
 
       - name: Upload artefacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-and-web-${{ github.run_number }}
           retention-days: 30
@@ -376,7 +376,7 @@ jobs:
     timeout-minutes: 90
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # The native link of the test binaries ran out of disk ("No space left on device", then ld
       # died with a bus error). The runner image carries SDKs this job never uses.
@@ -391,18 +391,18 @@ jobs:
           free -m
 
       - name: Cache Rune checkout and icons JAR
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: vendor
           key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch', 'jewel-oracle/jewel.properties') }}
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21" # setup.sh builds the Jewel JARs with Gradle when the cache misses
 
       - name: Cache Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       - name: Rust toolchain
         run: |
@@ -427,7 +427,7 @@ jobs:
         run: ./setup.sh
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rune-intui
           shared-key: nightly-linux-native
@@ -462,7 +462,7 @@ jobs:
 
       - name: Upload artefacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-native-${{ github.run_number }}
           retention-days: 30
