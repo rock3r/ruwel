@@ -1,9 +1,9 @@
 //! An app's own `on_window_focus` and `on_pointer_move_local` on the element that
-//! `track_window_activation` wires, set before it or after it (#561). With Ruwel's Rune patches
-//! these handlers add up, as hover and focus handlers do (#488), so `Ix` keeps following the
-//! window's activation and the app's handlers run too.
-use super::{ButtonKind, HasIx, Ix, Theme, button, title_bar::title_bar, track_window_activation};
-use rune::{Color, El};
+//! `track_window_activation` wires, set before it, or after it with `chain_on_window_focus` and
+//! `chain_on_pointer_move_local` (#561): `Ix` keeps following the window's activation and the
+//! app's handlers run too, as with hover and focus handlers (#488).
+use super::{ButtonKind, ChainHandlers, HasIx, Ix, Theme, button, title_bar::title_bar, track_window_activation};
+use rune::{Color, El, PointerEvent, Tx};
 
 #[derive(Default)]
 struct App { ix: Ix, app_first: bool, window: Vec<bool>, moves: u32 }
@@ -13,15 +13,18 @@ impl HasIx for App {
 }
 
 fn view(s: &App, _: &mut rune::Cx<App>) -> El {
-    let app = |e: El| e
-        .on_window_focus(|s: &mut App, active, _| s.window.push(active))
-        .on_pointer_move_local(|s: &mut App, _, tx| { s.moves += 1; tx.live_only() });
+    let window = |s: &mut App, active: bool, _: &mut Tx| s.window.push(active);
+    let moved = |s: &mut App, _: PointerEvent, tx: &mut Tx| { s.moves += 1; tx.live_only() };
     // A real control and a title bar, which read `Ix` as an app's controls do.
     let t = Theme::light();
     let root = rune::col().key("root").w_full().h_full()
         .child(title_bar(&t, "title", s.ix.window_active, None, |_| rune::el()))
         .child(button(s, &t, "b", "OK", ButtonKind::Default, true, |_: &mut App| {}));
-    if s.app_first { track_window_activation::<App>(app(root)) } else { app(track_window_activation::<App>(root)) }
+    if s.app_first {
+        track_window_activation::<App>(root.on_window_focus(window).on_pointer_move_local(moved))
+    } else {
+        track_window_activation::<App>(root).chain_on_window_focus(window).chain_on_pointer_move_local(moved)
+    }
 }
 
 /// Deactivates and activates the window, then hovers a button, deactivates the window and moves the

@@ -19,7 +19,6 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 
 | API | Patch | Purpose |
 |---|---|---|
-| `El::on_focus_change(f)` | `rune-on_focus_change.patch` | Calls `f(&mut S, focused: bool, &mut Tx)` when the focused node itself gains or loses focus; a second handler, and a second `on_hover_change`, `on_window_focus` or pointer move handler, runs after the first (#488, #561) |
 | `El::on_window_key(f)` | `rune-input-requests.patch` | Every key-down of the window, in tree order, before a key layer, a modal's Escape, previews and the focused element; ignores modal scope but not `inert` (#560) |
 | `El::on_any_press_seen(f)`, `rune::el::PressSeen` | `rune-input-requests.patch` | Observes every pointer button press (`on_self`, `text_offset`) before target routing without consuming it (Rune's own `on_any_press` gives a `PointerEvent` only) |
 | `El::input_press_drags()` | `rune-input-requests.patch` | Lets `text_input` also report primary `Down`/`Up` to `on_drag` |

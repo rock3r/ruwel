@@ -332,7 +332,7 @@ fn list<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons: &I
     // A press next to the rows doesn't take the focus, as in Ruwel's lists.
     let beside = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().keeps_text_selection().on_drag(|s: &mut S, d, _| interaction::note_press(s, d.phase));
     col().key(LIST).role("group").label("Settings").w_full().h_full().focusable(true).no_focus_ring()
-        .on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); get_mut(s).focused = focused; })
+        .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); get_mut(s).focused = focused; })
         .on_key(move |s: &mut S, k, tx| get_mut(s).key(k, tx))
         .child(beside)
         .child(list.w_full().h_full())

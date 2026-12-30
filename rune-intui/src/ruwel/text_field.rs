@@ -9,7 +9,7 @@ use std::rc::Rc;
 use super::scrollable_container::{HasScrolls, ScrollKeys, scrollbar_content_safe_padding, text_area_scrollable_container};
 use super::text_context_menu::{HasTextMenu, TextMenuKeys, text_menu_area};
 use super::theme::{Padding, ScrollbarStyle};
-use super::{HasIx, Theme, UiKey};
+use super::{ChainHandlers, HasIx, Theme, UiKey};
 use rune::{Color, Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
 
 /// Jewel's `Outline`: the validation outline of a field. `Error` takes the place of the field's
@@ -356,7 +356,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     if let Some(access) = access.clone() {
         let field_key = key.clone();
         let collapse: Collapse<S> = Rc::new(move |s| collapse_to_end(access(s)));
-        input = input.on_focus_change(move |s: &mut S, focused, tx| {
+        input = input.chain_on_focus_change(move |s: &mut S, focused, tx| {
             tx.instant();
             if focused {
                 FOCUSED.with(|f| f.replace(Some(field_key.clone())));
@@ -516,7 +516,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     f = super::interaction::forgets::<S>(f, &ix_key, enabled, held);
     if let Some(access) = slot_access {
         let hover_key = ix_key.clone();
-        f = f.on_hover_change(move |s: &mut S, inside, tx| {
+        f = f.chain_on_hover_change(move |s: &mut S, inside, tx| {
             tx.instant();
             let hovered = &mut s.ix_mut().field_hovered;
             if inside { *hovered = Some(hover_key.clone()) } else if hovered.as_ref() == Some(&hover_key) { *hovered = None }
@@ -535,7 +535,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
         // As in Compose, the press of a field with text ends when the pointer moves, because a selection begins. Only a pressed
         // field listens, so that a move over the others draws nothing again.
         if s.ix().field_pressed.as_ref() == Some(&ix_key) {
-            f = f.on_pointer_move_local(move |s: &mut S, _, tx| {
+            f = f.chain_on_pointer_move_local(move |s: &mut S, _, tx| {
                 tx.instant();
                 if !access(s).text.is_empty() { end_press(s, &ix_key) }
             });

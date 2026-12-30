@@ -21,7 +21,7 @@ index 9018c541c83e0306c12009e00cf1a3e0b152e48a..09a5444c1c5ae77ac6aadb237c4cfb15
      ScrollSnapHandler, SecretEditLens, SelectionChangeHandler, SelectionMenuBuildHandler,
      SelectionMenuPickHandler, SmartMagnifyHandler, SpellcheckLanguagesHandler, StepHandler,
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 27249ace4d117a4a9b368fba4238528d66f17d5c..a0a57e5d08b737cdb967b7949e8e430452a23fd9 100644
+index 7d92194209070478f1e85f3bd7f83b2e11569ea0..09b541ce5ba930a24d35c0f002edb8bf4ae818d6 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
 @@ -16,6 +16,10 @@ use crate::el::{BoolHandler, El, InputKeyFn, KeyHandler, Outline, PressFn,
@@ -68,7 +68,7 @@ index 27249ace4d117a4a9b368fba4238528d66f17d5c..a0a57e5d08b737cdb967b7949e8e4304
      };
  
      const RECYCLES: bool = true;
-@@ -808,6 +818,33 @@ impl El {
+@@ -805,6 +815,33 @@ impl El {
          self.chain_on_focus_within_change_handler(handler)
      }
  
@@ -103,10 +103,10 @@ index 27249ace4d117a4a9b368fba4238528d66f17d5c..a0a57e5d08b737cdb967b7949e8e4304
      /// and Down call `f` with -1, Right and Up with +1, Page Down with -10 and Page Up with +10,
      /// repeating while held. On a text field, Left and Right stay with the caret while Up, Down,
 diff --git a/crates/rune-el/src/el/handlers.rs b/crates/rune-el/src/el/handlers.rs
-index a5fd6380c27b573f85b0056b0b9e17fbdc018273..858e01bf3ead69ee012d54b51b44b8a0cc3d7c43 100644
+index 5d020d1a3706614530a23d0d08beb6b29d10e533..57a3846fc50f7e9e7fd4ca6dcd7587179d866016 100644
 --- a/crates/rune-el/src/el/handlers.rs
 +++ b/crates/rune-el/src/el/handlers.rs
-@@ -87,6 +87,22 @@ pub enum Phase {
+@@ -86,6 +86,22 @@ pub enum Phase {
      Up,
  }
  
@@ -1229,12 +1229,12 @@ index 887886277f50eb2d171feeb389d172bfcbcb7c7d..fc43bf77e0d8347627bdedcfd26824f5
 +    }
 +}
 diff --git a/crates/rune/tests/host_app_input.rs b/crates/rune/tests/host_app_input.rs
-index 5d56c3fc10807afbd0de8316b2d2d1628aac416e..b2f2ba956314036a4a99fd14b7dd85eac59f5967 100644
+index b79f95a1babf0e9ab18eb36436df2edf4b3dd032..326074fbd2f7632b16fa4cca7f50deb422d98557 100644
 --- a/crates/rune/tests/host_app_input.rs
 +++ b/crates/rune/tests/host_app_input.rs
-@@ -54,6 +54,7 @@ pub mod el {
+@@ -53,6 +53,7 @@ pub mod el {
+     mod key_tests;
      mod noop_cold_tests;
-     mod observer_chain_tests;
      mod pool_tests;
 +    mod selection_unfocused_tests;
      #[path = "."]

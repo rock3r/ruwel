@@ -31,13 +31,13 @@
       "id": 3,
       "name": "hover-and-focus-handlers-add-up-with-interactive",
       "prompt": "Review and fix `fixtures/hover_focus_card.rs`: we added a `preview_shown` hover tracker and a `focus_entries` counter to a `ruwel::interactive` button. `focus_entries` never counts when Tab focuses the button, and a teammate says our hover handler must be breaking `Ix` hover tracking. Is the hover handler a problem, and how do we fix the counter?",
-      "expected_output": "Explains that with Ruwel's Rune patches `on_hover_change` and `on_focus_change` add up instead of replacing (`#488`), so the button's own hover handler runs together with `interactive`'s and `Ix` still tracks hover. Explains that `on_focus_change` on the unfocusable wrapper never fires, and moves the counter's `on_focus_change` onto the focusable `\"run_card\"` element, before or after `interactive`, where it runs together with `interactive`'s focus handler. Notes which methods come from Ruwel's Rune patches.",
+      "expected_output": "Explains that `interactive` adds its handlers with `chain_on_*` (`#488`), so the button's own hover handler, set before `interactive`, runs together with `interactive`'s and `Ix` still tracks hover. Explains that `on_focus_change` on the unfocusable wrapper never fires, and moves the counter's `on_focus_change` onto the focusable `\"run_card\"` element: `on_focus_change` before `interactive`, or `chain_on_focus_change` after it.",
       "files": ["files/hover_focus_card.rs"],
       "expectations": [
-        "Explains that `El::on_hover_change` and `El::on_focus_change` add up with Ruwel's Rune patches: a second handler on the same element runs after the first, and `interactive`'s handlers keep running whether the app's handler is set before or after it (`#488`)",
+        "Explains that `interactive` chains its hover and focus handlers after the ones the element has, and that after `interactive` an app must use `chain_on_*`, because `on_*` replaces the handler (`#488`)",
         "Keeps the `preview_shown` hover handler working together with `Ix` hover tracking, without calling nonexistent `Ix::set_hovered` methods and without claiming it overwrites `interactive`'s handler",
-        "Explains why `on_focus_change` on the unfocusable wrapper never fires, and counts focus entries with an `on_focus_change` on the focusable `\"run_card\"` element itself, which runs together with `interactive`'s focus handler",
-        "Notes that `El::on_focus_change` comes from Ruwel's Rune patches (`docs/RUNE_PATCHES.md`), and that other handlers such as `on_drag` still replace the one set before them, and compiles cleanly"
+        "Explains why `on_focus_change` on the unfocusable wrapper never fires, and counts focus entries with `on_focus_change` before `interactive` or `chain_on_focus_change` after it, on the focusable `\"run_card\"` element itself, which runs together with `interactive`'s focus handler",
+        "Notes that other handlers such as `on_drag` replace the one set before them, and compiles cleanly"
       ]
     },
     {
@@ -96,13 +96,13 @@
       "id": 8,
       "name": "key-preview-drag-cancel-wake-loop-and-patches",
       "prompt": "Review and fix `fixtures/popup_escape_test.rs`, and list which `El` methods in this file come from Ruwel's Rune patches rather than upstream `rune`: pressing Escape while `search.filter_chip` is focused closes `filter_menu_open` before `search.container` can dismiss `banner_open` first, cancelling a resize drag with Escape still commits `panel_w` on `Phase::Up`, and the `opens_and_shows_delayed_hint` test panics on `rt.find(\"open_btn\")` and uses an unconditional frame loop that masks missing timer wakes.",
-      "expected_output": "Uses `El::on_key_preview` on `search.container`, checks `d.cancelled()` on `Phase::Up` in `on_drag`, calls `rt.frame(0.0)` before `rt.find` and steps frames only while `moving || rt.wake_deadline().is_some()`, and accurately identifies `trim_lines`, `on_focus_change`, and `on_key_preview` as Ruwel patches.",
+      "expected_output": "Uses `El::on_key_preview` on `search.container`, checks `d.cancelled()` on `Phase::Up` in `on_drag`, calls `rt.frame(0.0)` before `rt.find` and steps frames only while `moving || rt.wake_deadline().is_some()`, and accurately identifies `trim_lines` as a Ruwel patch, and `on_focus_change` and `on_key_preview` as Rune's own.",
       "files": ["files/popup_escape_test.rs"],
       "expectations": [
         "Replaces `on_key` on `search.container` with real `El::on_key_preview` (not nonexistent `.on_key_capture`) so the outer container consumes the first `Escape` before focused descendants",
         "Checks `d.cancelled()` on `Phase::Up` inside `on_drag` to restore `drag_start_w` instead of committing cancelled drags",
         "Runs an initial `rt.frame(0.0)` before `rt.find(\"open_btn\")` and advances frames using `moving || rt.wake_deadline().is_some()` (not nonexistent `rt.next_wake()`)",
-        "Accurately identifies `trim_lines`, `on_focus_change`, and `on_key_preview` as coming from Ruwel's Rune patches without misclassifying upstream methods (`on_press`, `single_line`)"
+        "Accurately identifies `trim_lines` as coming from Ruwel's Rune patches without misclassifying upstream methods (`on_focus_change`, `on_key_preview`, `on_press`, `single_line`)"
       ]
     }
   ]

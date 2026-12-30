@@ -138,7 +138,7 @@ pub fn page<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme,
         let border = if focused { t.global_colors.outlines.focused } else { t.global_colors.borders.normal };
         let el = col().w(240.0).h(110.0).padding(12.0).gap(8.0).items_start().radius(4.0).border(1.0, border).role("group").label(title.to_owned()).focusable(true)
             .provide_data(&file::<S>(), key)
-            .on_focus_change(move |s: &mut S, on, _| {
+            .chain_on_focus_change(move |s: &mut S, on, _| {
                 let ix = s.ix_mut();
                 if on { ix.focused = Some(key.into()) } else if ix.focused.as_deref() == Some(key) { ix.focused = None }
             })

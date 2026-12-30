@@ -65,7 +65,7 @@
 //! Jewel draws no border in a native popup (JEWEL-1481); Ruwel draws the IntelliJ Platform's
 //! ([`native_border`]): none on light macOS, 1 pt elsewhere. Jewel's dropdown link skips the click
 //! after one that closed its menu (JEWEL-1482, still in 0.45); Ruwel's does not.
-use super::{HasIx, UiKey};
+use super::{ChainHandlers, HasIx, UiKey};
 use rune::runtime::popup_api::{self, Adjust, Anchor, DismissReason, Edge, PopupEvent, PopupInput, PopupPosition, PopupRequest, ScreenGeometry};
 use rune::{Cx, El, KeyEvent, Key, Mods, PointerButton, Tx, el};
 use std::rc::Rc;
@@ -524,7 +524,7 @@ pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupPropert
     // popup under another popup is content behind that one, and its panel counts for nothing then.
     let me = key.clone();
     let panel = panel(key, props, &handlers, content).max_w(max.0).max_h(max.1)
-        .on_hover_change(move |s: &mut S, inside, tx| {
+        .chain_on_hover_change(move |s: &mut S, inside, tx| {
             let ix = s.ix_mut();
             if ix.popup.is_none() || ix.popup_in_window { return }
             if props.modal && ix.popup.as_ref() != Some(&me) { return }

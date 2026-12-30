@@ -8,7 +8,6 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 
 | Patch | What it adds |
 | --- | --- |
-| `rune-on_focus_change.patch` | Hover, focus, window focus and pointer move handlers that add up instead of replacing each other (#488, #561) |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
 | `rune-input-requests.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press_seen` (#234); `El::key_layer` (#225); `El::on_window_key` (#560); `PressSeen::text_offset` and `rune::text::word_at`; `El::input_selection_unfocused`; `rune::window_blur_generation` |
@@ -137,43 +136,6 @@ by 31 %. Over the link's width, both bands are 1.776 pixels thick. Rune's band c
 lower than Jewel's, as Rune's line puts the baseline at 160.99 and Compose's at about 160.68: the
 glyphs, drawn on the rounded baseline, are within 0.09 pixels on both sides. The body's text mean
 went from 14.43 to 11.80, within the budget of 12.
-
-## rune-on_focus_change.patch
-
-Since Rune 4918969f, Rune has `El::on_focus_change` itself (its #1985), which calls a handler when
-an element gains or loses focus. Ruwel's controls style themselves from their focus, as Jewel's
-Int UI does: `interactive` in `rune-intui/src/ruwel/interaction.rs` records it in `Ix`. This patch
-no longer adds the handler; it keeps the chaining below.
-
-The patch also makes the hover and focus handlers add up instead of replacing each other (#488).
-In Rune, `El::on_hover_change` and `on_hover_change_any` replace the hover handler an element
-already has. `interactive` sets a hover handler and a focus handler, so an app that set its own on
-the same element lost one of them with no warning. With the patch, `on_hover_change`,
-`on_hover_change_any` and `on_focus_change` run the new handler after the one the element already
-has, in the order they were set. The change is live-only when both handlers say so.
-
-The patch does the same for `El::on_window_focus` and the pointer move handlers, `on_pointer_move`,
-`on_pointer_move_local` and `on_pointer_move_any` (#561). Rune replaces those too.
-`track_window_activation` in `interaction.rs` sets `on_window_focus` and `on_pointer_move_local` on
-the app's root, so an app that set either one on the root as well lost its own handler, or broke
-`Ix::window_active` and the hover kept on a blur. With the patch, both run, in the order they were
-set. Other handlers, such as `on_drag`, still replace.
-
-The code is in `rune-el`. The setters of `on_hover_change`, `on_hover_change_any`, the pointer move
-handlers (`crates/rune-el/src/el/layout/pointer.rs`) and `on_window_focus`
-(`crates/rune-el/src/el/handlers.rs`) call `chain_pointer_fn` or `chain_bool_fn`, which
-`crates/rune-el/src/el/handlers/setters.rs` defines and `handlers.rs` re-exports for the crate.
-`on_focus_change` and `on_focus_change_any` (`crates/rune-el/src/el/focus.rs`) call Rune's own
-`El::chain_on_focus_change_handler`.
-
-Measured before the change, with the tests in `rune-intui/src/ruwel/interaction.rs`: an app handler
-set before `interactive` never ran, and with one set after `interactive`, `Ix` didn't track the
-hover. Both tests pass with the patch. For #561, `rune-intui/src/ruwel/window_activation_tests.rs`
-sets the app's window focus and pointer move handlers before and after `track_window_activation`.
-Without the chaining, the app's handlers set before it never ran, and with them set after it, `Ix`
-didn't follow the window's activation. `crates/rune/src/el/observer_chain_tests.rs`, which the
-patch adds, checks the order in Rune alone. The request for the hover part is
-[rune-requests/CHAINED_HOVER.md](rune-requests/CHAINED_HOVER.md), a draft that is not filed.
 
 ## rune-pixel-centring.patch
 
@@ -1234,6 +1196,14 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
+- `rune-on_focus_change.patch`: removed on 2026-12-30. It made the hover, focus, window focus and pointer move
+  handlers of an element add up (#488, #561). In Rune, `El::on_*` replaces the handler and `El::chain_on_*`
+  adds one, so Ruwel now sets its handlers with `chain_on_*`. A handler that the app set before keeps
+  running. An app that adds a handler after Ruwel's must also use `chain_on_*`: `on_*` there replaces
+  Ruwel's. Rune has most of these setters only for handlers made beforehand, so `ruwel::ChainHandlers`
+  (`rune-intui/src/ruwel/chain.rs`) gives them the usual shape. Rune has no setter that chains
+  `on_window_focus`. `ChainHandlers` chains it through Rune's focus handlers, which have the same type, and
+  reads the handler from `El::handlers`, a public field that Rune's documentation leaves out.
 - `rune-menu-foreign-tail.patch`: removed on 2026-12-27. Rune a0965e85 keeps the app's items before the
   ones AppKit added when the menus are set again (its f62c79a06, #11983). That is read in the source; the menu
   was not opened on macOS with this Rune.

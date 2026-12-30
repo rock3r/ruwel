@@ -426,7 +426,7 @@ fn tree_side<S: HasIx + HasScrolls + 'static>(ui: &PageUi<S>, cx: &Cx<S>, change
     };
     let bars = ScrollKeys { container: "settings.tree.view".into(), content: "settings.tree.content".into(), scrollbar: "settings.tree.scrollbar".into() };
     let mut tree = col().key(TREE).role("tree").label("Pages").w_full().grow(1.0).min_h(0.0).focusable(true).no_focus_ring()
-        .on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); get_mut(s).tree_focused = focused; })
+        .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); get_mut(s).tree_focused = focused; })
         .on_key(move |s: &mut S, k, tx| {
             // What the user types goes to the search, as in IntelliJ IDEA.
             let (Key::Text(typed), false) = (&k.key, k.mods.cmd || k.mods.ctrl || k.mods.alt) else { return get_mut(s).tree_key(k, tx) };

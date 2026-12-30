@@ -560,7 +560,7 @@ fn notes<S: HasIx + HasScrolls + 'static>(
     let border = if updates.notes_focused { t.global_colors.outlines.focused } else { t.global_colors.borders.normal };
     let scroll = vertically_scrollable_container(s, cx, t, scale, keys, &bar, lines).w_full().h(height);
     col().key(NOTES).role("group").label("Release notes").w_full().focusable(true).no_focus_ring().border(1.0, border).padding(1.0)
-        .on_focus_change(move |s: &mut S, focused, tx: &mut Tx| { tx.instant(); get_mut(s).notes_focused = focused })
+        .chain_on_focus_change(move |s: &mut S, focused, tx: &mut Tx| { tx.instant(); get_mut(s).notes_focused = focused })
         .on_key(move |s: &mut S, k: &KeyEvent, tx: &mut Tx| {
             let (at, page) = (s.scrolls().offset("updates.scroll"), height - LINE);
             let to = match k.key { Key::Up => at - LINE, Key::Down => at + LINE, Key::PageUp => at - page, Key::PageDown => at + page, Key::Home => 0.0, Key::End => f32::MAX, _ => return false };

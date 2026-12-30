@@ -39,7 +39,7 @@
 //! still within the area's bounds, which a tooltip at its usual offset never covers.
 use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, popup_layer};
 use super::theme::{FixedCursorPoint, TooltipAutoHideBehavior, TooltipStyle};
-use super::{HasIx, Theme};
+use super::{ChainHandlers, HasIx, Theme};
 use rune::{Cx, El, col, el};
 use std::rc::Rc;
 
@@ -123,7 +123,7 @@ pub fn tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: impl Fn(&mut S) -
     let delay = f64::from(style.metrics.show_delay) / 1000.0;
     el().child(content)
         // Jewel's Enter and Move: the pointer's position, and the wait when none is under way.
-        .on_pointer_move_local(move |s: &mut S, p, tx| {
+        .chain_on_pointer_move_local(move |s: &mut S, p, tx| {
             let presses = s.ix().presses;
             let st = state_mut(s);
             st.see_presses(presses);
@@ -142,7 +142,7 @@ pub fn tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: impl Fn(&mut S) -
             }
         })
         // Jewel's Exit: the pointer is outside the area's bounds.
-        .on_hover_change(move |s: &mut S, inside, _| if !inside { let st = state_mut(s); st.hide(); st.left = true })
+        .chain_on_hover_change(move |s: &mut S, inside, _| if !inside { let st = state_mut(s); st.hide(); st.left = true })
         // A press of any button on the content that no control takes, as on a label, is noted as
         // a control's press is (`note_press`), so it hides the tooltip too, and its hold starts no
         // wait. The press keeps the focus where it is, as a press on content that takes none does

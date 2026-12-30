@@ -5,7 +5,7 @@
 //! in [`field_key`].
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use rune::{Chord, ChordKey, ChordMod, El, Key, KeyBinding, KeyContext, KeyEvent, KeyPlatform, KeyPredicate, KeySequence, Mods, Tx, el};
+use rune::{BoolHandler, Chord, ChordKey, ChordMod, El, Key, KeyBinding, KeyContext, KeyEvent, KeyPlatform, KeyPredicate, KeySequence, Mods, Tx, el};
 
 use crate::{actions::{self, Os}, keymap::Keymap};
 
@@ -226,9 +226,17 @@ impl UseKeys for El {
         // An element has room for one observer, so this one leaves the root's own free.
         let observer = el().pin(Some(0.0), Some(0.0), None, None).a11y_hidden().on_any_press_seen(move |_: &mut S, _, tx| pressed.end_sequence(tx));
         let left = keys.clone();
-        self.on_key_preview(move |_: &mut S, ev, tx| keys.preview(ev, tx))
-            .on_window_focus(move |_: &mut S, focused, tx| if !focused { left.end_sequence(tx) })
-            .child(observer)
+        let end = BoolHandler::new(move |_: &mut S, focused, tx| if !focused { left.end_sequence(tx) });
+        // The root may already follow the window's focus. Rune has no `chain_on_window_focus_handler`, but its focus handlers
+        // have the same type, so an element that is only here for that chains the two.
+        let end = match self.handlers.on_window_focus.clone() {
+            Some(before) => {
+                let both = el().on_focus_change_handler(BoolHandler(before)).chain_on_focus_change_handler(end).handlers.on_focus_change.clone();
+                BoolHandler(both.expect("the element has the two handlers"))
+            }
+            None => end,
+        };
+        self.on_key_preview(move |_: &mut S, ev, tx| keys.preview(ev, tx)).on_window_focus_handler(end).child(observer)
     }
 }
 

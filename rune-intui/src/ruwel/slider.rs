@@ -95,7 +95,7 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Int
     // Focus is recorded on a disabled slider too: disabling a focused slider moves focus off it,
     // and the slider must not show focus or a press when it is enabled again.
     focus = focus.range_value(f64::from(value), f64::from(lo), f64::from(hi))
-        .on_focus_change({ let key = key.clone(); move |s: &mut S, focused, tx| {
+        .chain_on_focus_change({ let key = key.clone(); move |s: &mut S, focused, tx| {
             tx.instant();
             let ix = s.ix_mut();
             if focused { ix.focused = Some(key.clone()) } else if ix.focused.as_deref() == Some(&key) { ix.focused = None }

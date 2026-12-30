@@ -27,7 +27,7 @@
 //! The scrollbar is hidden from accessibility, as in Jewel: the viewport already scrolls for
 //! assistive technology.
 use super::theme::{ScrollbarStyle, TrackClickBehavior, Visibility};
-use super::{HasIx, Theme, UiKey};
+use super::{ChainHandlers, HasIx, Theme, UiKey};
 use super::scroll_indicator::tween;
 use super::markdown::Synced;
 use rune::{Anim, Color, Cx, El, Live, ScrollPos, ScrollSource, ScrollSpec, Spring, col, el, row};
@@ -338,7 +338,7 @@ fn scrollbar<S: HasIx>(style: &ScrollbarStyle, bar: &Bar, geometry: Geometry, fi
     let scrollbar = keys.scrollbar.clone();
     let (showing, at_once, (_, after_hover)) = (kept.showing.clone(), bar.rise == 0.0, lingers(style));
     let inner = super::track_hover::<S>(inner.no_focus_ring(), scrollbar)
-        .on_hover_change_any(move |inside, _| showing.hovered(inside, at_once, after_hover));
+        .chain_on_hover_change_any(move |inside, _| showing.hovered(inside, at_once, after_hover));
     let inner = if first.is_some() { inner.on_drag(press) } else { inner };
     let mut track = match axis { Axis::Vertical => col(), Axis::Horizontal => row() }
         .pl(bar.padding[0]).pt(bar.padding[1]).pr(bar.padding[2]).pb(bar.padding[3])

@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index a0a57e5d08b737cdb967b7949e8e430452a23fd9..7c6b010736e7b2841e727c03bb06eed52126194a 100644
+index 09b541ce5ba930a24d35c0f002edb8bf4ae818d6..5eb84385c9475d1ccd23cb28bbbb3a0da8e8fae2 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
 @@ -49,6 +49,8 @@ use crate::states::downcast;
@@ -19,7 +19,7 @@ index a0a57e5d08b737cdb967b7949e8e430452a23fd9..7c6b010736e7b2841e727c03bb06eed5
          enabled: false,
          opt_out: false,
          disabled: false,
-@@ -833,6 +836,20 @@ impl El {
+@@ -830,6 +833,20 @@ impl El {
          }));
          self
      }

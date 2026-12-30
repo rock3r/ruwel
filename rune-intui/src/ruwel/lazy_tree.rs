@@ -220,7 +220,7 @@ pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(
     // as the list's does.
     col().key(key).role("group").w_full().h_full()
         .focusable(ss.is_none()).no_focus_ring()
-        .on_focus_change(move |s: &mut S, focused, tx| {
+        .chain_on_focus_change(move |s: &mut S, focused, tx| {
             tx.instant();
             // The focus goes to the search's input and back while the tree keeps it in Jewel: the
             // tree's own focus rules don't run for that.
