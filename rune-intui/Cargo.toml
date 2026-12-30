@@ -26,11 +26,13 @@ resolver = "3"
 # Rune with Ruwel's patches, for an app that depends on Ruwel. tools/push_rune_fork.py --push makes the
 # commit and writes it here.
 rune = { git = "https://github.com/rock3r/rune.git", rev = "0ff9a075f2d2a353aab981b4d4b276ea78044852" }
+rune-update = { git = "https://github.com/rock3r/rune.git", rev = "0ff9a075f2d2a353aab981b4d4b276ea78044852", default-features = false }
 
 # Builds in this repository use the Rune that setup.sh patches. Cargo reads this table only from the
 # workspace it builds, so an app gets the commit above.
 [patch."https://github.com/rock3r/rune.git"]
 rune = { path = "../vendor/rune/crates/rune" }
+rune-update = { path = "../vendor/rune/crates/rune-update" }
 
 [features]
 # Turns on the parts of examples/chrome_spike.rs that need rune-window-chrome.patch applied to

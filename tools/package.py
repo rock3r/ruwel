@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes the showcase's packages for the system it runs on, with Rune's `rune bundle` (#413).
 
-  python3 tools/package.py                              macOS: app and dmg. Linux: tar.gz and deb. Windows: zip
+  python3 tools/package.py                              macOS: app and dmg. Linux: tar.gz and deb. Windows: zip and setup.exe
   python3 tools/package.py --sign-identity - ...        any option of `rune bundle` goes on to it
 
 Run it after ./setup.sh. The packages go to rune-intui/target/bundle. The names that are the same on each
@@ -19,7 +19,7 @@ SHOWCASE = ROOT / "rune-intui/showcase"
 SYSTEMS = {
     "darwin": ("icons/ruwel.icns", "public.app-category.developer-tools", "app,dmg"),
     "linux": ("src/showcase/app-icons/ruwel.svg", "Development", "tar-gz,deb"),
-    "win32": ("icons/ruwel.ico", None, "win-zip"),
+    "win32": ("icons/ruwel.ico", None, "win-zip,win-setup"),
 }
 
 

@@ -27,6 +27,7 @@ name = "Notes"
 id = "com.example.notes"
 bin = "notes"
 copyright = "Example Ltd"
+publisher = "CN=Example Ltd" # Windows shows it in the list of installed apps
 ```
 
 Give the same ID to the windows, before the app starts. Linux finds the icon of a window by this ID:
@@ -40,7 +41,7 @@ Then run the tool on each system. It builds the app in release mode, and writes 
 
 ```sh
 rune bundle --icon icons/notes.icns --category public.app-category.productivity --format app,dmg   # macOS
-rune bundle --icon icons/notes.ico --format win-zip                                                # Windows
+rune bundle --icon icons/notes.ico --format win-zip,win-setup                                      # Windows
 rune bundle --icon icons/notes.svg --category Office --format tar-gz,deb                           # Linux
 ```
 
@@ -86,7 +87,42 @@ An app that uses the microphone or the camera needs `--mic` or `--camera` with t
 
 ## Windows
 
-`win-zip` holds the `.exe`, its icon and the extra files. The `.exe` itself has no icon yet: the tool does not write one into it.
+`win-zip` holds the `.exe`, its icon and the extra files. `win-setup` is an installer. It installs for the current user, without an
+administrator, and adds the app to the Start menu and to the list of installed apps. It is the app's own `.exe` with the package
+behind it, so the app needs three things. The showcase has them all:
+
+1. Rune's install code, as the first thing in `main`:
+
+   ```rust
+   #[cfg(windows)]
+   rune_update::win_install::cli::run_if_asked_with_product(
+       || Some(ProductSpec::new("Notes", "com.example.notes", "notes.exe", env!("CARGO_PKG_VERSION")).with_scheme("")),
+       || None,
+   );
+   ```
+
+   Without `with_scheme("")` the installer registers links that start with `notes:`. The second function can name a folder with the
+   user's data, which `notes.exe --uninstall --purge` deletes. With `None`, the data always stays.
+
+   **Without this code, the tool only warns, and the installer it writes can't install the app.**
+
+2. The package, from the same commit of Rune as the app:
+
+   ```toml
+   [target.'cfg(windows)'.dependencies]
+   rune-update = { git = "https://github.com/rock3r/rune.git", rev = "<commit>", default-features = false, features = ["win-install"] }
+
+   [build-dependencies]
+   rune-update = { git = "https://github.com/rock3r/rune.git", rev = "<commit>", default-features = false, features = ["win-resources"] }
+   ```
+
+3. An icon, a version and a manifest in the `.exe`, from the app's `build.rs`. See `rune-intui/showcase/build.rs` and
+   `rune-intui/showcase/icons/showcase.manifest`. The manifest matters: without its `asInvoker`, Windows can ask for an administrator,
+   because the name of the file has "setup" in it.
+
+To try an installer without installing anything, build the app with the feature `rune-update/test-hooks`. Then it stops unless
+`RUNE_UPDATE_TEST_UNINSTALL_KEY`, `RUNE_UPDATE_TEST_CLASSES_KEY` and `RUNE_UPDATE_TEST_START_MENU_DIR` name other places, and
+`--root` names the folder. Never give such a build to users.
 
 To sign, set one of these and add `--sign`:
 
@@ -98,10 +134,6 @@ To sign, set one of these and add `--sign`:
 | Somewhere else | `WINDOWS_SIGN_CMD`, a command with `{file}` in it |
 
 The tool runs `signtool` from the Windows SDK. The signature gets a time stamp, so it stays valid when the certificate ends.
-
-`win-setup` makes an installer from the app's own `.exe`, so the app must contain Rune's install code (the feature `win-install` of
-the package `rune-update`). The showcase does not have it yet. **Without that code, the tool only warns, and the installer it writes
-can't install the app.**
 
 ## Linux
 
@@ -137,4 +169,5 @@ version.
 | macOS 27.3, Apple silicon: `.app` and `.dmg` with a local signature | `codesign --verify --strict` and `hdiutil verify` accept them. The app from the package was not opened |
 | Ubuntu 26.04, x86-64: `.tar.gz` and `.deb` | The app from the `.deb` opens a window on X11 with the ID of the package. The `.deb` was unpacked, not installed |
 | Windows, x86-64: zip | The zip has the `.exe` that was built, and the icon. The app from the zip was not opened |
+| Windows, x86-64: installer, with `test-hooks` and `--quiet` | It installs, with the right icon, version and Start menu entry. Uninstalling removes the files and the entries. Its window was not looked at |
 | Developer ID, notarization, Authenticode, MSIX, AppImage | Not tried: they need certificates or a tool that we don't have |

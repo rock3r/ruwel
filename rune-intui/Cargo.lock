@@ -2130,6 +2130,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-sha"
+version = "0.1.0"
+
+[[package]]
 name = "rune-shape"
 version = "0.0.1"
 dependencies = [
@@ -2298,6 +2302,17 @@ name = "rune-unix"
 version = "0.1.0"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "rune-update"
+version = "0.0.1"
+dependencies = [
+ "rune-core",
+ "rune-deflate",
+ "rune-json",
+ "rune-sha",
+ "rune-win32",
 ]
 
 [[package]]
@@ -2526,6 +2541,7 @@ dependencies = [
  "rune-intui",
  "ruwel-app-core",
  "ruwel-test",
+ "ruwel-update",
  "serde_json",
  "zip",
 ]
@@ -2578,8 +2594,10 @@ dependencies = [
  "png 0.17.16",
  "rune",
  "rune-intui",
+ "rune-update",
  "ruwel-app",
  "ruwel-app-core",
+ "ruwel-update",
  "serde_json",
  "wasm-bindgen",
 ]

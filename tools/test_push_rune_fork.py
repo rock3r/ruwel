@@ -63,6 +63,16 @@ class Fork(unittest.TestCase):
         with self.assertRaises(fork.Stop):
             fork.pin("x = 1\n")
 
+    def test_all_packages_of_rune_name_the_same_commit(self):
+        old, new = "a" * 40, "b" * 40
+        text = f'rune = {{ git = "{fork.FORK}", rev = "{old}" }}\nrune-update = {{ git = "{fork.FORK}", rev = "{old}", default-features = false }}\n'
+        self.assertEqual(fork.pin(text), old)
+        self.assertEqual(fork.pin(text, new), text.replace(old, new))
+        mixed = text.replace(old, new, 1)
+        with self.assertRaisesRegex(fork.Stop, "different commits"):
+            fork.pin(mixed)
+        self.assertEqual(fork.pin(mixed, new), text.replace(old, new))
+
 
 class Pinned(unittest.TestCase):
     def test_the_manifest_names_the_commit_that_the_patches_make(self):

@@ -66,13 +66,15 @@ def remove(vendor, work):
 
 
 def pin(manifest, commit=None):
-    """The commit of the fork that `manifest` (the text of rune-intui/Cargo.toml) names. With `commit`, the text
-    that names that one instead."""
-    line = re.compile(r'^(rune = \{ git = "' + re.escape(FORK) + r'", rev = ")([0-9a-f]{40})(" \})$', re.M)
-    found = line.findall(manifest)
-    if len(found) != 1:
+    """The commit of the fork that each line for a package of Rune in `manifest` (the text of rune-intui/Cargo.toml)
+    names. With `commit`, the text that names that one instead."""
+    line = re.compile(r'^(rune(?:-\w+)* = \{ git = "' + re.escape(FORK) + r'", rev = ")([0-9a-f]{40})(")', re.M)
+    named = {found[1] for found in line.findall(manifest)}
+    if not named:
         raise Stop("rune-intui/Cargo.toml has no line that names a commit of the fork")
-    return found[0][1] if commit is None else line.sub(lambda m: m[1] + commit + m[3], manifest)
+    if len(named) > 1 and commit is None:
+        raise Stop("the lines in rune-intui/Cargo.toml name different commits of the fork")
+    return named.pop() if commit is None else line.sub(lambda m: m[1] + commit + m[3], manifest)
 
 
 def tag_of(commit):
