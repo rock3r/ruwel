@@ -70,7 +70,7 @@ index f536a07a5b58a4febb7936dc604cbaba34fd9e4d..bef464bdb4f918bb7f655d6493a52471
  
  define_took_chain_fns! {
 diff --git a/crates/rune-el/src/el/layout/pointer.rs b/crates/rune-el/src/el/layout/pointer.rs
-index 864e11742aa695221b157830cf9b5043f89a1758..18be09021f75b45f5c0b569ad10e13d2a1e682c3 100644
+index 57d5a096fdb89d57019f7957a4fb83911eae72dc..9b7a21f8658b90161cb9a9448b5e459662a2614b 100644
 --- a/crates/rune-el/src/el/layout/pointer.rs
 +++ b/crates/rune-el/src/el/layout/pointer.rs
 @@ -253,10 +253,13 @@ impl El {

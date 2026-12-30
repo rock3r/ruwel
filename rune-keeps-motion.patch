@@ -92,7 +92,7 @@ index 50fc3d799c1c0ae217cd98a4c02020c1f45bdb45..6dc2b1dc4e22cee28aea90a97807d99a
  }
  
 diff --git a/crates/rune-runtime/src/runtime/commit/apply.rs b/crates/rune-runtime/src/runtime/commit/apply.rs
-index d57b72649275d09b531635651bebd3d582bb25f7..96ec8cd4beddbe276bf184b0196211d31fe57f48 100644
+index 97700e4307c589da6a322c1ab4d5ca460a2d5062..1dd848dbde1190aac38b45319a2d295e7d7302ca 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply.rs
 @@ -192,6 +192,9 @@ impl RuntimeCore {
@@ -151,7 +151,7 @@ index c1827680b106210df5a35c50249ac78406a336cb..869236579db54d01970a59864ce20d00
                  let is_exiting = !old_implicit && matches!(scene.phase(old_n.id), Some(PresencePhase::Exiting { .. }));
                  let unseen_cut = drew_nothing.get(oi).copied().unwrap_or(false);
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/finalize.rs b/crates/rune-runtime/src/runtime/commit/apply/finalize.rs
-index 6bf999fc8726ebe7ff7932c1f3c827033bd9d35a..8e1f77da98a18ca597b8f50173622c82333b6bed 100644
+index c4f0cf928218bf0e2bd68231c16cff66b4b199ae..1c3c9b85823f1b5f578f60f402697d6a883c3be8 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/finalize.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/finalize.rs
 @@ -31,6 +31,8 @@ mod cold;
@@ -698,7 +698,7 @@ index 0000000000000000000000000000000000000000..4bae5a32c6982e2082e270d0f7d59765
 +    assert_eq!(find(&rt, "section").unwrap().opacity, 1.0);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 29791077aba2a8843240d36568dfeb803d1afd8f..f16eaca405744493cd4019a5dab3d9449519135c 100644
+index 8d0c16ac11a7a3e3da19d92653fb64f243768a49..bbe29df6c5b229162603a6a6d57d053cc9f0c66d 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
 @@ -44,6 +44,7 @@ mod input_clipboard;

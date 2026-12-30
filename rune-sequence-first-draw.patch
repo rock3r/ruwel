@@ -254,10 +254,10 @@ index 0000000000000000000000000000000000000000..6b89bb6bc7c28ab91d5d23c8fbd4f80f
 +    assert_eq!(after(&mut rt, 100), 0.5);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 78f00b772673e17038457e8346ffba0f5b22eca3..eecfa8d7a087d14eec3b2613a7753a966427704e 100644
+index f6a4e84775726aa53683020539c9525100b5b372..a3926a418e3305e819c0df3db6cd1e243fbc654e 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -115,6 +115,7 @@ mod shimmer;
+@@ -116,6 +116,7 @@ mod shimmer;
  mod span_box_overline;
  mod span_styles;
  mod springs;

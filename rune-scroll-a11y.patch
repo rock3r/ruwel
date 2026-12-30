@@ -14,7 +14,7 @@ index 035a4fb8047f8b892313e05403372dd13d14c968..2964236781de4f33ff80da24230b41cb
          && let Some(parent_bbox) = parent.bounding_box()
          && bbox.intersect(parent_bbox).is_empty()
 diff --git a/crates/rune/src/a11y/tests.rs b/crates/rune/src/a11y/tests.rs
-index 9cf08507077f3171ae71c46249b96c10a809dedf..18b1f6b959f12e4f4d6d5e10b371c6ddf472274c 100644
+index 7a911b57ce3f04c5d79126211748fb1753e90bb1..8a84e73d1d12338098ea4510f829ca4a95ded920 100644
 --- a/crates/rune/src/a11y/tests.rs
 +++ b/crates/rune/src/a11y/tests.rs
 @@ -997,3 +997,33 @@ fn settings_notification_updates_reduced_transparency_and_queues_rebuild() {

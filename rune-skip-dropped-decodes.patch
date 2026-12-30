@@ -1,5 +1,5 @@
 diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
-index 19f93734be26e4d685ae0a54dc4cf68180994299..fd4e75528d0ea403bfd8be70a9b4bc570402c2f8 100644
+index df7d7ef0ef1edf02a423d1ad0c30032ec0a63604..20c7e042d4ac9459a849e1915b5f34ae84d21ab3 100644
 --- a/crates/rune-image/src/decode.rs
 +++ b/crates/rune-image/src/decode.rs
 @@ -77,6 +77,12 @@ use crate::from_url;
@@ -64,10 +64,10 @@ index 9d53d17a7e1ceff363cf47cf4861944d3e9a3ea2..31b785a5fe6419c239b55766a562bd53
      Encoded(Arc<[u8]>),
      EncodedLimited(Arc<[u8]>, Box<ImageLimits>),
 diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
-index c9569c6d63d0a08075621a9fab6d3dd4589afb47..fa7f926a385e900359396bb6e446c0bf087e7dd0 100644
+index a4285b854e26b48bfa06c1def2b13104a6797942..a13021715c7c90cea37391def8ab1e1a23496844 100644
 --- a/crates/rune-image/src/lib.rs
 +++ b/crates/rune-image/src/lib.rs
-@@ -331,6 +331,8 @@ mod webp {
+@@ -336,6 +336,8 @@ mod webp {
          Err(ImageError("WebP encoding needs rune's `webp` feature".into()))
      }
  }
@@ -76,7 +76,7 @@ index c9569c6d63d0a08075621a9fab6d3dd4589afb47..fa7f926a385e900359396bb6e446c0bf
  
  pub use animated::AnimationControl;
  pub use app_icon::app_icon_rgba;
-@@ -767,6 +769,13 @@ impl State {
+@@ -776,6 +778,13 @@ impl State {
          }
          #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
          {

@@ -305,7 +305,7 @@ index d7a808e4f5871aa30411ee9e893e034b40c5aae4..74ab1a7df37f347e74e8e396e13f39c1
          }
      }
 diff --git a/crates/rune-media-av/src/video/thumbnails_tests.rs b/crates/rune-media-av/src/video/thumbnails_tests.rs
-index 105edc259919236464d030eddac58394e34a4e7f..ec67f1e65148f7daee96a0a038f2e7028656f58d 100644
+index 74455777d1ccf40e0b31b81fdb1625b0ddc22b8e..f74578bbe90450fa808c1c37cef86cc0e1dc8181 100644
 --- a/crates/rune-media-av/src/video/thumbnails_tests.rs
 +++ b/crates/rune-media-av/src/video/thumbnails_tests.rs
 @@ -697,7 +697,7 @@ fn nv12_applies_all_eight_orient_transforms() {

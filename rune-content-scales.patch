@@ -56,7 +56,7 @@ index 7b68e92f176af072cd61dbe3b277b5fc65da6b4f..f66fcc5ca01a10b08e749e9b483f453a
  }
  
 diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
-index fd4e75528d0ea403bfd8be70a9b4bc570402c2f8..19f93734be26e4d685ae0a54dc4cf68180994299 100644
+index 20c7e042d4ac9459a849e1915b5f34ae84d21ab3..df7d7ef0ef1edf02a423d1ad0c30032ec0a63604 100644
 --- a/crates/rune-image/src/decode.rs
 +++ b/crates/rune-image/src/decode.rs
 @@ -77,12 +77,6 @@ use crate::from_url;
@@ -110,7 +110,7 @@ index b9d77910bcd7dd2ced9c2cac5ec72dd923a4ec92..ba500835a2c7601be5c673d105156c15
              tx.send(()).ok();
          }
 diff --git a/crates/rune-image/src/mips.rs b/crates/rune-image/src/mips.rs
-index 8443f05ed9ab7a3765460d606c081ad1ab38d84e..0c05eb2c97cb3b0acd7e497dc33ec1b77507e0c4 100644
+index 1c369d34987fc0367427cb9eaaf9f2803d00bda8..789113634628e679d4db3f86d33e2473658ca2fa 100644
 --- a/crates/rune-image/src/mips.rs
 +++ b/crates/rune-image/src/mips.rs
 @@ -334,7 +334,8 @@ pub(crate) fn resized_dimensions(
@@ -427,10 +427,10 @@ index 229ad62d699ed5655664c78c059c51b24ac2fc63..742e483ffdf7cc24b3ed31cb7d2f4258
              decls.push(("object-fit", Cow::Borrowed(fit)));
              let pos = crate::web_image::css_position(n.vis.cold.surface_place.anchor);
 diff --git a/crates/rune/src/runtime/web/export/tests.rs b/crates/rune/src/runtime/web/export/tests.rs
-index afc74b44f3b2378c6fdb9fa773918b878bb229b2..890543bdcaf674461ad7c830a81407a462ee4b48 100644
+index 10835402eab776dca1e5d3dbe25b242ed71901a9..ab5e74b889233300517669375651b8c200905f01 100644
 --- a/crates/rune/src/runtime/web/export/tests.rs
 +++ b/crates/rune/src/runtime/web/export/tests.rs
-@@ -898,3 +898,35 @@ fn html_export_writes_intrinsic_and_minmax_grid_tracks() {
+@@ -952,3 +952,35 @@ fn html_export_writes_intrinsic_and_minmax_grid_tracks() {
          "{decls:?}"
      );
  }

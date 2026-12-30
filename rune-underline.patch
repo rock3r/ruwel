@@ -47,10 +47,10 @@ index 799d371e860d8a4424abab2e917016c2b8d0f3d4..2bbd51c91d7204295fb73dafb0abfa72
          self.underline_skip_ink = Some(skip);
          self
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index 287f259c40e4008bfb687089216359950424f94a..80b98cc19202cd7bb4985cb9a9e60977903d202e 100644
+index a4a2aa3fa20b2f031f729b260f19f96f163b17e2..576f2dcf0947c3412b4cd47f1a89a014e2b4edb3 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -362,6 +362,8 @@ pub use crate::layout::underline::underline_edges_with_end;
+@@ -364,6 +364,8 @@ pub use crate::layout::underline::underline_edges_with_end;
  pub use crate::layout::underline::underline_metrics;
  #[doc(hidden)]
  pub use crate::measure::ContentWidthsBatch;
@@ -144,7 +144,7 @@ index 8f6f2352cd42405fa4c8b9745d98824e235e1d9a..d7ebfa78aa102046b09f604b6195e54f
      // Solid, dotted, and dashed break by default; skip_ink(false) keeps them whole.
      for style in [DecorationStyle::Solid, DecorationStyle::Dotted, DecorationStyle::Dashed] {
 diff --git a/crates/rune-text/src/layout/decorations_tests.rs b/crates/rune-text/src/layout/decorations_tests.rs
-index f74b1aeb6a9776db6e881c707815532d192335eb..897255fd6d0d8223a5a6f1f01a8dc8b50ae6de99 100644
+index 67d4f58413392a31808f3b1a8853438696fe9a7f..52037bc30959d4c783e11539fe0485d41896d628 100644
 --- a/crates/rune-text/src/layout/decorations_tests.rs
 +++ b/crates/rune-text/src/layout/decorations_tests.rs
 @@ -129,11 +129,10 @@ fn underlined_long_line_scans_items_once_and_matches_underline_edges() {
@@ -289,7 +289,7 @@ index bad32227122b24058685a97783964413cf3c45f5..1e45a7f460e0d49a00987973b2d98986
  pub fn underline_edges_with_end(end: f32, origin_x: f32, a: f32, b: f32) -> (f32, f32) {
      let lo = a.min(end);
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index 1b4b8611b5059fa1d2baa5fdd1718e45f703795d..b875c253739b0b95ffe4c4ffb119f9fe25e9dac1 100644
+index ad2ebdd4f8650077b7c0d1a0a2123b6b074c0540..db63a89185f55583bc1085586eebd6fc386c3311 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
 @@ -152,7 +152,7 @@ pub use deco::{
@@ -302,7 +302,7 @@ index 1b4b8611b5059fa1d2baa5fdd1718e45f703795d..b875c253739b0b95ffe4c4ffb119f9fe
  };
  pub use dir::{
 diff --git a/crates/rune-text/src/quality_tests.rs b/crates/rune-text/src/quality_tests.rs
-index aeed7a0730324ede2fd3b3af421f36314dc130a3..c3a85b64cd12896dd400ae975036fb157bd9164b 100644
+index d7c86f50f72fe62eb2d2ed33f6ce40fad513d247..46f47175633d25a58c3f954a5d149adf4edebb18 100644
 --- a/crates/rune-text/src/quality_tests.rs
 +++ b/crates/rune-text/src/quality_tests.rs
 @@ -952,3 +952,23 @@ fn colour_glyph_zero_and_past_the_list_read_as_empty() {
