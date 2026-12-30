@@ -14,7 +14,7 @@
         "max": 0.0333
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03025.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "dark-sb-run-off-real-sb-dark-open-chrome-ratio",
@@ -28,7 +28,7 @@
         "max": 0.0333
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03025.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "dark-sb-save-real-sb-dark-first-item-chrome-ratio",
@@ -42,7 +42,7 @@
         "max": 0.0499
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.04535.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "dark-sb-save-real-sb-dark-open-chrome-ratio",
@@ -56,7 +56,7 @@
         "max": 0.0499
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.04535.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "dark-sb-save-chevron-real-sb-dark-first-item-chrome-ratio",
@@ -70,7 +70,7 @@
         "max": 0.0315
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03531. Re-measured on screen at 2x for the Rune 8d5f8571 update (#777): chrome_ratio 0.0286.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "dark-sb-save-chevron-real-sb-dark-open-chrome-ratio",
@@ -84,7 +84,7 @@
         "max": 0.0315
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03531. Re-measured on screen at 2x for the Rune 8d5f8571 update (#777): chrome_ratio 0.0286.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "split-buttons-jewel-splitbutton-popup-real-sb-dark-first-item-chrome-ratio",
@@ -98,7 +98,7 @@
         "max": 0.0742
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x on the test Mac in gate run 49433508543 (#550): chrome_ratio 0.0674.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "split-buttons-jewel-splitbutton-popup-real-sb-dark-open-chrome-ratio",
@@ -112,7 +112,7 @@
         "max": 0.0742
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x on the test Mac in gate run 49433508543 (#550): chrome_ratio 0.0674.",
-      "owner": "#388"
+      "owner": "#8"
     }
   ]
 }

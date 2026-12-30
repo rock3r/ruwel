@@ -14,7 +14,7 @@
         "max": 0.0707
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x on the test Mac in gate run 49433508543 (#550): chrome_ratio 0.0642.",
-      "owner": "#388"
+      "owner": "#8"
     }
   ]
 }

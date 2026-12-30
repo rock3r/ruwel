@@ -14,7 +14,7 @@
         "max": 0.0263
       },
       "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0239.",
-      "owner": "#851"
+      "owner": "#10"
     },
     {
       "id": "inline-word-real-update-focused-chrome-ratio",
@@ -28,7 +28,7 @@
         "max": 0.0263
       },
       "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0239.",
-      "owner": "#851"
+      "owner": "#10"
     },
     {
       "id": "inline-word-real-inline-close-focused-chrome-ratio",
@@ -42,7 +42,7 @@
         "max": 0.0263
       },
       "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0239.",
-      "owner": "#851"
+      "owner": "#10"
     },
     {
       "id": "dark-inline-word-normal-chrome-ratio",
@@ -56,7 +56,7 @@
         "max": 0.0321
       },
       "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0291.",
-      "owner": "#851"
+      "owner": "#10"
     },
     {
       "id": "dark-inline-word-real-update-focused-chrome-ratio",
@@ -70,7 +70,7 @@
         "max": 0.0321
       },
       "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0291.",
-      "owner": "#851"
+      "owner": "#10"
     },
     {
       "id": "dark-inline-word-real-inline-close-focused-chrome-ratio",
@@ -84,7 +84,7 @@
         "max": 0.0321
       },
       "reason": "The lines break at the same letters and stand at the same places as Jewel's. Only the edges of the text differ, as on the page's other banners, but this banner is 120 pt wide, so they are a larger part of it. Measured on screen at 2x: 0.0291.",
-      "owner": "#851"
+      "owner": "#10"
     }
   ]
 }

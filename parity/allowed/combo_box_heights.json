@@ -13,7 +13,7 @@
         "rune": "present"
       },
       "reason": "The part of the popup that scrolls has a key in Ruwel, by which the wheel and the scrollbar find it. Jewel's popup scrolls in a Column without a test tag. The rows inside are compared.",
-      "owner": "#1005"
+      "owner": "#7"
     },
     {
       "id": "combo-box-heights-fits-viewport",
@@ -26,7 +26,7 @@
         "rune": "present"
       },
       "reason": "The part of the popup that scrolls has a key in Ruwel, by which the wheel and the scrollbar find it. Jewel's popup scrolls in a Column without a test tag. The rows inside are compared.",
-      "owner": "#1005"
+      "owner": "#7"
     },
     {
       "id": "combo-box-heights-caller-limit-viewport",
@@ -39,7 +39,7 @@
         "rune": "present"
       },
       "reason": "The part of the popup that scrolls has a key in Ruwel, by which the wheel and the scrollbar find it. Jewel's popup scrolls in a Column without a test tag. The rows inside are compared.",
-      "owner": "#1005"
+      "owner": "#7"
     },
     {
       "id": "combo-box-heights-style-limit-viewport-pixels",
@@ -53,7 +53,7 @@
         "rune": "shown"
       },
       "reason": "The key of the part of the popup that scrolls, which only Ruwel has. The pixels of the popup and of its rows are compared.",
-      "owner": "#1005"
+      "owner": "#7"
     },
     {
       "id": "combo-box-heights-fits-viewport-pixels",
@@ -67,7 +67,7 @@
         "rune": "shown"
       },
       "reason": "The key of the part of the popup that scrolls, which only Ruwel has. The pixels of the popup and of its rows are compared.",
-      "owner": "#1005"
+      "owner": "#7"
     },
     {
       "id": "combo-box-heights-caller-limit-viewport-pixels",
@@ -81,7 +81,7 @@
         "rune": "shown"
       },
       "reason": "The key of the part of the popup that scrolls, which only Ruwel has. The pixels of the popup and of its rows are compared.",
-      "owner": "#1005"
+      "owner": "#7"
     },
     {
       "id": "combo-box-heights-caller-limit-chrome-ratio",
@@ -95,7 +95,7 @@
         "max": 0.0418
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x: chrome_ratio 0.03798.",
-      "owner": "#1005"
+      "owner": "#8"
     },
     {
       "id": "combo-box-heights-jewel-combobox-popup-chrome-ratio",
@@ -109,7 +109,7 @@
         "max": 0.0327
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x: chrome_ratio 0.02970.",
-      "owner": "#1005"
+      "owner": "#8"
     },
     {
       "id": "combo-box-heights-caller-limit-1-chrome-ratio",
@@ -123,7 +123,7 @@
         "max": 0.062
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x: chrome_ratio 0.05638.",
-      "owner": "#1005"
+      "owner": "#8"
     },
     {
       "id": "combo-box-heights-caller-limit-2-chrome-ratio",
@@ -137,7 +137,7 @@
         "max": 0.0443
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x: chrome_ratio 0.04028.",
-      "owner": "#1005"
+      "owner": "#8"
     },
     {
       "id": "combo-box-heights-caller-limit-3-chrome-ratio",
@@ -151,7 +151,7 @@
         "max": 0.0427
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x: chrome_ratio 0.03879.",
-      "owner": "#1005"
+      "owner": "#8"
     },
     {
       "id": "combo-box-heights-caller-limit-4-chrome-ratio",
@@ -165,7 +165,7 @@
         "max": 0.053
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x: chrome_ratio 0.04815.",
-      "owner": "#1005"
+      "owner": "#8"
     }
   ]
 }

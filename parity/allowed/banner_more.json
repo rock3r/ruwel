@@ -14,7 +14,7 @@
         "max": 0.0359
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x on the test Mac in gate run 49433508543 (#550): chrome_ratio 0.0326.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "dark-bm-info-logs-real-dark-info-more-open-chrome-ratio",
@@ -28,7 +28,7 @@
         "max": 0.04
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x on the test Mac in gate run 49433508543 (#550): chrome_ratio 0.0363.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "dark-bm-info-more-real-dark-info-more-open-chrome-ratio",
@@ -42,7 +42,7 @@
         "max": 0.108
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.09749.",
-      "owner": "#388"
+      "owner": "#8"
     },
     {
       "id": "dark-bm-info-more-menu-real-dark-info-more-open-chrome-ratio",
@@ -56,7 +56,7 @@
         "max": 0.153
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.1384.",
-      "owner": "#388"
+      "owner": "#8"
     }
   ]
 }
