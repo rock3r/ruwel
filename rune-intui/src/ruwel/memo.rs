@@ -232,7 +232,11 @@ mod shadow {
             // outlines, and draws it from the glyph atlas when it paints it again, which only the pass
             // without memos does. The two differ by one level at the glyphs' edges.
             let far = |(a, b): &(&[u8], &[u8])| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 1);
-            let count = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(far).count();
+            // Most of a picture is the same, and equal blocks take one memory comparison each. Pixel by
+            // pixel, a debug build spent more than half of the check here.
+            const BLOCK: usize = 4 * 1024;
+            let count = |a: &[u8], b: &[u8]| a.chunks(BLOCK).zip(b.chunks(BLOCK)).filter(|(a, b)| a != b)
+                .map(|(a, b)| a.chunks(4).zip(b.chunks(4)).filter(far).count()).sum::<usize>();
             let differ = count(&memo_pixels, &fresh_pixels);
             if differ > 0 || memo_pixels.len() != fresh_pixels.len() {
                 // A picture of one colour is a failed drawing, not a stale memo.

@@ -536,24 +536,83 @@ fn a_ctrl_click_is_a_secondary_click_on_macos_only() {
     assert_eq!(click_button_on(&json!({"op": "click", "key": "k", "button": "middle", "mods": ["ctrl"]}), true), rune::PointerButton::Middle);
 }
 
+/// Runs `check` on every case, on all cores, and returns the results in the order of the cases.
+/// Each case makes its own runtime, so they don't depend on each other. A case that panics
+/// doesn't stop the others, and the panic at the end names each one.
+fn on_all_cores<C: Sync, R: Send>(cases: &[(String, C)], check: impl Fn(&str, &C) -> R + Sync) -> Vec<R> {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut done = vec![];
+        while let Some((name, case)) = cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let result = catch_unwind(AssertUnwindSafe(|| check(name, case))).map_err(|e| {
+                let message = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+                format!("{name}: {}", message.unwrap_or_default())
+            });
+            done.push((name, result));
+        }
+        done
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(cases.len());
+    let done: Vec<_> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+        workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+    });
+    let mut done: std::collections::HashMap<&String, _> = done.into_iter().collect();
+    assert_eq!(done.len(), cases.len(), "each case has its own name, and ran");
+    let (mut results, mut panics) = (vec![], vec![]);
+    for (name, _) in cases {
+        match done.remove(name).unwrap() { Ok(r) => results.push(r), Err(e) => panics.push(e) }
+    }
+    assert!(panics.is_empty(), "these cases panicked:\n{}", panics.join("\n"));
+    results
+}
+
+/// Every scenario of every fixture under `root`, named `<fixture>/<file>`.
+fn all_scenarios(root: &Path) -> Vec<(String, (&'static fixtures::Fixture, PathBuf))> {
+    fixtures::ALL.iter().flat_map(|f| json_files(&root.join(f.name)).into_iter()
+        .map(move |p| (format!("{}/{}", f.name, p.file_name().unwrap().to_string_lossy()), (f, p)))).collect()
+}
+
+/// Every scenario of every fixture runs, and its observations are written for `parity`. The same
+/// runs print no unexpected Rune warning (`ruwel::perf_warn`), so they are in a child process.
 #[test]
 fn scenarios_record_per_step_observations() {
-    let mut names = vec![];
+    const TEST: &str = "tests::scenarios_record_per_step_observations";
+    /// Names the one scenario to run, when the test looks for the scenarios behind a warning.
+    const ONLY: &str = "RUWEL_SCENARIO_ONLY";
     // `probe.sh --vs-rune` (#370) points these at a scratch directory that holds one scenario.
+    let probe = std::env::var("RUWEL_PROBE_SCENARIOS").ok();
     let out_root = std::env::var("RUWEL_PROBE_OUT").unwrap_or_else(|_| OUT.to_owned());
-    let scenarios_root = std::env::var("RUWEL_PROBE_SCENARIOS").unwrap_or_else(|_| SCENARIOS.to_owned());
-    for f in fixtures::ALL {
-        let out = Path::new(&out_root).join(f.name);
-        std::fs::create_dir_all(&out).unwrap();
-        for p in json_files(&Path::new(&scenarios_root).join(f.name)) {
-            let sc: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
-            let name = sc["name"].as_str().unwrap().to_owned();
+    let record = || {
+        let mut scenarios = all_scenarios(Path::new(probe.as_deref().unwrap_or(SCENARIOS)));
+        if let Ok(only) = std::env::var(ONLY) { scenarios.retain(|(name, _)| *name == only); }
+        assert!(!scenarios.is_empty(), "no scenarios found");
+        for f in fixtures::ALL { std::fs::create_dir_all(Path::new(&out_root).join(f.name)).unwrap(); }
+        on_all_cores(&scenarios, |_, (f, p)| {
+            let sc: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+            let name = sc["name"].as_str().unwrap();
             let obs = (f.scenario)(&sc);
-            std::fs::write(out.join(format!("steps_{name}.json")), serde_json::to_string_pretty(&obs).unwrap()).unwrap();
-            names.push(name);
-        }
+            std::fs::write(Path::new(&out_root).join(f.name).join(format!("steps_{name}.json")), serde_json::to_string_pretty(&obs).unwrap()).unwrap();
+        });
+    };
+    // A probe only wants the observations.
+    if probe.is_some() { return record(); }
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { ruwel::perf_warn::check_in_child(TEST, record); }));
+    let Err(failure) = run else { return };
+    if !failure.downcast_ref::<String>().is_some_and(|m| m.starts_with("unexpected Rune warnings")) {
+        std::panic::resume_unwind(failure);
     }
-    assert!(!names.is_empty(), "no scenarios found");
+    // A warning doesn't say which scenario printed it, so each scenario runs again in its own process.
+    let warnings = on_all_cores(&all_scenarios(Path::new(SCENARIOS)), |name, _| {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([TEST, "--exact", "--nocapture", "--test-threads=1"])
+            .env("RUWEL_PERF_WARN_CHILD", TEST).env(ONLY, name).env_remove("RUNE_PERF_WARN")
+            .output().unwrap();
+        let report = ruwel::perf_warn::Report::scan(&String::from_utf8_lossy(&out.stderr));
+        report.unexpected.iter().map(|w| format!("{name}: {w}\n")).collect::<String>()
+    }).concat();
+    panic!("{}\nper scenario:\n{warnings}", failure.downcast_ref::<String>().unwrap());
 }
 
 /// Every parity fixture's settled `normal` scene and every scenario snap passes `layout_lint`
@@ -566,7 +625,8 @@ fn fixtures_pass_layout_lint() {
     let entries = load_allowances(allowed_path).unwrap();
     let mut ledger = LintLedger::new(&entries, Scope::Fixture);
     let mut failures = Vec::new();
-    for f in fixtures::ALL {
+    let cases: Vec<_> = fixtures::ALL.iter().map(|f| (f.name.to_owned(), f)).collect();
+    let linted = on_all_cores(&cases, |_, f| {
         let out = Path::new(OUT).join(f.name);
         std::fs::create_dir_all(&out).unwrap();
         let scenarios: Vec<Value> = json_files(&Path::new(SCENARIOS).join(f.name))
@@ -575,6 +635,9 @@ fn fixtures_pass_layout_lint() {
             .collect();
         let frames = (f.lint)(&scenarios);
         std::fs::write(out.join("lint.json"), serde_json::to_string_pretty(&frames_to_json(&frames)).unwrap()).unwrap();
+        frames
+    });
+    for (f, frames) in fixtures::ALL.iter().zip(linted) {
         for (scene, vs) in &frames {
             for v in vs {
                 if !ledger.judge(Some(f.name), scene, v).ok {
@@ -633,19 +696,6 @@ fn is_tool_cache(dir: &str) -> bool {
 fn python_cache_in_scenarios_is_not_a_fixture() {
     assert!(is_tool_cache("__pycache__"));
     assert!(!is_tool_cache("buttons"));
-}
-
-/// Every scenario of every fixture prints no unexpected Rune warning (`ruwel::perf_warn`).
-#[test]
-fn scenarios_print_no_unexpected_rune_warnings() {
-    ruwel::perf_warn::check_in_child("tests::scenarios_print_no_unexpected_rune_warnings", || {
-        for f in fixtures::ALL {
-            for p in json_files(&Path::new(SCENARIOS).join(f.name)) {
-                let sc: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
-                (f.scenario)(&sc);
-            }
-        }
-    });
 }
 
 /// The Rust step interpreter refuses held-key steps that do not fit, as the other runners do.
