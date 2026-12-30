@@ -1,312 +1,412 @@
-//! Sending a bug report from the dialog, without a window, to a real server on this computer.
-use rune::{CloseResponse, Cx, El, LiveRegion, col};
+//! Sends bug reports from the dialog to a server on this computer. The dialog, the outbox, the uploader and the server are the real
+//! ones. The server holds an upload until the test lets it go on, so the test can look at each state for as long as it needs.
+use rune::{CloseResponse, Cx, El, FileDialogKind, LiveRegion, col, el};
 use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, icons::Embedded};
-use ruwel_app::bug_report::{self, BugReport, bug_report_dialog, unsent_banner};
-use ruwel_app_core::{outbox::{Config, Outbox, State}, redact::Redactor, report::Source, upload::Uploader};
-use ruwel_test::{TestWindow, Ui, role};
-use std::{fs, path::PathBuf, sync::Arc, thread, time::{Duration, Instant}};
+use ruwel_app::bug_report::{self, BugReport, bug_report_dialog, may_close, unsent_banner};
+use ruwel_app_core::{outbox::{Config, Item, Outbox, State}, redact::Redactor, report::Source, upload::{UploadId, Uploader}};
+use ruwel_test::{TestWindow, Ui};
+use std::{fs::{self, File}, io::{Cursor, Read}, path::PathBuf, sync::{Arc, Condvar, Mutex}, time::Duration};
 use upload_server::{Does, Server, start};
 
 #[allow(dead_code)]
 #[path = "../../app-core/tests/upload_server/mod.rs"]
 mod upload_server;
 
-const LONG: Duration = Duration::from_secs(1000);
-const BUSY: Does = Does::Say("HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n");
-const NO: Does = Does::Say("HTTP/1.1 403 No\r\nContent-Length: 0\r\n\r\n");
+const LATER: &str = "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n";
+const NO: &str = "HTTP/1.1 403 No\r\nContent-Length: 0\r\n\r\n";
+/// The outbox never tries again by itself in this time.
+const NEVER: Duration = Duration::from_secs(100_000);
+/// For a test that hangs. A good run never gets here.
+const LIMIT: Duration = Duration::from_secs(60);
+const LARGE: (f32, f32) = (900.0, 700.0);
+const REFUSED: &str = "The report is not sent: the server refused the upload, with status 403. You can save it.";
+const WAITS: &str = "The server answered with status 503. The app will try again by itself.";
+const CONFIRMS: &str = "Waiting for 127.0.0.1 to confirm the report.";
 
-struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, outbox: Arc<Outbox> }
+struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, clicks: u32 }
 impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
 }
 
+/// The banner comes above a part of the app that takes clicks everywhere.
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = if cx.env().system_dark { Theme::dark() } else { Theme::light() };
-    col().w_full().h_full().fill(t.global_colors.panel_background)
+    let t = Theme::light();
+    col().w_full().h_full()
         .children(unsent_banner(s, &t, &s.icons, cx.env().scale, |s| &s.report, |s| &mut s.report))
+        .child(el().key("notes").role("button").label("Notes").w_full().grow(1.0).on_press(|s: &mut App| s.clicks += 1))
         .child(button(s, &t, "open", "Report a Bug", ButtonKind::Outlined, true, |s: &mut App| bug_report::open(s, |s| &mut s.report)))
         .children(bug_report_dialog(s, cx, &t, &s.icons, |s| &s.report, |s| &mut s.report))
 }
 
-/// A folder that goes when the test ends.
+/// Rings when the background work has something for the window.
+#[derive(Default)]
+struct Bell { rung: Mutex<u64>, changed: Condvar }
+impl Bell { fn ring(&self) { *self.rung.lock().unwrap() += 1; self.changed.notify_all() } }
+
+/// The folder of a test, which goes when it ends. The outbox is in it.
 struct Folder(PathBuf);
 impl Folder {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("ruwel-send-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("ruwel-bug-report-send-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self(path)
     }
-    /// How many reports the outbox has on the disk. It also has a file that it only locks.
-    fn kept(&self) -> usize { fs::read_dir(self.0.join("outbox")).unwrap().filter(|file| file.as_ref().unwrap().file_name() != "lock").count() }
+    fn outbox(&self) -> PathBuf { self.0.join("outbox") }
+    /// The starts of the names of the files in the outbox, in order.
+    fn kept(&self) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(self.outbox()).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap()).filter(|name| name != "lock").collect();
+        names.sort();
+        names.iter().map(|name| name.split('-').next().unwrap().to_owned()).collect()
+    }
+    /// One run of the app.
+    fn run(&self, server: &Server) -> Run { self.run_with(server, LARGE, |config| config) }
+    fn run_with(&self, server: &Server, size: (f32, f32), change: impl FnOnce(Config) -> Config) -> Run {
+        let bell = Arc::<Bell>::default();
+        let config = change(Config::new(self.outbox(), Uploader::new(&server.address).unwrap()).waits(NEVER, NEVER));
+        let ring = { let bell = bell.clone(); move || bell.ring() };
+        let outbox = Arc::new(Outbox::open(config, ring.clone()).unwrap());
+        let mut report = BugReport::new("Notes", || vec![Source::new("app.log", || Ok("one\ntwo\n"))]).redactor(Redactor::none());
+        report.set_waker(ring);
+        report.set_outbox(outbox.clone());
+        let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
+        let mut ui = TestWindow::new(size.0, size.1).open_with(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), report, clicks: 0 }, view, |mut rt| {
+            rt.poll = Some(|s, _, tx| s.report.poll(tx));
+            rt
+        });
+        // The bar of an upload.
+        ui.allow_endless_motion(true);
+        Run { ui, outbox, bell }
+    }
 }
 impl Drop for Folder { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
 
-fn window(folder: &Folder, server: &Server, size: (f32, f32), set: impl FnOnce(Config) -> Config) -> Ui<App> {
-    let config = Config::new(folder.0.join("outbox"), Uploader::new(&server.address).unwrap()).waits(LONG, LONG);
-    let mut report = BugReport::new("Notes", || vec![Source::new("app.log", || Ok("one\ntwo\n"))]).redactor(Redactor::none());
-    let outbox = Arc::new(Outbox::open(set(config), || {}).unwrap());
-    report.set_outbox(outbox.clone());
-    let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
-    let mut ui = TestWindow::new(size.0, size.1).open_with(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), report, outbox }, view, |mut rt| { rt.poll = Some(|s, _, tx| s.report.poll(tx)); rt });
-    // The bar of an upload moves until the server answers.
-    ui.allow_endless_motion(true);
-    ui
-}
+struct Run { ui: Ui<App>, outbox: Arc<Outbox>, bell: Arc<Bell> }
 
-fn texts(ui: &Ui<App>) -> Vec<String> { ui.rt.elements().into_iter().filter_map(|e| e.text).collect() }
-#[track_caller]
-fn wait(ui: &mut Ui<App>, what: &str) {
-    let end = Instant::now() + Duration::from_secs(20);
-    while !texts(ui).iter().any(|text| text.contains(what)) {
-        assert!(Instant::now() < end, "no {what:?} in {:?}", texts(ui));
-        thread::sleep(Duration::from_millis(5));
-        ui.advance(0.05);
+impl Run {
+    /// Draws a frame each time that the background work wakes the app, until this is true.
+    #[track_caller]
+    fn wait_for_frame(&mut self, what: &str, there: impl Fn(&Self) -> bool) {
+        loop {
+            let before = *self.bell.rung.lock().unwrap();
+            self.ui.rt.frame(1.0 / 60.0);
+            if there(self) { return }
+            let (_rung, wait) = self.bell.changed.wait_timeout_while(self.bell.rung.lock().unwrap(), LIMIT, |rung| *rung == before).unwrap();
+            assert!(!wait.timed_out(), "no {what}: {:?}", self.texts());
+        }
     }
-    ui.settle();
-}
-fn said(ui: &mut Ui<App>, what: &str) -> Option<LiveRegion> { ui.rt.take_announcements().into_iter().find(|(text, _)| text == what).map(|(_, region)| region) }
+    #[track_caller]
+    fn wait(&mut self, what: &str, there: impl Fn(&Self) -> bool) { self.wait_for_frame(what, there); self.ui.settle() }
+    #[track_caller]
+    fn wait_for(&mut self, text: &str) { self.wait(text, |run| run.says(text)) }
 
-/// Writes a report and goes to the preview.
-fn check(ui: &mut Ui<App>) {
-    ui.click("open");
-    ui.type_text("It stops.");
-    ui.click("bug_report.next");
-    wait(ui, "description.txt");
+    fn texts(&self) -> Vec<String> { self.ui.rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| e.text).collect() }
+    fn says(&self, text: &str) -> bool { self.texts().iter().any(|shown| shown.contains(text)) }
+    fn said(&mut self) -> Vec<(String, LiveRegion)> { self.ui.rt.take_announcements() }
+    #[track_caller]
+    fn heard(&mut self, text: &str, how: LiveRegion) { let said = self.said(); assert!(said.contains(&(text.to_owned(), how)), "no {text:?} in {said:?}") }
+    fn focused(&self) -> String { self.ui.focused().unwrap_or_default() }
+    fn has_banner(&self) -> bool { self.ui.has("bug_report.unsent") }
+    fn unsaved(&self) -> bool { self.ui.rt.state.report.has_unsaved_input() }
+    fn is_open(&self) -> bool { self.ui.rt.state.report.is_open() }
+
+    /// Writes a report, and goes to the preview.
+    #[track_caller]
+    fn write(&mut self) {
+        self.ui.click("open");
+        self.ui.rt.paste("It stops.");
+        self.ui.settle();
+        self.preview();
+    }
+    #[track_caller]
+    fn preview(&mut self) { self.ui.click("bug_report.next"); self.wait("preview", |run| run.ui.has("bug_report.files")) }
+    #[track_caller]
+    fn send(&mut self) { self.ui.click("bug_report.send") }
+    #[track_caller]
+    fn may_close(&mut self) -> CloseResponse {
+        let mut answer = None;
+        self.ui.update(|s, tx| answer = Some(may_close(s, tx, |s| &mut s.report)));
+        answer.unwrap()
+    }
+    /// Answers the save dialog that is open.
+    #[track_caller]
+    fn save_as(&mut self, path: PathBuf) { self.ui.rt.resolve_file_dialog(Some(path)).unwrap(); self.ui.settle() }
+    fn asks_where(&self) -> bool { self.ui.rt.file_dialog().is_some_and(|(kind, _)| kind == FileDialogKind::Save) }
+    /// Whether the outbox gave up this report.
+    fn failed(&self, id: &UploadId) -> bool { matches!(self.outbox.item(id), Some(Item { state: State::Failed(_), .. })) }
 }
-fn started(folder: &Folder, server: &Server) -> Ui<App> { let mut ui = window(folder, server, (900.0, 700.0), |config| config); check(&mut ui); ui }
+
+fn requests(server: &Server) -> usize { server.seen.lock().unwrap().requests.len() }
 
 #[test]
-fn a_sent_report_has_its_reference() {
+fn a_report_goes_out_after_the_preview_and_comes_back_with_its_reference() {
     let (folder, server) = (Folder::new("sent"), start([]));
-    let mut ui = window(&folder, &server, (900.0, 700.0), |config| config);
-    ui.click("open");
-    assert!(texts(&ui).iter().any(|text| text.contains("Nothing is sent before you see all of it")));
-    ui.type_text("It stops.");
-    ui.click("bug_report.next");
-    wait(&mut ui, "Send gives them to 127.0.0.1.");
-    assert!(server.seen.lock().unwrap().requests.is_empty(), "nothing goes out before the button");
-    ui.press("Enter");
-    wait(&mut ui, "The report is sent to 127.0.0.1. Its reference is NOTES-");
-    assert_eq!(said(&mut ui, "The report is sent."), Some(LiveRegion::Polite));
-    assert_eq!(ui.focused().as_deref(), Some("bug_report.cancel"), "this is Close");
-    let file = server.seen.lock().unwrap().files.values().next().unwrap().clone();
-    assert!(file.starts_with(b"PK") && file.windows(15).any(|part| part == b"description.txt"));
-    ui.click(role("button", "Copy Reference"));
-    let copied = ui.clipboard().unwrap();
-    assert!(copied.starts_with("NOTES-") && copied.len() == 10, "{copied}");
-    assert!(!ui.rt.state.report.has_unsaved_input());
-    ui.press("Escape");
-    assert_eq!((ui.rt.state.report.is_open(), folder.kept(), ui.rt.state.outbox.items()), (false, 0, vec![]));
-    assert_eq!(server.seen.lock().unwrap().requests.len(), 1);
+    let mut app = folder.run(&server);
+    app.ui.click("open");
+    assert!(app.says("Nothing is sent before you see all of it"), "{:?}", app.texts());
+    app.ui.rt.paste("It stops.");
+    app.ui.settle();
+    app.preview();
+    assert!(app.says("Send gives them to 127.0.0.1."), "{:?}", app.texts());
+    assert_eq!((requests(&server), app.outbox.items()), (0, vec![]));
+
+    app.ui.press("enter");
+    app.wait_for("The report is sent to 127.0.0.1.");
+    let (id, zip) = { let seen = server.seen.lock().unwrap(); assert_eq!((seen.requests.len(), seen.files.len()), (1, 1)); seen.files.clone().into_iter().next().unwrap() };
+    let reference = format!("NOTES-{}", &id[..4]);
+    assert!(app.says(&format!("The report is sent to 127.0.0.1. Its reference is {reference}.")), "{:?}", app.texts());
+    app.heard("The report is sent.", LiveRegion::Polite);
+    assert_eq!(app.focused(), "bug_report.cancel");
+    let mut description = String::new();
+    zip::ZipArchive::new(Cursor::new(zip)).unwrap().by_name("description.txt").unwrap().read_to_string(&mut description).unwrap();
+    assert_eq!(description, "It stops.");
+
+    app.ui.click("bug_report.copy");
+    assert_eq!(app.ui.clipboard(), Some(reference));
+    assert!(!app.unsaved());
+    app.ui.press("escape");
+    assert_eq!((app.is_open(), app.outbox.items(), folder.kept()), (false, vec![], vec![]));
 }
 
 #[test]
-fn the_dialog_shows_how_much_is_out() {
-    let (folder, server) = (Folder::new("progress"), start([Does::Slowly(1 << 20)]));
-    let mut ui = window(&folder, &server, (900.0, 700.0), |config| config);
-    ui.click("open");
-    // Bytes that a zip can't make smaller, and more of them than the system takes at once.
-    let mut last = 1u64;
-    let noise: Vec<u8> = (0..9_500_000).map(|_| { last ^= last << 13; last ^= last >> 7; last ^= last << 17; last as u8 }).collect();
-    let file = folder.0.join("noise.bin");
-    fs::write(&file, noise).unwrap();
-    let middle = ui.rt.find("bug_report");
-    ui.rt.drop_files(vec![file], middle);
-    ui.settle();
-    ui.click("bug_report.next");
-    wait(&mut ui, "noise.bin");
-    ui.click("bug_report.send");
-    wait(&mut ui, " MB of 9.5 MB.");
-    // All of it is out before the server has it.
-    wait(&mut ui, "Waiting for 127.0.0.1 to confirm the report.");
-    assert!(!texts(&ui).iter().any(|text| text.contains("is sent")));
-    wait(&mut ui, "The report is sent to");
+fn the_dialog_says_how_much_is_out_and_when_only_the_answer_is_missing() {
+    let (folder, server) = (Folder::new("progress"), start([Does::Hold(1_100_000)]));
+    // The zip has the same size, because the same bytes come again only after more than the 32 KB that it looks back. The buffers of
+    // the system have no room for all of it.
+    let mut x = 1_u64;
+    let random: Vec<u8> = (0..5000).flat_map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x.to_le_bytes() }).collect();
+    let bytes = random.repeat(9_500_000 / random.len());
+    let file = folder.0.join("video.bin");
+    fs::write(&file, bytes).unwrap();
+    let mut app = folder.run(&server);
+    app.ui.click("open");
+    let middle = app.ui.rt.find("bug_report");
+    app.ui.rt.drop_files(vec![file], middle);
+    app.ui.settle();
+    app.preview();
+    app.send();
+    app.wait("progress", |app| app.texts().iter().any(|text| text.starts_with("Sending the report to 127.0.0.1: ") && text.ends_with(" MB of 9.5 MB.")));
+    server.go();
+    app.wait_for(CONFIRMS);
+    assert!(!app.says("is sent"), "{:?}", app.texts());
+    server.go();
+    app.wait_for("The report is sent to 127.0.0.1.");
+    assert!(!app.says(CONFIRMS));
 }
 
 #[test]
-fn a_report_that_waits_is_not_shown_as_sent_and_can_go_now() {
-    let (folder, server) = (Folder::new("later"), start([BUSY, BUSY]));
-    let mut ui = started(&folder, &server);
-    ui.click("bug_report.send");
-    let waits = "The server answered with status 503. The app will try again by itself.";
-    wait(&mut ui, waits);
-    assert_eq!(said(&mut ui, "The report is not sent yet. The app will try again."), Some(LiveRegion::Polite));
-    assert!(ui.has(role("dialog", "Report Not Sent Yet")) && !texts(&ui).iter().any(|text| text.contains("is sent")));
-    ui.click("bug_report.try");
-    assert_eq!(ui.focused().as_deref(), Some("bug_report.cancel"));
-    let end = Instant::now() + Duration::from_secs(20);
-    while server.seen.lock().unwrap().requests.len() < 2 { assert!(Instant::now() < end); thread::sleep(Duration::from_millis(5)) }
-    wait(&mut ui, waits);
-    // It is on the disk, so nobody asks.
-    ui.press("Escape");
-    assert_eq!((ui.rt.state.report.is_open(), folder.kept()), (false, 1));
-    drop(ui);
-    let mut ui = window(&folder, &server, (900.0, 700.0), |config| config);
-    let end = Instant::now() + Duration::from_secs(20);
-    while folder.kept() > 0 { assert!(Instant::now() < end, "the next run sends it"); thread::sleep(Duration::from_millis(5)); ui.advance(0.05) }
-    assert!(!ui.has("bug_report.unsent"));
+fn a_report_that_waits_can_go_now_and_the_next_run_sends_it() {
+    let (folder, server) = (Folder::new("waits"), start([Does::Say(LATER), Does::HoldAndSay(LATER)]));
+    let mut app = folder.run(&server);
+    app.write();
+    app.send();
+    for tries in [1, 2] {
+        app.wait_for(WAITS);
+        assert!(app.says("Report Not Sent Yet") && !app.says("is sent"), "{:?}", app.texts());
+        app.heard("The report is not sent yet. The app will try again.", LiveRegion::Polite);
+        assert_eq!(requests(&server), tries);
+        if tries == 1 {
+            // The outbox itself would wait for a day.
+            app.ui.click("bug_report.try");
+            app.wait_for(CONFIRMS);
+            assert_eq!((app.focused(), app.says(WAITS)), ("bug_report.cancel".to_owned(), false));
+            server.go();
+        }
+    }
+    app.ui.press("escape");
+    assert_eq!((app.is_open(), app.says("Discard the report?"), folder.kept()), (false, false, vec!["queued".to_owned()]));
+    drop(app);
+
+    let server = start([]);
+    let mut app = folder.run(&server);
+    app.wait("receipt", |app| matches!(&app.outbox.items()[..], [Item { state: State::Sent(_), .. }]));
+    assert_eq!((app.has_banner(), server.seen.lock().unwrap().files.len(), folder.kept()), (false, 1, vec![]));
 }
 
 #[test]
-fn a_refused_report_goes_back_to_the_preview() {
-    let (folder, server) = (Folder::new("refused"), start([NO]));
-    let mut ui = started(&folder, &server);
-    ui.click("bug_report.send");
-    let why = "The report is not sent: the server refused the upload, with status 403. You can save it.";
-    wait(&mut ui, why);
-    assert_eq!(said(&mut ui, why), Some(LiveRegion::Assertive));
-    assert_eq!((ui.focused().as_deref(), folder.kept(), ui.has("bug_report.unsent")), (Some("bug_report.save"), 0, false));
-    // The outbox doesn't have it any more, so it would be lost.
-    assert!(ui.rt.state.report.has_unsaved_input());
-    ui.press("Escape");
-    assert!(ui.has(role("dialog", "Discard the report?")));
-    ui.click("bug_report.keep");
-    ui.click("bug_report.send");
-    wait(&mut ui, "The report is sent to");
+fn a_refused_report_goes_back_to_the_preview_and_is_not_lost() {
+    let (folder, server) = (Folder::new("refused"), start([Does::Say(NO)]));
+    let mut app = folder.run(&server);
+    app.write();
+    app.send();
+    app.wait_for(REFUSED);
+    // The dialog tells about it, so the banner says nothing.
+    let said = app.said();
+    assert!(said.contains(&(REFUSED.to_owned(), LiveRegion::Assertive)) && !said.iter().any(|(text, _)| text == "A bug report could not be sent."), "{said:?}");
+    assert_eq!((app.ui.has("bug_report.files"), app.focused(), folder.kept(), app.has_banner()), (true, "bug_report.save".to_owned(), vec![], false));
+    app.ui.press("escape");
+    assert!(app.says("Discard the report?"), "{:?}", app.texts());
+    app.ui.click("bug_report.keep");
+    app.send();
+    app.wait_for("The report is sent to 127.0.0.1.");
 }
 
 #[test]
-fn a_full_outbox_says_so() {
+fn a_full_outbox_says_so_and_the_report_is_not_lost() {
     let (folder, server) = (Folder::new("full"), start([]));
-    let mut ui = window(&folder, &server, (900.0, 700.0), |config| config.limits(0, 0));
-    check(&mut ui);
-    ui.click("bug_report.send");
-    wait(&mut ui, "The report is not sent: too much waits to be sent. You can save it.");
-    assert!(ui.rt.state.report.has_unsaved_input());
+    let mut app = folder.run_with(&server, LARGE, |config| config.limits(0, 0));
+    app.write();
+    app.send();
+    app.wait_for("The report is not sent: too much waits to be sent. You can save it.");
+    assert!(app.unsaved());
+    assert_eq!((requests(&server), folder.kept()), (0, vec![]));
 }
 
 #[test]
-fn the_user_can_stop_an_upload() {
-    let (folder, server) = (Folder::new("stop"), start([Does::StallAfter(5)]));
-    let mut ui = started(&folder, &server);
-    ui.click("bug_report.send");
-    wait(&mut ui, "Waiting for");
-    ui.click("bug_report.stop");
-    wait(&mut ui, "You stopped the report. The server can have it all the same.");
-    assert_eq!((folder.kept(), ui.rt.state.report.has_unsaved_input()), (0, true));
-    ui.click("bug_report.send");
-    wait(&mut ui, "The report is sent to");
+fn a_stopped_upload_leaves_the_outbox_and_can_be_sent_again() {
+    let (folder, server) = (Folder::new("stopped"), start([Does::Hold(0)]));
+    let mut app = folder.run(&server);
+    app.write();
+    app.send();
+    app.wait_for(CONFIRMS);
+    app.ui.click("bug_report.stop");
+    assert!(app.says("You stopped the report. The server can have it all the same."), "{:?}", app.texts());
+    assert_eq!((folder.kept(), app.unsaved()), (vec![], true));
+    app.send();
+    app.wait_for("The report is sent to 127.0.0.1.");
 }
 
-/// The window can close in the middle of an upload, because the next run goes on with it.
 #[test]
 fn the_window_closes_during_an_upload_but_not_before_the_report_is_on_the_disk() {
-    let (folder, server) = (Folder::new("close"), start([Does::StallAfter(5)]));
-    let mut ui = started(&folder, &server);
-    let close = |ui: &mut Ui<App>| { let mut answer = None; ui.update(|s, tx| answer = Some(bug_report::may_close(s, tx, |s| &mut s.report))); answer.unwrap() };
-    assert_eq!(close(&mut ui), CloseResponse::Defer);
-    ui.click("bug_report.keep");
-    ui.click("bug_report.send");
-    wait(&mut ui, "Waiting for");
-    assert_eq!(close(&mut ui), CloseResponse::Close);
-}
-
-/// The banner moves the rest of the window down. If that slid, it would be over the banner for a moment and take the click.
-#[test]
-fn the_banner_takes_clicks_as_soon_as_it_is_there() {
-    let (folder, server) = (Folder::new("at-once"), start([NO]));
-    let mut ui = window(&folder, &server, (900.0, 700.0), |config| config);
-    ui.settle();
-    ui.rt.state.outbox.add(b"new").unwrap();
-    let end = Instant::now() + Duration::from_secs(20);
-    // Without a frame in between, so that the window knows nothing of it yet.
-    while !matches!(ui.rt.state.outbox.items()[0].state, State::Failed(_)) { assert!(Instant::now() < end); thread::sleep(Duration::from_millis(5)) }
-    let mut frames = 0;
-    while !ui.has("bug_report.unsent.save") { assert!(frames < 10, "no banner"); ui.rt.frame(1.0 / 60.0); frames += 1 }
-    ui.click("bug_report.unsent.save");
-    assert!(!ui.rt.state.report.is_open(), "the click is not for the button below the banner");
-    assert!(ui.rt.file_dialog().is_some());
-}
-
-/// A report that waited, and that the server refused when nobody had the dialog open.
-/// The older report fails while the save dialog of the newer one is open, and the banner then shows the older one.
-#[test]
-fn a_save_takes_the_report_that_the_user_chose() {
-    let (folder, server) = (Folder::new("two"), start([BUSY, NO, BUSY, NO]));
-    let mut ui = window(&folder, &server, (900.0, 700.0), |config| config);
-    let outbox = ui.rt.state.outbox.clone();
-    let until = |ui: &mut Ui<App>, done: &dyn Fn(&App) -> bool| {
-        let end = Instant::now() + Duration::from_secs(20);
-        while !done(&ui.rt.state) { assert!(Instant::now() < end, "{:?}", ui.rt.state.outbox.items()); thread::sleep(Duration::from_millis(5)); ui.advance(0.05) }
-        ui.advance(0.05);
-    };
-    let old = outbox.add(b"old").unwrap();
-    until(&mut ui, &|app| matches!(app.outbox.items()[0].state, State::Queued(Some(_))));
-    outbox.add(b"new").unwrap();
-    // The new one goes first, because it has the fewest tries.
-    outbox.try_now();
-    until(&mut ui, &|app| matches!(app.outbox.items()[1].state, State::Failed(_)));
-    // Then the old one goes again by itself. A `try_now` during that try changes nothing.
-    until(&mut ui, &|app| server.seen.lock().unwrap().requests.len() == 3 && matches!(app.outbox.items()[0].state, State::Queued(Some(_))));
-    ui.click("bug_report.unsent.save");
-    outbox.try_now();
-    until(&mut ui, &|app| matches!(app.outbox.items()[0].state, State::Failed(_)));
-    let to = folder.0.join("a.zip");
-    ui.rt.resolve_file_dialog(Some(to.clone())).unwrap();
-    until(&mut ui, &|app| app.outbox.items().len() == 1);
-    assert_eq!((fs::read(&to).unwrap(), &outbox.items()[0].id), (b"new".to_vec(), &old));
-    assert!(ui.has("bug_report.unsent"), "the other report is still there");
+    let (folder, server) = (Folder::new("close"), start([Does::Hold(0)]));
+    let mut app = folder.run(&server);
+    app.write();
+    assert_eq!(app.may_close(), CloseResponse::Defer);
+    assert!(app.says("Discard the report?"), "{:?}", app.texts());
+    app.ui.click("bug_report.keep");
+    // Another app adds a file at this moment, so the outbox can't write yet.
+    let lock = File::options().write(true).create(true).truncate(false).open(folder.outbox().join("lock")).unwrap();
+    lock.lock().unwrap();
+    app.send();
+    assert_eq!((app.may_close(), folder.kept()), (CloseResponse::Defer, vec![]));
+    drop(lock);
+    app.wait_for(CONFIRMS);
+    assert_eq!((app.may_close(), folder.kept()), (CloseResponse::Close, vec!["queued".to_owned()]));
 }
 
 #[test]
-fn a_report_that_fails_later_is_offered_until_it_is_saved_or_deleted() {
-    for save in [true, false] {
-        let (folder, server) = (Folder::new(if save { "banner-save" } else { "banner-delete" }), start([BUSY, NO]));
-        let mut ui = started(&folder, &server);
-        ui.click("bug_report.send");
-        wait(&mut ui, "The app will try again");
-        ui.press("Escape");
-        drop(ui);
-        let mut ui = window(&folder, &server, (900.0, 700.0), |config| config);
-        wait(&mut ui, "A bug report could not be sent. The server refused the upload, with status 403.");
-        assert_eq!(said(&mut ui, "A bug report could not be sent."), Some(LiveRegion::Polite));
-        assert_eq!(folder.kept(), 1);
-        if save {
-            // Where it can't write, it keeps the report.
-            ui.click("bug_report.unsent.save");
-            ui.rt.resolve_file_dialog(Some(folder.0.join("no folder/a.zip"))).unwrap();
-            wait(&mut ui, "The report is not saved:");
-            assert_eq!(folder.kept(), 1);
-            // The save dialog didn't ask about this name.
-            let to = folder.0.join("mine.zip");
-            fs::write(&to, "mine").unwrap();
-            ui.click("bug_report.unsent.save");
-            ui.rt.resolve_file_dialog(Some(folder.0.join("mine"))).unwrap();
-            wait(&mut ui, "there is a file already with the name mine.zip");
-            assert_eq!(fs::read(&to).unwrap(), b"mine");
-            ui.click("bug_report.unsent.save");
-            ui.rt.resolve_file_dialog(Some(to.clone())).unwrap();
-            let end = Instant::now() + Duration::from_secs(20);
-            while ui.has("bug_report.unsent") { assert!(Instant::now() < end); thread::sleep(Duration::from_millis(5)); ui.advance(0.05) }
-            assert!(fs::read(&to).unwrap().starts_with(b"PK"));
-        } else {
-            ui.click("bug_report.unsent.delete");
-        }
-        assert_eq!((folder.kept(), ui.has("bug_report.unsent")), (0, false));
+fn the_banner_takes_clicks_from_its_first_frame() {
+    let (folder, server) = (Folder::new("first-frame"), start([Does::HoldAndSay(NO)]));
+    let mut app = folder.run(&server);
+    app.outbox.add(b"a report").unwrap();
+    app.ui.settle();
+    let [left, top, width, height] = app.ui.get("notes").bounds;
+    server.go();
+    app.wait_for_frame("banner", Run::has_banner);
+    let (x, y) = app.ui.rt.find("bug_report.unsent.save").unwrap();
+    assert!(x > left && x < left + width && y > top && y < top + height, "the link is where the notes were");
+    app.ui.rt.pointer_move(x, y);
+    app.ui.rt.pointer_down(x, y);
+    app.ui.rt.pointer_up(x, y);
+    app.ui.settle();
+    assert_eq!((app.asks_where(), app.ui.rt.state.clicks), (true, 0));
+}
+
+/// The older report is tried first, and has to wait. So the newer one fails before it.
+#[test]
+fn a_save_takes_the_report_that_the_banner_showed() {
+    let (folder, server) = (Folder::new("two"), start([Does::HoldAndSay(LATER), Does::Say(NO), Does::HoldAndSay(NO)]));
+    let mut app = folder.run_with(&server, LARGE, |config| config.waits(Duration::from_millis(1), NEVER));
+    let older = app.outbox.add(b"the older report").unwrap();
+    // Two reports of the same millisecond have no order.
+    let added = app.outbox.item(&older).unwrap().added;
+    while added.elapsed().unwrap_or_default() < Duration::from_millis(2) { std::thread::yield_now() }
+    let newer = app.outbox.add(b"the newer report").unwrap();
+    server.go();
+    app.wait("banner", Run::has_banner);
+    assert!(app.failed(&newer) && !app.failed(&older));
+    app.ui.click("bug_report.unsent.save");
+    assert!(app.asks_where());
+    server.go();
+    app.wait("second failure", |app| app.failed(&older));
+
+    let file = folder.0.join("mine.zip");
+    app.save_as(file.clone());
+    app.wait("save", |app| app.outbox.item(&newer).is_none());
+    assert_eq!((fs::read(&file).unwrap(), folder.kept(), app.has_banner()), (b"the newer report".to_vec(), vec!["failed".to_owned()], true));
+    app.ui.click("bug_report.unsent.delete");
+    assert_eq!((app.outbox.item(&older), app.has_banner()), (None, false), "the banner showed the older one");
+}
+
+#[test]
+fn a_report_that_the_next_run_can_not_send_gets_a_banner() {
+    let folder = Folder::new("later");
+    let mut app = folder.run(&start([Does::Say(LATER)]));
+    app.write();
+    app.send();
+    app.wait_for(WAITS);
+    drop(app);
+    let mut app = folder.run(&start([Does::Say(NO)]));
+    app.wait("banner", Run::has_banner);
+    assert!(app.says("A bug report could not be sent. The server refused the upload, with status 403."), "{:?}", app.texts());
+    app.heard("A bug report could not be sent.", LiveRegion::Polite);
+    assert_eq!(folder.kept(), ["failed"]);
+}
+
+/// A run of the app with a banner for this report, which the server refused.
+fn refused(folder: &Folder, report: &[u8]) -> Run {
+    let mut app = folder.run(&start([Does::Say(NO)]));
+    app.outbox.add(report).unwrap();
+    app.wait("banner", Run::has_banner);
+    app
+}
+
+#[test]
+fn the_banner_saves_the_report_and_keeps_it_when_that_fails() {
+    let folder = Folder::new("save");
+    let mut app = refused(&folder, b"a report");
+    let mine = folder.0.join("mine.zip");
+    fs::write(&mine, "of the user").unwrap();
+    // The save dialog did not ask about `mine.zip` when the user wrote `mine`.
+    for (name, why) in [("no such folder/mine.zip", "The report is not saved:"), ("mine", "there is a file already with the name mine.zip")] {
+        app.ui.click("bug_report.unsent.save");
+        app.save_as(folder.0.join(name));
+        app.wait_for(why);
+        assert!(app.says("The report is not saved:") && app.has_banner(), "{:?}", app.texts());
+        assert_eq!((folder.kept(), fs::read(&mine).unwrap()), (vec!["failed".to_owned()], b"of the user".to_vec()));
     }
+    app.ui.click("bug_report.unsent.save");
+    app.save_as(mine.clone());
+    app.wait("end of the banner", |app| !app.has_banner());
+    assert_eq!((fs::read(&mine).unwrap(), app.outbox.items(), folder.kept()), (b"a report".to_vec(), vec![], vec![]));
 }
 
-/// The test window checks the layout after each step.
+#[test]
+fn delete_in_the_banner_removes_the_report() {
+    let folder = Folder::new("delete");
+    let mut app = refused(&folder, b"a report");
+    assert_eq!(folder.kept(), ["failed"]);
+    app.ui.click("bug_report.unsent.delete");
+    assert_eq!((app.has_banner(), app.outbox.items(), folder.kept()), (false, vec![], vec![]));
+}
+
+/// The window checks the layout after each step too.
 #[test]
 fn all_steps_fit_in_a_small_window() {
-    let (folder, server) = (Folder::new("small"), start([BUSY, Does::Keep]));
-    let mut ui = window(&folder, &server, (420.0, 480.0), |config| config);
-    check(&mut ui);
-    let inside = |ui: &Ui<App>, keys: &[&str]| {
-        let dialog = ui.get("bug_report").info.rect;
-        for key in keys {
-            let rect = ui.get(*key).info.rect;
-            assert!(rect[0] >= dialog[0] && rect[0] + rect[2] <= dialog[0] + dialog[2] && rect[1] + rect[3] <= dialog[1] + dialog[3], "{key} {rect:?} in {dialog:?}");
+    let (folder, server) = (Folder::new("small"), start([Does::Say(NO), Does::Say(LATER)]));
+    let mut app = folder.run_with(&server, (420.0, 480.0), |config| config);
+    #[track_caller]
+    fn fits(app: &Run, parts: &[&str]) {
+        let [left, top, width, height] = app.ui.get("bug_report").bounds;
+        for part in parts {
+            let [x, y, w, h] = app.ui.get(*part).bounds;
+            assert!(w > 0.0 && h > 0.0 && x >= left && y >= top && x + w <= left + width && y + h <= top + height, "{part} at {:?} is not in {:?}", [x, y, w, h], [left, top, width, height]);
         }
-    };
-    inside(&ui, &["bug_report.back", "bug_report.cancel", "bug_report.save", "bug_report.send"]);
-    ui.click("bug_report.send");
-    wait(&mut ui, "The app will try again");
-    inside(&ui, &["bug_report.outcome", "bug_report.stop", "bug_report.try", "bug_report.cancel"]);
-    ui.click("bug_report.try");
-    wait(&mut ui, "The report is sent to");
-    inside(&ui, &["bug_report.outcome", "bug_report.copy", "bug_report.cancel"]);
+    }
+    app.write();
+    let buttons = ["bug_report.back", "bug_report.cancel", "bug_report.save", "bug_report.send"];
+    fits(&app, &buttons);
+    fits(&app, &["bug_report.note"]);
+    app.send();
+    app.wait_for(REFUSED);
+    fits(&app, &buttons);
+    fits(&app, &["bug_report.problem"]);
+    app.send();
+    app.wait_for(WAITS);
+    fits(&app, &["bug_report.outcome", "bug_report.stop", "bug_report.try", "bug_report.cancel"]);
+    app.ui.click("bug_report.try");
+    app.wait_for("The report is sent to 127.0.0.1.");
+    fits(&app, &["bug_report.outcome", "bug_report.copy", "bug_report.cancel"]);
 }

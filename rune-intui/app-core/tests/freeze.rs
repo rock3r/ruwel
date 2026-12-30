@@ -1,70 +1,61 @@
-//! What a UI thread that hangs leaves on the disk, and what the next start finds. The hang is a real one, in a second process:
-//! this program starts itself again, with the name of a function in `CHILD`. There is no window, so the test says what Rune's
-//! watchdog says in one.
+//! What a UI thread that hangs leaves on the disk, and what the next start finds. The freezes are real ones, with the real times, in
+//! a second process: this program starts itself again, with the name of a function in `CHILD`. The unit tests of `freeze` have the
+//! rest, with short times.
 use log::{Level, Log, Record};
 use ruwel_app_core::{crash::{Config, CrashReport, Crashes}, freeze::Freezes, logs::{self, Logs}, redact::Redactor};
-use rune::{DiagnosticCode, diagnostic::{self, DiagnosticSeverity, DiagnosticSubsystem}};
-use std::{env, fs, hint::black_box, panic::{self, catch_unwind}, path::{Path, PathBuf}, process::Command, sync::LazyLock, thread, time::{Duration, Instant}};
+use rune::{App, AppSpec, DiagnosticCode, DiagnosticSeverity, DiagnosticSubsystem, diagnostic, el};
+use std::{env, fs, hint::black_box, panic, path::{Path, PathBuf}, process::Command, sync::{Mutex, PoisonError}, thread, time::{Duration, Instant}};
 
-/// The least that `Freezes` takes.
-const AFTER: Duration = Duration::from_secs(2);
-
-type Child = (&'static str, fn(&Crashes, &Freezes));
-const CHILDREN: [Child; 8] = [
-    ("for good", |_, _| { stalled(); the_app_waits_for_the_server(Duration::from_secs(1000)) }),
-    ("went on", |_, _| { stalled(); until_a_report("Backtrace:\n  "); resumed(); until_a_report("went on") }),
-    ("ends at once", |_, _| { stalled(); until_a_report("Backtrace:\n") }),
-    ("short", |_, _| { stalled(); thread::sleep(Duration::from_millis(300)); resumed(); thread::sleep(Duration::from_secs(3)) }),
-    ("paused", |_, _| {
-        stalled();
-        thread::sleep(Duration::from_millis(700));
-        let id = std::process::id();
-        Command::new("sh").args(["-c", &format!("kill -STOP {id}; sleep 2; kill -CONT {id}")]).status().unwrap();
-        thread::sleep(Duration::from_millis(500));
-        resumed();
-        thread::sleep(Duration::from_secs(2));
+type Child = (&'static str, fn(&Folder, Freezes));
+const CHILDREN: [Child; 3] = [
+    ("hangs", |_, freezes| { stalls(); the_window_waits(); drop(freezes) }),
+    ("ends by itself", |folder, freezes| { stalls(); folder.report(); drop(freezes) }),
+    ("panics", |folder, freezes| {
+        stalls();
+        folder.report();
+        assert!(panic::catch_unwind(|| panic!("caught")).is_err());
+        let resumed = "UI thread ThreadId(2) resumed after 2500 ms stall in phase handler (window \"diary of ann\")";
+        diagnostic::emit(DiagnosticSubsystem::Runtime, DiagnosticSeverity::Degraded, DiagnosticCode::UiResumed, Some("diary of ann"), resumed);
+        until("end of the freeze", || folder.names().iter().any(|name| name.starts_with("unfroze-")));
+        drop(freezes);
     }),
-    ("expected", |_, freezes| { let _wait = freezes.expected_wait(); stalled(); thread::sleep(Duration::from_secs(4)); resumed() }),
-    ("after an expected one", |_, freezes| { drop(freezes.expected_wait()); stalled(); the_app_waits_for_the_server(Duration::from_secs(1000)) }),
-    ("with a crash", |_, _| { stalled(); until_a_report("Backtrace:\n"); let _ = catch_unwind(|| panic!("it broke")); resumed(); until_a_report("went on") }),
 ];
 
+/// What Rune's watchdog says after the first second, in its words. It says this only in an app with a real window.
+fn stalls() {
+    let stalled = "UI thread ThreadId(2) stalled in phase handler (window \"diary of ann\") for 1000 ms (threshold 1000 ms)";
+    diagnostic::emit(DiagnosticSubsystem::Runtime, DiagnosticSeverity::Error, DiagnosticCode::UiStalled, Some("diary of ann"), stalled);
+}
+
+/// The report has its name on macOS. The limit is for a test that ended without it.
 #[inline(never)]
-fn the_app_waits_for_the_server(time: Duration) { thread::sleep(time); black_box(()); }
-
-/// What Rune says of its own when a turn of the UI thread takes this long, and when it ends.
-fn stalled() { emit(DiagnosticCode::UiStalled, "UI thread ThreadId(1) stalled in phase handler (window \"diary of ann\") for 1000 ms (threshold 1000 ms)") }
-fn resumed() { emit(DiagnosticCode::UiResumed, "UI thread ThreadId(1) resumed after 1000 ms stall in phase handler (window \"diary of ann\")") }
-fn emit(code: DiagnosticCode, message: &'static str) {
-    thread::spawn(move || diagnostic::emit(DiagnosticSubsystem::Runtime, DiagnosticSeverity::Error, code, None, message)).join().unwrap();
-}
-
-fn until_a_report(has: &str) {
-    let dir = PathBuf::from(env::var_os("CHILD_DIR").unwrap());
-    wait_for(|| texts(&dir).iter().any(|(_, text)| text.contains(has)));
-}
-
-fn wait_for(there: impl Fn() -> bool) {
-    let end = Instant::now() + Duration::from_secs(60);
-    while !there() && Instant::now() < end { thread::sleep(Duration::from_millis(10)) }
-}
+fn the_window_waits() { thread::sleep(Duration::from_secs(300)); black_box(()); }
 
 /// Not a test: what the second process does. It does nothing in the first one.
 #[test]
 fn child() {
-    let (Ok(name), Ok(dir)) = (env::var("CHILD"), env::var("CHILD_DIR")) else { return };
+    let (Ok(name), Some(dir)) = (env::var("CHILD"), env::var_os("CHILD_DIR")) else { return };
     let run = CHILDREN.iter().find(|(child, _)| *child == name).unwrap().1;
-    static LOGS: LazyLock<Logs> = LazyLock::new(|| Logs::new(logs::Config::default().redactor(Redactor::none())));
-    log::set_logger(&*LOGS).unwrap();
-    log::set_max_level(log::LevelFilter::Info);
-    LOGS.log(&Record::builder().level(Level::Info).target("notes").args(format_args!("opened /home/ann/diary.txt")).build());
-    let mut redactor = Redactor::none();
-    redactor.hide("/home/ann", "~");
-    let crashes = Crashes::install(Config::new(dir, "Notes 1.4").logs(&LOGS).redactor(redactor));
-    crashes.set_system("OS: Test");
-    let freezes = Freezes::after(&crashes, AFTER);
-    let _app = freezes.watch(rune::App::new(rune::AppSpec::new("Notes", (100.0, 100.0), || (), |_, _| rune::col())));
-    run(&crashes, &freezes);
+    let window = move || {
+        let mut ann = Redactor::none();
+        ann.hide("/home/ann", "~");
+        let logs = Logs::new(logs::Config::default().redactor(Redactor::none()));
+        logs.log(&Record::builder().level(Level::Info).target("notes").args(format_args!("opened /home/ann/diary.txt")).build());
+        let crashes = Crashes::install(Config::new(&dir, "Notes 1.4").logs(&logs).redactor(ann));
+        crashes.set_system("OS: Test");
+        let freezes = Freezes::after(&crashes, Duration::from_secs(2));
+        let _app = freezes.watch(App::new(AppSpec::new("Notes", (300.0, 120.0), || (), |_, _| el())));
+        // It must not remove the folder of the test.
+        run(&std::mem::ManuallyDrop::new(Folder(dir.into())), freezes);
+    };
+    thread::Builder::new().name("window".to_owned()).spawn(window).unwrap().join().unwrap();
+}
+
+/// Waits for what another thread or process does. The limit is only for a test that hangs.
+#[track_caller]
+fn until(what: &str, there: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !there() { assert!(Instant::now() < end, "no {what}"); thread::sleep(Duration::from_millis(2)) }
 }
 
 /// The folder of the reports, which goes when the test ends.
@@ -72,107 +63,96 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let path = env::temp_dir().join(format!("ruwel-freeze-{}-{name}", std::process::id()));
+        let path = env::temp_dir().join(format!("ruwel-freezes-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         Self(path)
     }
-    fn start(&self, child: &str) -> std::process::Child {
-        assert!(CHILDREN.iter().any(|(name, _)| *name == child));
-        Command::new(env::current_exe().unwrap()).args(["--exact", "child", "--nocapture"]).env("CHILD", child).env("CHILD_DIR", &self.0).spawn().unwrap()
+    fn child(&self, name: &str) -> Command {
+        let mut child = Command::new(env::current_exe().unwrap());
+        child.args(["--exact", "child", "--nocapture"]).env("CHILD", name).env("CHILD_DIR", &self.0);
+        child
     }
-    fn run(&self, child: &str) { assert!(self.start(child).wait().unwrap().success()) }
-    /// The user ends an app that hangs, when its report is whole.
-    fn run_and_kill(&self, child: &str) {
-        let mut app = self.start(child);
-        wait_for(|| texts(&self.0).iter().any(|(_, text)| text.contains("Backtrace:\n") && !text.contains("(left out")));
-        app.kill().unwrap();
-        app.wait().unwrap();
+    /// The names of all files in it.
+    fn names(&self) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(&self.0).into_iter().flatten().map(|file| file.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
     }
-    /// What the next start of the app finds, without a hook for this process.
+    /// The report of a freeze, when it is complete: with the stack, or with the reason why it has none.
+    fn report(&self) -> String {
+        let text = || self.names().iter().find(|name| name.starts_with("freeze-")).and_then(|name| fs::read_to_string(self.0.join(name)).ok()).filter(|text| !text.contains("(left out: it was not read)"));
+        until("report", || text().is_some());
+        text().unwrap()
+    }
+    /// What the next start of the app finds. Without its hook, which would write a report here when another test fails.
     fn found(&self) -> Vec<CrashReport> {
-        static HOOK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _one = HOOK.lock().unwrap_or_else(|error| error.into_inner());
+        static HOOK: Mutex<()> = Mutex::new(());
+        let _one = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
         let before = panic::take_hook();
         let crashes = Crashes::install(Config::new(&self.0, "Notes 1.4"));
         panic::set_hook(before);
         crashes.found()
     }
 }
-
 impl Drop for Folder { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
 
-/// The names and the texts of the reports.
-fn texts(dir: &Path) -> Vec<(String, String)> {
-    let mut files: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().map(|file| (file.file_name().into_string().unwrap(), fs::read_to_string(file.path()).unwrap_or_default()))
-        .filter(|(name, _)| !name.starts_with('.')).collect();
-    files.sort();
-    files
-}
-
 #[test]
-fn an_app_that_the_user_ends_while_it_hangs_leaves_a_report_that_the_next_start_finds() {
-    let folder = Folder::new("kill");
-    folder.run_and_kill("for good");
-    let texts = texts(&folder.0);
-    assert_eq!(texts.len(), 1, "{texts:?}");
-    let text = &texts[0].1;
-    for part in ["App: Notes 1.4\n", "Thread: child\n", "Message:\nThe app did not respond for 2 seconds, in the phase \"handler\".", "opened ~/diary.txt\n", "The system:\nOS: Test\n"] {
-        assert!(text.contains(part), "no {part:?} in {text}");
-    }
-    assert!(!text.contains("ann"), "{text}");
-    let found = folder.found();
-    assert!(found.len() == 1 && found[0].is_freeze(), "{found:?}");
+fn an_app_that_is_killed_while_it_hangs_leaves_a_report_that_the_next_start_finds() {
+    let folder = Folder::new("killed");
+    let mut child = folder.child("hangs").spawn().unwrap();
+    let report = panic::catch_unwind(panic::AssertUnwindSafe(|| folder.report()));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let text = report.unwrap();
+
+    let (names, found) = (folder.names(), folder.found());
+    assert_eq!((names.len(), found.len()), (1, 1), "{names:?}");
+    assert!(found[0].is_freeze() && found[0].name() == names[0] && names[0].starts_with("freeze-"), "{names:?}");
+    assert_eq!(fs::read_to_string(found[0].path()).unwrap(), text);
+
+    for part in [
+        "App: Notes 1.4\n", "Thread: window\n", "Message:\nThe app did not respond for 2 seconds, in the phase \"handler\".", "The last lines of the log:\n", "opened ~/diary.txt\n",
+        "The system:\nOS: Test\n",
+    ] { assert!(text.contains(part), "no {part:?} in {text}") }
+    for private in ["/home/ann", "diary of ann"] { assert!(!text.contains(private), "{private:?} in {text}") }
+
+    let backtrace = text.split_once("\nBacktrace:\n").unwrap().1;
+    check_the_backtrace(backtrace, &env::current_exe().unwrap());
 }
 
-/// Where the thread stands, for the developer. Without the symbols, the build says which ones fit.
 #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_env = "gnu"), all(windows, target_arch = "x86_64")))]
-#[test]
-fn the_report_says_where_the_app_stands() {
-    let folder = Folder::new("where");
-    folder.run_and_kill("for good");
-    let text = texts(&folder.0).remove(0).1;
-    let stack = text.split("Backtrace:\n").nth(1).unwrap();
-    let program = env::current_exe().unwrap().file_name().unwrap().to_str().unwrap().to_owned();
-    assert!(stack.matches(&format!("{program} + 0x")).count() > 2, "{stack}");
-    let build = stack.split("\nBuild: ").nth(1).unwrap().trim();
-    assert!(build.len() >= 32 && build.bytes().all(|b| b.is_ascii_hexdigit()), "{build}");
+fn check_the_backtrace(backtrace: &str, program: &Path) {
+    let own = format!(" {} + 0x", program.file_name().unwrap().display());
+    assert!(backtrace.lines().filter(|line| line.contains(&own)).count() > 2, "the thread that hangs is in{own}: {backtrace}");
+    let build = backtrace.split_once("\nBuild: ").unwrap_or_else(|| panic!("no build: {backtrace}")).1.trim_end();
+    assert!(build.chars().take_while(char::is_ascii_hexdigit).count() >= 32, "{build}");
     #[cfg(target_os = "macos")]
     {
-        assert!(stack.contains("the_app_waits_for_the_server"), "{stack}");
-        let uuid = Command::new("dwarfdump").arg("--uuid").arg(env::current_exe().unwrap()).output().unwrap();
-        assert!(String::from_utf8_lossy(&uuid.stdout).replace('-', "").contains(build), "{build}");
+        assert!(backtrace.contains("the_window_waits"), "{backtrace}");
+        let uuid = String::from_utf8(Command::new("dwarfdump").arg("--uuid").arg(program).output().unwrap().stdout).unwrap();
+        assert_eq!(uuid.split(' ').nth(1).map(|uuid| uuid.replace('-', "")).as_deref(), Some(build), "{uuid}");
     }
 }
+#[cfg(not(any(all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_env = "gnu"), all(windows, target_arch = "x86_64"))))]
+fn check_the_backtrace(backtrace: &str, _: &Path) { assert!(backtrace.starts_with("(left out: "), "{backtrace}") }
 
 #[test]
-fn a_freeze_that_ends_keeps_its_report_and_is_not_found() {
-    let folder = Folder::new("on");
-    folder.run("went on");
-    let texts = texts(&folder.0);
-    assert!(texts.len() == 1 && texts[0].1.contains("Then it went on, after "), "{texts:?}");
+fn an_app_that_ends_by_itself_during_a_freeze_leaves_a_report_that_is_not_found() {
+    let folder = Folder::new("ends");
+    assert!(folder.child("ends by itself").status().unwrap().success());
+    let names = folder.names();
+    assert!(names.len() == 1 && names[0].starts_with("unfroze-"), "{names:?}");
     assert_eq!(folder.found(), []);
-    drop(folder);
-    let folder = Folder::new("end");
-    folder.run("ends at once");
-    assert_eq!((self::texts(&folder.0).len(), folder.found()), (1, vec![]), "an app that ends by itself doesn't hang");
 }
 
 #[test]
-fn what_is_not_a_freeze_leaves_no_report() {
-    let folder = Folder::new("none");
-    // A debugger pauses the whole app, and so does a computer that sleeps. That time doesn't count, and the app gets a new second.
-    for child in ["short", "expected", #[cfg(unix)] "paused"] {
-        folder.run(child);
-        assert_eq!(texts(&folder.0), [], "{child}");
-    }
-    folder.run_and_kill("after an expected one");
-    assert_eq!(folder.found().len(), 1, "only while the app says so");
-}
-
-#[test]
-fn a_crash_during_a_freeze_is_still_found() {
-    let folder = Folder::new("crash");
-    folder.run("with a crash");
-    let found = folder.found();
-    assert!(texts(&folder.0).len() == 2 && found.len() == 1 && !found[0].is_freeze(), "{found:?}");
+fn a_caught_panic_during_a_freeze_is_found_and_the_freeze_is_not() {
+    let folder = Folder::new("panics");
+    assert!(folder.child("panics").status().unwrap().success());
+    let (names, found) = (folder.names(), folder.found());
+    assert!(names.len() == 2 && names[0].starts_with("crash-") && names[1].starts_with("unfroze-"), "{names:?}");
+    assert!(found.len() == 1 && !found[0].is_freeze() && found[0].name() == names[0], "{found:?}");
+    assert!(fs::read_to_string(found[0].path()).unwrap().contains("Message:\ncaught\n"));
+    let freeze = fs::read_to_string(folder.0.join(&names[1])).unwrap();
+    assert!(freeze.contains("in the phase \"handler\". Then it went on, after "), "{freeze}");
 }
