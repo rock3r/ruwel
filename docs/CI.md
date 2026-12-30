@@ -62,7 +62,8 @@ By default it runs the quick check, which should take under 10 minutes:
 - the oracle's tests, which Gradle skips when nothing they read changed;
 - the tests in `tools/` and `scenarios/`, without the web build (the nightly's `linux-and-web` job
   builds it);
-- `tools/check_complete.py`.
+- `tools/check_complete.py`;
+- `tools/licenses.py --check`: each crate that an app with Ruwel ships has a license on the tool's list.
 
 It runs no parity: the parity allowances are written for the on-screen goldens, so a headless-only
 run reports hundreds of expected differences and takes about 16 minutes. The quick check keeps its

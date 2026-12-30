@@ -46,6 +46,7 @@ Run this on the PR head before every push:
 (cd rune-intui && cargo clippy --all-targets -- -D warnings && cargo test)
 python3 tools/check_complete.py  # every fixture ships its registries, scenarios, showcase, docs and image
 python3 tools/check_plugin.py    # the agent plugin's links, manifests and evals agree
+python3 tools/licenses.py --check  # every crate that ships has a license that we allow
 ./run_parity.sh                  # macOS with a display; needs the Screen Recording permission
 ```
 
