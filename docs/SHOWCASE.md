@@ -27,7 +27,7 @@ Registry, Notifications, Keymap, Memory and CPU, Settings, Skeleton loading, Tra
 Registry, Settings, Tracing, Profiler and Updates pages are only in the desktop showcase, and the Actions, Notifications, Keymap and Memory and CPU
 pages are not in hot reload. A line of text is in their place.
 
-The installation on the Updates page is not real: the showcase stays as it is.
+The installation on the Updates page is not real: the showcase stays as it is. [updates.md](updates.md) says how a real one was tested.
 
 The Registry page can restart the showcase in [safe mode](safe-mode.md). The showcase also starts in it with `--safe-mode`, and after three
 starts that failed.

@@ -186,6 +186,14 @@ jobs:
           { (cd rune-intui && cargo build --bin showcase --bin ruwel-drive) && python3 tools/drive_smoke.py; } 2>&1 | tee out-drive-smoke.log; s=${PIPESTATUS[0]}
           echo "step=drive-smoke status=$s" >> nightly-status.txt
 
+      # A small app updates itself, and comes back from a version that crashes (docs/updates.md). Its windows take no focus.
+      - name: Update a real app
+        run: |
+          set +e
+          ulimit -n 10240
+          python3 tools/updater_smoke.py 2>&1 | tee out-updater-smoke.log; s=${PIPESTATUS[0]}
+          echo "step=updater-smoke status=$s" >> nightly-status.txt
+
       # Which values of a theme reach the screen (docs/THEME.md). It plays every fixture in thousands of changed themes, without a window.
       - name: Every theme value is drawn
         working-directory: rune-intui
@@ -234,6 +242,7 @@ jobs:
             out/stream.json
             out-stream-bench.log
             out-drive-smoke.log
+            out-updater-smoke.log
             out-theme-values.log
             out/parity.log
             out/capture_*.log

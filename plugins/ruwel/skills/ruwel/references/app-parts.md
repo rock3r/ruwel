@@ -25,6 +25,7 @@ before you write a thread with a channel, a list of shortcuts, a toast, a log fi
 | Files wait on the disk until the app's server has them, also after a restart | `ruwel_app_core::outbox::{Outbox, Config, State}` | `docs/uploads.md` in Ruwel's repository |
 | Packages for macOS, Windows and Linux, signed | Rune's tool `rune bundle`, and `rune::set_app_id` with the ID of the package | `docs/packaging.md` in Ruwel's repository |
 | The app says that a new version exists, from a feed that the developer signed | `ruwel_app::updates::{Updates, check, updates_banner, updates_dialog}`, with `ruwel_update::Checker` from the package `ruwel-update` | `docs/updates.md` in Ruwel's repository |
+| The app installs the new version itself, and comes back if that one doesn't start | `ruwel_app::updates::self_update::{start, Program, SelfUpdate}`, with the feature `self-update` of `ruwel-app`. `start` is the first line of `main` | `docs/updates.md` in Ruwel's repository |
 | A settings dialog with pages and a search | `ruwel_app_core::settings`, `ruwel_app::settings` | [Settings](#settings) |
 | After failed starts, a start without the user's settings | `ruwel_app_core::safe_mode::{Start, Config}`, `ruwel_app::safe_mode::{SafeMode, safe_mode_banner}` | `docs/safe-mode.md` in Ruwel's repository |
 | Advanced settings and feature flags | `ruwel_app_core::flags`, `ruwel_app::registry` | [Flags](#flags) |

@@ -1,4 +1,4 @@
-//! An installation that only looks like one, as the showcase has no newer version of itself. An app has a real one instead.
+//! An installation that only looks like one, as the showcase has no newer version of itself. An app has `SelfUpdate` instead.
 use rune::{Tx, Waker};
 use ruwel_app::updates::{Install, Step};
 use ruwel_update::Release;

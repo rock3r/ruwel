@@ -3,6 +3,8 @@
 //! See `docs/updates.md`.
 use rune::{Cx, El, Key, KeyEvent, LiveRegion, Tx, Waker, col, row, task::{Reply, spawn_reply}};
 mod install;
+#[cfg(feature = "self-update")]
+pub mod self_update;
 pub use install::{Install, Step};
 use ruwel::{
     ButtonKind, HasIx, HasScrolls, Icons, MarkdownDocument, ScrollKeys, Theme,

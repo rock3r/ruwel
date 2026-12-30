@@ -11,8 +11,9 @@ believes only a feed that the private key signed.
 
 - `ruwel_update`, in `rune-intui/update/`, reads and signs the feed. It uses neither Rune nor Ruwel, so any app can use it.
 - `ruwel_app::updates` shows a banner and a dialog.
+- `ruwel_app::updates::self_update` installs a version. It is behind the feature `self-update` of `ruwel-app`, and uses Rune's updater.
 
-Both work on macOS, Windows and Linux, not in a browser. **Nothing happens on its own:** without these calls, an app asks no server.
+They work on macOS, Windows and Linux, not in a browser. **Nothing happens on its own:** without these calls, an app asks no server.
 
 ## Tell the user
 
@@ -55,21 +56,85 @@ With an installer, the dialog has the button Update in place of Open Download Pa
 ![The dialog while it downloads a version, with a bar, the size, and the buttons Cancel and Continue in Background](img/updates-download.png)
 
 1. **Update** downloads the package. The user can go on with their work, or cancel.
-2. The installer checks the package and unpacks it next to the app. The app that runs doesn't change.
+2. The updater checks the package and unpacks it next to the app. The app that runs doesn't change.
 3. **Restart** asks the windows of the app whether it can quit, as the menu item Quit does. A window can say no. Then the version stays ready.
-4. The installer puts the new version in the place of the old one, and starts it.
+4. The app ends as soon as the updater says that it runs. If it doesn't say so in 20 seconds, the app stays open and shows an error.
+   Then the updater puts the new version in the place of the old one, and starts it.
 5. **If the new version ends before it shows its window, the old version comes back.** At its start, it says so in a banner.
 
 If the user quits without Restart, the version is not installed. The next start needs a new check and a new click on Update. So an app
 never installs a version that you took back meanwhile. After the last day of the feed, **Update** and **Restart** also look at the server
 again first.
 
-**An installer is your own code for now:** implement the trait `Install`, and give it to `Updates::with_installer`. Ruwel will have one that uses
-Rune's updater ([#415](https://github.com/rock3r/ruwel/issues/415)). `Updates::install`, `cancel`, `restart` and `step` do the same as the
-buttons, for an app with its own.
+```rust
+use ruwel_app::updates::self_update::{self, Program, SelfUpdate};
 
-The key of a package in the feed says for which system it is, such as `macos-aarch64`, `windows-x86_64`, `linux-x86_64-folder` or
-`linux-x86_64-appimage`. `ruwel-update package <file>` prints the size and the hash of a package, for the feed.
+fn program() -> Program {
+    Program {
+        name: "Notes".to_owned(),
+        id: "com.example.notes".to_owned(),      // the ID of the package
+        file: "notes".to_owned(),                // the program in the package, without `.exe`
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        folder: data_folder().join("updater"),   // only for the updater, in the user's own data
+        team: None,                              // macOS: the ID of the Apple team that signs the app
+        publisher: None,                         // Windows: the name in the certificate that signs the app
+    }
+}
+
+fn main() {
+    #[cfg(windows)] // only the setup comes first, see packaging.md
+    self_update::setup(&program(), None);
+    self_update::start(&program());
+    // …
+    let app = ruwel::fonts::app(spec);
+    let handle = app.handle();
+    let own = handle.clone();
+    handle.update(move |s, _| s.updates.set_installer(SelfUpdate::new(&program(), own)));
+    app.run();
+}
+```
+
+**`start` must be the first thing in `main`,** before the app opens a file, a window or a thread. The updater starts the app itself to
+replace files and to ask for its version. **Keep `name`, `id`, `file` and `folder` the same in all versions.** The old version looks for
+them in the new one, and the new one looks for the ticket of the old one in `folder`. `folder` must be a whole path, and not in the folder of
+the app. Otherwise the app offers only the page.
+
+Set `team` and `publisher` as soon as you have the certificates. Then the updater also refuses a package that somebody else signed.
+
+`Updates::install`, `cancel`, `restart` and `step` do the same as the buttons, for an app with its own. For another way to install,
+implement the trait `Install`.
+
+### Where it works
+
+The button Update appears only if the app can replace itself, and the feed has a package for it. Otherwise the user gets the page.
+
+| Installation | Key in `packages` | Package |
+| --- | --- | --- |
+| macOS: the app is in a folder where the user can write | `macos-aarch64`, `macos-x86_64` | `.tar.zst` with `Notes.app` in it |
+| Windows: the setup installed it | `windows-aarch64`, `windows-x86_64` | `.tar.zst` with the files next to `notes.exe` |
+| Linux: `notes --install-linux` installed it | `linux-aarch64-folder`, `linux-x86_64-folder` | `.tar.zst` with `bin/notes` in it |
+| Linux: an AppImage where the user can write | `linux-aarch64-appimage`, `linux-x86_64-appimage` | The `.AppImage` |
+| Windows: the user only copied `notes.exe` somewhere. Linux: `.deb`, `.rpm` | None | |
+
+- **On Windows, the updater replaces the whole folder.** So it needs the file that the setup writes, or it could delete other files of the user.
+- **On Linux, `--install-linux` also adds the app to the menu and makes the command `~/.local/bin/notes`.** `--no-xdg` leaves out only the menu.
+- **On Linux, no other user can have the right to write** in the app's folder or in the ones above it.
+- **Only the first copy of the app that runs can install.** Another copy that runs at the same time shows the page. It also goes on after
+  the update, with the old version, until the user closes it. Also make only one `SelfUpdate` in the app.
+- An app that a system administrator installed, or one that runs from a `.dmg`, can't replace itself.
+
+### Make a package
+
+Rune's tool makes a `.tar.zst` from a folder. Build it from the same commit of Rune as the app:
+
+```sh
+cargo build --release -p rune-update --features packaging --bin rune-update-pack   # in Rune's folder
+rune-update-pack --app-dir Notes.app --root-prefix Notes.app --target macos-aarch64 --out notes-1.5.0-macos-aarch64.tar.zst
+rune-update-pack --app-dir notes --target linux-x86_64-folder --out notes-1.5.0-linux-x86_64.tar.zst
+ruwel-update package notes-1.5.0-linux-x86_64.tar.zst   # prints the size and the hash, for the feed
+```
+
+Sign and notarize the app before you pack it. Put the packages on a server with `https`.
 
 ## Use only the checker
 
@@ -181,10 +246,19 @@ If somebody took the key, that person can offer their own program as an update, 
 | Somebody uses something else that the key signed | The signature also covers the first line, `app-update-feed 1` |
 | The feed offers an older version | The app compares the versions itself |
 | A link starts a program or opens a file | The page must start with `https` |
-| Somebody changes a package on the server or on its way | The feed has its size and its SHA-256, and the signature covers both. The installer must check the whole file before it unpacks it |
-| The developer takes a version back after the download | The next check removes it. A start of the app never installs one that was ready before |
+| Somebody changes a package on the server or on its way | The feed has its size and its SHA-256, and the signature covers both. The app checks the whole file before it unpacks it |
+| The package has another version than the feed says | The app reads the version of the new program before it offers the restart |
+| The developer takes a version back after the download, or gives it another package | The next check removes it, also while the windows of the app decide about the restart. After the last day of the feed, Update and Restart need a new check. A start of the app never installs one that was ready before |
+| Another program starts the app with the arguments of the updater, to replace some folder | The updater needs a random secret that the app makes at each start. Only the programs that the app starts get it. It is also in a file in the folder of the updater, and it is good once |
+| Another program starts the app with `--uninstall-linux`, or on Windows with `--uninstall` | **Nothing.** It removes the app that the setup or `--install-linux` installed. It leaves the user's data, but on Windows `--purge` deletes the folder that you gave to `setup` |
+| Another program uses the setup for Windows to install its own package | `self_update::setup` refuses `--payload`. Rune's own function doesn't, so don't call it in an app that updates itself |
+| Another user of the computer changes the files of the updater | On macOS and Linux, only this user can open the folder, also if it was there before. On Windows, the folder has the rights of the user's data |
+| The new version doesn't start | The updater puts the old one back. On macOS, if the first try to start it fails, the updater tries another way. Then it only waits half a second, and not for the window (read in the source, not tested) |
 | The new version starts, but works badly | **Nothing.** Test it, take it back, and offer a better one with a larger version number |
 | The new version changes the user's data so that the old one can't read it | **Nothing.** Keep a copy of the data before you change its format |
+
+**To check the version, the updater runs the new program with `--version` before the user clicks Restart** (on macOS, it reads the version from the package). `start` answers
+that before anything else of your app runs.
 
 What it can't stop: a stolen key, a program that already runs as this user, and a server that gives no answer. After a new installation the app has seen no number yet, so only the last day protects it from an old feed. The same is true if the app can't write the file of the `Checker`.
 
@@ -199,4 +273,24 @@ The tests change and cut each byte of a feed, and check old, expired and foreign
 the same computer gives errors, redirects and an answer that is too long. By hand, on Linux and
 macOS: a server with `https` works, and one with an expired or unknown certificate is refused.
 
-The installation in the tests and in the showcase is not a real one. Not tested: a proxy, and Windows.
+`python3 tools/updater_smoke.py` builds a small app in three versions, and updates it for real from a server on the same computer. It needs a
+display. The third version stops at its start.
+
+| Check, with a real app | Linux, folder | macOS | Windows |
+| --- | --- | --- | --- |
+| Version 1 becomes version 2, which starts once and can update itself too | Yes | Yes | Yes |
+| A window says no: the app goes on, and the version stays ready | Yes | Yes | Yes |
+| The user stops the update while a window decides about the restart: it doesn't start | Yes | Yes | Yes |
+| The user stops the download and starts it again | Yes | Yes | Yes |
+| A package with another SHA-256 is refused | Yes | Yes | Yes |
+| A package with another version than the feed says is refused | Yes | Yes | Yes |
+| Version 3 ends at its start: version 1 is back, and says so once | Yes | Yes | Yes |
+| Another program can't use the app to replace a folder | Yes | Yes | Yes |
+| The updater doesn't start: the app stays open | Yes | Yes | Yes |
+| Another copy of the app that runs goes on after the update | Yes | Yes | Yes |
+| Only the first copy that runs installs | Yes | Yes | Yes |
+
+On Linux, the script also updates a file made like an AppImage. On Windows, it ran without a desktop, and with the receipt of a setup that
+the script wrote itself.
+
+Not tested: a proxy, signed and notarized apps, a real AppImage made by `appimagetool`, an app that the Windows setup installed, and a full disk.

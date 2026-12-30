@@ -120,6 +120,9 @@ behind it, so the app needs three things. The showcase has them all:
    `rune-intui/showcase/icons/showcase.manifest`. The manifest matters: without its `asInvoker`, Windows can ask for an administrator,
    because the name of the file has "setup" in it.
 
+   An app that installs its own updates calls `self_update::setup` in place of `run_if_asked_with_product`. See
+   [Install the version](updates.md#install-the-version).
+
 To try an installer without installing anything, build the app with the feature `rune-update/test-hooks`. Then it stops unless
 `RUNE_UPDATE_TEST_UNINSTALL_KEY`, `RUNE_UPDATE_TEST_CLASSES_KEY` and `RUNE_UPDATE_TEST_START_MENU_DIR` name other places, and
 `--root` names the folder. Never give such a build to users.

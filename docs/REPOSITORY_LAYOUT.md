@@ -85,6 +85,7 @@ an app cannot include them by accident.
 | `tools/ring_ideal.py` | Scores focus-ring corners against the ring's exact geometry |
 | `tools/package.py` | Makes the showcase's packages. See [packaging.md](packaging.md) |
 | `tools/drive_smoke.py` | The end-to-end check of `ruwel-drive` ([automation.md](automation.md)) |
+| `tools/updater_smoke.py` | Updates a real app from a server on the same computer ([updates.md](updates.md)) |
 | `tools/hot_reload.py`, `tools/hot_smoke.py` | Hot reload support and its end-to-end check |
 | `tools/focus_consent.sh`, `tools/front_app.py` | Ask before a run takes the OS focus, and fail a default run that changed the app in front |
 | `ci/` | The nightly run's summary and the setup of the macOS runner. See [CI.md](CI.md) |

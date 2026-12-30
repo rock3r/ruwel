@@ -93,7 +93,7 @@ Using the components:
 | [internal-errors.md](docs/internal-errors.md) | An app that goes on after an error in a button or a page, and offers to report it |
 | [freeze-reports.md](docs/freeze-reports.md) | A window that hangs leaves a report too, with what it was doing |
 | [background-tasks.md](docs/background-tasks.md) | Long work off the UI thread, with its progress in the status bar, a way to cancel it, and one outcome |
-| [updates.md](docs/updates.md) | How an app says that a new version exists, and how its developer signs the list of versions |
+| [updates.md](docs/updates.md) | How an app says that a new version exists and installs it, and how its developer signs the list of versions |
 | [packaging.md](docs/packaging.md) | How to make the packages of an app for macOS, Windows and Linux, and how to sign them |
 | [uploads.md](docs/uploads.md) | How an app sends a file to its own server, and what the server must do |
 | [usage.md](docs/usage.md) | How much memory and CPU the app uses, in its status bar |
