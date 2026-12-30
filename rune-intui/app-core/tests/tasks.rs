@@ -1,222 +1,247 @@
-//! Tasks of a headless app: the work runs on real threads, and the outcomes arrive in the state.
-use rune::{App, AppSpec, Cx, El, Env, Runtime, el};
-use ruwel_app_core::{crash::{Config, Crashes}, tasks::{self, Outcome, Progress, TaskId, Tasks}};
+//! Background tasks in an app without a window. The work runs on real threads. It stops at the gates of a test, so the test knows
+//! where it is.
+use ruwel_app_core::{crash::{Config, Crashes}, tasks::{Outcome, Progress, Task, TaskId, Tasks, connect}};
+use rune::{App, AppHandle, AppSpec, CloseResponse, Cx, El, Env, Runtime, el};
 use std::{
-    cell::Cell,
-    env, fs,
-    process::Command,
-    sync::{Arc, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{self, Receiver, Sender}},
-    thread::{self, sleep},
-    time::{Duration, Instant},
+    cell::Cell, env, error::Error, fs, panic, process::Command,
+    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    thread::{self, ThreadId}, time::{Duration, Instant},
 };
 
 #[derive(Default)]
-struct State { tasks: Tasks<State>, ended: Vec<String>, ui: Option<thread::ThreadId> }
+struct State { tasks: Tasks<State>, ended: Vec<(&'static str, String)>, threads: Vec<ThreadId>, marked: bool, drawn: Cell<u32> }
 type Rt = Runtime<State>;
+type Work = Result<u32, Box<dyn Error + Send + Sync>>;
 
-thread_local! { static VIEWS: Cell<usize> = const { Cell::new(0) } }
-fn view(_: &State, _: &mut Cx<State>) -> El { VIEWS.set(VIEWS.get() + 1); el() }
+const SIZE: (f32, f32) = (300.0, 200.0);
+/// For a test that hangs. A good run never gets here.
+const LIMIT: Duration = Duration::from_secs(60);
+/// The window shows the reports of a task at most once in this time.
+const JOIN: Duration = Duration::from_millis(50);
 
-fn start() -> Rt {
-    let app = App::new(AppSpec::new("Test", (100.0, 100.0), State::default, view));
-    tasks::connect(&app, |s| &mut s.tasks);
-    let mut rt = app.headless_runtime((100.0, 100.0), Env::new(false, 1.0));
-    rt.frame(1.0 / 60.0);
-    rt
+fn view(s: &State, _: &mut Cx<State>) -> El { s.drawn.set(s.drawn.get() + 1); el() }
+fn app() -> App<State> {
+    let app = App::new(AppSpec::new("Test", SIZE, State::default, view));
+    connect(&app, |s| &mut s.tasks);
+    app
 }
-
-fn end<T: std::fmt::Debug>(s: &mut State, outcome: Outcome<T>, _: &mut rune::Tx) {
-    s.ended.push(format!("{outcome:?}"));
-    s.ui = Some(thread::current().id());
+fn open(app: App<State>) -> (Rt, AppHandle<State>) {
+    let handle = app.handle();
+    let mut rt = app.headless_runtime(SIZE, Env::new(false, 1.0));
+    rt.frame(0.0);
+    (rt, handle)
 }
+fn start() -> Rt { open(app()).0 }
 
-/// Draws until this is true.
+/// Starts a task that keeps its outcome in the state, with this name.
+fn run(rt: &mut Rt, name: &'static str, work: impl FnOnce(&Task) -> Work + Send + 'static) -> TaskId {
+    rt.state.tasks.start(name, work, move |s: &mut State, outcome, _| {
+        s.threads.push(thread::current().id());
+        s.ended.push((name, format!("{outcome:?}")));
+    })
+}
+/// Draws until this is true. The updates of other threads arrive in a frame.
 #[track_caller]
-fn wait(rt: &mut Rt, what: impl Fn(&Rt) -> bool) {
-    let start = Instant::now();
-    while !what(rt) {
-        assert!(start.elapsed() < Duration::from_secs(20), "it takes too long");
-        rt.frame(1.0 / 60.0);
-        sleep(Duration::from_millis(1));
+fn wait(rt: &mut Rt, what: impl Fn(&State) -> bool) {
+    let end = Instant::now() + LIMIT;
+    while !what(&rt.state) {
+        assert!(Instant::now() < end, "it takes too long: {:?}", rt.state.ended);
+        thread::sleep(Duration::from_millis(1));
+        rt.frame(0.0);
     }
 }
-/// Waits for this many outcomes, and then for more that must not come.
-#[track_caller]
-fn outcomes(rt: &mut Rt, want: &[&str]) {
-    wait(rt, |rt| rt.state.ended.len() >= want.len());
-    go_on(rt);
-    assert_eq!(rt.state.ended, want);
-}
-/// Draws for longer than reports are joined.
-fn go_on(rt: &mut Rt) {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(300) { rt.frame(1.0 / 60.0); sleep(Duration::from_millis(1)); }
-}
-fn progress(rt: &Rt, id: TaskId) -> Option<Progress> { rt.state.tasks.running().iter().find(|task| task.id() == id).map(|task| task.progress().clone()) }
-
-/// A task that waits for the test at each step.
-fn stepped(rt: &mut Rt, work: impl FnOnce(&tasks::Task, Receiver<()>) + Send + 'static) -> (TaskId, Sender<()>) {
-    let (next, steps) = mpsc::channel();
-    (rt.state.tasks.start("Copy", move |task| { work(task, steps); Ok(()) }, end), next)
-}
+fn gate<T>() -> (Sender<T>, Receiver<T>) { mpsc::channel() }
+/// The names of the tasks that run, and whether they are stopping.
+fn running(rt: &Rt) -> Vec<(&str, bool)> { rt.state.tasks.running().iter().map(|task| (task.title(), task.stopping())).collect() }
+fn ended(rt: &Rt) -> Vec<(&str, &str)> { rt.state.ended.iter().map(|(name, how)| (*name, how.as_str())).collect() }
+fn shows(s: &State, text: &str) -> bool { s.tasks.running().iter().any(|task| task.progress().text == text) }
 
 #[test]
-fn the_window_sees_the_progress_and_then_the_value() {
+fn a_task_shows_its_progress_and_then_gives_its_value_on_the_ui_thread() {
     let mut rt = start();
-    let (next, steps) = mpsc::channel();
-    let id = rt.state.tasks.start("Copy", move |task| {
-        for (fraction, text) in [(Some(0.25), "a.txt"), (None, "b.txt"), (Some(7.0), "c.txt"), (Some(f32::NAN), "d.txt")] {
-            task.report(fraction, text);
-            steps.recv()?;
-        }
-        Ok(42)
-    }, end);
-    let running = &rt.state.tasks.running()[0];
-    assert_eq!((running.title(), running.progress(), running.stopping()), ("Copy", &Progress::default(), false));
-    for (fraction, text) in [(Some(0.25), "a.txt"), (None, "b.txt"), (Some(1.0), "c.txt"), (None, "d.txt")] {
-        wait(&mut rt, |rt| progress(rt, id).is_some_and(|progress| progress.text == text));
-        assert_eq!(progress(&rt, id).unwrap().fraction, fraction, "{text}");
-        assert!(rt.state.ended.is_empty());
-        next.send(()).unwrap();
+    // One task for each kind of report, so that no report has to wait for the one before it.
+    let reports: [(&str, Option<f32>, Option<f32>); 4] = [("a quarter", Some(0.25), Some(0.25)), ("nobody knows", None, None), ("too much", Some(7.0), Some(1.0)), ("no number", Some(f32::NAN), None)];
+    let (finish, gates): (Vec<_>, Vec<_>) = reports.iter().map(|_| gate::<()>()).unzip();
+    for ((name, fraction, _), finished) in reports.into_iter().zip(gates) {
+        run(&mut rt, name, move |task| { task.report(fraction, name); finished.recv()?; Ok(7) });
+        let new = rt.state.tasks.running().last().unwrap();
+        assert_eq!((new.title(), new.progress(), new.stopping()), (name, &Progress::default(), false));
     }
-    outcomes(&mut rt, &["Finished(42)"]);
-    assert!(rt.state.tasks.running().is_empty());
-    assert_eq!(rt.state.ui, Some(thread::current().id()));
+    wait(&mut rt, |s| reports.iter().all(|(name, ..)| shows(s, name)));
+    let shown: Vec<_> = rt.state.tasks.running().iter().map(|task| (task.title(), task.progress().fraction)).collect();
+    assert_eq!(shown, reports.map(|(name, _, shown)| (name, shown)));
+
+    assert_eq!(ended(&rt), [], "all of them still work");
+    for (i, (finish, (name, ..))) in finish.iter().zip(reports).enumerate() {
+        finish.send(()).unwrap();
+        wait(&mut rt, |s| s.ended.len() > i);
+        assert_eq!((ended(&rt).len(), ended(&rt)[i], running(&rt).len()), (i + 1, (name, "Finished(7)"), 3 - i), "one outcome, and only this task left the list");
+    }
+    assert_eq!(rt.state.threads, [thread::current().id(); 4]);
 }
 
 #[test]
-fn an_error_is_the_outcome() {
+fn an_error_of_the_work_is_the_outcome() {
     let mut rt = start();
-    rt.state.tasks.start("Copy", |_| -> Result<(), _> { Err("the disk is full".into()) }, end);
-    outcomes(&mut rt, &["Failed(\"the disk is full\")"]);
-    assert!(rt.state.tasks.running().is_empty());
+    rt.state.tasks.start("Export", |_| -> Work { Err("the disk is full".into()) }, |s: &mut State, outcome, _| {
+        let Outcome::Failed(error) = outcome else { panic!("{outcome:?}") };
+        s.ended.push(("Export", error.to_string()));
+    });
+    wait(&mut rt, |s| !s.ended.is_empty());
+    assert_eq!((ended(&rt), running(&rt)), (vec![("Export", "the disk is full")], vec![]));
 }
 
 #[test]
-fn cancel_stops_only_its_task_when_the_work_looks() {
+fn a_cancel_stops_only_its_own_task() {
     let mut rt = start();
-    let work = |task: &tasks::Task| -> Result<(), _> { loop { task.check()?; sleep(Duration::from_millis(1)) } };
-    let first = rt.state.tasks.start("First", work, end);
-    let second = rt.state.tasks.start("Second", work, end);
-    go_on(&mut rt);
-    assert!(rt.state.ended.is_empty());
+    let (told, tells) = gate();
+    let mut tasks = ["first", "second"].map(|name| {
+        let (look, looks) = gate::<()>();
+        let told = told.clone();
+        let id = run(&mut rt, name, move |task| { told.send(task.check().is_ok())?; looks.recv()?; task.check()?; Ok(1) });
+        (id, look)
+    }).into_iter();
+    let ((first, look_first), (second, look_second)) = (tasks.next().unwrap(), tasks.next().unwrap());
+    for _ in 0..2 { assert!(tells.recv_timeout(LIMIT).unwrap(), "nobody has cancelled it") }
+
     rt.state.tasks.cancel(first);
-    assert_eq!(rt.state.tasks.running().iter().map(|task| (task.title(), task.stopping())).collect::<Vec<_>>(), [("First", true), ("Second", false)]);
-    outcomes(&mut rt, &["Cancelled"]);
-    assert_eq!(rt.state.tasks.running().iter().map(|task| task.id()).collect::<Vec<_>>(), [second]);
+    assert_eq!(running(&rt), [("first", true), ("second", false)]);
+    look_first.send(()).unwrap();
+    wait(&mut rt, |s| !s.ended.is_empty());
+    assert_eq!((ended(&rt), running(&rt)), (vec![("first", "Cancelled")], vec![("second", false)]));
+
+    // The task has ended.
     rt.state.tasks.cancel(first);
+    assert_eq!(running(&rt), [("second", false)]);
+    look_second.send(()).unwrap();
+    wait(&mut rt, |s| s.ended.len() > 1);
     rt.state.tasks.cancel(second);
-    outcomes(&mut rt, &["Cancelled", "Cancelled"]);
+    rt.frame(0.0);
+    assert_eq!((ended(&rt), running(&rt)), (vec![("first", "Cancelled"), ("second", "Finished(1)")], vec![]));
 }
 
-/// The value is real, so the app gets it.
 #[test]
-fn work_that_ends_after_a_cancel_it_did_not_see_is_finished() {
+fn work_that_does_not_see_the_cancel_is_finished() {
     let mut rt = start();
-    let (id, next) = stepped(&mut rt, |_, steps| steps.recv().unwrap());
+    let (finish, finished) = gate::<()>();
+    let id = run(&mut rt, "Export", move |_| { finished.recv()?; Ok(3) });
     rt.state.tasks.cancel(id);
-    next.send(()).unwrap();
-    outcomes(&mut rt, &["Finished(())"]);
+    assert_eq!(running(&rt), [("Export", true)]);
+    finish.send(()).unwrap();
+    wait(&mut rt, |s| !s.ended.is_empty());
+    assert_eq!((ended(&rt), running(&rt)), (vec![("Export", "Finished(3)")], vec![]));
 }
 
 #[test]
-fn a_panic_is_an_outcome_and_the_app_goes_on() {
+fn a_panic_of_the_work_is_an_outcome_and_the_next_task_runs() {
     let mut rt = start();
-    rt.state.tasks.start("Text", |_| -> Result<(), _> { panic!("no text") }, end);
-    wait(&mut rt, |rt| rt.state.ended.len() == 1);
-    rt.state.tasks.start("Format", |_| -> Result<(), _> { let n = 3; panic!("{n} files") }, end);
-    wait(&mut rt, |rt| rt.state.ended.len() == 2);
-    rt.state.tasks.start("Other", |_| -> Result<(), _> { std::panic::panic_any(3) }, end);
-    wait(&mut rt, |rt| rt.state.ended.len() == 3);
-    rt.state.tasks.start("After", |_| Ok("still here"), end);
-    outcomes(&mut rt, &["Panicked(\"no text\")", "Panicked(\"3 files\")", "Panicked(\"a panic without a text\")", "Finished(\"still here\")"]);
-    assert!(rt.state.tasks.running().is_empty());
+    run(&mut rt, "text", |_| panic!("it broke"));
+    run(&mut rt, "formatted", |task| panic!("it broke at {}", if task.check().is_ok() { 7 } else { 8 }));
+    run(&mut rt, "no text", |_| panic::panic_any(7));
+    wait(&mut rt, |s| s.ended.len() == 3);
+    let mut how = ended(&rt);
+    how.sort();
+    assert_eq!(how, [("formatted", "Panicked(\"it broke at 7\")"), ("no text", "Panicked(\"a panic without a text\")"), ("text", "Panicked(\"it broke\")")]);
+    run(&mut rt, "next", |_| Ok(4));
+    wait(&mut rt, |s| s.ended.len() == 4);
+    assert_eq!((ended(&rt)[3], running(&rt)), (("next", "Finished(4)"), vec![]));
 }
 
 #[test]
-fn reports_that_come_close_together_draw_once() {
-    let mut rt = start();
-    let before = VIEWS.get();
-    let done = Arc::new(AtomicBool::new(false));
-    let (id, next) = stepped(&mut rt, { let done = done.clone(); move |task, steps| {
-        let start = Instant::now();
-        let mut n = 0;
-        while start.elapsed() < Duration::from_millis(500) { n += 1; task.report(0.5, n.to_string()); sleep(Duration::from_millis(1)) }
-        task.report(1.0, "the last");
-        assert!(n > 20, "{n} reports");
-        done.store(true, SeqCst);
-        steps.recv().unwrap();
-    } });
-    wait(&mut rt, |rt| progress(rt, id).unwrap().text == "the last");
-    assert!(done.load(SeqCst));
-    // 500 ms at 20 a second, and the last one.
-    assert!((2..=12).contains(&(VIEWS.get() - before)), "{} views", VIEWS.get() - before);
-    let quiet = VIEWS.get();
-    go_on(&mut rt);
-    assert_eq!(VIEWS.get(), quiet, "nothing more to show");
-    next.send(()).unwrap();
-    outcomes(&mut rt, &["Finished(())"]);
+fn reports_that_come_close_together_are_joined_and_nothing_new_draws_nothing() {
+    const REPORTS: u32 = 2000;
+    let (mut rt, handle) = open(app());
+    let ((again, wants_again), (told, tells), (finish, finished)) = (gate::<()>(), gate(), gate::<()>());
+    let (before, began) = (rt.state.drawn.get(), Instant::now());
+    run(&mut rt, "Export", move |task| {
+        for n in 1..=REPORTS { task.report(None, format!("{n}")) }
+        wants_again.recv()?;
+        task.report(None, format!("{REPORTS}"));
+        told.send(())?;
+        finished.recv()?;
+        Ok(0)
+    });
+    // The work still runs, and reports nothing after this one.
+    wait(&mut rt, |s| shows(s, &REPORTS.to_string()));
+    let (drawn, most) = (rt.state.drawn.get() - before, began.elapsed().as_millis() / JOIN.as_millis());
+    assert!(drawn >= 1 && u128::from(drawn) <= most, "{REPORTS} reports drew {drawn} times, and the time was for {most}");
+
+    // The same report once more. The mark takes the same way to the window, after it, and draws nothing either.
+    let before = rt.state.drawn.get();
+    again.send(()).unwrap();
+    tells.recv_timeout(LIMIT).unwrap();
+    rune::task::spawn_after("mark", JOIN, move || handle.update_if(|s, _| { s.marked = true; false })).unwrap();
+    wait(&mut rt, |s| s.marked);
+    assert_eq!((rt.state.drawn.get() - before, running(&rt)), (0, vec![("Export", false)]));
+
+    finish.send(()).unwrap();
+    wait(&mut rt, |s| !s.ended.is_empty());
+    rt.frame(0.0);
+    assert!(rt.state.drawn.get() > before, "the end of the task is new");
 }
 
-/// The app is gone, so nothing gets the outcome, and the work can see that it is not needed.
 #[test]
 fn the_end_of_the_app_cancels_the_work_and_drops_the_outcome() {
     let mut rt = start();
-    let (seen, cancelled) = mpsc::channel();
-    let ended = Arc::new(AtomicBool::new(false));
-    let in_end = ended.clone();
-    rt.state.tasks.start("Copy", move |task| {
-        while task.check().is_ok() { sleep(Duration::from_millis(1)) }
-        seen.send(()).unwrap();
+    let ((told, tells), (look, looks), (ran, runs)) = (gate(), gate::<()>(), gate::<()>());
+    rt.state.tasks.start("Export", move |task| {
+        told.send(task.check().is_ok())?;
+        looks.recv()?;
+        told.send(task.check().is_ok())?;
         Ok(())
-    }, move |_, _: Outcome<()>, _| in_end.store(true, SeqCst));
-    go_on(&mut rt);
-    assert!(cancelled.try_recv().is_err());
+    }, move |_: &mut State, _, _| ran.send(()).unwrap());
+    assert!(tells.recv_timeout(LIMIT).unwrap(), "the app is still there");
     drop(rt);
-    cancelled.recv_timeout(Duration::from_secs(20)).expect("the work sees it");
-    sleep(Duration::from_millis(100));
-    assert!(!ended.load(SeqCst));
+    look.send(()).unwrap();
+    assert!(!tells.recv_timeout(LIMIT).unwrap());
+    assert_eq!(runs.recv_timeout(LIMIT), Err(RecvTimeoutError::Disconnected), "`end` is gone, and it never ran");
 }
 
-/// The window can go while the app stays, as with a tray icon.
 #[test]
-fn a_task_goes_on_without_a_window() {
-    let app = App::new(AppSpec::new("Test", (100.0, 100.0), State::default, view)).keep_running();
-    tasks::connect(&app, |s| &mut s.tasks);
-    let mut rt = app.headless_runtime((100.0, 100.0), Env::new(false, 1.0));
-    rt.frame(1.0 / 60.0);
-    let (id, next) = stepped(&mut rt, |task, steps| { steps.recv().unwrap(); task.report(0.5, "half"); steps.recv().unwrap() });
-    rt.request_close();
-    assert!(rt.window_closed());
-    next.send(()).unwrap();
-    wait(&mut rt, |rt| progress(rt, id).unwrap().text == "half");
-    next.send(()).unwrap();
-    outcomes(&mut rt, &["Finished(())"]);
+fn a_task_goes_on_after_the_window_closes() {
+    let (mut rt, _) = open(app().keep_running());
+    let ((closed, closes), (finish, finished)) = (gate::<()>(), gate::<()>());
+    run(&mut rt, "Export", move |task| { closes.recv()?; task.report(0.5, "half"); finished.recv()?; task.check()?; Ok(5) });
+    assert_eq!((rt.request_close(), rt.window_closed()), (CloseResponse::Close, true));
+    closed.send(()).unwrap();
+    wait(&mut rt, |s| shows(s, "half"));
+    assert_eq!((rt.state.tasks.running()[0].progress().fraction, running(&rt)), (Some(0.5), vec![("Export", false)]));
+    finish.send(()).unwrap();
+    wait(&mut rt, |s| !s.ended.is_empty());
+    assert_eq!((ended(&rt), running(&rt)), (vec![("Export", "Finished(5)")], vec![]));
 }
 
-/// Not a test: a second process, because a process has one panic hook. It does nothing in the first one.
+/// Not a test: the second process of the next one. It does nothing in the first one.
 #[test]
 fn child() {
-    let Ok(dir) = env::var("TASKS_CHILD") else { return };
-    let crashes = Crashes::install(Config::new(dir, "Notes 1.4"));
+    let Some(dir) = env::var_os("CHILD_DIR") else { return };
+    let _crashes = Crashes::install(Config::new(dir, "Notes 1.4"));
     let mut rt = start();
-    rt.state.tasks.start("Copy", |_| -> Result<(), _> { panic!("a bad file") }, end);
-    wait(&mut rt, |rt| !rt.state.ended.is_empty());
-    assert_eq!(rt.state.ended, ["Panicked(\"a bad file\")"]);
-    drop(crashes);
+    run(&mut rt, "Export", |_| panic!("it broke"));
+    wait(&mut rt, |s| !s.ended.is_empty());
+    run(&mut rt, "next", |_| Ok(1));
+    wait(&mut rt, |s| s.ended.len() == 2);
+    assert_eq!(ended(&rt), [("Export", "Panicked(\"it broke\")"), ("next", "Finished(1)")]);
 }
 
 #[test]
-fn a_panic_of_a_task_leaves_a_report_and_no_offer() {
-    let dir = env::temp_dir().join(format!("ruwel-tasks-{}", std::process::id()));
+fn a_panic_of_a_task_leaves_one_report_that_the_next_start_does_not_offer() {
+    let dir = env::temp_dir().join(format!("ruwel-task-panic-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    let run = Command::new(env::current_exe().unwrap()).args(["--exact", "child", "--nocapture"]).env("TASKS_CHILD", &dir).output().unwrap();
-    assert!(run.status.success(), "the app goes on: {}", String::from_utf8_lossy(&run.stderr));
-    // The app can end while it adds the backtrace. Then an unfinished file stays too, which a later start removes.
-    let unfinished = |path: &std::path::PathBuf| path.file_name().unwrap().to_str().unwrap().starts_with('.');
-    let files: Vec<_> = fs::read_dir(&dir).unwrap().map(|file| file.unwrap().path()).filter(|path| !unfinished(path)).collect();
-    assert_eq!(files.len(), 1, "{files:?}");
-    assert!(files[0].file_name().unwrap().to_str().unwrap().starts_with("panic-"), "{files:?}");
-    assert!(fs::read_to_string(&files[0]).unwrap().contains("a bad file"));
-    fs::remove_dir_all(dir).unwrap();
+    let output = Command::new(env::current_exe().unwrap()).args(["--exact", "child", "--nocapture"]).env("CHILD_DIR", &dir).output().unwrap();
+    // An app that ends while it adds the backtrace can also leave an unfinished file, whose name starts with a dot.
+    let files = fs::read_dir(&dir).into_iter().flatten().map(|file| file.unwrap()).filter(|file| !file.file_name().to_string_lossy().starts_with('.'));
+    let reports: Vec<_> = files.map(|file| (file.file_name().into_string().unwrap(), fs::read_to_string(file.path()).unwrap())).collect();
+    let found = {
+        // Only this test sets the hook of this process. The hook of another start would write the panics of the other tests here.
+        let before = panic::take_hook();
+        let crashes = Crashes::install(Config::new(&dir, "Notes 1.4"));
+        panic::set_hook(before);
+        crashes.found()
+    };
+    let _ = fs::remove_dir_all(&dir);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let [(name, text)] = &reports[..] else { panic!("{reports:?}") };
+    assert!(name.starts_with("panic-") && text.starts_with("App: Notes 1.4\n") && text.contains("\nMessage:\nit broke\n") && text.contains("\nBacktrace:\n"), "{name}: {text}");
+    assert_eq!(found, []);
 }

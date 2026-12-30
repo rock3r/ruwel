@@ -120,8 +120,9 @@ The app must never be worse off because something looked at it. So:
 
 ## What was tried
 
-The tests are in `rune-intui/app-core/tests/freeze.rs` and `rune-intui/app-core/src/freeze/system.rs`. The freezes there are real: the
-test starts itself as a second process, which hangs, and ends it.
+The tests are in `rune-intui/app-core/tests/freeze.rs`, `rune-intui/app-core/src/freeze.rs` and
+`rune-intui/app-core/src/freeze/system.rs`. The freezes in the first file are real: the test starts itself as a second process, which
+hangs, and ends it. The unit tests in the second file run the same watcher with shorter times.
 
 `examples/freeze.rs` opens a window that hangs in several ways. **On a Mac with Apple silicon**, it found one hang, two in a row, and one
 that did not end. Three seconds of work, a dialog of the system, and an expected wait left no report. **On Windows 11 on x64**, in a

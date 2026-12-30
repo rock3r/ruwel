@@ -21,6 +21,12 @@ pub enum Does {
     Say(&'static str),
     /// The same, but the connection stays open for [`STALL`].
     SayAndStall(&'static str),
+    /// It keeps the file, but stops two times until [`Server::go`]: after this many bytes of the file, and before its answer.
+    #[allow(dead_code)]
+    Hold(usize),
+    /// It reads the file, and sends this in place of its answer after [`Server::go`].
+    #[allow(dead_code)]
+    HoldAndSay(&'static str),
 }
 
 const STALL: Duration = Duration::from_secs(3);
@@ -30,7 +36,13 @@ pub const PAUSE: Duration = Duration::from_millis(150);
 pub struct Seen { pub files: HashMap<String, Vec<u8>>, pub requests: Vec<String> }
 
 pub struct Server { pub address: String, pub seen: Arc<Mutex<Seen>>, /// Something for each connection that the client closed: in the middle of an upload that stalled, or soon after an answer.
-    pub closed: mpsc::Receiver<()> }
+    pub closed: mpsc::Receiver<()>, go: mpsc::Sender<()> }
+
+impl Server {
+    /// Lets an upload go on that the server holds, or the next one. Without the server, no upload is held.
+    #[allow(dead_code)]
+    pub fn go(&self) { self.go.send(()).unwrap() }
+}
 
 pub fn start(does: impl IntoIterator<Item = Does>) -> Server {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -39,14 +51,17 @@ pub fn start(does: impl IntoIterator<Item = Does>) -> Server {
     let (close, closed) = mpsc::channel();
     let mut does = does.into_iter().collect::<Vec<_>>().into_iter();
     let shared = seen.clone();
+    let (go, wait) = mpsc::channel();
+    let wait = Arc::new(Mutex::new(wait));
     thread::spawn(move || for stream in listener.incoming() {
         let (does, seen, close) = (does.next().unwrap_or(Does::Keep), shared.clone(), close.clone());
-        thread::spawn(move || { let _ = answer(stream.unwrap(), does, &seen, &close); });
+        let wait = wait.clone();
+        thread::spawn(move || { let _ = answer(stream.unwrap(), does, &seen, &close, &|| { let _ = wait.lock().unwrap().recv(); }); });
     });
-    Server { address, seen, closed }
+    Server { address, seen, closed, go }
 }
 
-fn answer(stream: TcpStream, does: Does, seen: &Mutex<Seen>, close: &mpsc::Sender<()>) -> std::io::Result<()> {
+fn answer(stream: TcpStream, does: Does, seen: &Mutex<Seen>, close: &mpsc::Sender<()>, hold: &dyn Fn()) -> std::io::Result<()> {
     let mut input = BufReader::new(stream.try_clone()?);
     let mut head = String::new();
     while !head.ends_with("\r\n\r\n") { if input.read_line(&mut head)? == 0 { return Ok(()) } }
@@ -61,17 +76,26 @@ fn answer(stream: TcpStream, does: Does, seen: &Mutex<Seen>, close: &mpsc::Sende
         return Ok(())
     }
     let mut file = vec![0; size];
-    let step = if let Does::Slowly(bytes) = does { bytes } else { size.max(1) };
-    for part in file.chunks_mut(step) {
-        input.read_exact(part)?;
-        if part.len() < size { thread::sleep(PAUSE) }
+    if let Does::Hold(bytes) = does {
+        let (first, rest) = file.split_at_mut(bytes.min(size));
+        input.read_exact(first)?;
+        hold();
+        input.read_exact(rest)?;
+        hold();
+    } else {
+        let step = if let Does::Slowly(bytes) = does { bytes } else { size.max(1) };
+        for part in file.chunks_mut(step) {
+            input.read_exact(part)?;
+            if part.len() < size { thread::sleep(PAUSE) }
+        }
     }
     // The path is /reports/<id>, and the header has the id too.
     let path = head.split(' ').nth(1).unwrap().rsplit('/').next().unwrap().to_owned();
     let id = header("upload-id").unwrap();
     let mut stream = stream;
     if path != id || !head.starts_with("PUT ") { return stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n") }
-    if let Does::Say(text) | Does::SayAndStall(text) = does {
+    if let Does::Say(text) | Does::SayAndStall(text) | Does::HoldAndSay(text) = does {
+        if let Does::HoldAndSay(_) = does { hold() }
         stream.write_all(text.replace("<id>", &id).as_bytes())?;
         if let Does::SayAndStall(_) = does { thread::sleep(STALL) }
         return Ok(())
