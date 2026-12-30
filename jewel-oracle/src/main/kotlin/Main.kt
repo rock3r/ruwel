@@ -53,9 +53,9 @@ fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap
     window: androidx.compose.ui.geometry.Size? = null) {
     val c = config
     val tag = keyIn(derived)
-    val text = c.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
-    // Compose's accessible name for nodes with no text, such as icons.
-    val description = c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
+    // Two parts of the node's accessible name: see accessibleName.
+    val text = c.getOrNull(SemanticsProperties.Text)?.merged()
+    val description = c.getOrNull(SemanticsProperties.ContentDescription)?.merged()
     val role = nodeRole(c)
     val disabled = c.contains(SemanticsProperties.Disabled)
     // The root's bounds are the window's: a fixture with popups has a larger scene (sceneSize).

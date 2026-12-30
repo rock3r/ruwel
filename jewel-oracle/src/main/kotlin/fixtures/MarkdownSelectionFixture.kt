@@ -39,7 +39,7 @@ object MarkdownSelectionFixture : Fixture {
     /** The light document's menu. The scenarios open none on the dark one, as nothing in a menu tells the two apart. */
     override val popups = listOf(oracle.PopupSpec("selection.menu", anchor = "selection", shadow = PopupContainerMetrics.defaults().shadowSize.value, marker = "selection.copy"))
 
-    override val derivedKeys = listOf(oracle.DerivedKey("selection.copy", "selection.menu", "", "Copy⌘C", lazy = true)) + listOf("", "dark_").flatMap { p ->
+    override val derivedKeys = listOf(oracle.DerivedKey("selection.copy", "selection.menu", "", "Copy, ⌘C", lazy = true)) + listOf("", "dark_").flatMap { p ->
         listOf(
             "selection_0" to "A heading",
             "selection_1" to "A paragraph wraps onto a second line, with emphasis, strong text, code and a link.",

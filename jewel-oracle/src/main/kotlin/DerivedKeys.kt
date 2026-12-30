@@ -14,8 +14,8 @@ import org.jetbrains.jewel.markdown.rendering.DOWNSCALED_INLINE_CONTENT_TAG
 
 /**
  * The key [key] for the one node under the node tagged [parent] whose role is [role] (lowercase,
- * as [nodeRole] reports it, or "" for a node with no role, such as a tree's row) and whose text, or
- * content description when it has no text, is [name]. A [lazy] key names a row of a lazy list or
+ * as [nodeRole] reports it, or "" for a node with no role, such as a tree's row) and whose
+ * accessible name (see [accessibleName]) is [name]. A [lazy] key names a row of a lazy list or
  * tree, which exists only while it is composed: it may match no node, but never more than one.
  * [parent] can also be another derived key (#196), such as a tab's close icon under the tab that a
  * derived key names: that key is resolved first, and its node is the parent.
@@ -28,10 +28,16 @@ import org.jetbrains.jewel.markdown.rendering.DOWNSCALED_INLINE_CONTENT_TAG
 data class DerivedKey(val key: String, val parent: String, val role: String, val name: String, val lazy: Boolean = false,
     val unnamed: Int? = null)
 
-/** A node's accessible name: its text, or its content description when it has no text. */
+/**
+ * A node's accessible name: its text, or its content description when it has no text. Compose for desktop takes the
+ * description first, but only the rows of Jewel's trees have both, and there the description is "expanded" or
+ * "collapsed" (docs/JEWEL_FINDINGS.md).
+ */
 internal fun SemanticsNode.accessibleName(): String? =
-    config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
-        ?: config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
+    config.getOrNull(SemanticsProperties.Text)?.merged() ?: config.getOrNull(SemanticsProperties.ContentDescription)?.merged()
+
+/** The texts or descriptions of a merged node as one, as Compose for desktop gives them to a screen reader (`mergeText` in `ComposeAccessible`, #520). */
+internal fun List<CharSequence>.merged(): String = joinToString(", ")
 
 internal fun SemanticsNode.descendants(): Sequence<SemanticsNode> =
     children.asSequence().flatMap { sequenceOf(it) + it.descendants() }

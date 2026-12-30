@@ -2,13 +2,17 @@
 
 package oracle
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.*
@@ -180,6 +184,26 @@ class DerivedKeysTest {
         assertTrue("no node 2 with role  and no name" in e.message!!, e.message)
         val named = assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(DerivedKey("x", parent = "text", role = "", name = "first", unnamed = 0))) }
         assertTrue("names an unnamed node by its place" in named.message!!, named.message)
+    }
+
+    /** The texts of a merged node have ", " between them, as Compose for desktop gives them to a screen reader (#520), and so have its descriptions. */
+    @Test
+    fun theTextsOfAMergedNodeAreJoinedAsForAScreenReader() = runSkikoComposeUiTest {
+        setContent {
+            Column {
+                Column(Modifier.testTag("texts").semantics(mergeDescendants = true) {}) {
+                    BasicText("Notify me about")
+                    BasicText("beta builds")
+                }
+                Column(Modifier.testTag("described").semantics(mergeDescendants = true) {}) {
+                    Box(Modifier.semantics { contentDescription = "Volume" })
+                    Box(Modifier.semantics { contentDescription = "Music" })
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals("Notify me about, beta builds", onNodeWithTag("texts").fetchSemanticsNode().accessibleName())
+        assertEquals("Volume, Music", onNodeWithTag("described").fetchSemanticsNode().accessibleName())
     }
 
     /** A lazy row that isn't composed has no node: its key may match none, but not two. */

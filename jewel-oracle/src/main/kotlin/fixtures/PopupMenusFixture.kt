@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
+import oracle.merged
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.styling.defaults
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
@@ -67,7 +68,7 @@ object PopupMenusFixture : Fixture {
      * is open, so they are lazy keys.
      */
     override val derivedKeys = PREFIXES.flatMap { p ->
-        ITEMS.filterNotNull().map { oracle.DerivedKey("$p${it.key}", "${p}menu", "", it.text + it.keybinding.orEmpty().joinToString(""), lazy = true) }
+        ITEMS.filterNotNull().map { oracle.DerivedKey("$p${it.key}", "${p}menu", "", listOfNotNull(it.text, it.keybinding?.joinToString("")).merged(), lazy = true) }
     }
 
     private val open = PREFIXES.associateWith { mutableStateOf(false) }

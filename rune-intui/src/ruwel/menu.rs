@@ -899,9 +899,9 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
         }
         _ => {}
     }
-    // One node, named by its text and keybinding, as Compose merges the item's descendants. No
+    // One node, named by its text and keybinding, as Compose merges the item's descendants for a screen reader (#520). No
     // role, as Jewel's `selectable` and `clickable` set none: Rune's "group", as a tree's row.
-    let r = r.key(key.as_str()).role("group").label(format!("{label}{hint}")).focusable(enabled).disabled(!enabled).no_focus_ring();
+    let r = r.key(key.as_str()).role("group").label(if hint.is_empty() { label.to_string() } else { format!("{label}, {hint}") }).focusable(enabled).disabled(!enabled).no_focus_ring();
     let r = if matches!(e, Entry::Item(i) if i.checked) { r.checked(true) } else { r };
     let popup = super::interaction::current_popup_scope();
     let moved = lv.state_mut;
@@ -1198,6 +1198,27 @@ mod tests {
         let mut seen = vec![];
         for k in [Key::Down, Key::Down, Key::Down, Key::Up] { key(&mut rt, k); seen.push(rt.state.ix.focused.clone().map_or("-".to_string(), String::from)); }
         assert_eq!(seen, ["one", "two", "one", "two"]);
+    }
+
+    /// A screen reader hears an item's text and its keybinding as two things, "One, K" and not "OneK" (#520).
+    #[test]
+    fn an_items_name_separates_its_text_from_its_keybinding() {
+        fn names_view(s: &St, cx: &mut Cx<St>) -> El {
+            thread_local! { static ICONS: Icons = Icons::new(std::sync::Arc::new(|| {})).blocking(); }
+            let entries = || vec![MenuEntry::Item(MenuItem::new("one", "One", |_: &mut St| {}).keybinding(&["K"])), MenuEntry::Item(MenuItem::new("two", "Two", |_: &mut St| {}))];
+            let t = &Theme::light();
+            let b = button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; popup::opened(s, "menu") });
+            let mut root = col().w_full().h_full().padding(16.0).child(row().child(menu_opener(b, "open", |s| s.open, &props(), entries())));
+            if s.open { root = root.child(ICONS.with(|i| popup_menu(cx, s, t, i, props(), entries()))); }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(St::default(), names_view, (240.0, 200.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        let (x, y) = rt.find("open").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        let els = rt.elements();
+        let name = |key: &str| els.iter().find(|e| e.key.as_deref() == Some(key)).unwrap().label.clone();
+        assert_eq!([name("one").as_deref(), name("two").as_deref()], [Some("One, K"), Some("Two")]);
     }
 
     /// The theme's padding of the keybinding counts on all four sides, as in Jewel's `MenuItemLayout`. The built-in themes have

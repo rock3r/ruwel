@@ -1339,6 +1339,27 @@ scenario has to run in a real window with the default dispatcher.
 
 **Effect on Ruwel.** Ruwel follows Jewel: each chevron is a Tab stop with no ring, and Space or Enter on it toggles and reports a double click (`rune-intui/src/ruwel/lazy_tree.rs`). Jewel's chevron has no name, so a screen reader says nothing useful there. Ruwel's is called "Expand" or "Collapse" (#410). Rune's Tab reaches only the rows it has built (the viewport and up to two viewports either side), while Jewel's lazy column composes rows further on to find the next chevron. docs/lists.md says so, and the scenario's Tab steps stay on rows that show.
 
+### A tree row that can open is named "expanded" or "collapsed" for a screen reader
+
+- **Status:** not filed
+- **Found:** 2026-12-29, while working on #520 (the names of merged nodes)
+- **Jewel version:** 0.45.0
+- **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/lazy/tree/BasicLazyTree.kt`: a row that can open sets the content description "expanded" or "collapsed" on itself (line 189), and merges the text inside it.
+- **Certainty:** the row's text and description were measured in the `trees` and `speed_search_trees` parity fixtures. Which of the two a screen reader gets was read in the source of Compose for desktop, and not heard in a real screen reader.
+
+**What happens.** A row that can open has both a text, such as "main", and the content description "expanded" or
+"collapsed". Compose for desktop gives a node's content description as its name, and its text only when there is no
+description (`getAccessibleName` in `ComposeAccessible.kt`). So the name of the row is "collapsed", and the folder's own
+name is not in it. Rows that cannot open have no description, and keep their name.
+
+**What should happen.** The name should be the row's text, and expanded or collapsed should be its state.
+
+**Minimal repro.** Draw a `LazyTree` with one folder and read the row's semantics: `Text` is the folder's name and
+`ContentDescription` is "collapsed".
+
+**Effect on Ruwel.** None. Ruwel names a row by its text. The oracle takes a node's text before its description, so that
+the comparison expects that name.
+
 ### A selectable list's key actions can index past the end after its rows change
 
 - **Status:** filed upstream as [JEWEL-1498](https://youtrack.jetbrains.com/issue/JEWEL-1498)

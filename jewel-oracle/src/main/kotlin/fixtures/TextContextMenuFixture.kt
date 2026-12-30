@@ -60,7 +60,7 @@ object TextContextMenuFixture : Fixture {
 
     /** The items, by their text; they exist only while the menu is open. */
     override val derivedKeys = listOf(
-        "tcm_cut" to "Cut⌘X", "tcm_copy" to "Copy⌘C", "tcm_paste" to "Paste⌘V", "tcm_select_all" to "Select all⌘A",
+        "tcm_cut" to "Cut, ⌘X", "tcm_copy" to "Copy, ⌘C", "tcm_paste" to "Paste, ⌘V", "tcm_select_all" to "Select all, ⌘A",
     ).map { (key, text) -> oracle.DerivedKey(key, "tcm_menu", "", text, lazy = true) }
 
     private var field = TextFieldState("Hello brave world")

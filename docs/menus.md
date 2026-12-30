@@ -120,7 +120,8 @@ The colours and sizes come from Jewel's `MenuStyle` and `PopupContainerStyle` fo
   and normal.
 - An item has an icon column when any item of its menu has an icon, and a keybinding column when
   any has a keybinding. On macOS the keybinding's parts are joined with nothing (`⌘X`), and on the
-  other platforms with `+`. The keybinding draws Inter's own `⌘`, as Jewel does. Ruwel names the
+  other platforms with `+`. A screen reader gets the item's text and its keybinding with a comma
+  between them, such as `Cut, ⌘X`. The keybinding draws Inter's own `⌘`, as Jewel does. Ruwel names the
   Inter family for it, because Rune draws keyboard symbols in a sans text with the system's UI
   symbol face, whose `⌘` is narrower. "⌘C" is then 23 pt wide at Inter 13, and the menu is as
   wide as Jewel's.
