@@ -1,0 +1,10 @@
+name: Idea or question
+description: Something that Ruwel should have, or that you want to know.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to do?
+      description: Start with the goal. If Jewel can do it, say how.
+    validations:
+      required: true

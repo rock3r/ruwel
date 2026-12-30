@@ -14,6 +14,9 @@ issue.
 
 ## Status
 
+**Ruwel is not released yet.** Every part of its API can change, and it runs on a fork of Rune with patches of its own
+([RUNE_PATCHES.md](docs/RUNE_PATCHES.md)). Use it from a fixed commit.
+
 Ruwel has buttons, selection controls, links, sliders, text fields, icons, layout containers,
 scrolling, lists and trees, speed search, popups, combo boxes, menus, split buttons, tooltips,
 context menus, dialogs and the Got It tooltip. The showcase has a page for each.
@@ -143,7 +146,8 @@ The parity harness:
 
 Also: [REPOSITORY_LAYOUT.md](docs/REPOSITORY_LAYOUT.md) says where everything is.
 [JEWEL_FINDINGS.md](docs/JEWEL_FINDINGS.md) lists bugs found in Jewel itself. [PLAN.md](PLAN.md) is
-the original plan. [AGENTS.md](AGENTS.md) says how agents work on this repository.
+the original plan. [CONTRIBUTING.md](CONTRIBUTING.md) says how to propose a change, [SECURITY.md](SECURITY.md) how to report a
+security problem, and [AGENTS.md](AGENTS.md) how agents work on this repository.
 
 ## License
 

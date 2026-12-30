@@ -1,0 +1,33 @@
+name: Bug, or a difference from Jewel
+description: Something doesn't work, or doesn't look or behave as in Jewel.
+body:
+  - type: markdown
+    attributes:
+      value: Is it a security problem? Then report it in private, as SECURITY.md says.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens, and what should happen?
+      description: For a difference from Jewel, say what Jewel does. Pictures help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      description: A page of the showcase is best. A short piece of code is fine too.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and screen scale
+      placeholder: Windows 11, 150 %
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit of Ruwel
+    validations:
+      required: true
