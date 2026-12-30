@@ -36,7 +36,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
     // Jewel's minimum size is a default (`defaultMinSize`), which a set width overrides, so the
     // field takes the set width also below Ruwel's minimum.
-    let field = text_field(&t, "ttf_field", &s.edit, "", true, |s: &mut State| &mut s.edit).w(WIDTH).min_w(WIDTH);
+    let field = text_field(s, &t, "ttf_field", &s.edit, "", true, |s: &mut State| &mut s.edit).w(WIDTH).min_w(WIDTH);
     let mut root = col().w_full().h_full().fill(t.global_colors.panel_background).padding(16.0)
         .child(tooltip_area(&t.tooltip, |s: &mut State| &mut s.tip, field));
     if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, "ttf_field", "ttf_tip", &s.tip,

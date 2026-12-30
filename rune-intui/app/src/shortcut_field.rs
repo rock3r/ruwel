@@ -61,7 +61,7 @@ impl ShortcutField {
         // Only the look of a text field. A real one drops Return when its text can't change, and would let an input method write.
         let mut edit = TextEdit::new(shown.as_str());
         edit.focused = s.ix().state(&self.key, true).focused;
-        let look = TextField::<S>::new(format!("{}.look", self.key)).placeholder(PLACEHOLDER).trailing(el().w(BUTTON)).view(t, &edit).w_full().inert().a11y_hidden();
+        let look = TextField::<S>::new(format!("{}.look", self.key)).placeholder(PLACEHOLDER).trailing(el().w(BUTTON)).view(s, t, &edit).w_full().inert().a11y_hidden();
         let end = t.text_field.metrics.content_padding.end;
         // It lies over the look, up to the button. Its preview comes before the window's keymap.
         let field = interactive::<S>(el().key(self.key.as_str()).focusable(true).no_focus_ring(), self.key.clone(), true)

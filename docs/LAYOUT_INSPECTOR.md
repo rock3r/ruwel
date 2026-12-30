@@ -155,8 +155,7 @@ combine them. So you can look at a hovered button while the pointer is somewhere
 - Only the look changes. A button that shows as disabled still does its job.
 - One control at a time has another look. It keeps it until you turn it off, choose this for another control, or close the inspector.
 - **Selected** and **Active** stay as they are, because they come from the app and from its window.
-- **Show as** is there only for controls that take their look from Ruwel's `Ix::state`. Text fields, and the rows of lists and trees,
-  don't.
+- **Show as** is there only for controls that take their look from Ruwel's `Ix::state`. The rows of lists and trees don't.
 - The frame around the selected element is away while that element has another look.
 
 To see how a control of your own gets to a state, start an [animation recording](#animations) first. A Ruwel button changes its look in

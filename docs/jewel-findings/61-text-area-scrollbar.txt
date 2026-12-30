@@ -1,0 +1,7 @@
+# The caret's line and the scroll offset after a press on a text area's scrollbar
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+a click on the track, not focused:           line 7, offset 50
+a click on line 1, then one on the track:    line 7, offset 50
+a wheel notch, then a click on the thumb:    line 1, offset 10 and then 0

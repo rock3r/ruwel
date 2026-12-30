@@ -60,7 +60,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if !s.dialog { return root }
     let body = || col().gap(8.0).w_full()
         .child(el().key("label").child(text("Describe the problem").color(t.content_color)))
-        .child(TextField::new("field").on_edit(|s: &mut State| &mut s.field).view(t, &s.field).w(260.0).autofocus())
+        .child(TextField::new("field").on_edit(|s: &mut State| &mut s.field).view(s, t, &s.field).w(260.0).autofocus())
         .child(row().child(pulse("dialog_pulse")));
     let buttons = || vec![button(s, t, "send", "Send", ButtonKind::Default, true, |_: &mut State| {})];
     let over = || s.over.then(|| el().key("over").absolute(20.0, 240.0).size(160.0, 60.0).fill(rune::color::hex("#FFFFFF").expect("a colour"))

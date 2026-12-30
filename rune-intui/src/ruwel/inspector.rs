@@ -4273,6 +4273,7 @@ mod tests {
                 )
                 .child(
                     row().w(200.0).child(text_field::<Demo>(
+                        s,
                         &t,
                         "tf_user",
                         &s.name,
@@ -4526,7 +4527,7 @@ mod tests {
         let mut state = Demo::default();
         state.insp.open = true;
         let mut rt = open_demo(state);
-        for (key, there) in [("btn_ok", true), ("chk_all", true), ("sld_vol", true), ("tf_user", false), ("memo_a", false)] {
+        for (key, there) in [("btn_ok", true), ("chk_all", true), ("sld_vol", true), ("tf_user", true), ("memo_a", false)] {
             rt.update(|s, _| s.insp.select(key));
             settle(&mut rt);
             sync_runtime(&mut rt);

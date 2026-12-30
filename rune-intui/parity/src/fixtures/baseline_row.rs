@@ -39,7 +39,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let controls = row().gap(8.0).items_baseline()
         .child(label("blc_label", "Name", t.body()))
         .child(button(s, t, "blc_button", "Save", ButtonKind::Default, true, |_: &mut State| {}))
-        .child(text_field(t, "blc_field", &s.field, "", true, |s: &mut State| &mut s.field).w(80.0).min_w(80.0))
+        .child(text_field(s, t, "blc_field", &s.field, "", true, |s: &mut State| &mut s.field).w(80.0).min_w(80.0))
         .child(link(s, t, scale, "blc_link", "Help", true, |_: &mut State| {}));
     // A checkbox beside a text: a row takes its baseline from the children that have one, as
     // Compose's does (#570), so the checkbox gives its label's, not its icon's bottom edge.

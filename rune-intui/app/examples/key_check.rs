@@ -46,7 +46,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         if *last_preedit != preedit { println!("PREEDIT {preedit}"); }
         (*last_text, *last_preedit) = (text, preedit);
     });
-    let field = TextField::new("field").label("Text").on_edit(|s: &mut State| &mut s.field).view(t, &s.field).w(260.0);
+    let field = TextField::new("field").label("Text").on_edit(|s: &mut State| &mut s.field).view(s, t, &s.field).w(260.0);
     let actions = shortcuts().fold(col().padding(40.0), |el, id| {
         let ran = id.clone();
         el.bind_action(&id, Binding::Enabled, move |_: &mut State, _| println!("RAN {ran}"))

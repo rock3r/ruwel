@@ -28,7 +28,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     let field = if s.area {
         TextArea::new(AREA).read_only(s.read_only).on_edit(|s: &mut App| &mut s.edit).view(s, cx, &t, &s.edit).w(200.0).h(90.0)
     } else {
-        TextField::new("field").read_only(s.read_only).on_edit(|s: &mut App| &mut s.edit).view(&t, &s.edit).w(200.0)
+        TextField::new("field").read_only(s.read_only).on_edit(|s: &mut App| &mut s.edit).view(s, &t, &s.edit).w(200.0)
     };
     let root = col().size(300.0, 200.0).bind_action("run", s.binding, |s: &mut App, _| s.ran = true).child(field);
     match &s.keys { Some(keys) => root.use_keys::<App>(keys), None => root }

@@ -279,7 +279,7 @@ mod tests {
             let t = Theme::light();
             let mut root = col().w_full().h_full().padding(16.0).gap(16.0);
             if s.show_field {
-                let field = super::super::text_field(&t, "field", &s.edit, "", true, |s: &mut App| &mut s.edit).w(120.0).min_w(120.0);
+                let field = super::super::text_field(s, &t, "field", &s.edit, "", true, |s: &mut App| &mut s.edit).w(120.0).min_w(120.0);
                 root = root.child(tooltip_area(&t.tooltip, |s: &mut App| &mut s.field, field));
             }
             root.child(tooltip_area(&t.tooltip, |s: &mut App| &mut s.label, el().key("label").size(80.0, 20.0)))

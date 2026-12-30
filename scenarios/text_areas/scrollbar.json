@@ -1,0 +1,8 @@
+{
+  "name": "scrollbar",
+  "doc": "A click on the long area's scrollbar, near the end of its track, scrolls the text and focuses the area, because Jewel's scrollbar is inside the text field. A click on another area then takes the focus. There is no snap: Jewel also moves the caret to the line beside the pointer, which Ruwel doesn't (docs/JEWEL_FINDINGS.md). Each runner records an observation, with the area's scroll offset, after every step.",
+  "steps": [
+    {"op": "click", "at": [109, 225]},
+    {"op": "click", "key": "area_text"}
+  ]
+}

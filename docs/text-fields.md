@@ -20,7 +20,7 @@ TextField::new(format!("email_{row}"))
     .placeholder("Email")
     .outline(if s.rows[row].email.text.contains('@') { Outline::None } else { Outline::Error })
     .on_edit(move |s: &mut App| &mut s.rows[row].email)
-    .view(t, &s.rows[row].email)
+    .view(s, t, &s.rows[row].email)
 ```
 
 - `TextField::new` takes the key as a `String`, so rows built from app data need no
@@ -72,7 +72,7 @@ a search icon, a clear button, a reveal toggle or a unit label.
 TextField::new("width")
     .trailing_text("px", 8.0)
     .on_edit(|s: &mut App| &mut s.width)
-    .view(t, &s.width)
+    .view(s, t, &s.width)
 ```
 
 `leading_text` and `trailing_text` draw a text in the field's style, `gap` points from the field's
@@ -200,7 +200,8 @@ lines, more than fit, under macOS's always visible scrollbar. Its `edit` scenari
 with Return and with Shift+Return, types a tab, and leaves the area with Shift+Tab. Its `scroll`
 scenario scrolls the long area with the wheel, moves the caret past its bottom with Down, and adds
 a line with Return at the end. Its `home_end` scenario presses Home and End on a line that isn't the
-last one, with and without Shift, and in the word that wraps.
+last one, with and without Shift, and in the word that wraps. Its `scrollbar` scenario clicks the scrollbar, which focuses the
+area.
 
 ### What the outlines draw
 
@@ -215,6 +216,32 @@ validation outline takes the place of both the border and the focus outline. It 
 | `Warning` | `outlines.warning` | `outlines.focusedWarning` |
 
 The colours come from Jewel's `GlobalColors.outlines`, in `theme/global.rs`.
+
+### What the pointer changes
+
+A field and an area take their background, border, text and caret colours from their state, as Jewel's `InputField` does. The
+order is disabled, pressed, hovered, focused, normal. In the built-in themes, the hovered and pressed colours are the normal
+ones. An app's own theme can change them, for example `theme.text_field.colors.border_hovered`.
+
+- **Hovered:** the pointer is over any part of the field, also over a button in it or over the area's scrollbar.
+- **Pressed:** the main button went down on the field, or on a slot whose content doesn't take the press. When the field has text,
+  the press ends as soon as the pointer moves, because a selection begins.
+- A read-only field has these colours too. A disabled field always has the disabled ones.
+- A press on an area's scrollbar focuses the area, and its caret stays where it is.
+
+`Ix::field_hovered` and `Ix::field_pressed` keep this state. `Ix::hovered` holds one control, and a button in a field is hovered
+together with the field.
+
+Three things differ from Jewel:
+
+- Rune tells an element nothing about a drag outside it. So a field stays hovered until the button comes up, and an empty field
+  stays pressed too. In Jewel both end as the pointer leaves.
+- A press on the thumb of an area's scrollbar shows the area as pressed until the pointer moves. In Jewel only a press on the track
+  does.
+- In Jewel, a press on an area's scrollbar also moves the caret to the line beside the pointer, and a click on
+  its thumb scrolls back to the caret. This is a bug in Jewel (`docs/JEWEL_FINDINGS.md`).
+
+Both sides were measured without a window, on macOS.
 
 ### How a read-only field works
 

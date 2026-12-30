@@ -567,7 +567,7 @@ impl<S: HasIx + 'static> PageUi<'_, S> {
         let (id, value) = (info.id, draft.value(state));
         let field = |width: f32| TextField::new(option_key(id)).label(info.title).outline(Outline::of(false, value.is_err())).on_edit(move |s: &mut S| get_mut(s).fields.entry(id).or_default())
             .on_change(move |s: &mut S, text, _| { let settings = get_mut(s); settings.typed.set(&settings.flags, id, text) })
-            .view(t, &settings.fields[id]).w(width).shrink();
+            .view(s, t, &settings.fields[id]).w(width).shrink();
         let labelled = |control: El| {
             let label = body(format!("{}:", info.title)).color(t.content_color).a11y_hidden();
             if stacked { col().w_full().gap(4.0).child(label).child(row().w_full().child(control)) } else { row().w_full().gap(8.0).center_y().child(label.shrink().min_w(LABELS)).child(control) }

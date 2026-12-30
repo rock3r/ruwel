@@ -37,11 +37,11 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     // As the oracle's: the icon with 8 points after it, the unit with 8 points before it.
     let search_icon = row().pr(8.0).child(s.icons.icon_key(AllIconsKeys::Actions::Search, dark, 16.0, scale));
     let search = TextField::new(key(dark, "slot_search")).placeholder("Search").leading(search_icon)
-        .on_edit(move |s: &mut State| &mut s.edits[n]).view(t, &s.edits[n]);
+        .on_edit(move |s: &mut State| &mut s.edits[n]).view(s, t, &s.edits[n]);
     let units = TextField::new(key(dark, "slot_unit")).trailing_text("px", 8.0)
-        .on_edit(move |s: &mut State| &mut s.edits[n + 1]).view(t, &s.edits[n + 1]);
+        .on_edit(move |s: &mut State| &mut s.edits[n + 1]).view(s, t, &s.edits[n + 1]);
     let disabled = TextField::new(key(dark, "slot_unit_disabled")).trailing_text("px", 8.0).enabled(false)
-        .on_edit(move |s: &mut State| &mut s.edits[n + 2]).view(t, &s.edits[n + 2]);
+        .on_edit(move |s: &mut State| &mut s.edits[n + 2]).view(s, t, &s.edits[n + 2]);
     row().w_full().h(56.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0).items_start()
         .child(search.w(WIDTH).min_w(WIDTH)).child(units.w(WIDTH).min_w(WIDTH)).child(disabled.w(WIDTH).min_w(WIDTH))
 }

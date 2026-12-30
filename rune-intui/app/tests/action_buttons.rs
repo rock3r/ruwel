@@ -28,7 +28,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     let t = Theme::light();
     let b = s.bar.buttons(s, cx, &t, &s.icons, &s.actions, &s.keymap, |s| &s.bar, |s| &mut s.bar);
     let mut content = vec![b.button("copy", AllIconsKeys::Actions::Copy), b.toggle("wrap", AllIconsKeys::Actions::Copy, s.wrap)];
-    if let Some(edit) = &s.search { content.push(TextField::new("search").on_edit(|s: &mut App| s.search.as_mut().unwrap()).view(&t, edit).w(80.0)); }
+    if let Some(edit) = &s.search { content.push(TextField::new("search").on_edit(|s: &mut App| s.search.as_mut().unwrap()).view(s, &t, edit).w(80.0)); }
     if s.menus {
         if !s.no_more { content.push(b.menu("more", "More", AllIconsKeys::Actions::Copy, vec![MenuEntry::Item(b.item("copy")), MenuEntry::Item(b.item("paste"))])); }
         content.push(b.split("copy", AllIconsKeys::Actions::Copy, "Other Copies", vec![MenuEntry::Item(b.item("wrap"))]));
@@ -44,7 +44,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
             let edit = s.text.as_ref().unwrap();
             let (from, to) = edit.range();
             s.copied = edit.text[from..to].to_owned();
-        }).child(TextField::new("field").on_edit(|s: &mut App| s.text.as_mut().unwrap()).view(&t, edit).w(100.0)));
+        }).child(TextField::new("field").on_edit(|s: &mut App| s.text.as_mut().unwrap()).view(s, &t, edit).w(100.0)));
     } else if s.pane {
         let field = el().key("field").size(50.0, 20.0).focusable(s.pane_enabled).disabled(!s.pane_enabled);
         root = root.child(col().key("pane")
@@ -52,7 +52,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
             .bind_action("wrap", Binding::Enabled, |s: &mut App, _| s.wrap = !s.wrap)
             .child(interactive::<App>(field, "field", s.pane_enabled)));
     }
-    if let Some(edit) = &s.note { root = root.child(TextField::new("note").on_edit(|s: &mut App| s.note.as_mut().unwrap()).view(&t, edit).w(100.0).absolute(190.0, 160.0)); }
+    if let Some(edit) = &s.note { root = root.child(TextField::new("note").on_edit(|s: &mut App| s.note.as_mut().unwrap()).view(s, &t, edit).w(100.0).absolute(190.0, 160.0)); }
     root.children(b.popups())
 }
 

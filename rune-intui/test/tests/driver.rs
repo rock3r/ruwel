@@ -39,7 +39,7 @@ fn view(app: &App, cx: &mut Cx<App>) -> El {
     let list = col().key("list").size(100.0, 40.0).absolute(180.0, 60.0).scroll(rune::ScrollSpec { stick_bottom: false })
         .children((0..10).map(|i| button(app, &t, ("row", i), format!("Row {i}"), ButtonKind::Outlined, true, move |app: &mut App| app.log.push(format!("row {i}")))));
     col().w_full().h_full()
-        .child(TextField::new("name").label("Name").on_edit(|app: &mut App| &mut app.name).view(&t, &app.name).w(100.0).absolute(8.0, 8.0))
+        .child(TextField::new("name").label("Name").on_edit(|app: &mut App| &mut app.name).view(app, &t, &app.name).w(100.0).absolute(8.0, 8.0))
         .child(button(app, &t, "one", "Same", ButtonKind::Outlined, true, log("one")).absolute(160.0, 8.0))
         .child(button(app, &t, "two", "Same", ButtonKind::Outlined, false, log("two")).absolute(245.0, 8.0))
         .child(pad).child(list)

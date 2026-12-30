@@ -434,7 +434,7 @@ fn details<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons:
                             if let Some((_, value)) = &page.shown { page.draft.replace_text(value.to_string()) }
                             true
                         })
-                        .view(t, &page.draft).w(width)
+                        .view(s, t, &page.draft).w(width)
                 }
             };
             let reset = button_tx(s, t, RESET, "Reset", ButtonKind::Outlined, state.is_changed(), move |s: &mut S, tx: &mut Tx| {

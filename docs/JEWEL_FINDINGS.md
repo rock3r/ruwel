@@ -66,6 +66,28 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A press on a text area's scrollbar moves the caret
+
+- **Status:** open
+- **Found:** 2026-12-29, while working on [#1001](https://github.com/rock3r/ruwel/issues/1001)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/TextArea.kt`: the scrollbar is inside the text field's decoration
+- **Certainty:** measured with a headless Compose test
+
+**What happens.** A press on the scrollbar is also a press on the text. A click on the track scrolls, and the
+caret goes to the line beside the pointer. A click on the thumb, which should change nothing, scrolls back to the caret's
+line.
+
+**What should happen.** The scrollbar only scrolls, and the caret and the selection stay as they are.
+
+**How we found it.** The `text_areas` fixture's `scrollbar` scenario typed Return after a click on the track, and Jewel added
+the line somewhere else.
+
+**Minimal repro.** `TextAreaFindingsTest.aPressOnTheScrollbarMovesTheCaret` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/61-text-area-scrollbar.txt`.
+
+**Effect on Ruwel.** A difference: the press focuses the area, as in Jewel, but the caret stays.
+
 ### A popup with a height limit draws Compose's plain scrollbar
 
 - **Status:** open

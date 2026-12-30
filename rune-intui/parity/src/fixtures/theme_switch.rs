@@ -48,7 +48,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(slider(s, t, "ts_slider", "Volume", 0.5, (0.0, 1.0), 0, true, |_, _| {}, |_| {}).w(160.0))
             .child(horizontal_progress_bar(t, 0.3).w(120.0).key("ts_progress")))
         .child(row().gap(16.0).center_y()
-            .child(TextField::new("ts_field").on_edit(|s: &mut State| &mut s.field).view(t, &s.field).w(160.0).min_w(160.0))
+            .child(TextField::new("ts_field").on_edit(|s: &mut State| &mut s.field).view(s, t, &s.field).w(160.0).min_w(160.0))
             .child(chip(s, cx, t, "ts_chip", "Default", false, true, |_| {}))))
 }
 

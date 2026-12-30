@@ -36,7 +36,7 @@ fn bind_close(el: El, binding: Binding, place: &'static str) -> El { el.bind_act
 fn view(s: &App, cx: &mut Cx<App>) -> El {
     let t = Theme::light();
     let pane = match &s.text {
-        Some(edit) => TextField::new("field").on_edit(|s: &mut App| s.text.as_mut().unwrap()).view(&t, edit).w(100.0),
+        Some(edit) => TextField::new("field").on_edit(|s: &mut App| s.text.as_mut().unwrap()).view(s, &t, edit).w(100.0),
         None => interactive::<App>(el().key("field").label("Pane").size(50.0, 20.0).focusable(true), "field", true),
     };
     let pane = bind_close(col().key("pane").aria_disabled(s.pane_disabled), s.close, "close the pane")
@@ -52,7 +52,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
         .bind_action("copy", Binding::Enabled, |s: &mut App, _| s.log.push("copy in the window"))
         .child(bar.bar(vec![bar.button("find", AllIconsKeys::Actions::Find)]))
         .children(s.pane.then_some(pane))
-        .child(TextField::new("note").on_edit(|s: &mut App| &mut s.note).view(&t, &s.note).w(80.0).absolute(0.0, 460.0))
+        .child(TextField::new("note").on_edit(|s: &mut App| &mut s.note).view(s, &t, &s.note).w(80.0).absolute(0.0, 460.0))
         .child(interactive::<App>(el().key("other").label("Other").size(20.0, 20.0).absolute(300.0, 460.0).focusable(true), "other", true))
         .children(command_palette::view(s, cx, &t, &s.icons))
 }

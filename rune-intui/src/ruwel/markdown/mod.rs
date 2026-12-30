@@ -804,7 +804,7 @@ mod tests {
             let contents = MarkdownContents { selectable: true, ..Default::default() };
             col().items_start()
                 .child(markdown_with(s, cx, &t, "doc", &s.doc, 296.0, true, &t.scrollbar.system_style(cx), |_: &mut Page, _: &str| {}, contents))
-                .child(crate::ruwel::text_field(&t, "field", &s.field, "", true, |s: &mut Page| &mut s.field))
+                .child(crate::ruwel::text_field(s, &t, "field", &s.field, "", true, |s: &mut Page| &mut s.field))
         };
         let page = Page { doc: MarkdownDocument::parse("One\n\nTwo"), field: rune::TextEdit::new("typed"), ..Default::default() };
         let mut rt = crate::ruwel::fonts::runtime(page, view, (320.0, 200.0), rune::Env::new(false, 2.0));

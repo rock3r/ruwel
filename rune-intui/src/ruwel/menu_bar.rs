@@ -443,8 +443,8 @@ mod tests {
         let menus = vec![BarMenu::new("Edit", vec![BarEntry::Item(item("copy", "Copy"))])];
         let second = window_bar(cx, s, t, &icons, "second", |s| &s.second, |s| &mut s.second, menus);
         rune::col().w_full().h_full().child(rune::row().gap(40.0).child(bar.bar).child(second.bar)).child(rune::col().padding(8.0).pt(80.0)
-            .child(crate::ruwel::text_field::TextField::<Win>::new("field").on_edit(|s: &mut Win| &mut s.field).view(t, &s.field))
-            .child(crate::ruwel::text_field::TextField::<Win>::new("other").on_edit(|s: &mut Win| &mut s.other).view(t, &s.other)))
+            .child(crate::ruwel::text_field::TextField::<Win>::new("field").on_edit(|s: &mut Win| &mut s.field).view(s, t, &s.field))
+            .child(crate::ruwel::text_field::TextField::<Win>::new("other").on_edit(|s: &mut Win| &mut s.other).view(s, t, &s.other)))
             .children(bar.menu).children(second.menu)
     }
 

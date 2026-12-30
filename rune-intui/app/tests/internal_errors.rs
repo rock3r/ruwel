@@ -28,7 +28,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     }
     col().w_full().h_full()
         .child(row().gap(8.0)
-            .child(TextField::new("field").on_edit(|s: &mut App| &mut s.field).view(&t, &s.field).w(200.0))
+            .child(TextField::new("field").on_edit(|s: &mut App| &mut s.field).view(s, &t, &s.field).w(200.0))
             .child(button(s, &t, "fine", "Fine", ButtonKind::Outlined, true, |s: &mut App| s.clicks += 1))
             .child(button_tx(s, &t, "bad", "Bad", ButtonKind::Outlined, true, |s: &mut App, tx| {
                 tx.copy("not finished");

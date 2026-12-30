@@ -6,7 +6,7 @@ use rune::{Cx, El, Env, Runtime, col, row};
 use std::rc::Rc;
 
 #[derive(Default)]
-struct App { ix: Ix, shown: Option<(UiKey, ComponentState)>, disabled: bool, dark: bool, menu: MenuState, open: bool }
+struct App { ix: Ix, shown: Option<(UiKey, ComponentState)>, disabled: bool, dark: bool, menu: MenuState, open: bool, edit: rune::TextEdit }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -41,6 +41,8 @@ fn controls(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons) -> Vec<(&'static st
         ("combo", combo_box::combo_box(s, t, Some(icons), scale, combo, "One")),
         ("segments", segmented_control(s, t, "segments", &[("seg_a", "A"), ("seg_b", "B")], 0, on, |_, _| {})),
         ("slider", slider(s, t, "slider", "Volume", 0.5, (0.0, 1.0), 3, on, |_, _| {}, |_| {}).w(200.0)),
+        // Read-only, because Rune draws the caret, and only in the field that has the focus.
+        ("field", TextField::new("field").enabled(on).read_only(true).on_edit(|s: &mut App| &mut s.edit).view(s, t, &s.edit).w(200.0)),
     ]
 }
 
@@ -59,8 +61,8 @@ fn pixels(rt: &mut Runtime<App>, key: &str) -> Vec<u8> {
     rt.capture_subtree_pixels(&format!("box_{key}")).unwrap().to_rgba().unwrap().2
 }
 
-const KEYS: [&str; 15] =
-    ["dropdown", "button", "outlined", "split", "checkbox", "radio", "switch", "chip", "badge", "link", "external", "icon", "combo", "segments", "slider"];
+const KEYS: [&str; 16] =
+    ["dropdown", "button", "outlined", "split", "checkbox", "radio", "switch", "chip", "badge", "link", "external", "icon", "combo", "segments", "slider", "field"];
 
 fn show(rt: &mut Runtime<App>, shown: Option<(&str, ComponentState)>, disabled: bool) {
     let shown = shown.map(|(key, state)| (UiKey::from(key.to_owned()), state));

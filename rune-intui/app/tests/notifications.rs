@@ -29,7 +29,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(s.dark);
     let press = |key: &'static str| button(s, &t, key, key, ButtonKind::Outlined, true, move |s: &mut State| s.clicks.push(key));
     col().w_full().h_full()
-        .child(row().gap(8.0).child(TextField::new("field").on_edit(|s: &mut State| &mut s.field).view(&t, &s.field).w(200.0)).child(press("other")))
+        .child(row().gap(8.0).child(TextField::new("field").on_edit(|s: &mut State| &mut s.field).view(s, &t, &s.field).w(200.0)).child(press("other")))
         .child(col().key("list").grow(1.0).w_full().scroll(ScrollSpec { stick_bottom: false })
             .on_secondary_press(|s: &mut State, _, _| s.clicks.push("right")).on_middle_press(|s: &mut State| s.clicks.push("middle"))
             .child(el().h(480.0)).child(row().w_full().justify_end().child(press("beside")).child(press("under").w(400.0).h(160.0))).child(el().h(800.0)))

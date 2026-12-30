@@ -174,7 +174,7 @@ let wrong = s.email_typed && !s.email.text.contains('@');
 let field = TextField::new("email").label("Email").placeholder("name@example.com")
     .outline(if wrong { Outline::Error } else { Outline::None })
     .on_edit(|s: &mut App| &mut s.email).on_change(|s: &mut App, _text, _tx| s.email_typed = true).on_submit(|_: &mut App, _tx| {})
-    .view(t, &s.email).w(240.0);
+    .view(s, t, &s.email).w(240.0);
 let problem = wrong.then(|| text("An email address has an @.").font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.error));
 col().gap(4.0).child(field).children(problem)
 ```
@@ -344,7 +344,7 @@ let open = button(s, t, "new", "New Note…", ButtonKind::Outlined, true, |s: &m
 let kinds = || ListComboBoxProps::new("kind", "kind_popup", true, &["Note", "List"], |s: &App| &s.kind, |s: &mut App| &mut s.kind);
 let root = if s.asking {
     let body = in_popup_scope("new_note", || col().w_full().gap(8.0)
-        .child(TextField::new("title").label("Title").placeholder("Title").on_edit(|s: &mut App| &mut s.title).view(t, &s.title).w_full().autofocus())
+        .child(TextField::new("title").label("Title").placeholder("Title").on_edit(|s: &mut App| &mut s.title).view(s, t, &s.title).w_full().autofocus())
         .child(list_combo_box(s, t, Some(icons), scale, kinds()).label("Kind").w(120.0)));
     let ready = !s.title.text.trim().is_empty();
     vec![

@@ -38,7 +38,7 @@ fn text_that_is_hard_to_read_is_a_problem() {
             .child(text("Pale and large").key("large").font(TextStyle::new(24.0, 400.0)).color(hex("#8c8c8c")))
             .child(text("Dark").key("dark").color(hex("#6e6e6e")))
             .child(col().key("off").role("button").label("Off").disabled(true).child(text("Off").color(hex("#8c8c8c"))))
-            .child(TextField::new("name").label("Name").placeholder("A placeholder").on_edit(|app: &mut App| &mut app.name).view(&t, &app.name).w(200.0))
+            .child(TextField::new("name").label("Name").placeholder("A placeholder").on_edit(|app: &mut App| &mut app.name).view(app, &t, &app.name).w(200.0))
     }
     let found = problems(window(view));
     assert_eq!(found.len(), 1, "{found:?}");
@@ -80,7 +80,7 @@ fn a_control_or_an_image_without_a_name_is_a_problem() {
             .child(col().key("card").child(picture()))
             .child(picture().label("A black square"))
             .child(picture().a11y_hidden())
-            .child(TextField::new("name").on_edit(|app: &mut App| &mut app.name).view(&t, &app.name).w(200.0))
+            .child(TextField::new("name").on_edit(|app: &mut App| &mut app.name).view(app, &t, &app.name).w(200.0))
             .child(col().key("save").role("button").label("Confirm").on_press(|_: &mut App| {}).child(dark("Save")))
     }
     let found = problems(window(view));

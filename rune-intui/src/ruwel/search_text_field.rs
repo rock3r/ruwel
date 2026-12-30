@@ -207,7 +207,7 @@ impl<S: HasIx + 'static> SearchTextField<S> {
             k.key == Key::Escape && !in_popup && !(k.mods.alt || k.mods.cmd || k.mods.ctrl || k.mods.shift)
         });
         // Jewel's search field is at least the text field's minimum height, decorated or not.
-        f.view(t, edit).min_h(tf.metrics.min_size.height)
+        f.view(s, t, edit).min_h(tf.metrics.min_size.height)
     }
 }
 

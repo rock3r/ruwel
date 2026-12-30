@@ -32,7 +32,7 @@ fn view(app: &Todo, cx: &mut Cx<Todo>) -> El {
     let env = cx.env();
     let (theme, scale) = (if env.system_dark { Theme::dark() } else { Theme::light() }, env.scale);
     let new = TextField::new("new").label("New task").placeholder("What is there to do?")
-        .on_edit(|app: &mut Todo| &mut app.new).on_submit(|app: &mut Todo, tx| { app.add(); tx.focus("new", false) }).view(&theme, &app.new).w(200.0);
+        .on_edit(|app: &mut Todo| &mut app.new).on_submit(|app: &mut Todo, tx| { app.add(); tx.focus("new", false) }).view(app, &theme, &app.new).w(200.0);
     let add = button(app, &theme, "add", "Add", ButtonKind::Default, !app.new.text.trim().is_empty(), |app: &mut Todo| app.add());
     let more = MenuButton::new("more", "More", |app: &Todo| &app.more, |app: &mut Todo| &mut app.more).entries(vec![
         MenuEntry::Item(MenuItem::new("more.all", "Mark All as Done", |app: &mut Todo| app.tasks.iter_mut().for_each(|task| task.done = true))),

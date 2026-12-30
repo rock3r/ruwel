@@ -24,7 +24,7 @@ fn view(s: &St, cx: &mut Cx<St>) -> El {
             .child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |s: &mut St| s.behind += 1)));
     if s.open {
         root = root.child(dialog(cx, t, DialogSpec::new("dlg", "Save changes?", 300.0), |s: &mut St, tx| { s.dismissed += 1; close(s, tx) },
-            || col().key("dlg_body").w_full().child(TextField::new("dlg_name").on_edit(|s: &mut St| &mut s.name).view(t, &s.name))
+            || col().key("dlg_body").w_full().child(TextField::new("dlg_name").on_edit(|s: &mut St| &mut s.name).view(s, t, &s.name))
                 .child(el().key("dlg_list").size(20.0, 20.0).focusable(true)),
             || vec![
                 button_tx(s, t, "dlg_discard", "Discard", ButtonKind::Outlined, true, close),

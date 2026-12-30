@@ -9,7 +9,7 @@ use std::rc::Rc;
 use super::scrollable_container::{HasScrolls, ScrollKeys, scrollbar_content_safe_padding, text_area_scrollable_container};
 use super::text_context_menu::{HasTextMenu, TextMenuKeys, text_menu_area};
 use super::theme::{Padding, ScrollbarStyle};
-use super::{ComponentState, HasIx, Theme};
+use super::{HasIx, Theme, UiKey};
 use rune::{Color, Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
 
 /// Jewel's `Outline`: the validation outline of a field. `Error` takes the place of the field's
@@ -50,7 +50,7 @@ type Paste<S> = Rc<dyn Fn(&mut S, &rune::ClipboardContent, &mut Tx) -> bool>;
 ///     .placeholder("Name")
 ///     .outline(if invalid { Outline::Error } else { Outline::None })
 ///     .on_edit(move |s: &mut App| &mut s.rows[row].name)
-///     .view(t, &s.rows[row].name)
+///     .view(s, t, &s.rows[row].name)
 /// ```
 ///
 /// A field without [`TextField::on_edit`] shows its text but nobody can change it, as with
@@ -161,15 +161,16 @@ impl<S: HasIx + 'static> TextField<S> {
     /// returns true to take it. When it returns false, the field pastes the text as usual. A read-only field takes no
     /// paste. Jewel has no such parameter.
     pub fn on_paste(mut self, f: impl Fn(&mut S, &rune::ClipboardContent, &mut Tx) -> bool + 'static) -> Self { self.paste = Some(Rc::new(f)); self }
-    /// The field, drawn from `edit`, the same `TextEdit` that [`TextField::on_edit`] returns.
+    /// The field, drawn from `edit`, the same `TextEdit` that [`TextField::on_edit`] returns. `s` keeps its hover and
+    /// its press (`HasIx`).
     #[track_caller]
-    pub fn view(self, t: &Theme, edit: &TextEdit) -> El { field(t, self, edit, None, None) }
+    pub fn view(self, s: &S, t: &Theme, edit: &TextEdit) -> El { field(s, t, self, edit, None, None) }
 }
 
 #[track_caller]
-pub fn text_field<S: HasIx>(t: &Theme, key: impl Into<super::UiKey>, edit: &TextEdit, placeholder: impl Into<super::Label>,
+pub fn text_field<S: HasIx>(s: &S, t: &Theme, key: impl Into<super::UiKey>, edit: &TextEdit, placeholder: impl Into<super::Label>,
                               enabled: bool, access: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> El {
-    field(t, legacy(key, placeholder.into(), enabled, Rc::new(access)), edit, None, None)
+    field(s, t, legacy(key, placeholder.into(), enabled, Rc::new(access)), edit, None, None)
 }
 
 /// [`text_field`] with Jewel's text context menu (`ruwel::text_context_menu`): a right press opens
@@ -184,7 +185,7 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
     // items), but the field keeps its selection for Cut and Copy, as Compose's does.
     let field_key = keys.field.clone();
     let menu_open: KeepSelection<S> = Rc::new(move |s: &S| s.text_menu().open.as_ref().is_some_and(|o| o.keys.field == field_key));
-    let box_ = field(t, legacy(keys.field.clone(), placeholder.into(), enabled, access.clone()), edit, Some(menu_open), None);
+    let box_ = field(s, t, legacy(keys.field.clone(), placeholder.into(), enabled, access.clone()), edit, Some(menu_open), None);
     text_menu_area(cx, s, box_, keys, enabled, access)
 }
 
@@ -249,20 +250,21 @@ pub fn focused(tx: &Tx) -> Option<String> { FOCUSED.with(|f| f.borrow().clone())
 /// it says whether that menu is open. `scroll` is set for a text area: it puts the area's input, in
 /// a column, into the scrollable container that becomes the area's box.
 #[track_caller]
-fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>, scroll: Option<&dyn Fn(El) -> El>) -> El {
+fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>, scroll: Option<&dyn Fn(El) -> El>) -> El {
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
     let TextField { key, placeholder, enabled, read_only, outline, access, change, submit, key_preview, paste, label, active_descendant, leading, trailing, area, scale,
                     undecorated, foreground, content_padding, leading_width } = f;
     // A field with no binding can't change its text: it is read-only.
     let read_only = read_only || access.is_none();
-    let focused = edit.focused && enabled;
+    let ix_key = UiKey::from(key.clone());
+    let mut st = s.ix().state(&key, enabled);
+    let held = super::interaction::take_held(&ix_key);
+    // Rune keeps a field's focus in its `TextEdit`. The inspector can show another state.
+    if !super::interaction::is_shown(&ix_key) { st.focused = edit.focused && enabled }
+    let focused = st.focused;
     let (c, m) = if area { (&t.text_area.colors, &t.text_area.metrics) } else { (&t.text_field.colors, &t.text_field.metrics) };
-    // Rune's text input reports focus but not hover or press, so those stay false. Window
-    // activation does not change any text field colour in Jewel (every `active` value is the
-    // normal one), so it is not read here. Jewel's field state has no read-only flag: a read-only
-    // field keeps the normal colours.
-    let st = ComponentState { enabled, focused, ..ComponentState::default() };
+    // Jewel's field state has no read-only flag: a read-only field has the same colours.
     let (border, content) = (c.border_for(st), foreground.unwrap_or_else(|| c.content_for(st)));
     // Compose shows no cursor in a read-only field.
     let caret = if read_only { Color::TRANSPARENT } else { foreground.unwrap_or_else(|| c.caret_for(st)) };
@@ -301,6 +303,17 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // into a scrolled area shows where the caret is (`El::reveal_caret_on_focus`, Rune's own since
     // 4918969f, which removed rune-caret-follow.patch; #452).
     let input = input.reveal_caret_on_focus(true);
+    // A press on the field, or on a slot that leaves it to the field.
+    let press_key = ix_key.clone();
+    let press = move |s: &mut S, d: &mut rune::Drag, tx: &mut Tx| {
+        tx.instant();
+        super::interaction::note_press(s, d.phase);
+        match d.phase {
+            rune::Phase::Down => s.ix_mut().field_pressed = Some(press_key.clone()),
+            rune::Phase::Move => {}
+            rune::Phase::Up => end_press(s, &press_key),
+        }
+    };
     // The caret is Compose's cursor (`El::compose_caret`, rune-compose-caret.patch): the font's
     // ascent and descent around the baseline, scaled to the style's line height but where Compose
     // trims, and 2 px wide at 2x, centred on a pixel (#479).
@@ -312,7 +325,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from
         // rune-input-requests.patch), which notes it as a control's press is (`note_press`): a press
         // in the field hides a tooltip around it (#285).
-        .on_drag(|s: &mut S, d, tx| { tx.instant(); super::interaction::note_press(s, d.phase) }).input_press_drags()
+        .on_drag(press.clone()).input_press_drags()
         // An empty field focuses when the press comes up inside it, as Jewel's does: Compose's
         // mouse selection has no text to start on, so only its tap focuses the field. A field with
         // text focuses on the press, as Rune's does (#292).
@@ -451,7 +464,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
             // The press is noted as a press on the input is (`note_press`, through its drag): a
             // press in the field hides a tooltip around it (#285), on a slot too.
             Some(access) => s.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); access(s).focused = true })
-                .on_drag(|s: &mut S, d, tx| { tx.instant(); super::interaction::note_press(s, d.phase) }),
+                .on_drag(press.clone()),
             None => s,
         }
     };
@@ -498,6 +511,34 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         }
     }
     if let Some(bg) = bg { f = f.fill(bg) }
+    f = super::interaction::forgets::<S>(f, &ix_key, enabled, held);
+    if let Some(access) = slot_access {
+        let hover_key = ix_key.clone();
+        f = f.on_hover_change(move |s: &mut S, inside, tx| {
+            tx.instant();
+            let hovered = &mut s.ix_mut().field_hovered;
+            if inside { *hovered = Some(hover_key.clone()) } else if hovered.as_ref() == Some(&hover_key) { *hovered = None }
+        });
+        if area {
+            // Jewel's scrollbar is inside the text field, so a press on it is one on the field too, and focuses it. The input
+            // takes the presses on the text itself.
+            let (access, down, up) = (access.clone(), ix_key.clone(), ix_key.clone());
+            f = f.on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+                if !seen.on_self || seen.button != rune::PointerButton::Primary || seen.text_offset.is_some() { return }
+                tx.instant();
+                access(s).focused = true;
+                s.ix_mut().field_pressed = Some(down.clone());
+            }).on_any_release(move |s: &mut S, _, tx| { tx.instant(); end_press(s, &up) });
+        }
+        // As in Compose, the press of a field with text ends when the pointer moves, because a selection begins. Only a pressed
+        // field listens, so that a move over the others draws nothing again.
+        if s.ix().field_pressed.as_ref() == Some(&ix_key) {
+            f = f.on_pointer_move_local(move |s: &mut S, _, tx| {
+                tx.instant();
+                if !access(s).text.is_empty() { end_press(s, &ix_key) }
+            });
+        }
+    }
     // Int UI doesn't animate the focus: the outline and the border change at once. Ruwel's own
     // handlers commit with `Tx::instant()`, but Rune moves the focus on Tab in a commit of its
     // own, which would fade the outline in and out over a few frames (#451).
@@ -577,8 +618,14 @@ impl<S: HasIx + 'static> TextArea<S> {
             let content = col().w_full().min_h(min_h).child(input);
             text_area_scrollable_container(s, cx, t, scale, keys.clone(), &style, edges, content)
         };
-        field(t, f, edit, None, Some(&wrap))
+        field(s, t, f, edit, None, Some(&wrap))
     }
+}
+
+/// The field `key` is not pressed any more.
+fn end_press<S: HasIx>(s: &mut S, key: &UiKey) {
+    let pressed = &mut s.ix_mut().field_pressed;
+    if pressed.as_ref() == Some(key) { *pressed = None }
 }
 
 /// Calls a field's change hook with its text.
@@ -608,7 +655,7 @@ mod tests {
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        col().padding(8.0).child(text_field(&Theme::light(), "tf", &s.edit, "Name", true, |s: &mut S| &mut s.edit).w(160.0))
+        col().padding(8.0).child(text_field(s, &Theme::light(), "tf", &s.edit, "Name", true, |s: &mut S| &mut s.edit).w(160.0))
     }
 
     #[test]
@@ -625,6 +672,141 @@ mod tests {
     }
 
     #[derive(Default)]
+    struct Coloured { ix: Ix, edit: TextEdit, scrolls: crate::ruwel::Scrolls, area: bool, disabled: bool, read_only: bool, gone: bool }
+    impl HasIx for Coloured {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    impl HasScrolls for Coloured { fn scrolls(&self) -> &crate::ruwel::Scrolls { &self.scrolls } }
+    const STATES: [(&str, u32); 5] = [("normal", 0xffff00), ("disabled", 0x00ffff), ("focused", 0x00ff00),
+                                        ("pressed", 0xff0000), ("hovered", 0x0000ff)];
+    /// A 200 by 60 point field or area at 8, 8, whose background has another colour in each state. The field has a 16 point button at its end.
+    fn coloured_view(s: &Coloured, cx: &mut Cx<Coloured>) -> El {
+        let mut t = Theme::light();
+        let [normal, disabled, focused, pressed, hovered] = STATES.map(|(_, color)| Color::srgb(color));
+        for c in [&mut t.text_field.colors, &mut t.text_area.colors] {
+            (c.background, c.background_disabled, c.background_focused, c.background_pressed, c.background_hovered) = (normal, Some(disabled), focused, pressed, hovered);
+        }
+        fn edit(s: &mut Coloured) -> &mut TextEdit { &mut s.edit }
+        let root = col().padding(8.0);
+        if s.gone { return root }
+        root.child(if s.area {
+            let bar = t.scrollbar.style(crate::ruwel::theme::ScrollbarPlatform::MacOs, crate::ruwel::theme::VisibilityKind::AlwaysVisible,
+                crate::ruwel::theme::TrackClickBehavior::NextPage);
+            TextArea::new(ScrollKeys { container: "f".into(), content: "f_content".into(), scrollbar: "f_scrollbar".into() }).scrollbar(bar)
+                .enabled(!s.disabled).read_only(s.read_only).on_edit(edit).view(s, cx, &t, &s.edit).w(200.0).h(60.0)
+        } else {
+            let button = crate::ruwel::interactive::<Coloured>(el().key("button").size(16.0, 16.0).on_press(|_: &mut Coloured| {}), "button", true);
+            TextField::new("f").enabled(!s.disabled).read_only(s.read_only).trailing(button).on_edit(edit).view(s, &t, &s.edit).w(200.0).h(60.0)
+        })
+    }
+    fn coloured(s: Coloured) -> rune::Runtime<Coloured> {
+        let mut rt = crate::ruwel::fonts::runtime(s, coloured_view, (300.0, 200.0), Env::new(false, 2.0));
+        for _ in 0..4 { rt.frame(1.0 / 60.0); }
+        rt
+    }
+    /// The state whose colour the field has.
+    fn look(rt: &mut rune::Runtime<Coloured>) -> &'static str {
+        for _ in 0..4 { rt.frame(1.0 / 60.0); }
+        let fill = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("f")).unwrap().fill;
+        STATES.iter().find(|(_, color)| Color::srgb(*color) == fill).unwrap_or_else(|| panic!("{fill:?}")).0
+    }
+    const IN: (f32, f32) = (120.0, 38.0);
+    const OUT: (f32, f32) = (280.0, 180.0);
+
+    /// As Jewel's `InputField`, measured in 0.42 with these steps. A drag outside sends Rune's elements no moves, so there
+    /// Ruwel keeps the look until the button comes up (docs/text-fields.md).
+    #[test]
+    fn a_field_has_the_colours_of_the_pointer_over_it() {
+        for area in [false, true] { for read_only in [false, true] { for text in ["Ruwel", ""] {
+            let what = format!("area {area}, read only {read_only}, {text:?}");
+            let mut rt = coloured(Coloured { area, read_only, edit: TextEdit::new(text), ..Default::default() });
+            assert_eq!(look(&mut rt), "normal", "{what}");
+            rt.pointer_move(IN.0, IN.1);
+            assert_eq!(look(&mut rt), "hovered", "{what}");
+            rt.pointer_down(IN.0, IN.1);
+            assert_eq!(look(&mut rt), "pressed", "{what}: down");
+            // With text, the first move begins a selection, which is no press any more.
+            rt.pointer_move(IN.0 + 1.0, IN.1);
+            assert_eq!(look(&mut rt), if text.is_empty() { "pressed" } else { "hovered" }, "{what}: a move with the button down");
+            rt.pointer_up(IN.0 + 1.0, IN.1);
+            assert_eq!(look(&mut rt), "hovered", "{what}: up");
+            rt.pointer_move(OUT.0, OUT.1);
+            assert_eq!(look(&mut rt), "focused", "{what}: away");
+            rt.pointer_move(IN.0, IN.1);
+            assert_eq!(look(&mut rt), "hovered", "{what}: back, with the focus");
+            rt.pointer_down(IN.0, IN.1);
+            rt.pointer_move(OUT.0, OUT.1);
+            rt.pointer_up(OUT.0, OUT.1);
+            assert_eq!(look(&mut rt), "focused", "{what}: up outside");
+        } } }
+    }
+
+    #[test]
+    fn a_button_in_a_field_leaves_the_field_hovered() {
+        let mut rt = coloured(Coloured { edit: TextEdit::new("Ruwel"), ..Default::default() });
+        let b = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("button")).unwrap().rect;
+        let (x, y) = (b[0] + 8.0, b[1] + 8.0);
+        rt.pointer_move(x, y);
+        assert_eq!((look(&mut rt), rt.state.ix.hovered.as_deref()), ("hovered", Some("button")));
+        rt.pointer_down(x, y);
+        assert_eq!((look(&mut rt), rt.state.ix.pressed.as_deref()), ("hovered", Some("button")));
+        rt.pointer_up(x, y);
+        rt.pointer_move(IN.0, IN.1);
+        assert_eq!((look(&mut rt), rt.state.ix.hovered.as_deref()), ("hovered", None));
+    }
+
+    /// The pointer stays where it is, so a field that comes back under it is hovered again only when it moves.
+    #[test]
+    fn a_field_that_goes_or_is_disabled_forgets_the_pointer() {
+        let disable: fn(&mut Coloured, bool) = |s, on| s.disabled = on;
+        let remove: fn(&mut Coloured, bool) = |s, on| s.gone = on;
+        for area in [false, true] { for change in [disable, remove] { for held in [false, true] {
+            let mut rt = coloured(Coloured { area, edit: TextEdit::new("Ruwel"), ..Default::default() });
+            rt.pointer_move(IN.0, IN.1);
+            if held { rt.pointer_down(IN.0, IN.1); }
+            assert_eq!(look(&mut rt), if held { "pressed" } else { "hovered" });
+            rt.update(|s, _| change(s, true));
+            for _ in 0..4 { rt.frame(1.0 / 60.0); }
+            if !rt.state.gone { assert_eq!(look(&mut rt), "disabled"); }
+            if held { rt.pointer_up(OUT.0, OUT.1); }
+            rt.pointer_move(OUT.0, OUT.1);
+            for _ in 0..4 { rt.frame(1.0 / 60.0); }
+            rt.update(|s, _| { change(s, false); s.edit.focused = false });
+            assert_eq!(look(&mut rt), "normal", "area {area}, held {held}");
+        } } }
+    }
+
+    /// Jewel's scrollbar is in the area's text field, whose pointer input sees the press too. Measured in 0.42.
+    #[test]
+    fn a_press_on_an_area_s_scrollbar_focuses_the_area() {
+        let text = (1..=30).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        let mut rt = coloured(Coloured { area: true, edit: TextEdit::new(text), ..Default::default() });
+        let bar = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("f_scrollbar")).unwrap().rect;
+        let (x, y) = (bar[0] + bar[2] / 2.0, bar[1] + bar[3] - 3.0);
+        rt.pointer_move(x, y);
+        assert_eq!(look(&mut rt), "hovered");
+        rt.pointer_down(x, y);
+        assert_eq!((look(&mut rt), rt.state.edit.focused), ("pressed", true));
+        rt.pointer_up(x, y);
+        assert_eq!(look(&mut rt), "hovered");
+        assert_eq!(rt.state.scrolls.offset("f"), 50.0, "a page further, and not to the caret, which is at the end of the text");
+    }
+
+    #[test]
+    fn the_pointer_builds_the_view_of_a_field_only_as_it_enters_and_leaves() {
+        thread_local! { static BUILT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+        fn counted(s: &S, cx: &mut Cx<S>) -> El { BUILT.set(BUILT.get() + 1); view(s, cx) }
+        let mut rt = rune::Runtime::new(S { edit: TextEdit::new("Ruwel"), ..Default::default() }, counted, (300.0, 100.0), Env::new(false, 2.0));
+        for _ in 0..4 { rt.frame(1.0 / 60.0); }
+        let mut built = |x: f32| { BUILT.set(0); rt.pointer_move(x, 20.0); for _ in 0..4 { rt.frame(1.0 / 60.0); } BUILT.get() };
+        // As for each Ruwel control, the second one is for the handler that forgets the hover (`interaction::forgets`).
+        assert_eq!(built(30.0), 2, "it enters");
+        for x in [31.0, 50.0, 90.0] { assert_eq!(built(x), 0, "it moves inside"); }
+        assert_eq!(built(250.0), 1, "it leaves");
+    }
+
+    #[derive(Default)]
     struct Rows { ix: Ix, rows: Vec<TextEdit> }
     impl HasIx for Rows {
         fn ix(&self) -> &Ix { &self.ix }
@@ -637,7 +819,7 @@ mod tests {
         let mut c = col().padding(8.0).gap(8.0);
         for (i, edit) in s.rows.iter().enumerate() {
             let f = TextField::new(format!("row_{i}")).read_only(i == 1).on_edit(move |s: &mut Rows| &mut s.rows[i]);
-            c = c.child(f.view(&t, edit).w(160.0));
+            c = c.child(f.view(s, &t, edit).w(160.0));
         }
         c
     }
@@ -688,7 +870,7 @@ mod tests {
     }
     fn empty_view(s: &Empty, _: &mut Cx<Empty>) -> El {
         let f = TextField::new("name").placeholder("Your name").on_edit(|s: &mut Empty| &mut s.edit);
-        col().padding(8.0).child(f.view(&Theme::light(), &s.edit).w(160.0))
+        col().padding(8.0).child(f.view(s, &Theme::light(), &s.edit).w(160.0))
     }
     fn empty_runtime() -> rune::Runtime<Empty> {
         let mut rt = crate::ruwel::fonts::runtime(Empty::default(), empty_view, (200.0, 60.0), Env::new(false, 2.0));
@@ -804,7 +986,7 @@ mod tests {
                     s.edit = TextEdit::new("");
                     true
                 });
-            col().padding(8.0).child(f.view(&Theme::light(), &s.edit).w(160.0))
+            col().padding(8.0).child(f.view(s, &Theme::light(), &s.edit).w(160.0))
         }
         let s = Hooks { edit: TextEdit::new("query"), ..Hooks::default() };
         let mut rt = crate::ruwel::fonts::runtime(s, hooks_view, (200.0, 60.0), Env::new(false, 2.0));
@@ -825,7 +1007,7 @@ mod tests {
     /// A label names the text that gets the focus, also when there is text in it.
     #[test]
     fn a_label_names_the_text() {
-        fn labelled(s: &S, _: &mut Cx<S>) -> El { col().child(TextField::new("tf").placeholder("Ann").label("Your name").on_edit(|s: &mut S| &mut s.edit).view(&Theme::light(), &s.edit)) }
+        fn labelled(s: &S, _: &mut Cx<S>) -> El { col().child(TextField::new("tf").placeholder("Ann").label("Your name").on_edit(|s: &mut S| &mut s.edit).view(s, &Theme::light(), &s.edit)) }
         fn inputs(node: &serde_json::Value, found: &mut Vec<String>) {
             let says = |k: &str| node.get(k).and_then(|v| v.as_str()).unwrap_or_default();
             if says("role").ends_with("input") { found.push(says("name").to_owned()) }
@@ -862,7 +1044,7 @@ mod tests {
             let field = if s.area {
                 TextArea::new(NOTES).read_only(read_only).enabled(!disabled).on_edit(edit).on_paste(seen).view(s, cx, &t, &s.edit).h(64.0)
             } else {
-                TextField::new("f").read_only(read_only).enabled(!disabled).on_edit(edit).on_paste(seen).view(&t, &s.edit)
+                TextField::new("f").read_only(read_only).enabled(!disabled).on_edit(edit).on_paste(seen).view(s, &t, &s.edit)
             };
             col().padding(8.0).child(field.w(160.0))
         }
@@ -909,7 +1091,7 @@ mod tests {
             let field = if s.area {
                 TextArea::new(NOTES).read_only(s.read_only).on_edit(|s: &mut Changes| &mut s.edit).on_change(seen).view(s, cx, &t, &s.edit).h(64.0)
             } else {
-                TextField::new("f").read_only(s.read_only).on_edit(|s: &mut Changes| &mut s.edit).on_change(seen).view(&t, &s.edit)
+                TextField::new("f").read_only(s.read_only).on_edit(|s: &mut Changes| &mut s.edit).on_change(seen).view(s, &t, &s.edit)
             };
             col().padding(8.0).child(field.w(160.0))
         }
@@ -1008,8 +1190,8 @@ mod tests {
     fn a_press_on_a_slot_moves_the_focus_in_the_same_frame() {
         fn two_view(s: &Two, _: &mut Cx<Two>) -> El {
             let t = Theme::light();
-            let a = TextField::new("a").on_edit(|s: &mut Two| &mut s.a).view(&t, &s.a).w(160.0);
-            let b = TextField::new("b").trailing(el().key("unit").size(16.0, 16.0)).on_edit(|s: &mut Two| &mut s.b).view(&t, &s.b).w(160.0);
+            let a = TextField::new("a").on_edit(|s: &mut Two| &mut s.a).view(s, &t, &s.a).w(160.0);
+            let b = TextField::new("b").trailing(el().key("unit").size(16.0, 16.0)).on_edit(|s: &mut Two| &mut s.b).view(s, &t, &s.b).w(160.0);
             col().padding(8.0).gap(8.0).role("none").on_press(|_: &mut Two| {}).preserve_focus_on_press(true).child(a).child(b)
         }
         let s = Two { a: TextEdit::new("first"), b: TextEdit::new("12"), ..Two::default() };
@@ -1041,8 +1223,8 @@ mod tests {
     fn the_focus_moves_without_animating() {
         fn two_view(s: &Two, _: &mut Cx<Two>) -> El {
             let t = Theme::light();
-            let a = TextField::new("a").on_edit(|s: &mut Two| &mut s.a).view(&t, &s.a).w(160.0);
-            let b = TextField::new("b").trailing(el().key("unit").size(16.0, 16.0)).on_edit(|s: &mut Two| &mut s.b).view(&t, &s.b).w(160.0);
+            let a = TextField::new("a").on_edit(|s: &mut Two| &mut s.a).view(s, &t, &s.a).w(160.0);
+            let b = TextField::new("b").trailing(el().key("unit").size(16.0, 16.0)).on_edit(|s: &mut Two| &mut s.b).view(s, &t, &s.b).w(160.0);
             col().padding(8.0).gap(8.0).role("none").on_press(|_: &mut Two| {}).preserve_focus_on_press(true).child(a).child(b)
         }
         let s = Two { a: TextEdit::new("first"), b: TextEdit::new("12"), ..Two::default() };
@@ -1086,7 +1268,7 @@ mod tests {
         fn view(s: &App, _: &mut Cx<App>) -> El {
             let t = Theme::light();
             let f = TextField::new("field").leading(el().key("icon").size(16.0, 16.0)).on_edit(|s: &mut App| &mut s.edit)
-                .view(&t, &s.edit).w(160.0);
+                .view(s, &t, &s.edit).w(160.0);
             col().padding(16.0).child(tooltip_area(&t.tooltip, |s: &mut App| &mut s.tip, f))
         }
         fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
@@ -1125,7 +1307,7 @@ mod tests {
                 .on_press(|s: &mut Clear| { s.clears += 1; s.edit = TextEdit::new("") });
             let f = TextField::new("search").leading(el().key("icon").size(16.0, 16.0)).trailing(clear)
                 .on_edit(|s: &mut Clear| &mut s.edit);
-            col().padding(8.0).child(f.view(&Theme::light(), &s.edit).w(160.0))
+            col().padding(8.0).child(f.view(s, &Theme::light(), &s.edit).w(160.0))
         }
         let s = Clear { edit: TextEdit::new("query"), ..Clear::default() };
         let mut rt = crate::ruwel::fonts::runtime(s, clear_view, (200.0, 60.0), Env::new(false, 2.0));

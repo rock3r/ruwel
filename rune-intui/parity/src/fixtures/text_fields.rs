@@ -50,7 +50,7 @@ fn block(s: &State, dark: bool) -> El {
         let f = TextField::new(key(dark, name)).placeholder(placeholder).enabled(enabled).read_only(read_only).outline(outline)
             .on_edit(move |s: &mut State| &mut s.edits[n]);
         let f = if name == "text" { f.on_submit(|s: &mut State, _| s.submits += 1) } else { f };
-        f.view(t, &s.edits[n]).w(WIDTH).min_w(WIDTH)
+        f.view(s, t, &s.edits[n]).w(WIDTH).min_w(WIDTH)
     };
     // The rows align their fields to the top, as the oracle's Rows do.
     let line = |from: usize| row().gap(8.0).items_start().child(field(from)).child(field(from + 1)).child(field(from + 2));

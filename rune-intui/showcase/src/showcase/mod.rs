@@ -325,7 +325,7 @@ fn filter_field(s: &App, t: &Theme, scale: f32) -> El {
             if clears { s.filter.clear(); }
             clears
         })
-        .view(t, &s.filter)
+        .view(s, t, &s.filter)
 }
 
 /// The Text fields page's search text field's keys: its buttons' keys derive from the field's (#494).
@@ -504,20 +504,20 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         TEXT_FIELDS => body
             .child(row().w(240.0).child(crate::ruwel::text_field::text_field_with_menu::<App>(cx, s, t, NAME_KEYS, &s.name, "Your name", true, name_edit)))
             .child(caption(t, "Right-click the first field for its menu".into()))
-            .child(row().w(240.0).child(TextField::new("tf_locked").label("A disabled field").enabled(false).on_edit(locked_edit).view(t, &s.locked)))
+            .child(row().w(240.0).child(TextField::new("tf_locked").label("A disabled field").enabled(false).on_edit(locked_edit).view(s, t, &s.locked)))
             .child(caption(t, "A disabled field".into()))
-            .child(row().w(240.0).child(TextField::new("tf_read_only").label("A read-only field").read_only(true).on_edit(|s: &mut App| &mut s.read_only).view(t, &s.read_only)))
+            .child(row().w(240.0).child(TextField::new("tf_read_only").label("A read-only field").read_only(true).on_edit(|s: &mut App| &mut s.read_only).view(s, t, &s.read_only)))
             .child(caption(t, "A read-only field: it takes the focus and you can select its text".into()))
             .child(row().w(240.0).child(TextField::new("tf_email").placeholder("Email")
                 .outline(if s.email.text.contains('@') { Outline::None } else { Outline::Error })
                 .on_edit(|s: &mut App| &mut s.email)
                 .on_submit(|s: &mut App, _| if s.email.text.contains('@') { s.email_sent = Some(s.email.text.clone()) })
-                .view(t, &s.email)))
+                .view(s, t, &s.email)))
             .child(caption(t, match &s.email_sent {
                 Some(sent) => format!("Return sent {sent}"),
                 None => "The error outline shows while the address has no @. Return sends a valid one".into(),
             }))
-            .child(row().w(240.0).child(TextField::new("tf_warned").label("A field with a warning").outline(Outline::Warning).on_edit(|s: &mut App| &mut s.warned).view(t, &s.warned)))
+            .child(row().w(240.0).child(TextField::new("tf_warned").label("A field with a warning").outline(Outline::Warning).on_edit(|s: &mut App| &mut s.warned).view(s, t, &s.warned)))
             .child(caption(t, "A field with the warning outline".into()))
             .child(row().w(240.0).child(filter_field(s, t, scale)))
             .child(caption(t, "Text field slots: a search icon, and a clear button. Escape clears it too".into()))
@@ -1117,7 +1117,7 @@ fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> 
         }
     }).collect();
     let matcher = col().gap(8.0).items_start().grow(1.0).min_w(240.0)
-        .child(row().w(240.0).child(text_field::<App>(t, "sc_search_query", &s.query, "Type a name", true, query_edit)))
+        .child(row().w(240.0).child(text_field::<App>(s, t, "sc_search_query", &s.query, "Type a name", true, query_edit)))
         .child(row().w_full().child(caption(t, format!("{matched} of {} names match; try gcu, CU or hreq", SEARCH_NAMES.len())).wrap().grow(1.0).min_w(0.0)))
         .child(col().children(rows));
     // The search input opens above the list, over the caption.
@@ -4077,6 +4077,7 @@ mod tests {
                                     .gap(16.0)
                                     .center_y()
                                     .child(row().w(180.0).child(text_field::<LintScene>(
+                                        s,
                                         &t,
                                         "tf_proj",
                                         &s.project_name,

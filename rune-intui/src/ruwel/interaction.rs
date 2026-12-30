@@ -91,6 +91,11 @@ pub struct Ix {
     /// A held press whose pointer has left the element. Rune keeps hover until release;
     /// Compose drops it when the pointer leaves, so hover is masked while this is set.
     pub press_left: Option<UiKey>,
+    /// The text field or area that the pointer is over. A button in the field, or the area's scrollbar, is `hovered` at the
+    /// same time, as in Jewel.
+    pub field_hovered: Option<UiKey>,
+    /// The text field or area that is pressed. Its press ends as a selection begins, so it isn't `pressed`.
+    pub field_pressed: Option<UiKey>,
     /// Whether the window is the active (key) window. True until the platform says otherwise, so
     /// headless runs, which never report window focus, draw an active window.
     pub window_active: bool,
@@ -166,7 +171,7 @@ pub struct Ix {
 
 impl Default for Ix {
     fn default() -> Self {
-        Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None,
+        Ix { hovered: None, pressed: None, focused: None, press_left: None, field_hovered: None, field_pressed: None, window_active: true, tracks_activation: false, forced: None,
              popup: None, popup_in_window: false, hover_behind: None, hover_in_popup: None, on_popup: 0, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0,
              hover_left: None, hover_kept: false, held_since: Default::default(), popup_scrolls: Default::default() }
     }
@@ -213,12 +218,13 @@ impl Ix {
         let is = |k: &Option<UiKey>| k.as_deref() == Some(key);
         // What `interactive` reads for the same key next (#555): whether this `Ix` holds anything
         // for it that would outlive the control's unmounting.
-        let held = [&self.focused, &self.hovered, &self.pressed, &self.press_left].into_iter().any(is);
+        let kept = [&self.focused, &self.hovered, &self.pressed, &self.press_left, &self.field_hovered, &self.field_pressed];
+        let held = kept.into_iter().any(is);
         HELD.with(|h| *h.borrow_mut() = held.then(|| key.to_owned()));
         let mut since = self.held_since.borrow_mut();
-        // Only keys `Ix` still holds: one control may hold each of the four, so at most four
+        // Only keys `Ix` still holds: one control may hold each of the six, so at most six
         // entries, and a control that went for good or lost its state while gone drops out.
-        let holds = |k: &UiKey| [&self.focused, &self.hovered, &self.pressed, &self.press_left].into_iter().any(|h| h.as_ref() == Some(k));
+        let holds = |k: &UiKey| kept.into_iter().any(|h| h.as_ref() == Some(k));
         since.retain(|(k, _)| holds(k));
         let known = since.iter().position(|(k, _)| k.as_str() == key);
         match (held, known) {
@@ -234,14 +240,16 @@ impl Ix {
             // A disabled control has no other look.
             return ComponentState { enabled, focused: enabled && f.focused, hovered: enabled && f.hovered, pressed: enabled && f.pressed, active: self.active(), ..f };
         }
+        // A field behind an in-window popup has no hover, nor one behind a native popup that the pointer is on ([`track_hover`]).
+        let covered = self.popup.is_some() && self.popup != current_popup_scope() && (self.popup_in_window || self.on_popup > 0);
         match &self.forced {
             Some((k, f)) if k == key => ComponentState { enabled, active: f.active && self.active(), ..*f },
             _ => ComponentState {
                 enabled,
                 // A disabled control is neither hovered nor pressed, as Jewel's `hoverable` and
                 // `clickable` end both when `enabled` turns false (#443).
-                hovered: enabled && is(&self.hovered) && !is(&self.press_left),
-                pressed: enabled && is(&self.pressed),
+                hovered: enabled && (is(&self.hovered) && !is(&self.press_left) || is(&self.field_hovered) && !covered),
+                pressed: enabled && (is(&self.pressed) || is(&self.field_pressed)),
                 focused: is(&self.focused)
                     || ((self.popup.is_some() || self.focused_in.is_some()) && is(&self.focused_behind))
                     // A modal popup's opener while a popup over the modal is open (`popup::OUTER`).
@@ -348,8 +356,23 @@ pub fn interactive<S: HasIx>(el: El, key: impl Into<UiKey>, enabled: bool) -> El
     let popup = current_popup_scope();
     let focus_key = key.clone();
     let focus = move |s: &mut S, focused, tx: &mut rune::Tx| focus_change(s, &focus_key, popup.as_ref(), focused, tx);
-    // A control whose key `Ix` holds forgets that state if it mounts again (see `HELD`).
-    let held = HELD.with(|h| h.borrow_mut().take()).is_some_and(|k| k == key.as_str());
+    let held = take_held(&key);
+    let el = forgets::<S>(el, &key, enabled, held);
+    if !enabled { return el.on_focus_change(focus) }
+    let press_key = key.clone();
+    track_hover::<S>(el, key)
+        .on_drag(move |s: &mut S, d, tx| track_press(s, &press_key, d, tx))
+        .on_focus_change(focus)
+}
+
+/// Whether `Ix` holds something for the control `key`, by the last [`Ix::state`] (see `HELD`). Ask before another control reads its
+/// state.
+pub(super) fn take_held(key: &UiKey) -> bool { HELD.with(|h| h.borrow_mut().take()).is_some_and(|k| k == key.as_str()) }
+
+/// The control `el`, keyed `key`, which drops the state that `Ix` holds for it if it mounts again, or is disabled. `held` is
+/// [`take_held`]'s.
+#[track_caller]
+pub(super) fn forgets<S: HasIx>(el: El, key: &UiKey, enabled: bool, held: bool) -> El {
     let el = if held {
         #[cfg(test)]
         MOUNT_HANDLERS.with(|n| n.set(n.get() + 1));
@@ -360,21 +383,14 @@ pub fn interactive<S: HasIx>(el: El, key: impl Into<UiKey>, enabled: bool) -> El
             forget_unmounted(s.ix_mut(), &mount_key, tx.focused())
         })
     } else { el };
-    if !enabled {
-        let el = el.on_focus_change(focus);
-        if !held { return el }
-        // Disabled while `Ix` holds its hover or press (#443): Jewel's `hoverable` and `clickable`
-        // end both as `enabled` turns false. Rune tells the element nothing, so a child that exists
-        // only while that lasts mounts in the commit that disables the control, and its mount
-        // handler drops them in that commit's frame. The focus goes through `focus_change`.
-        let drop_key = key;
-        return el.child(rune::el().absolute(0.0, 0.0).size(0.0, 0.0).role("none")
-            .on_mount(move |s: &mut S, tx| { tx.instant(); drop_disabled(s.ix_mut(), &drop_key) }));
-    }
-    let press_key = key.clone();
-    track_hover::<S>(el, key)
-        .on_drag(move |s: &mut S, d, tx| track_press(s, &press_key, d, tx))
-        .on_focus_change(focus)
+    if enabled || !held { return el }
+    // Disabled while `Ix` holds its hover or press (#443): Jewel's `hoverable` and `clickable`
+    // end both as `enabled` turns false. Rune tells the element nothing, so a child that exists
+    // only while that lasts mounts in the commit that disables the control, and its mount
+    // handler drops them in that commit's frame. The focus goes through `focus_change`.
+    let drop_key = key.clone();
+    el.child(rune::el().absolute(0.0, 0.0).size(0.0, 0.0).role("none")
+        .on_mount(move |s: &mut S, tx| { tx.instant(); drop_disabled(s.ix_mut(), &drop_key) }))
 }
 
 /// The control keyed `key` was disabled while `Ix` held its hover or press (#443): both end, as
@@ -385,6 +401,8 @@ fn drop_disabled(ix: &mut Ix, key: &UiKey) {
     if is(&ix.hovered) { ix.hovered = None; ix.hover_kept = false }
     if is(&ix.pressed) { ix.pressed = None }
     if is(&ix.press_left) { ix.press_left = None }
+    if is(&ix.field_hovered) { ix.field_hovered = None }
+    if is(&ix.field_pressed) { ix.field_pressed = None }
 }
 
 /// A control keyed `key` mounts (#555): what `Ix` still holds for it is from before it unmounted, as
@@ -405,6 +423,8 @@ fn forget_unmounted(ix: &mut Ix, key: &UiKey, rune_focus: Option<&str>) {
     if is(&ix.hovered) { ix.hovered = None; ix.hover_kept = false }
     if is(&ix.pressed) { ix.pressed = None }
     if is(&ix.press_left) { ix.press_left = None }
+    if is(&ix.field_hovered) { ix.field_hovered = None }
+    if is(&ix.field_pressed) { ix.field_pressed = None }
 }
 
 /// Notes a press of any button that begins (`Down`) on a Ruwel control, in [`Ix::presses`]. Every

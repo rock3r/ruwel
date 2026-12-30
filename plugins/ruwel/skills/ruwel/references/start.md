@@ -81,7 +81,7 @@ fn view(s: &Notes, cx: &mut Cx<Notes>) -> El {
 
 fn content(s: &Notes, t: &Theme, scale: f32) -> El {
     let field = TextField::new("title").label("New note").placeholder("New note")
-        .on_edit(|s: &mut Notes| &mut s.title).on_submit(|s: &mut Notes, _| s.add()).view(t, &s.title);
+        .on_edit(|s: &mut Notes| &mut s.title).on_submit(|s: &mut Notes, _| s.add()).view(s, t, &s.title);
     let add = button(s, t, "add", "Add", ButtonKind::Default, !s.title.text.trim().is_empty(), |s: &mut Notes| s.add());
     let rows = s.notes.iter().map(|note| {
         let id = note.id; // the key and the callback use the id, because the place of a row changes
