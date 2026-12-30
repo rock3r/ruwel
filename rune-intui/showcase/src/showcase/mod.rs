@@ -3327,17 +3327,67 @@ mod tests {
 
     fn settle(rt: &mut Runtime<App>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
 
+    /// Sets the app up for one case of a sweep.
+    type Setup = Box<dyn Fn(&mut App) + Send + Sync>;
+
+    /// Runs `check` on every case, on all cores, and returns the results in the order of the cases.
+    /// Each case makes its own runtime, so they don't depend on each other. A case that panics
+    /// doesn't stop the others, and the panic at the end names each one.
+    fn on_all_cores<C: Sync, R: Send>(cases: &[(String, C)], check: impl Fn(&str, &C) -> R + Sync) -> Vec<R> {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let work = || {
+            let mut done = vec![];
+            while let Some((name, case)) = cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                let result = catch_unwind(AssertUnwindSafe(|| check(name, case))).map_err(|e| {
+                    let message = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+                    format!("{name}: {}", message.unwrap_or_default())
+                });
+                done.push((name, result));
+            }
+            done
+        };
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(cases.len());
+        let done: Vec<_> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+            workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+        });
+        let mut done: std::collections::HashMap<&String, _> = done.into_iter().collect();
+        assert_eq!(done.len(), cases.len(), "each case has its own name, and ran");
+        let (mut results, mut panics) = (vec![], vec![]);
+        for (name, _) in cases {
+            match done.remove(name).unwrap() { Ok(r) => results.push(r), Err(e) => panics.push(e) }
+        }
+        assert!(panics.is_empty(), "these cases panicked:\n{}", panics.join("\n"));
+        results
+    }
+
+    /// Every case of a sweep runs once, its result comes back in its place, and a panic names its case.
+    #[test]
+    fn a_sweep_on_all_cores_runs_every_case_and_names_the_ones_that_panic() {
+        let cases: Vec<_> = (0..100).map(|n| (format!("case {n}"), n)).collect();
+        assert_eq!(on_all_cores(&cases, |_, n| n * 2), (0..100).map(|n| n * 2).collect::<Vec<_>>());
+        let ran = std::sync::atomic::AtomicUsize::new(0);
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_all_cores(&cases, |_, n| {
+            ran.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            assert!(n % 40 != 7, "broken {n}");
+        }))).unwrap_err();
+        let message = failed.downcast_ref::<String>().unwrap();
+        assert!(message.contains("case 7: broken 7") && message.contains("case 47: broken 47") && message.contains("case 87: broken 87"), "{message}");
+        assert_eq!(ran.into_inner(), 100, "a panic doesn't stop the other cases");
+    }
+
     /// Every icon the showcase draws is in its own bundle or embedded from `icons.txt`, so the web
     /// build, which has no icons JAR, draws them all. Each scene, and every section in each theme,
     /// is drawn with those sources alone, so a new section is covered without a new scene.
     #[test]
     fn every_showcase_icon_is_embedded() {
-        let mut missing = vec![];
         let sections = (0..SECTIONS.len()).flat_map(|section| [Mode::Light, Mode::LightHeader, Mode::Dark].map(|mode| (section, mode)));
-        let scenes = SCENES.iter().map(|&(name, set)| (name.to_string(), Box::new(set) as Box<dyn Fn(&mut App)>))
+        let scenes: Vec<(String, Setup)> = SCENES.iter().map(|&(name, set)| (name.to_string(), Box::new(set) as Setup))
             .chain(sections.map(|(section, mode)| (format!("{} ({mode:?})", SECTIONS[section]),
-                Box::new(move |s: &mut App| { s.section = section; s.mode = mode }) as Box<dyn Fn(&mut App)>)));
-        for (name, set) in scenes {
+                Box::new(move |s: &mut App| { s.section = section; s.mode = mode }) as Setup)))
+            .collect();
+        let missing: Vec<String> = on_all_cores(&scenes, |name, set| {
             let icons = Icons::with_sources(std::sync::Arc::new(|| {}),
                 vec![Box::new(crate::ruwel::icons::Bundle::new(icons::APP_ICONS)), Box::new(crate::ruwel::icons::Embedded)])
                 .with_loader(icons::Ppm).blocking();
@@ -3347,8 +3397,8 @@ mod tests {
             let mut rt = crate::ruwel::fonts::runtime(app, view, (720.0, 420.0), Env::new(false, 2.0));
             rt.frame(0.0);
             settle(&mut rt);
-            for path in rt.state.icons.as_ref().unwrap().missing() { missing.push(format!("{name}: {path}")); }
-        }
+            rt.state.icons.as_ref().unwrap().missing().into_iter().map(|path| format!("{name}: {path}")).collect::<Vec<_>>()
+        }).into_iter().flatten().collect();
         assert!(missing.is_empty(), "add these to rune-intui/icons.txt: {missing:#?}");
     }
 
@@ -3415,14 +3465,15 @@ mod tests {
     /// Every scene, then the pointer across the navigation rows and a click on each, each state
     /// checked by the shadow bypass check: the memoized rows must look as a fresh build does.
     fn walk_with_shadow_checks() {
-        for (name, set) in SCENES {
+        let scenes: Vec<_> = SCENES.iter().map(|&(name, set)| (name.to_string(), set)).collect();
+        on_all_cores(&scenes, |name, set| {
             let mut app = App::default();
             set(&mut app);
             let mut rt = crate::ruwel::fonts::runtime(app, view, (720.0, 420.0), Env::new(false, 2.0));
             rt.frame(0.0);
             let mut shadow = crate::ruwel::memo::Shadow::new();
             shadow.check(&mut rt).unwrap_or_else(|e| panic!("{name}: {e}"));
-            if *name != "buttons" && *name != "buttons-dark" { continue; }
+            if name != "buttons" && name != "buttons-dark" { return }
             for key in NAV_KEYS {
                 let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
                 rt.pointer_move(x, y);
@@ -3438,19 +3489,17 @@ mod tests {
             rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
             settle(&mut rt);
             shadow.check(&mut rt).unwrap_or_else(|e| panic!("{name}, theme changed: {e}"));
-        }
+        });
     }
 
+    /// The memoized navigation rows match a fresh build in each state of the walk, and the walk
+    /// prints no unexpected Rune warning. One walk, in a child process, checks both. The navigation
+    /// rows' hover handlers give the known hover-rows warning, and `#[track_caller]` makes it name
+    /// this file, not `interaction.rs`.
     #[test]
-    fn memoized_navigation_rows_match_a_fresh_build() { walk_with_shadow_checks(); }
-
-    /// The same walk prints no unexpected Rune warning. The navigation rows' hover handlers give
-    /// the known hover-rows warning, and `#[track_caller]` makes it name this file, not
-    /// `interaction.rs`.
-    #[test]
-    fn the_showcase_prints_no_unexpected_rune_warnings() {
+    fn the_showcase_walk_matches_a_fresh_build_and_prints_no_unexpected_warnings() {
         let report = crate::ruwel::perf_warn::check_in_child(
-            "showcase::tests::the_showcase_prints_no_unexpected_rune_warnings", walk_with_shadow_checks);
+            "showcase::tests::the_showcase_walk_matches_a_fresh_build_and_prints_no_unexpected_warnings", walk_with_shadow_checks);
         if let Some(r) = report {
             // `file!()` names this file with the platform's separator, as the warning does.
             assert!(r.known.iter().any(|l| l.contains(file!())), "{:?}", r.known);
@@ -3557,7 +3606,11 @@ mod tests {
             .with_loader(icons::Ppm)
             .blocking()
         };
-        let mut check_case = |scene_id: &str, size: (f32, f32), scale: f32, setup: &dyn Fn(&mut App)| {
+        struct Case { size: (f32, f32), scale: f32, setup: Setup }
+        let mut cases: Vec<(String, Case)> = vec![];
+        let mut add = |id: String, size: (f32, f32), scale: f32, setup: Setup| cases.push((id, Case { size, scale, setup }));
+        // The problems of a case, and the known contrasts that it has.
+        let check_case = |_: &str, &Case { size, scale, ref setup }: &Case| {
             let mut app = App::default();
             setup(&mut app);
             app.icons = Some(make_icons());
@@ -3569,76 +3622,81 @@ mod tests {
             rt.settle_all();
             rt.frame(1.0 / 60.0);
             let mut problems = lint_runtime(&rt, size);
+            let mut seen = vec![];
             if size == (720.0, 420.0) && scale == 2.0 {
                 let (theirs, new): (Vec<_>, Vec<_>) = crate::ruwel::a11y_audit::low_contrasts(&rt, &rt.elements()).into_iter().partition(|(_, known)| known.is_some());
-                known.extend(theirs.into_iter().filter_map(|(_, known)| known.map(|k| k.what)));
+                seen.extend(theirs.into_iter().filter_map(|(_, known)| known.map(|k| k.what)));
                 // Another theme changes the contrast, but no name and no way of the Tab key, which take most of the time.
                 if rt.state.mode == Mode::Light { problems.extend(crate::ruwel::a11y_audit::audit(&mut rt)) } else { problems.extend(new.into_iter().map(|(problem, _)| problem)) }
             }
-            for v in problems {
-                if !ledger.judge(None, scene_id, &v).ok {
-                    failures.push(format!(
-                        "{scene_id} [{}] key={:?} display={} path={} ({:.1}pt): {}",
-                        v.rule, v.element_key, v.key, v.path, v.overflow_pt, v.detail
-                    ));
-                }
-            }
+            (problems, seen)
         };
         for size in [(720.0, 420.0), (720.0, 600.0), (960.0, 640.0)] {
             for (section, &section_name) in SECTIONS.iter().enumerate() {
                 for mode in [Mode::Light, Mode::LightHeader, Mode::Dark] {
                     let id = format!("section:{section_name}/{mode:?}/{}x{}", size.0 as u32, size.1 as u32);
-                    check_case(&id, size, 2.0, &|s| {
+                    add(id, size, 2.0, Box::new(move |s| {
                         s.section = section;
                         s.mode = mode;
-                    });
+                    }));
                 }
             }
         }
         for size in [(720.0, 420.0), (960.0, 640.0)] {
             for &(name, set) in SCENES {
                 let id = format!("scene:{name}/{}x{}", size.0 as u32, size.1 as u32);
-                check_case(&id, size, 2.0, &set);
+                add(id, size, 2.0, Box::new(set));
             }
         }
         // Check 1.0x display scale across every section/theme and every named scene at 720x420.
         for (section, &section_name) in SECTIONS.iter().enumerate() {
             for mode in [Mode::Light, Mode::LightHeader, Mode::Dark] {
                 let id = format!("section:{section_name}/{mode:?}/720x420@1x");
-                check_case(&id, (720.0, 420.0), 1.0, &|s| {
+                add(id, (720.0, 420.0), 1.0, Box::new(move |s| {
                     s.section = section;
                     s.mode = mode;
-                });
+                }));
             }
         }
         for &(name, set) in SCENES {
             let id = format!("scene:{name}/720x420@1x");
-            check_case(&id, (720.0, 420.0), 1.0, &set);
+            add(id, (720.0, 420.0), 1.0, Box::new(set));
         }
         // Check open showcase submenus, edge-flipped context menus, and all six tooltips in Light
         // and Dark at both 2.0x and 1.0x.
         for (scale, suffix) in [(2.0, ""), (1.0, "@1x")] {
             for mode in [Mode::Light, Mode::Dark] {
-                check_case(&format!("popup:menus-find-in/{mode:?}/720x420{suffix}"), (720.0, 420.0), scale, &|s| {
+                add(format!("popup:menus-find-in/{mode:?}/720x420{suffix}"), (720.0, 420.0), scale, Box::new(move |s| {
                     s.section = MENUS;
                     s.mode = mode;
                     s.edit.open = true;
                     s.edit.menu.path = vec!["sc_edit_find".into(), "sc_edit_find_in".into()];
                     popup::opened(s, "sc_edit_menu");
-                });
-                check_case(&format!("popup:context-menus-edge/{mode:?}/720x420{suffix}"), (720.0, 420.0), scale, &|s| {
+                }));
+                add(format!("popup:context-menus-edge/{mode:?}/720x420{suffix}"), (720.0, 420.0), scale, Box::new(move |s| {
                     s.section = CONTEXT_MENUS;
                     s.mode = mode;
                     s.ctx_at = Some((500.0, 270.0));
                     s.ctx_menu.path = vec!["sc_ctx_share".into()];
                     popup::opened(s, "sc_ctx_menu");
-                });
+                }));
                 for (i, tip) in TIPS.iter().enumerate() {
-                    check_case(&format!("popup:{}/{mode:?}/720x420{suffix}", tip.popup), (720.0, 420.0), scale, &|s| {
+                    add(format!("popup:{}/{mode:?}/720x420{suffix}", tip.popup), (720.0, 420.0), scale, Box::new(move |s| {
                         s.section = TOOLTIPS;
                         s.mode = mode;
                         s.tips[i] = TooltipState::showing((12.0, 12.0));
-                    });
+                    }));
+                }
+            }
+        }
+        for ((scene_id, _), (problems, seen)) in cases.iter().zip(on_all_cores(&cases, check_case)) {
+            known.extend(seen);
+            for v in problems {
+                if !ledger.judge(None, scene_id, &v).ok {
+                    failures.push(format!(
+                        "{scene_id} [{}] key={:?} display={} path={} ({:.1}pt): {}",
+                        v.rule, v.element_key, v.key, v.path, v.overflow_pt, v.detail
+                    ));
                 }
             }
         }
@@ -3821,20 +3879,17 @@ mod tests {
                 for c in children { check_in(case, c, key, bad); }
             }
         }
-        let mut bad = Vec::new();
-        for (section, &section_name) in SECTIONS.iter().enumerate() {
-            let app = App { section, ..App::default() };
-            let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
-            for _ in 0..5 { rt.frame(1.0 / 60.0); }
-            check_node(&format!("section:{section_name}"), &rt.accessibility_value(), &mut bad);
-        }
-        for &(name, set) in SCENES {
+        let sections = SECTIONS.iter().enumerate().map(|(section, name)| (format!("section:{name}"), Box::new(move |s: &mut App| s.section = section) as Setup));
+        let cases: Vec<(String, Setup)> = sections.chain(SCENES.iter().map(|&(name, set)| (format!("scene:{name}"), Box::new(set) as Setup))).collect();
+        let bad: Vec<String> = on_all_cores(&cases, |case, set| {
             let mut app = App::default();
             set(&mut app);
             let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
             for _ in 0..5 { rt.frame(1.0 / 60.0); }
-            check_node(&format!("scene:{name}"), &rt.accessibility_value(), &mut bad);
-        }
+            let mut bad = vec![];
+            check_node(case, &rt.accessibility_value(), &mut bad);
+            bad
+        }).into_iter().flatten().collect();
         assert!(bad.is_empty(), "showcase accessibility role issues:\n  {}", bad.join("\n  "));
     }
 

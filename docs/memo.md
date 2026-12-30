@@ -137,7 +137,7 @@ not see Rune's warnings.
 Where the check runs:
 
 - `cargo test`: `tests::scenarios_print_no_unexpected_rune_warnings` and the showcase test
-  `the_showcase_prints_no_unexpected_rune_warnings`. The test harness hides what a test prints,
+  `the_showcase_walk_matches_a_fresh_build_and_prints_no_unexpected_warnings`. The test harness hides what a test prints,
   so each of these runs its body in a child process and reads the child's stderr.
 - `./run_parity.sh`: every headless run of the `rune-intui` binary appends its stderr to
   `out/rune/perf_warn.log`. At the end, `rune-intui --check-perf-warnings` reads that log.
