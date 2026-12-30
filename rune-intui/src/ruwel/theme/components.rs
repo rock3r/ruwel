@@ -443,9 +443,10 @@ impl LinkColors {
 }
 
 impl LinkColors {
-    /// `LinkColors.contentFor`. Ruwel has no visited state yet, so `contentVisited` is never chosen.
-    pub fn content_for(&self, s: ComponentState) -> Color {
-        s.choose(self.content, self.content_disabled, self.content_focused, self.content_pressed, self.content_hovered, self.content)
+    /// `LinkColors.contentFor`: disabled, pressed, hovered, focused, visited, normal.
+    pub fn content_for(&self, s: ComponentState, visited: bool) -> Color {
+        let normal = if visited { self.content_visited } else { self.content };
+        s.choose(normal, self.content_disabled, self.content_focused, self.content_pressed, self.content_hovered, normal)
     }
 }
 

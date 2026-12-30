@@ -66,6 +66,27 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A pressed link's underline keeps the hovered colour
+
+- **Status:** open
+- **Found:** 2026-12-30, while working on [#1002](https://github.com/rock3r/ruwel/issues/1002)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Link.kt`, `LinkImpl`, which gives `BasicText` a style with the new
+  colour. The cause may be in Compose: we didn't look for it.
+- **Certainty:** measured with a headless Compose test
+
+**What happens.** With a `LinkStyle` whose hovered and pressed colours differ, a press changes the colour of the text, but the
+underline keeps the hovered one. The built-in themes use one colour for both, so it doesn't show there.
+
+**What should happen.** The underline has the colour of the text.
+
+**How we found it.** The picture of the pressed link in the `links` fixture's `visited` scenario.
+
+**Minimal repro.** `LinkFindingsTest.thePressedLinksUnderlineKeepsTheHoveredColour` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/62-link-underline.txt`.
+
+**Effect on Ruwel.** A difference: the underline has the colour of the text.
+
 ### A press on a text area's scrollbar moves the caret
 
 - **Status:** open

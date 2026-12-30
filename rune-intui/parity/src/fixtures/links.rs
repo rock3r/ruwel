@@ -1,10 +1,11 @@
 //! Links: Ruwel's external link and link in a light block and a dark block, each with an external
-//! link, a link and a disabled external link, the same layout and keys as the Jewel oracle's
+//! link, a link and a disabled external link. The light block also has a link with a colour of its own for each state, because the
+//! built-in themes give most states the same one (#1002). It is the same layout and keys as the Jewel oracle's
 //! `LinksFixture.kt`. Scenarios: `scenarios/links/`.
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{ComponentState, HasIx, Icons, Ix, Theme, external_link, link};
+use ruwel::{ComponentState, HasIx, Icons, Ix, Theme, external_link, link, link::link_with_style};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -31,6 +32,17 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
         .child(external_link(s, t, &s.icons, scale, k("xl", "dark_xl"), "Docs", true, |s: &mut State| s.opened += 1))
         .child(link(s, t, scale, k("lnk", "dark_lnk"), "Website", true, |s: &mut State| s.clicked += 1))
         .child(external_link(s, t, &s.icons, scale, k("xl_off", "dark_xl_off"), "Offline", false, |_| {}))
+        .children((!dark).then(|| coloured(s, t, scale)))
+}
+
+/// A link that is green, orange while focused, red while pressed, blue while hovered and purple once visited.
+fn coloured(s: &State, t: &Theme, scale: f32) -> El {
+    let mut style = t.link.clone();
+    let c = &mut style.colors;
+    let hex = |s: &str| rune::color::hex(s).unwrap();
+    (c.content, c.content_focused, c.content_pressed, c.content_hovered, c.content_visited) =
+        (hex("#008000"), hex("#C05000"), hex("#C00000"), hex("#0000C0"), hex("#800080"));
+    link_with_style(s, t, &style, scale, "seen", "Seen", true, |s: &mut State, _: &mut rune::Tx| s.clicked += 1)
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

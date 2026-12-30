@@ -170,7 +170,7 @@ Each colour struct in the theme has methods named after Jewel's:
 | Struct | Methods | Rule |
 | --- | --- | --- |
 | `ButtonColors` | `background_for`, `content_for`, `border_for` | `choose`, `choose`, `choose_border` |
-| `LinkColors` | `content_for` | `choose` (Ruwel has no visited state yet) |
+| `LinkColors` | `content_for` | disabled, pressed, hovered, focused, visited, normal |
 | `TextFieldColors` | `background_for`, `content_for`, `border_for`, `caret_for` | `choose` |
 | `CheckboxColors` | `content_for` | disabled, then selected (not indeterminate), then normal |
 | `RadioButtonColors` | `content_for` | disabled (selected or not), selected and hovered, selected, hovered, normal |

@@ -10,7 +10,7 @@ use super::activation::on_activation_keys_tx;
 use super::menu::{MenuEntry, MenuProps, MenuStateMut, MenuStateRef, menu_opener};
 use super::icons::IconHints;
 use super::theme::{LinkStyle, UnderlineBehavior};
-use super::{HasIx, Icons, Label, Theme, interactive};
+use super::{ComponentState, HasIx, Icons, Label, Theme, interactive};
 use rune::{El, el, row, text};
 
 /// A Jewel `Link` keyed `key`, drawn at the display's `scale`. Activation calls `on_click`.
@@ -100,8 +100,10 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: imp
                        enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let key: UiKey = key.into();
     let f = s.ix().state(&key, enabled);
+    // Jewel's link is focused only if the keyboard gave it the focus. The inspector's state counts as it is.
+    let f = ComponentState { focused: f.focused && (super::interaction::is_shown(&key) || s.ix().focus_is_by_keyboard(&key)), ..f };
     let (c, m) = (&style.colors, &style.metrics);
-    let color = c.content_for(f);
+    let color = c.content_for(f, s.ix().is_visited(&key));
     let font = t.body();
     let underline = match style.underline_behavior { UnderlineBehavior::ShowAlways => true, UnderlineBehavior::ShowOnHover => f.hovered };
     // The parent places the row, as in Compose. A Rune column stretches its children, so put a link
@@ -128,6 +130,12 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: imp
     let r = super::interaction::focus_ring(r, &key, f, t.global_metrics.outline_width, t.global_colors.outlines.focused);
     let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r; }
+    let (visited_key, token) = (key.clone(), s.ix().visit_token(&key));
+    let on_click = move |s: &mut S, tx: &mut rune::Tx| {
+        let _ = &token;
+        s.ix_mut().visit(&visited_key);
+        on_click(s, tx)
+    };
     let press = on_click.clone();
     let r = r.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s, tx) });
     on_activation_keys_tx::<S>(r, key, on_click)
@@ -164,13 +172,13 @@ fn underline_box(size: f32, line_height: f32) -> (f32, f32) {
 mod tests {
     use super::*;
     use crate::ruwel::Ix;
-    use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime, col};
+    use rune::{Color, Cx, Env, Key, KeyEvent, Mods, Runtime, col};
     use std::sync::Arc;
 
     /// An external link and a link, each counting its activations; `enabled` turns both off.
-    struct S { ix: Ix, icons: Icons, opened: u32, clicked: u32, enabled: bool }
+    struct S { ix: Ix, icons: Icons, opened: u32, clicked: u32, enabled: bool, gone: bool }
     impl Default for S {
-        fn default() -> Self { S { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), opened: 0, clicked: 0, enabled: true } }
+        fn default() -> Self { S { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), opened: 0, clicked: 0, enabled: true, gone: false } }
     }
     impl HasIx for S {
         fn ix(&self) -> &Ix { &self.ix }
@@ -305,6 +313,65 @@ mod tests {
         for label in ["Docs", "Website"] {
             let e = els.iter().find(|e| e.text.as_deref() == Some(label)).unwrap();
             assert_eq!(e.text_color, Some(red), "{label}");
+        }
+    }
+
+    const HOVERED: Color = Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 };
+    const FOCUSED: Color = Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 };
+    const VISITED: Color = Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+
+    /// The links of [`view`], with a colour of its own for each state.
+    fn coloured() -> Runtime<S> {
+        fn view(s: &S, cx: &mut Cx<S>) -> El {
+            let mut t = Theme::light();
+            let c = &mut t.link.colors;
+            (c.content_hovered, c.content_focused, c.content_visited) = (HOVERED, FOCUSED, VISITED);
+            let scale = cx.env().scale;
+            col().child(row().child(external_link(s, &t, &s.icons, scale, "xl", "Docs", true, |s| s.opened += 1)))
+                .children((!s.gone).then(|| row().child(link(s, &t, scale, "lnk", "Website", s.enabled, |s| s.clicked += 1))))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (240.0, 80.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt
+    }
+    fn colour(rt: &Runtime<S>, label: &str) -> Color { rt.elements().into_iter().find(|e| e.text.as_deref() == Some(label)).unwrap().text_color.unwrap() }
+    fn click(rt: &mut Runtime<S>, key: &str) {
+        let (x, y) = rt.find(key).unwrap();
+        step(rt, |rt| rt.pointer_move(x, y));
+        step(rt, |rt| rt.pointer_down(x, y));
+        step(rt, |rt| rt.pointer_up(x, y));
+    }
+
+    /// A link that was activated has its visited colour, with a click or a key, while the pointer isn't on it and the keyboard hasn't
+    /// moved the focus to it, as in Jewel.
+    #[test]
+    fn an_activated_link_has_its_visited_colour() {
+        let mut rt = coloured();
+        let normal = colour(&rt, "Website");
+        click(&mut rt, "lnk");
+        assert_eq!(colour(&rt, "Website"), HOVERED, "the pointer is on it");
+        step(&mut rt, |rt| rt.pointer_move(230.0, 70.0));
+        assert_eq!((colour(&rt, "Website"), colour(&rt, "Docs")), (VISITED, normal), "a click's focus has no look");
+        step(&mut rt, |rt| rt.key(key("Tab")));
+        step(&mut rt, |rt| rt.key(key("Enter")));
+        step(&mut rt, |rt| { rt.key_up(key("Enter")); });
+        assert_eq!((rt.state.opened, colour(&rt, "Docs")), (1, FOCUSED));
+        step(&mut rt, |rt| rt.key(key("Tab")));
+        assert_eq!((colour(&rt, "Docs"), colour(&rt, "Website")), (VISITED, FOCUSED));
+    }
+
+    /// Jewel remembers the visit in the composition, for one value of `enabled`.
+    #[test]
+    fn a_link_that_goes_or_is_disabled_forgets_the_visit() {
+        for (what, change) in [("gone", (|s: &mut S, on| s.gone = !on) as fn(&mut S, bool)), ("disabled", |s, on| s.enabled = on)] {
+            let mut rt = coloured();
+            let normal = colour(&rt, "Website");
+            click(&mut rt, "lnk");
+            step(&mut rt, |rt| rt.pointer_move(230.0, 70.0));
+            for _ in 0..3 { step(&mut rt, |rt| rt.update(|_, _| {})); }
+            assert_eq!(colour(&rt, "Website"), VISITED, "{what}: it stays while the link does");
+            for on in [false, true] { step(&mut rt, |rt| rt.update(|s, tx| { tx.instant(); change(s, on) })); step(&mut rt, |_| {}); }
+            assert_eq!(colour(&rt, "Website"), normal, "{what}");
         }
     }
 

@@ -1,0 +1,6 @@
+# The colours in a link that is blue while hovered and red while pressed
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+hovered: 0 red pixels, 378 blue ones
+pressed: 316 red pixels, 62 blue ones

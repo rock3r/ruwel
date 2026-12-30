@@ -846,7 +846,21 @@ Ruwel draws the underline itself, from the font's metrics, so it sits where Jewe
 own text underline is a fixed 2 points below the baseline and 1 point thick. Jewel takes the
 underline's position and thickness from the font, and Inter's is thinner and higher.
 
-![Links in a light and a dark block: Docs with the external link icon, Website, and a disabled Offline](img/links.png)
+![Links in a light and a dark block: Docs with the external link icon, Website, and a disabled Offline. The light block also has the green link Seen](img/links.png)
+
+### The visited colour
+
+A link that was activated takes `content_visited` of its `LinkColors`, with the pointer, a key or assistive technology. This holds for
+`link`, `external_link` and `dropdown_link`. The order is disabled, pressed, hovered, focused, visited, normal, as in Jewel. The
+built-in themes use the normal colour for it, so you see it only if your theme sets another one.
+
+`Ix` keeps the visit by the link's key. As in Jewel, a link forgets it when it goes from the window or is disabled, also when it
+comes back later. The links inside a Markdown text have no visited colour, as in Jewel.
+
+A link has its focused colour only when the keyboard moved the focus to it, not after a click, as in Jewel.
+
+One thing differs: in Jewel, the underline of a pressed link keeps the hovered colour (`docs/JEWEL_FINDINGS.md`). Ruwel draws it in
+the colour of the text.
 
 ### How a link is activated
 
@@ -870,9 +884,9 @@ address". Ruwel has no popup menus yet (epic #8), so its external link has no me
 
 The `links` parity fixture shows the links in the first image, in a light block and a dark block.
 The parity run compares their trees, their pixels and their behaviour with Jewel's, at rest and in
-their hovered and pressed states. Its three scenarios are `click_and_keyboard`, `press_and_hover`
-and `held_keys`. After every step, the parity run compares how many times each kind of link was
-activated, and the focus, with Jewel's.
+their hovered and pressed states. Its four scenarios are `click_and_keyboard`, `press_and_hover`,
+`held_keys` and `visited`. The last one uses the link Seen, which has a colour of its own for
+each state. After every step, the parity run compares how many times each kind of link was activated, and the focus, with Jewel's.
 
 The tests in `rune-intui/src/ruwel/link.rs` cover the keyboard rules, a link disabled during a held
 press, the focus halo after a click and after Tab, the icon's place, and the underline's position.

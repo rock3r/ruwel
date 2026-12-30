@@ -50,7 +50,6 @@
   "lazyTree.icons.chevronSelectedCollapsed.path": "The icon of the old UI. Ruwel draws only the icons of the new UI.",
   "lazyTree.icons.chevronSelectedExpanded.path": "The icon of the old UI. Ruwel draws only the icons of the new UI.",
   "lazyTree.metrics.simpleListItemMetrics.iconTextGap": "Ruwel's list items have no icon.",
-  "link.colors.contentVisited": "A gap: https://github.com/rock3r/ruwel/issues/1002",
   "link.icons.dropdownChevron.path": "The icon of the old UI. Ruwel draws only the icons of the new UI.",
   "link.icons.externalLink.path": "The icon of the old UI. Ruwel draws only the icons of the new UI.",
   "menu.colors.background": "A menu takes it from `popupContainer`, as in Jewel.",

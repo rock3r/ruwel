@@ -121,7 +121,7 @@ fn links_and_text_fields_pick_jewels_colour_in_every_state() {
         let (l, f) = (&t.link.colors, &t.text_field.colors);
         for (flags, fill, _) in FOCUSABLE {
             let s = state(flags);
-            check(&d, format!("link.colors.content{fill}"), hex(l.content_for(s)), flags);
+            check(&d, format!("link.colors.content{fill}"), hex(l.content_for(s, false)), flags);
             check(&d, format!("textField.colors.background{fill}"), opt(f.background_for(s)), flags);
             check(&d, format!("textField.colors.content{fill}"), hex(f.content_for(s)), flags);
             // A text field's border follows chooseValue, not the button border rule.

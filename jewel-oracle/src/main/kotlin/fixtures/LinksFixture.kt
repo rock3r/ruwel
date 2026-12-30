@@ -1,5 +1,6 @@
 // Links: Jewel's ExternalLink and Link (Int UI standalone), a light block and a dark block, each with an
-// external link, a link and a disabled external link. Rune side: rune-intui/parity/src/fixtures/links.rs.
+// external link, a link and a disabled external link. The light block also has a link with a colour of its own for each state, because
+// the built-in themes give most states the same one (#1002). Rune side: rune-intui/parity/src/fixtures/links.rs.
 // Scenarios: scenarios/links/.
 package fixtures
 
@@ -12,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -20,6 +22,9 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.ui.component.ExternalLink
 import org.jetbrains.jewel.ui.component.Link
+import org.jetbrains.jewel.ui.component.styling.LinkColors
+import org.jetbrains.jewel.ui.component.styling.LinkStyle
+import org.jetbrains.jewel.ui.theme.linkStyle
 
 object LinksFixture : Fixture {
     override val name = "links"
@@ -52,6 +57,15 @@ object LinksFixture : Fixture {
             Link("Website", { clicked++ }, Modifier.testTag("${prefix}lnk"), interactionSource = states.source("${prefix}lnk"))
             ExternalLink("Offline", {}, Modifier.testTag("${prefix}xl_off"), enabled = false,
                 interactionSource = states.source("${prefix}xl_off"))
+            if (prefix.isEmpty()) {
+                val style = JewelTheme.linkStyle
+                val colors = LinkColors(
+                    content = Color(0xFF008000), contentDisabled = style.colors.contentDisabled, contentFocused = Color(0xFFC05000),
+                    contentPressed = Color(0xFFC00000), contentHovered = Color(0xFF0000C0), contentVisited = Color(0xFF800080),
+                )
+                Link("Seen", { clicked++ }, Modifier.testTag("seen"), interactionSource = states.source("seen"),
+                    style = LinkStyle(colors, style.metrics, style.icons, style.underlineBehavior))
+            }
         }
     }
 

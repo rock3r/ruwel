@@ -81,6 +81,16 @@ pub struct FocusLeft {
     pub at: u64,
 }
 
+/// A link's visit.
+#[derive(Debug, Clone, Default)]
+struct Visit {
+    /// The commit it happened in (`rune::commit_generation`).
+    at: u64,
+    /// Rune tells no handler of an element that goes, but it drops the element's handlers. The link's hold this token too, in every
+    /// window and in a memoized view, so once only `Ix` has it the link is gone.
+    token: std::rc::Rc<()>,
+}
+
 /// What the controls' interaction is now: which control is hovered, pressed and focused, by its
 /// key (a [`UiKey`], a literal or a key built at run time, #524), and the window's activation.
 #[derive(Debug, Clone)]
@@ -96,6 +106,12 @@ pub struct Ix {
     pub field_hovered: Option<UiKey>,
     /// The text field or area that is pressed. Its press ends as a selection begins, so it isn't `pressed`.
     pub field_pressed: Option<UiKey>,
+    /// The links that were activated. A link that goes or is disabled
+    /// is dropped, as Jewel remembers the visit in the composition, for one value of `enabled`.
+    visited: std::collections::BTreeMap<UiKey, Visit>,
+    /// Of the control with the focus and the one that keeps its focus look behind a popup, those that didn't get the focus from the
+    /// keyboard.
+    focused_by_press: Vec<UiKey>,
     /// Whether the window is the active (key) window. True until the platform says otherwise, so
     /// headless runs, which never report window focus, draw an active window.
     pub window_active: bool,
@@ -171,7 +187,7 @@ pub struct Ix {
 
 impl Default for Ix {
     fn default() -> Self {
-        Ix { hovered: None, pressed: None, focused: None, press_left: None, field_hovered: None, field_pressed: None, window_active: true, tracks_activation: false, forced: None,
+        Ix { hovered: None, pressed: None, focused: None, press_left: None, field_hovered: None, field_pressed: None, visited: Default::default(), focused_by_press: Vec::new(), window_active: true, tracks_activation: false, forced: None,
              popup: None, popup_in_window: false, hover_behind: None, hover_in_popup: None, on_popup: 0, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0,
              hover_left: None, hover_kept: false, held_since: Default::default(), popup_scrolls: Default::default() }
     }
@@ -220,7 +236,7 @@ impl Ix {
         // for it that would outlive the control's unmounting.
         let kept = [&self.focused, &self.hovered, &self.pressed, &self.press_left, &self.field_hovered, &self.field_pressed];
         let held = kept.into_iter().any(is);
-        HELD.with(|h| *h.borrow_mut() = held.then(|| key.to_owned()));
+        HELD.with(|h| *h.borrow_mut() = (held || self.is_visited(key)).then(|| key.to_owned()));
         let mut since = self.held_since.borrow_mut();
         // Only keys `Ix` still holds: one control may hold each of the six, so at most six
         // entries, and a control that went for good or lost its state while gone drops out.
@@ -260,6 +276,25 @@ impl Ix {
             },
         }
     }
+}
+
+impl Ix {
+    /// Whether the link `key` was activated since it is on screen and enabled.
+    pub(super) fn is_visited(&self, key: &str) -> bool { self.visited.contains_key(key) }
+
+    /// What the handlers of the link `key` hold while it is visited, so that [`Ix::visit`] can tell whether the link is still there.
+    pub(super) fn visit_token(&self, key: &UiKey) -> Option<std::rc::Rc<()>> { self.visited.get(key).map(|v| v.token.clone()) }
+
+    /// The link `key` is activated. The visits of links that went are dropped here, as their keys may never come back.
+    pub(super) fn visit(&mut self, key: &UiKey) {
+        let now = rune::commit_generation();
+        // A link takes its token in the view after the visit, so a visit of the last commit may have none yet.
+        self.visited.retain(|_, v| std::rc::Rc::strong_count(&v.token) > 1 || v.at + 2 > now);
+        self.visited.entry(key.clone()).or_default().at = now;
+    }
+
+    /// Whether the control `key`, if it has the focus, got it from the keyboard.
+    pub(super) fn focus_is_by_keyboard(&self, key: &UiKey) -> bool { !self.focused_by_press.contains(key) }
 }
 
 pub trait HasIx: 'static { fn ix(&self) -> &Ix; fn ix_mut(&mut self) -> &mut Ix; }
@@ -403,6 +438,7 @@ fn drop_disabled(ix: &mut Ix, key: &UiKey) {
     if is(&ix.press_left) { ix.press_left = None }
     if is(&ix.field_hovered) { ix.field_hovered = None }
     if is(&ix.field_pressed) { ix.field_pressed = None }
+    ix.visited.remove(key);
 }
 
 /// A control keyed `key` mounts (#555): what `Ix` still holds for it is from before it unmounted, as
@@ -416,6 +452,7 @@ fn forget_unmounted(ix: &mut Ix, key: &UiKey, rune_focus: Option<&str>) {
     // held before that view. A control that went and came back was last read held two commits ago
     // at the latest, since one commit at least built the view without it.
     let now = rune::commit_generation();
+    if ix.visited.get(key).is_some_and(|v| v.at + 2 <= now) { ix.visited.remove(key); }
     let since = ix.held_since.borrow().iter().find(|(k, _)| k == key).map(|&(_, at)| at);
     if since.is_none_or(|at| at + 2 > now) { return }
     let is = |k: &Option<UiKey>| k.as_ref() == Some(key);
@@ -524,6 +561,11 @@ pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &UiKey, popup: Option<&UiKe
             None if matches!(left, Some((_, Some(_)))) => { ix.focused_in = None; ix.focused_behind = None }
             None => {}
         }
+    }
+    if focused {
+        let behind = ix.focused_behind.clone();
+        ix.focused_by_press.retain(|k| k != key && Some(k) == behind.as_ref());
+        if !tx.focus_visible() { ix.focused_by_press.push(key.clone()) }
     }
     ix.focus_left = (!focused).then(|| FocusLeft { key: key.clone(), popup: popup.cloned(), at: now });
     let is = |k: &Option<UiKey>| k.as_ref() == Some(key);
@@ -812,6 +854,44 @@ mod tests {
             at += 0.2;
             let n = rt.state.ix.held_since.borrow().len();
             assert!(n <= 4, "{n} entries after {} controls", i + 1);
+        }
+    }
+
+    #[test]
+    fn visits_are_kept_only_for_the_links_that_are_still_there() {
+        // As in a window that stays open while notifications come and go, each with a link of its own.
+        #[derive(Default)]
+        struct Many { ix: Ix, shown: usize }
+        impl HasIx for Many {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn view(s: &Many, cx: &mut rune::Cx<Many>) -> El {
+            let t = crate::ruwel::Theme::light();
+            let link = |key: UiKey| crate::ruwel::link::link(s, &t, cx.env().scale, key, "Open", true, |_: &mut Many| {});
+            rune::col().w_full().h_full().items_start().gap(8.0).child(link("stays".into())).child(link(("many", s.shown).into()))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Many::default(), view, (200.0, 100.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let click = |rt: &mut rune::Runtime<Many>, key: &str, at: f64| {
+            let (x, y) = rt.find(key).expect("the link");
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(at);
+            rt.pointer_up(x, y);
+            rt.frame(at + 0.05);
+        };
+        click(&mut rt, "stays", 0.1);
+        for i in 0..20 {
+            let at = 0.2 + i as f64 * 0.2;
+            click(&mut rt, &format!("many_{i}"), at);
+            assert!(rt.state.ix.is_visited(&format!("many_{i}")), "link {i} was just opened");
+            // It goes, and another takes its place.
+            rt.update(|s, _| s.shown = i + 1);
+            rt.frame(at + 0.1);
+            let n = rt.state.ix.visited.len();
+            assert!(n <= 4, "{n} visits kept after {} links", i + 1);
+            assert!(rt.state.ix.is_visited("stays"), "the link that stays, after {} others", i + 1);
         }
     }
 }

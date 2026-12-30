@@ -1,0 +1,12 @@
+{
+  "name": "visited",
+  "doc": "The link with a colour of its own for each state. A click makes it visited, and its colour is the hovered one until the pointer leaves. The focus that the click gave it has no colour. The focus that Shift+Tab gives it back has one, and the visited colour returns as Tab moves on. The press has no snap: Jewel's underline then keeps the hovered colour (docs/JEWEL_FINDINGS.md). Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "seen", "snap": "seen_hovered"},
+    {"op": "click", "key": "seen"},
+    {"op": "move", "at": [2, 2], "snap": "seen_visited"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Tab", "mods": ["shift"], "snap": "seen_focused"},
+    {"op": "key", "name": "Tab", "snap": "seen_visited_again"}
+  ]
+}
