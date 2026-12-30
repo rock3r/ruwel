@@ -55,6 +55,9 @@ Add `jewel-oracle/src/main/kotlin/fixtures/<Name>Fixture.kt` with an `object` th
 - `states`: give the fixture `override val states = ControlStates()`, and pass
   `interactionSource = states.source("<key>")` to every interactive control. The on-screen oracle
   reads these states before each capture (see "The state check" below).
+  Jewel builds the items of its menus and takes no interaction source for them. The headless oracle
+  reads their hover from the semantics, so a fixture with a menu needs nothing for it. An item that
+  opens a submenu is not reported.
 
 - `derivedKeys`: keys for controls you cannot tag. Some Jewel components build controls from a
   small DSL that takes no modifier, such as a banner's link actions (`action(text, onClick)`). Give

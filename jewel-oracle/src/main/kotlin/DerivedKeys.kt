@@ -3,14 +3,18 @@
 // which take no modifier. A fixture declares each one by the tagged node it sits under, its role and
 // its accessible name; the oracle finds that node and treats the key as its test tag in the tree
 // dump, in the focus it reports, and in the steps and scenes that name it.
+@file:OptIn(org.jetbrains.jewel.foundation.InternalJewelApi::class)
+
 package oracle
 
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.isFocused
 import org.jetbrains.jewel.markdown.rendering.DOWNSCALED_INLINE_CONTENT_TAG
+import org.jetbrains.jewel.ui.component.IsHoveredKey
 
 /**
  * The key [key] for the one node under the node tagged [parent] whose role is [role] (lowercase,
@@ -167,8 +171,17 @@ fun SemanticsNodeInteractionsProvider.nodeWithKey(key: String, keys: List<Derive
  */
 fun SemanticsNodeInteractionsProvider.focusedKey(keys: List<DerivedKey>, flagOnly: (SemanticsNode) -> Boolean = { false }, popups: List<PopupSpec> = emptyList()): String? {
     if (keys.isEmpty() && popups.isEmpty()) return focusedTag(flagOnly)
-    return focusedKeyIn(keys, flagOnly, popups) { true }
+    return topmostKeyOf(hasInputFocus(), keys, popups) { !flagOnly(it) }
 }
+
+/**
+ * The key of the hovered menu item, named as [focusedKey] names the focused node. Jewel's menus build
+ * their items and take no interaction source for them, so `ControlStates` can't see them. Each item
+ * says in the semantics whether it is hovered (`IsHoveredKey`, #744). An item that opens a submenu
+ * does not, so null also means that the pointer may be on one.
+ */
+fun SemanticsNodeInteractionsProvider.hoveredMenuItem(keys: List<DerivedKey>, popups: List<PopupSpec>): String? =
+    if (popups.isEmpty()) null else topmostKeyOf(SemanticsMatcher.expectValue(IsHoveredKey, true), keys, popups) { true }
 
 /**
  * The focus that the window's own content keeps while a popup is open (#206): the key of the
@@ -176,9 +189,10 @@ fun SemanticsNodeInteractionsProvider.focusedKey(keys: List<DerivedKey>, flagOnl
  * but leaves the window's focus in place, so the control that opened a popup still shows its focus.
  */
 fun SemanticsNodeInteractionsProvider.windowFocusedKey(keys: List<DerivedKey>, flagOnly: (SemanticsNode) -> Boolean = { false }, popups: List<PopupSpec> = emptyList()): String? =
-    focusedKeyIn(keys, flagOnly, popups) { !it.inPopup() }
+    topmostKeyOf(hasInputFocus(), keys, popups) { !flagOnly(it) && !it.inPopup() }
 
-private fun SemanticsNodeInteractionsProvider.focusedKeyIn(keys: List<DerivedKey>, flagOnly: (SemanticsNode) -> Boolean, popups: List<PopupSpec>, where: (SemanticsNode) -> Boolean): String? {
+/** The key of the node that [matcher] and [where] accept, or of its nearest keyed ancestor; in the topmost popup, if there are several. */
+private fun SemanticsNodeInteractionsProvider.topmostKeyOf(matcher: SemanticsMatcher, keys: List<DerivedKey>, popups: List<PopupSpec>, where: (SemanticsNode) -> Boolean): String? {
     val derived = derivedKeyIds(keys, popups)
     val boxes = if (popups.isEmpty()) emptyMap() else roots(popups, keys).popups.associate { it.box.id to it.spec.key }
     // Each open popup is a layer with a focus of its own, and the topmost takes the keys: a submenu's
@@ -186,7 +200,7 @@ private fun SemanticsNodeInteractionsProvider.focusedKeyIn(keys: List<DerivedKey
     // the window's own.
     val layer = allRoots().mapIndexed { i, r -> r.id to i }.toMap()
     fun rootOf(n: SemanticsNode) = generateSequence(n) { it.parent }.last()
-    return onAllNodes(hasInputFocus()).fetchSemanticsNodes().filterNot(flagOnly).filter(where)
+    return onAllNodes(matcher).fetchSemanticsNodes().filter(where)
         .sortedBy { if (it.inPopup()) -(layer[rootOf(it).id] ?: 0) else Int.MAX_VALUE }
         .firstNotNullOfOrNull { node -> generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.keyIn(derived) ?: boxes[it.id] } }
 }
@@ -196,5 +210,5 @@ private fun SemanticsNodeInteractionsProvider.focusedKeyIn(keys: List<DerivedKey
  * (`RequestFocus`, which `Modifier.focusable` adds). A node can set the flag without focus: Jewel's
  * SelectableLazyColumn sets it on each list's anchor row (#207).
  */
-fun hasInputFocus(): androidx.compose.ui.test.SemanticsMatcher =
-    isFocused() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+fun hasInputFocus(): SemanticsMatcher =
+    isFocused() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)

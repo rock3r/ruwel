@@ -364,8 +364,11 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
             obs += buildJsonObject {
                 fixture.observe(this); put("focused", focused)
                 put("window_active", player.windowFocused)
-                // The tracked control that Jewel shows hovered, for fixtures that track their controls.
-                fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { states ->
+                // The menu item that Jewel shows hovered or, for fixtures that track their controls, the
+                // tracked control.
+                val item = hoveredMenuItem(fixture.derivedKeys, fixture.popups)
+                if (item != null) put("hovered", item)
+                else fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { states ->
                     put("hovered", states.toSortedMap().entries.firstOrNull { it.value.hovered }?.key)
                 }
             }

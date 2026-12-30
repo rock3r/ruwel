@@ -40,9 +40,9 @@ object PopupMenusFixture : Fixture {
 
     override val scenes = listOf(Scene("normal"))
 
-    // No `states`: the items, which Jewel's DSL builds, take no interaction source, so the runner
-    // could not see their hover, and would report the pointer over them as over nothing. Their hover
-    // moves the focus, which the runner observes; the snaps show how they look.
+    // The buttons only: the items, which Jewel's DSL builds, take no interaction source. The runner
+    // reads their hover from the semantics (`hoveredMenuItem`, #744).
+    override val states = ControlStates()
 
     /** A menu item: its key, its text, its icon, its keybinding, and whether it is enabled. */
     private class Item(val key: String, val text: String, val icon: IconKey?, val keybinding: Set<String>?, val enabled: Boolean = true)
@@ -83,7 +83,7 @@ object PopupMenusFixture : Fixture {
         Box(Modifier.width(240.dp).fillMaxHeight().background(JewelTheme.globalColors.panelBackground).padding(16.dp)) {
             // The menu's anchor is the box around the button: the button's bounds.
             Box {
-                OutlinedButton({ shown = !shown }, Modifier.testTag("${p}menu_open")) { Text("Edit") }
+                OutlinedButton({ shown = !shown }, Modifier.testTag("${p}menu_open"), interactionSource = states.source("${p}menu_open")) { Text("Edit") }
                 if (shown) {
                     PopupMenu(
                         onDismissRequest = { dismissed[p] = dismissed.getValue(p) + 1; shown = false; true },

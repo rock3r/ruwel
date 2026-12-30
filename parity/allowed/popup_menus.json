@@ -197,6 +197,21 @@
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform 1 pt Popup.borderColor border (popup::native_border), which falls in this control pixels or its margin. Measured on screen at 2x in a report made 2026-12-19T09:06:57Z: chrome_ratio 0.02038.",
       "owner": "rock3r/ruwel#388"
+    },
+    {
+      "id": "popup-menus-release-over-another-item-hovered",
+      "check": "behaviour",
+      "target": {
+        "fixture": "popup_menus",
+        "scenario": "hover",
+        "step": 12,
+        "field": "hovered"
+      },
+      "allow": {
+        "rune": "copy"
+      },
+      "reason": "A press on Cut is released over Copy. Rune hovers the item under the pointer with the release, and Compose with the pointer's next move. No other scenario releases a press over another control that shows hover.",
+      "owner": "#744"
     }
   ]
 }

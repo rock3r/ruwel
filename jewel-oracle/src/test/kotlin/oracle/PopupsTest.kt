@@ -168,6 +168,18 @@ class PopupsTest {
         assertEquals("first", focusedTag())
     }
 
+    /** Jewel's menu items take no interaction source, so their hover comes from the semantics (#744). */
+    @Test
+    fun aHoveredMenuItemIsReported() {
+        val steps = Json.parseToJsonElement("""[{"op": "click", "key": "menu_open"}, {"op": "move", "key": "copy"},
+            {"op": "move", "at": [100, 49]}, {"op": "click", "key": "copy"}]""").jsonArray
+        val out = kotlin.io.path.createTempDirectory("ruwel-hover").toFile()
+        try {
+            val hovered = runScenario(fixtures.PopupMenusFixture, steps, out).map { it.jsonObject["hovered"]?.jsonPrimitive?.contentOrNull }
+            assertEquals(listOf("menu_open", "copy", null, null), hovered)
+        } finally { out.deleteRecursively() }
+    }
+
     @Test
     fun derivedKeysWorkInsideAPopup() = test {
         content(this, open = { true })
