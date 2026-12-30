@@ -174,3 +174,15 @@ version.
 | Windows, x86-64: zip | The zip has the `.exe` that was built, and the icon. The app from the zip was not opened |
 | Windows, x86-64: installer, with `test-hooks` and `--quiet` | It installs, with the right icon, version and Start menu entry. Uninstalling removes the files and the entries. Its window was not looked at |
 | Developer ID, notarization, Authenticode, MSIX, AppImage | Not tried: they need certificates or a tool that we don't have |
+
+## Licenses
+
+An app must keep the notices of the work inside it. Ruwel's come from three places:
+
+- [`NOTICE`](../NOTICE) in this repository names the work of others in Ruwel: JetBrains' icons, Coil, Skia and
+  autolink-java, and the fonts.
+- `python3 tools/licenses.py` writes a table of all crates that Ruwel ships, with their licenses. It needs `./setup.sh` first. An
+  app has more crates than these. Tools such as `cargo-about` can collect the license texts for the whole app.
+- Rune has a list of its own, `THIRD_PARTY_NOTICES.md`, in its repository.
+
+Show them where users can find them, such as a link in the [About dialog](about.md).

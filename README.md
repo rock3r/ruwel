@@ -147,4 +147,5 @@ the original plan. [AGENTS.md](AGENTS.md) says how agents work on this repositor
 
 ## License
 
-Ruwel is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+Ruwel is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE). [NOTICE](NOTICE) lists the work of others in it,
+with their licenses. Ruwel is an independent project: JetBrains does not make or support it.
