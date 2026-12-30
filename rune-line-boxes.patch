@@ -19,7 +19,7 @@ index 01920b1b7392dd7aba2196b9f1956bc350ac1f5d..26563f2673afb1a652142ac6eb4e7c7d
          /// `textCase`: `text("Text channels").text_case(TextCase::Uppercase)` draws "TEXT CHANNELS".
          /// The dev tree, tools and link labels keep the authored text, and [`Span`] and [`Link`]
 diff --git a/crates/rune-el/src/el/text_spec/storage.rs b/crates/rune-el/src/el/text_spec/storage.rs
-index 38451bf269d8b3c2cb9a5aac3da1abf33ebd330a..e272473aecf89d56eff7d79b17143ae0fe70dae1 100644
+index 9187ec92f53627e415400909c15f5499c5419138..758a15e441b1157dcda54cec470ba487dc3f72bf 100644
 --- a/crates/rune-el/src/el/text_spec/storage.rs
 +++ b/crates/rune-el/src/el/text_spec/storage.rs
 @@ -48,6 +48,9 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
@@ -32,7 +32,7 @@ index 38451bf269d8b3c2cb9a5aac3da1abf33ebd330a..e272473aecf89d56eff7d79b17143ae0
      /// Set exclusively by [`TextSpec::conceal`] once `content` has been wiped and replaced with
      /// Rune's static bullet mask; cleared on any content replacement.
      #[doc(hidden)] pub secure_concealed: bool,
-@@ -326,6 +329,7 @@ impl Empty for TextCold {
+@@ -328,6 +331,7 @@ impl Empty for TextCold {
          mono_tab_columns: crate::text::DEFAULT_MONO_TAB_COLUMNS,
          secure_revealed: false,
          trim_lines: false,
@@ -41,7 +41,7 @@ index 38451bf269d8b3c2cb9a5aac3da1abf33ebd330a..e272473aecf89d56eff7d79b17143ae0
          no_drag_selection: false,
          lang: None,
 diff --git a/crates/rune-el/src/memo/verify/diff.rs b/crates/rune-el/src/memo/verify/diff.rs
-index a8ab0d7e46c550c8a40076dea0098c9e50e308ad..183b8790e16d4aaefc3dcc08636c49691ac0a0fb 100644
+index 06e148a2a28b0c7bea9fe1f2db318ede41115db1..467b91cdf2bdb035984208bba762b91aa1c119d1 100644
 --- a/crates/rune-el/src/memo/verify/diff.rs
 +++ b/crates/rune-el/src/memo/verify/diff.rs
 @@ -415,6 +415,7 @@ fn same_text_cold(ta: &TextSpec, tb: &TextSpec) -> bool {
@@ -105,10 +105,10 @@ index 88c7a03e58defb020d673196af5f97ab693b823a..d3e3d394785c4868adb64ea87e071b76
  }
  
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-index f84b4050cc5af8e1baa6afa8e519d890e548c0da..4a4a1047663e409fb55054de59e12adca6704431 100644
+index c01176f0479d25cb66589532a2fea659d5984a63..7049aec2a07d1ba5c790fe3ba69114885c061784 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-@@ -205,7 +205,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -206,7 +206,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
      }
      let crate::el::TextCold {
          rare, selection, copy_prefix, span_radius, text_indent, fade_em,
@@ -117,7 +117,7 @@ index f84b4050cc5af8e1baa6afa8e519d890e548c0da..4a4a1047663e409fb55054de59e12adc
          no_drag_selection, lang, isolates,
      } = &**b;
      a.selection == *selection
-@@ -218,6 +218,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -219,6 +219,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
          && a.mono_tab_columns == *mono_tab_columns
          && a.secure_revealed == *secure_revealed
          && a.trim_lines == *trim_lines
@@ -139,7 +139,7 @@ index 0659a3b7fd71ccdcf0ec14199d389db1a3a9edce..6d953dce98b183b783e81d461ef14f5c
          let lx = if half > 0.0 { (f64::from(bb.x0) / s - f64::from(half)).max(0.0) } else { f64::from(bb.x0) / s };
          let sd = scrolled_delta_f64_tree(&self.tree, &self.scroll.scrolls, &self.commit.virtuals, i);
 diff --git a/crates/rune-runtime/src/runtime/selection/field_lines.rs b/crates/rune-runtime/src/runtime/selection/field_lines.rs
-index d5dcc5edc44a78d62c29c72c7953426f7d41d733..7bd244e7367ed3f682881e298dc78b7e223cbb59 100644
+index 9f6bab11133f9cff9e89766872148da47f851584..23828662e96b02d84a2d8bed380a6b52b3fcaea8 100644
 --- a/crates/rune-runtime/src/runtime/selection/field_lines.rs
 +++ b/crates/rune-runtime/src/runtime/selection/field_lines.rs
 @@ -113,7 +113,7 @@ impl RuntimeCore {

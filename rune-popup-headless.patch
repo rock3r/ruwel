@@ -139,7 +139,7 @@ index 6d7d8c6c89fc11ed712e6f4d4c67de9206257c76..384604363fd561269d735f5f25f7d084
              let at_snap = self.k == s.snap_frame;
              let has_extra = s.tree_frames.iter().any(|&(f, _)| f == self.k);
 diff --git a/crates/rune-devtools/src/tooling/headless/windows.rs b/crates/rune-devtools/src/tooling/headless/windows.rs
-index 22d7dd10a5fc7cd23a78c4edf405e546323c8b23..9f22cb5a277583d8a46d00b4a84f7e4e2c24f51c 100644
+index 3c221d421b9af9deb6b4610dc0925d58ab599d56..f6137b1c38854b89c48a4e895bab7cdf08a75dd8 100644
 --- a/crates/rune-devtools/src/tooling/headless/windows.rs
 +++ b/crates/rune-devtools/src/tooling/headless/windows.rs
 @@ -164,6 +164,9 @@ impl HostedWindow {
@@ -388,7 +388,7 @@ index 8b5946fe14679e15cc23e32191ca2ddeb32c3a56..a61f0dccd11b279c611d9cf3d2392c7c
      }
  
 diff --git a/crates/rune/src/tooling/args_tests.rs b/crates/rune/src/tooling/args_tests.rs
-index d4dcaf122f78f2e8d7345ed9a34c3af0ddda199b..b8f117885a2d65826501fd3e465fc537f2613ee6 100644
+index 87251a33c64298b4b5486468854fa295ca425a1c..b95366fbe2f64867d3dab843db672797f2dca280 100644
 --- a/crates/rune/src/tooling/args_tests.rs
 +++ b/crates/rune/src/tooling/args_tests.rs
 @@ -188,6 +188,7 @@ fn flags_and_parser_stay_synchronized() {

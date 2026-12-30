@@ -25,7 +25,7 @@ index e4db12ceba6faf75571fe5e0715961c19a35acee..ec87cd7427f3ef8e69d9d72b7e9cc5b1
          LineDecoKind::DoubleStrike => {
              let raw_off = if fm.strikethrough_offset != 0.0 { fm.strikethrough_offset } else { fm.ascent * 0.32 };
 diff --git a/crates/rune-text/src/layout/decorations_tests.rs b/crates/rune-text/src/layout/decorations_tests.rs
-index 897255fd6d0d8223a5a6f1f01a8dc8b50ae6de99..30f9d11b634b8c183735352adbb7e7eea75bca4c 100644
+index 52037bc30959d4c783e11539fe0485d41896d628..ef009b907457b91f863a8b9d17600927b9a78d52 100644
 --- a/crates/rune-text/src/layout/decorations_tests.rs
 +++ b/crates/rune-text/src/layout/decorations_tests.rs
 @@ -15,9 +15,8 @@ fn expected_strike(line: &crate::LineView<'_>, run_idx: usize, origin_y: f32, sc

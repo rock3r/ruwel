@@ -182,7 +182,7 @@ index 0000000000000000000000000000000000000000..75863f29fab2824bc6f1d6ab6a3fafc9
 +    assert!(press_disabled(&rt, "button"), "a hard disabled ancestor still stops presses");
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index f16eaca405744493cd4019a5dab3d9449519135c..78f00b772673e17038457e8346ffba0f5b22eca3 100644
+index bbe29df6c5b229162603a6a6d57d053cc9f0c66d..f6a4e84775726aa53683020539c9525100b5b372 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
 @@ -44,6 +44,7 @@ mod input_clipboard;

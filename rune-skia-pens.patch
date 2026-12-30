@@ -18,7 +18,7 @@ index 4b08808be2d26bf207d5cfcebbba9dd5ccf2c028..5c31d9c6d786664b54d6bd9ebb16ac4d
      /// `On` by default on macOS and in a Mac's browser, `WindfoilChromium` elsewhere.
      /// `OverlaySpec::font_smoothing` overrides it per overlay, and
 diff --git a/crates/rune-host/src/window/spec.rs b/crates/rune-host/src/window/spec.rs
-index a1aee16b0cdebb3957d35782fed46ab15e04f2cd..ec2b7935f7f90d60732a7e7b41a560edf9e7f841 100644
+index e1f1146531f202114b2290d9a37962e4824532b6..725a3837b2362bf5e744fcbcd9c6b33ff663ca42 100644
 --- a/crates/rune-host/src/window/spec.rs
 +++ b/crates/rune-host/src/window/spec.rs
 @@ -146,6 +146,8 @@ impl<S: 'static> WindowSpec<S> {

@@ -1,5 +1,5 @@
 diff --git a/crates/rune-host/src/lib.rs b/crates/rune-host/src/lib.rs
-index 5526700c82e6b8efbd845f0c0e946f89f18e6709..79cd06364bc1eab51eccd17aa27fa2c663408651 100644
+index b6dbe6de44ea76dea22bed3ec4c82b60af1051d6..c995b21d05d6976bf50a4f6b7243c2a08e140954 100644
 --- a/crates/rune-host/src/lib.rs
 +++ b/crates/rune-host/src/lib.rs
 @@ -74,6 +74,8 @@ pub mod haptics;
@@ -197,7 +197,7 @@ index fbcdccea95c2712b709d67b7ecdf31be451b4df9..f742c4c7fb3ab08d5c6e02bd5096e60f
              #[cfg(all(target_os = "linux", feature = "dbus"))]
              {
 diff --git a/crates/rune-host/src/window/host/app.rs b/crates/rune-host/src/window/host/app.rs
-index d514daae46b3e86572c6a91154005891b8707e9d..2d8b5f874a27084a803d4992dcdfbfe0d0afee10 100644
+index 6628d44a24cecf5a568d15c9d46026bcd33bbc66..3bd2cf23c2ed3974a56b7a0858af6d7b27ab54e9 100644
 --- a/crates/rune-host/src/window/host/app.rs
 +++ b/crates/rune-host/src/window/host/app.rs
 @@ -281,6 +281,13 @@ pub(super) fn memory_warning_app_with_drop(
@@ -580,7 +580,7 @@ index 67a7f2ce268ad858feb108838e19b896cc1ab257..fd8d4a3eb5b333ba886358d56642c6f5
          // A hidden macOS panel briefly ordered in/out at alpha zero for `Panel::prewarm` still
          // receives `CursorLeft` from its tracking rect when the pointer rests inside its frame;
 diff --git a/crates/rune-host/src/window/host/gpu_loss.rs b/crates/rune-host/src/window/host/gpu_loss.rs
-index 2a995423d544325dd524193cf0911527c335a4b6..3e629f34474974f0261eeafaae343124307e7f54 100644
+index a3e949d365b217e78073f782c53689b4705985a6..ef5dc1e0a44ca5c73d05562f9f49d46964d526ba 100644
 --- a/crates/rune-host/src/window/host/gpu_loss.rs
 +++ b/crates/rune-host/src/window/host/gpu_loss.rs
 @@ -173,6 +173,9 @@ impl Host {
@@ -594,10 +594,10 @@ index 2a995423d544325dd524193cf0911527c335a4b6..3e629f34474974f0261eeafaae343124
          self.clear_gpu_residency(lost_epoch);
          self.gpu = None;
 diff --git a/crates/rune-host/src/window/host/init.rs b/crates/rune-host/src/window/host/init.rs
-index 137893f5267348929c73a76b15bd2d8683fd1fb4..761aed23ec0e77075ade465156dccb8efbb5c54c 100644
+index ce8b13a024e6e641f2e5c0e378e37220a3dea1e4..c07361fa43c0ea342e7519b88536ab37ce1cb9c1 100644
 --- a/crates/rune-host/src/window/host/init.rs
 +++ b/crates/rune-host/src/window/host/init.rs
-@@ -738,6 +738,10 @@ impl Host {
+@@ -744,6 +744,10 @@ impl Host {
              inspect: super::inspect_state::HostInspectState::new(inspect_background_lock),
              meter,
              idle_inhibit,
@@ -609,10 +609,10 @@ index 137893f5267348929c73a76b15bd2d8683fd1fb4..761aed23ec0e77075ade465156dccb8e
              keyboard_layout_gen: None,
              stall_present: Default::default(),
 diff --git a/crates/rune-host/src/window/host/lifecycle/close.rs b/crates/rune-host/src/window/host/lifecycle/close.rs
-index a44b0bf519409572ad07b5cc0ca87e6434e00bc8..a36330b421e965a34967659132ae0a0b787d86aa 100644
+index 9b7312405e1385c91c4c826970cb546d9723b5db..03efd9d23d5133f1c2529b6664ac2d986d8b3393 100644
 --- a/crates/rune-host/src/window/host/lifecycle/close.rs
 +++ b/crates/rune-host/src/window/host/lifecycle/close.rs
-@@ -617,6 +617,11 @@ impl Host {
+@@ -615,6 +615,11 @@ impl Host {
          if let Some(w) = &self.win { w.window.set_ime_allowed(false); }
          self.app.set_live_visible(false);
          self.app.rt_mut().cancel_timer_frame();
@@ -623,7 +623,7 @@ index a44b0bf519409572ad07b5cc0ca87e6434e00bc8..a36330b421e965a34967659132ae0a0b
 +        self.popups.close_all();
          self.app.popup_cancel(&mut self.popup);
          self.app.file_dialog_cancel(&mut self.file_dialog);
-         if crate::runtime::hooks::share_registered() { self.app.share_cancel(); }
+         self.app.cancel_registered_sheets();
 diff --git a/crates/rune-host/src/window/mod.rs b/crates/rune-host/src/window/mod.rs
 index 8eade797b0023e3416d6a55b5f85d708830e5d5a..73da339b67215fe79f3089f3b25eeb9540a2a5dc 100644
 --- a/crates/rune-host/src/window/mod.rs
@@ -1102,7 +1102,7 @@ index 0f5ad8d5041972f2caad8e92f9b29f8dc207600f..7dc9d28798a9a0ac1a327bdfdfe7cb3a
          COMMITS.set(global_commit);
          self.host.companion.note_commit(global_commit);
 diff --git a/crates/rune-runtime/src/runtime/frame/drain.rs b/crates/rune-runtime/src/runtime/frame/drain.rs
-index 4e3810137e4f5b88a978ef69d1da3a0df61ad3e7..f084c371f443a0a2b5a8f4c6905aae4bfd79c74d 100644
+index b4451a7c30ec6f36f117b664e4c311df89437712..0d31acde81814f7f37b85bdbbdd0a4f8338dde35 100644
 --- a/crates/rune-runtime/src/runtime/frame/drain.rs
 +++ b/crates/rune-runtime/src/runtime/frame/drain.rs
 @@ -319,6 +319,9 @@ impl RuntimeCore {
@@ -1124,10 +1124,10 @@ index 4e3810137e4f5b88a978ef69d1da3a0df61ad3e7..f084c371f443a0a2b5a8f4c6905aae4b
              if snapped_scroll_tell {
                  (ctx.tx.commit, ctx.tx.preserve_scroll_slack) = saved_scroll_tell_tx;
 diff --git a/crates/rune-runtime/src/runtime/frame/motion.rs b/crates/rune-runtime/src/runtime/frame/motion.rs
-index 701963e9850226167515557e93095fd3f98596fb..bf8ec7a02c3fadcdf06dadde09b8f8be554de31c 100644
+index a340c6567c1183ba0be2c23a50edcf629f0c2861..30ec06c1f6a6bd2b84499a8612b6df338bdef1e2 100644
 --- a/crates/rune-runtime/src/runtime/frame/motion.rs
 +++ b/crates/rune-runtime/src/runtime/frame/motion.rs
-@@ -490,6 +490,8 @@ impl RuntimeCore {
+@@ -500,6 +500,8 @@ impl RuntimeCore {
          }
          self.clear_finished_shut_holds();
          self.finish_keeps();
@@ -3135,7 +3135,7 @@ index 9c6330587364afc53b5a491f155a567a5ccbb821..f39d93eec93f9e30e3863768b143eda2
 +#[allow(unused_imports, ambiguous_glob_reexports)]
 +pub use rune_host::popup_surface::*;
 diff --git a/crates/rune/src/window/host/events/window/pointer_tests.rs b/crates/rune/src/window/host/events/window/pointer_tests.rs
-index 8218e6f2507d393fd6dcddd51d1065e8eef9e269..64e3c6a43051018a37db56f34ca9980606fc8e06 100644
+index a8c0c467a9c9b8ce9c114f444940608eb072fb32..e404b54bc6fb3d90bbe97053018a97ae93b4ee08 100644
 --- a/crates/rune/src/window/host/events/window/pointer_tests.rs
 +++ b/crates/rune/src/window/host/events/window/pointer_tests.rs
 @@ -67,7 +67,8 @@ fn cursor_moved_and_left_sync_cursor_before_requesting_redraw() {

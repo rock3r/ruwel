@@ -170,7 +170,7 @@ index 4a8f2abeb968b26b614fdeee61f1a5c92b19703a..92ae4adbcdb27c75d68c53b002e6c8ff
          && match (&a.drawn_rect, drawn_rect) {
              (None, None) => true,
 diff --git a/crates/rune-runtime/src/runtime/frame.rs b/crates/rune-runtime/src/runtime/frame.rs
-index f2c4f7b11d9d386ce30846aa2810ab4cec0d3305..3d76e4c8ee57c766472086ec3995b5c12cbb456f 100644
+index e124859d3cdc5fec90a58004a2333a9ed0558a32..79d72a25eb63af416aa6516ac412ac46ae134a87 100644
 --- a/crates/rune-runtime/src/runtime/frame.rs
 +++ b/crates/rune-runtime/src/runtime/frame.rs
 @@ -159,7 +159,7 @@ impl RuntimeCore {
@@ -182,7 +182,7 @@ index f2c4f7b11d9d386ce30846aa2810ab4cec0d3305..3d76e4c8ee57c766472086ec3995b5c1
                          | Action::Intersection(..)
                          | Action::VisibleRows(..)
                          | Action::FullyVisibleRows(..)
-@@ -388,7 +388,7 @@ impl RuntimeCore {
+@@ -389,7 +389,7 @@ impl RuntimeCore {
                          | Action::Layout(..)
                          | Action::ScreenLayout(..) | Action::LayoutBounds(..)
                          | Action::DrawnLayout(..)
@@ -192,7 +192,7 @@ index f2c4f7b11d9d386ce30846aa2810ab4cec0d3305..3d76e4c8ee57c766472086ec3995b5c1
                          | Action::VisibleRows(..)
                          | Action::FullyVisibleRows(..)
 diff --git a/crates/rune-runtime/src/runtime/frame/drain.rs b/crates/rune-runtime/src/runtime/frame/drain.rs
-index f084c371f443a0a2b5a8f4c6905aae4bfd79c74d..0183852015453017909808811d73f5f2518928cb 100644
+index 0d31acde81814f7f37b85bdbbdd0a4f8338dde35..cae2d9c99e7cb449fcd3ff854f3e0191f1815fb8 100644
 --- a/crates/rune-runtime/src/runtime/frame/drain.rs
 +++ b/crates/rune-runtime/src/runtime/frame/drain.rs
 @@ -312,7 +312,7 @@ impl RuntimeCore {
@@ -205,10 +205,10 @@ index f084c371f443a0a2b5a8f4c6905aae4bfd79c74d..0183852015453017909808811d73f5f2
                      | Action::FarFromBottom(..) | Action::NearTop(..)
              ) {
 diff --git a/crates/rune-runtime/src/runtime/frame/motion.rs b/crates/rune-runtime/src/runtime/frame/motion.rs
-index bf8ec7a02c3fadcdf06dadde09b8f8be554de31c..b89565f13c1a9c16902718d519ff527f768d47e5 100644
+index 30ec06c1f6a6bd2b84499a8612b6df338bdef1e2..4e99c3891ad3b892670bca0e164dae434fbd40de 100644
 --- a/crates/rune-runtime/src/runtime/frame/motion.rs
 +++ b/crates/rune-runtime/src/runtime/frame/motion.rs
-@@ -529,7 +529,7 @@ impl RuntimeCore {
+@@ -539,7 +539,7 @@ impl RuntimeCore {
          post_anim |= self.report_layout();
          let lock_changed = self.sync_pointer_lock();
          // A report waits for the next frame: draw one to deliver it.
@@ -218,7 +218,7 @@ index bf8ec7a02c3fadcdf06dadde09b8f8be554de31c..b89565f13c1a9c16902718d519ff527f
          non_text_fill |= post_anim;
          self.end_exit_mask();
 diff --git a/crates/rune-runtime/src/runtime/input/action.rs b/crates/rune-runtime/src/runtime/input/action.rs
-index d79a9f674cc7d65a7e4e915dde0da4a7789715d9..9728fc055cd82fea4f979c7dd508394222797d35 100644
+index 2c5083bc66d680f9c1e4c7c351f90cf43b82e721..e0c0b947ef59884d9d4ff8cc279da1c503c01a7d 100644
 --- a/crates/rune-runtime/src/runtime/input/action.rs
 +++ b/crates/rune-runtime/src/runtime/input/action.rs
 @@ -77,6 +77,8 @@ use queue::{handler_name_for, stall_path};
@@ -231,10 +231,10 @@ index d79a9f674cc7d65a7e4e915dde0da4a7789715d9..9728fc055cd82fea4f979c7dd5083942
      DoublePress(String, bool, Option<PointerEvent>, u32),                 // true for a touch double tap, consecutive press count
      /// `El::on_middle_press`.
 diff --git a/crates/rune-runtime/src/runtime/input/action/dispatch.rs b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
-index 6cf0c607ba4b9bdcfd0684fb5f388e5fada3c25f..fe6b2d39289062406d931e802b6cabbfc1274ba0 100644
+index 98c75999691ff7e4d871f9338850932d92e554a6..8f9480c70f6fa743b0dfe1de4d6f5de200bfa8c0 100644
 --- a/crates/rune-runtime/src/runtime/input/action/dispatch.rs
 +++ b/crates/rune-runtime/src/runtime/input/action/dispatch.rs
-@@ -163,6 +163,7 @@ impl RuntimeCore {
+@@ -165,6 +165,7 @@ impl RuntimeCore {
                  f(app.states(), false, one);
                  true
              }
@@ -243,7 +243,7 @@ index 6cf0c607ba4b9bdcfd0684fb5f388e5fada3c25f..fe6b2d39289062406d931e802b6cabbf
                  let Some(f) = self.node(&path).and_then(|n| {
                      n.handlers
 diff --git a/crates/rune-runtime/src/runtime/input/action/meta.rs b/crates/rune-runtime/src/runtime/input/action/meta.rs
-index bc744e875ff3502515b71c06bef4d71cd3513d3f..b3e54e606aeec1aa520df179a9fb7759188a2a70 100644
+index 6b8a860552af72377ea65dfa7f7ad15a222ecc2b..58e3d058f210f78991323b30061aaadcaa350183 100644
 --- a/crates/rune-runtime/src/runtime/input/action/meta.rs
 +++ b/crates/rune-runtime/src/runtime/input/action/meta.rs
 @@ -18,6 +18,7 @@ use super::*;
@@ -263,7 +263,7 @@ index bc744e875ff3502515b71c06bef4d71cd3513d3f..b3e54e606aeec1aa520df179a9fb7759
          | Action::Intersection(path, _)
          | Action::PressingChange(path, ..)
          | Action::Drag(path, ..)
-@@ -183,7 +184,7 @@ use super::*;
+@@ -185,7 +186,7 @@ use super::*;
          Action::A11y(..) => "an accessibility action",
          Action::WindowFocus(_)
          | Action::DrawnLayout(..)
@@ -273,7 +273,7 @@ index bc744e875ff3502515b71c06bef4d71cd3513d3f..b3e54e606aeec1aa520df179a9fb7759
          | Action::Layout(..)
          | Action::ScreenLayout(..)
 diff --git a/crates/rune-runtime/src/runtime/input/action/queue.rs b/crates/rune-runtime/src/runtime/input/action/queue.rs
-index f6438d9591e0ca66170c5c7dec87b6eb4880ae71..c61cdbabc5e00d1e9aade60135b62fe4ab2e46ce 100644
+index dbffe13fad46191e5fbcbf88e9ee84e758c4f50e..4d4242c4c36c7d341d9ddb1c58ccd6702ad0f8a1 100644
 --- a/crates/rune-runtime/src/runtime/input/action/queue.rs
 +++ b/crates/rune-runtime/src/runtime/input/action/queue.rs
 @@ -101,7 +101,7 @@ impl RuntimeCore {
@@ -338,10 +338,10 @@ index 0000000000000000000000000000000000000000..e374df802bfe46cde82eb4348b025c24
 +    }
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index eecfa8d7a087d14eec3b2613a7753a966427704e..9089454017845cede0d045879028cd4d6754108b 100644
+index a3926a418e3305e819c0df3db6cd1e243fbc654e..2c1cab08bb7f11a65d123ab1c26ad179d0765a56 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -116,6 +116,7 @@ mod span_box_overline;
+@@ -117,6 +117,7 @@ mod span_box_overline;
  mod span_styles;
  mod springs;
  mod first_draw_sequence;

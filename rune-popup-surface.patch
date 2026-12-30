@@ -167,10 +167,10 @@ index 4cc9aa190a768eb0cb03d2d9abb755729e1885f9..3c0cc6f805d72ffb677553578e88013a
              && is_ca_caret_eligible_cold(self, &CaCaretCheck {
                  i, pinh, pcold_buf, sc, o, fade,
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs b/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs
-index 33003b7f91f70cb9c3d0e5affb3cec61d73718f3..d4ef104a8b10fc8879aa054145c92597eb7ba664 100644
+index 3664cb20903f64c13591470b5635a5c2d09fb7ea..b14e9423b60493a3b31968288bf3536318c13c8e 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs
-@@ -72,6 +72,7 @@ impl PaintBuildSpatialScopeCoreExt for RuntimeCore {
+@@ -73,6 +73,7 @@ impl PaintBuildSpatialScopeCoreExt for RuntimeCore {
          let allow = !self.paint.is_snapshot()
              && self.paint.paint_rank.is_none()
              && !self.paint.has_lifted_anchors()
@@ -274,10 +274,10 @@ index 40ac3797c7a7a713e2970b9aa6d17470092c5537..8d137153aadf520ce20579175f4bb782
      let vp_edges = if pcold.snap_layer == 0
          && k.prev_inh_mod_of(&prev_h).turn == 0
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/shift/siblings.rs b/crates/rune-runtime-paint/src/runtime/paint/shift/siblings.rs
-index 9e72424e8ef3963bcc963294e7504b2cd96d8488..040c9854fa4c0c324db5e4cdf107893bcd021764 100644
+index 066d5d86094ef3bddf12795c156f2a4c8e478474..23f245db3f8c9f86d6972fc5fc379bb672b81594 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/shift/siblings.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/shift/siblings.rs
-@@ -176,7 +176,7 @@ fn cold_or_default(inh_cold: &[InhCold], idx: u32) -> Option<&InhCold> {
+@@ -177,7 +177,7 @@ fn cold_or_default(inh_cold: &[InhCold], idx: u32) -> Option<&InhCold> {
              false
          };
          let block_atlas_glide = next_gliding && next_subpx && rt.text.draws_outline_glides();
@@ -1120,10 +1120,10 @@ index 063597b6a1d8a72f10f2143ec0c2d42340171c9a..7d70cb6bf936cd94401b730d75a52ad8
 +    assert_eq!(atlas.backing(), AtlasBacking::Cpu);
 +}
 diff --git a/crates/rune/Cargo.toml b/crates/rune/Cargo.toml
-index f850b551fab42f7b29daf6911a6b8d8c670e96ff..59109c6b8ec9130e50918d6868d0efefae4f11f0 100644
+index f408ecfef8686dd7e6d2348c80b4ee912d0cf857..a0ff2fa7efc5df545c090554073b872ee35ae643 100644
 --- a/crates/rune/Cargo.toml
 +++ b/crates/rune/Cargo.toml
-@@ -1006,5 +1006,9 @@ required-features = ["a11y-tree", "accessibility", "animated", "cpu-boot", "desk
+@@ -1016,5 +1016,9 @@ required-features = ["a11y-tree", "accessibility", "animated", "cpu-boot", "desk
  name = "platform_mobile"
  required-features = ["a11y-tree", "accessibility", "animated", "cpu-boot", "desktop-shell", "devtools", "embedded-fonts", "gif", "icons", "json", "layer-effects", "media", "partial-damage", "png", "retained-paint", "spellcheck", "svg", "text-edit", "text-full", "text-selection", "virtual-list"]
  
