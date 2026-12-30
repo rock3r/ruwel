@@ -177,9 +177,12 @@ python3 "$H/tools/provenance.py" rune --out "$H/out/rune/provenance.json" --bin 
 # Per-step observations through Rune's Runtime (pointer hit-testing, Tab traversal, key routing).
 cargo test -q
 [ $headless -eq 0 ] || echo "headless run, not a gate" > "$H/out/parity.log"
+# The comparator goes over millions of pixels, so its own package is built with optimisation here (3 minutes
+# in place of 28; level 1 does not inline its loops). The tests above keep the plain build, which compiles faster.
+compare() { cargo run -q --config 'profile.dev.package.ruwel-parity.opt-level=2' --bin parity; }
 if [ $headless -eq 1 ]; then
-  if cargo run -q --bin parity >> "$H/out/parity.log"; then status=0; else status=$?; fi
-elif cargo run -q --bin parity > "$H/out/parity.log"; then status=0; else status=$?; fi
+  if compare >> "$H/out/parity.log"; then status=0; else status=$?; fi
+elif compare > "$H/out/parity.log"; then status=0; else status=$?; fi
 tail -1 "$H/out/parity.log"
 # Ring-edge gate: the focused OK ring, in the on-screen golden and in Rune, must match the reference
 # geometry. The 2% chrome budget alone could hide a 24-pixel corner defect.
