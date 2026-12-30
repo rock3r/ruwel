@@ -1884,6 +1884,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-http"
+version = "0.1.0"
+
+[[package]]
 name = "rune-hunspell"
 version = "0.1.0"
 
@@ -2308,11 +2312,16 @@ dependencies = [
 name = "rune-update"
 version = "0.0.1"
 dependencies = [
+ "libc",
  "rune-core",
  "rune-deflate",
+ "rune-http",
  "rune-json",
+ "rune-objc",
  "rune-sha",
+ "rune-unicode",
  "rune-win32",
+ "rune-zstd",
 ]
 
 [[package]]
@@ -2400,6 +2409,10 @@ version = "0.1.0"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "rune-zstd"
+version = "0.1.0"
 
 [[package]]
 name = "rustc-hash"
@@ -2539,6 +2552,7 @@ dependencies = [
  "log",
  "rune",
  "rune-intui",
+ "rune-update",
  "ruwel-app-core",
  "ruwel-test",
  "ruwel-update",
