@@ -1,7 +1,7 @@
 [
   {"query": "Our Rust Rune window uses ruwel::button and custom interactive controls, why isn't the focus ring showing when clicked?", "should_trigger": true},
   {"query": "Add a scrollable list with Theme::dark() contrast fixes and headless Runtime tests for our ruwel desktop app.", "should_trigger": true},
-  {"query": "Why does layout_lint report border-overpaint and caret-clipped on our custom text input row built on rune-intui?", "should_trigger": true},
+  {"query": "Why does layout_lint report border-overpaint and caret-clipped on our custom text input row built on ruwel?", "should_trigger": true},
   {"query": "Replace our custom ui_kit::interactive_lite wrapper and '+N more' band with upstream ruwel primitives and inspector_enabled.", "should_trigger": true},
   {"query": "In our ruwel dialog, pressing Escape closes the whole modal instead of the open popup_menu, and popup_layer drifts when scrolled.", "should_trigger": true},
   {"query": "Write a Kotlin Jetpack Compose Jewel CheckboxRow with IntUiTheme in an IntelliJ plugin.", "should_trigger": false},

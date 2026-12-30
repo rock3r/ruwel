@@ -1910,33 +1910,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rune-intui"
-version = "0.0.1"
-dependencies = [
- "base64 0.22.1",
- "crc32fast",
- "fs4",
- "hickory-resolver",
- "image",
- "js-sys",
- "lru",
- "moxcms",
- "png 0.17.16",
- "pulldown-cmark",
- "quick-xml",
- "rcgen",
- "reqwest",
- "resvg",
- "rune",
- "rustls",
- "serde_json",
- "sha2",
- "tokio",
- "wasm-bindgen",
- "zip",
-]
-
-[[package]]
 name = "rune-jpeg"
 version = "0.1.0"
 
@@ -2533,12 +2506,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "ruwel"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "crc32fast",
+ "fs4",
+ "hickory-resolver",
+ "image",
+ "js-sys",
+ "lru",
+ "moxcms",
+ "png 0.17.16",
+ "pulldown-cmark",
+ "quick-xml",
+ "rcgen",
+ "reqwest",
+ "resvg",
+ "rune",
+ "rustls",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "wasm-bindgen",
+ "zip",
+]
+
+[[package]]
 name = "ruwel-agent-pack"
 version = "0.0.1"
 dependencies = [
  "log",
  "rune",
- "rune-intui",
+ "ruwel",
  "ruwel-app",
  "ruwel-app-core",
  "ruwel-test",
@@ -2551,8 +2551,8 @@ dependencies = [
  "image",
  "log",
  "rune",
- "rune-intui",
  "rune-update",
+ "ruwel",
  "ruwel-app-core",
  "ruwel-test",
  "ruwel-update",
@@ -2592,7 +2592,7 @@ dependencies = [
  "png 0.17.16",
  "resvg",
  "rune",
- "rune-intui",
+ "ruwel",
  "ruwel-showcase",
  "serde_json",
  "windows-sys 0.59.0",
@@ -2607,8 +2607,8 @@ dependencies = [
  "log",
  "png 0.17.16",
  "rune",
- "rune-intui",
  "rune-update",
+ "ruwel",
  "ruwel-app",
  "ruwel-app-core",
  "ruwel-update",
@@ -2621,7 +2621,7 @@ name = "ruwel-test"
 version = "0.0.1"
 dependencies = [
  "rune",
- "rune-intui",
+ "ruwel",
  "serde_json",
 ]
 

@@ -9,7 +9,7 @@ publish = false
 build = "build.rs"
 
 [dev-dependencies]
-ruwel = { package = "rune-intui", path = ".." }
+ruwel = { path = ".." }
 ruwel-app = { path = "../app" }
 ruwel-app-core = { path = "../app-core" }
 ruwel-test = { path = "../test" }

@@ -8,7 +8,7 @@ import unittest
 
 RUNE_INTUI = pathlib.Path(__file__).resolve().parent.parent / "rune-intui"
 # Every package here that has Ruwel's components in it or depends on them.
-RUWEL = {"rune-intui", "ruwel-agent-pack", "ruwel-app", "ruwel-parity", "ruwel-showcase", "ruwel-test"}
+RUWEL = {"ruwel", "ruwel-agent-pack", "ruwel-app", "ruwel-parity", "ruwel-showcase", "ruwel-test"}
 
 
 def dependencies(manifest):
@@ -31,9 +31,8 @@ class AppCrates(unittest.TestCase):
         self.assertIn("ring", found)
         self.assertEqual(found & (RUWEL | {"rune", "ruwel-app-core"}), set())
 
-    def test_a_renamed_dependency_counts(self):
-        # `ruwel = { package = "rune-intui", … }` is how the other crates name the library.
-        self.assertIn("rune-intui", [name for name, _ in dependencies(RUNE_INTUI / "app/Cargo.toml")])
+    def test_the_app_crate_depends_on_ruwel(self):
+        self.assertIn("ruwel", [name for name, _ in dependencies(RUNE_INTUI / "app/Cargo.toml")])
 
 
 if __name__ == "__main__":

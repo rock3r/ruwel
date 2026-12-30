@@ -16,7 +16,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ruwel = { package = "rune-intui", path = "../ruwel/rune-intui" }
+ruwel = { path = "../ruwel/rune-intui" }
 # The same line as `rune` in rune-intui/Cargo.toml. Another Rune does not compile with Ruwel.
 rune = { git = "https://github.com/rock3r/rune.git", rev = "<the rev in rune-intui/Cargo.toml>" }
 # Only when the app uses them. See app-parts.md.
