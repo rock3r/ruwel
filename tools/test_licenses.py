@@ -5,6 +5,7 @@ import json
 import pathlib
 import tempfile
 import unittest
+import unittest.mock
 
 import licenses
 
@@ -63,6 +64,14 @@ class Lists(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("b 1.0.0: GPL-3.0-only", out)
         self.assertIn("b 1.0.0: no license", run(None, "--check")[1])
+
+    def test_the_crates_of_an_optional_feature_are_in(self):
+        # The default features leave out what `self-update` needs, for example.
+        done = unittest.mock.Mock(stdout=json.dumps(metadata("ISC")))
+        with unittest.mock.patch.object(licenses.subprocess, "run", return_value=done) as cargo, \
+                contextlib.redirect_stdout(io.StringIO()):
+            licenses.main(["--check"])
+        self.assertIn("--all-features", cargo.call_args.args[0])
 
     def test_the_list_has_what_ships_and_nothing_else(self):
         _, out = run("ISC")

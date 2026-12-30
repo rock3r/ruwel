@@ -5,8 +5,8 @@ Usage:
   python3 tools/licenses.py          writes the list as Markdown to the standard output
   python3 tools/licenses.py --check  prints only the crates whose license is not in ALLOWED; exits 1 if any
 
-The list holds what `cargo metadata` finds for Ruwel's own crates on all platforms, without
-dev-dependencies: tests don't ship. A crate that ships in an app only sometimes, on one platform or with one
+The list holds what `cargo metadata` finds for Ruwel's own crates on all platforms and with all features,
+without dev-dependencies: tests don't ship. A crate that ships in an app only sometimes, on one platform or with one
 feature, is in the list too. It needs vendor/rune, so run ./setup.sh first.
 
 An expression with OR needs one allowed license, and one with AND needs all of them.
@@ -94,7 +94,7 @@ def main(argv=None):
     if args.metadata:
         text = args.metadata.read_text(encoding="utf-8")
     else:
-        text = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=ROOT / "rune-intui",
+        text = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--all-features"], cwd=ROOT / "rune-intui",
                               check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
     found = shipped(json.loads(text))
     if args.check:
