@@ -16,6 +16,7 @@ pub mod icons;
 pub mod image;
 pub mod interaction;
 pub mod derived_keys;
+pub mod field_keys;
 pub mod info_text;
 pub mod inspector;
 pub mod wrapping;
@@ -116,11 +117,15 @@ mod window_activation_tests;
 /// The accessibility tree as a `serde_json` value. Rune dumps it as its own `rune_json::Value`;
 /// Ruwel's lint and tests walk it with `serde_json`, so this reads it through its JSON text.
 pub trait AccessibilityValue {
-    /// `Runtime::accessibility_json`, as a `serde_json::Value`.
+    /// `Runtime::accessibility_json`, as a `serde_json::Value`. A text field has its key here ([`field_keys`]).
     fn accessibility_value(&self) -> serde_json::Value;
 }
 impl<S: 'static> AccessibilityValue for rune::Runtime<S> {
     fn accessibility_value(&self) -> serde_json::Value {
-        serde_json::from_str(&self.accessibility_json().to_string()).expect("Rune's accessibility tree is valid JSON")
+        let mut tree = serde_json::from_str(&self.accessibility_json().to_string()).expect("Rune's accessibility tree is valid JSON");
+        let elements = self.elements();
+        let parts: Vec<_> = elements.iter().map(|e| field_keys::Part { path: &e.path, key: e.key.as_deref(), role: e.role, rect: e.rect.map(f64::from) }).collect();
+        field_keys::give_fields_their_keys(&mut tree, &parts);
+        tree
     }
 }

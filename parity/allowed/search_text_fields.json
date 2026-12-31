@@ -1,5 +1,110 @@
 {
   "$comment": "Known differences from Jewel in the search_text_fields fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
   "version": 1,
-  "entries": []
+  "entries": [
+    {
+      "id": "search-text-name",
+      "check": "tree",
+      "target": {
+        "component": "search_text",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Search"
+      },
+      "reason": "In Jewel the placeholder names a field only while it is empty, so a field with text in it has no name. Ruwel keeps the placeholder as the name: without it a screen reader does not say what the field is for (#980). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "search-error-name",
+      "check": "tree",
+      "target": {
+        "component": "search_error",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Search"
+      },
+      "reason": "In Jewel the placeholder names a field only while it is empty, so a field with text in it has no name. Ruwel keeps the placeholder as the name: without it a screen reader does not say what the field is for (#980). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "search-disabled-name",
+      "check": "tree",
+      "target": {
+        "component": "search_disabled",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Search"
+      },
+      "reason": "In Jewel the placeholder names a field only while it is empty, so a field with text in it has no name. Ruwel keeps the placeholder as the name: without it a screen reader does not say what the field is for (#980). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "search-decorated-name",
+      "check": "tree",
+      "target": {
+        "component": "search_decorated",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Search"
+      },
+      "reason": "In Jewel the placeholder names a field only while it is empty, so a field with text in it has no name. Ruwel keeps the placeholder as the name: without it a screen reader does not say what the field is for (#980). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "dark-search-text-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_search_text",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Search"
+      },
+      "reason": "In Jewel the placeholder names a field only while it is empty, so a field with text in it has no name. Ruwel keeps the placeholder as the name: without it a screen reader does not say what the field is for (#980). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "dark-search-error-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_search_error",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Search"
+      },
+      "reason": "In Jewel the placeholder names a field only while it is empty, so a field with text in it has no name. Ruwel keeps the placeholder as the name: without it a screen reader does not say what the field is for (#980). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "dark-search-disabled-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_search_disabled",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Search"
+      },
+      "reason": "In Jewel the placeholder names a field only while it is empty, so a field with text in it has no name. Ruwel keeps the placeholder as the name: without it a screen reader does not say what the field is for (#980). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "dark-search-decorated-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_search_decorated",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Search"
+      },
+      "reason": "In Jewel the placeholder names a field only while it is empty, so a field with text in it has no name. Ruwel keeps the placeholder as the name: without it a screen reader does not say what the field is for (#980). Measured headless.",
+      "owner": "#14"
+    }
+  ]
 }

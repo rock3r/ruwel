@@ -54,7 +54,9 @@ fn names<S: 'static>(rt: &Runtime<S>, nodes: &[A11yNode<'_>]) -> Vec<Violation> 
         .disable(A11yAuditRule::DuplicateSiblingName);
     // Rune names no place for an element without a key. It reports them in the order of the tree, so each problem is of the
     // next node of that role without a key that has it: no name, or the name that the detail starts with.
-    let mut unkeyed = nodes.iter().filter(|node| node.key.is_none()).collect::<Vec<_>>();
+    // A text field's key is not the input's own, so Rune has none for it (`field_keys`).
+    let of_a_field = |node: &A11yNode<'_>| node.role == "text-input" && node.element.is_some_and(|e| e.role != "textbox");
+    let mut unkeyed = nodes.iter().filter(|node| node.key.is_none() || of_a_field(node)).collect::<Vec<_>>();
     let has = |node: &A11yNode<'_>, issue: &A11yIssue| {
         let name = node.name.as_deref().unwrap_or_default();
         if issue.rule == A11yAuditRule::LabelInNameMismatch { issue.detail.starts_with(&format!("label {name:?} ")) } else { name.trim().is_empty() }

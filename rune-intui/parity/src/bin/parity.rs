@@ -22,6 +22,7 @@
 //! must apply in the run, or the run fails.
 //! Lint: each fixture's `normal` scene and scenario snaps are checked by `ruwel::layout_lint`
 //! (`out/rune/<fx>/lint.json`), with allowed findings in `parity/allowed_lint.json` (#278).
+use ruwel::field_keys::{Part, give_fields_their_keys};
 use ruwel::Theme;
 use ruwel::layout_lint::{self, LintLedger, Scope as LintScope};
 use ruwel::theme::compare::{self, Dump};
@@ -239,12 +240,29 @@ fn role(v: &Value) -> String { v.as_str().unwrap_or("").chars().filter(|c| *c !=
 /// `Role.DropdownList` is an accessibility combo box, and Rune has no dropdown list role (#205).
 const SAME_ROLE: &[(&str, &str)] = &[("dropdownlist", "combobox")];
 
-/// The Jewel role to compare with Rune's `rune` role. Compose has no role for a plain container,
+/// Rune's tree in the dump `rune`, with a node for each text field (#980). The field's node is its input, which has the name and
+/// the state, and its key and its place are the box's, as in Jewel's tree. Jewel's node of a field has no role. A key that the
+/// tree leaves out and that is no field's stays missing.
+fn with_text_fields(rune: &Value, jewel: &[Node]) -> Value {
+    fn change(node: &mut Value, key: &str, to: &dyn Fn(&mut Value)) {
+        if node["key"] == key { to(node) }
+        for child in node["children"].as_array_mut().into_iter().flatten() { change(child, key, to) }
+    }
+    let mut tree = rune["accessibility"].clone();
+    let elements: Vec<Part> = rune["elements"].as_array().into_iter().flatten().filter_map(Part::of).collect();
+    for (key, place) in give_fields_their_keys(&mut tree, &elements) {
+        let is_field = jewel.iter().any(|j| j.key == key && j.role.is_empty());
+        change(&mut tree, &key, &|node| if is_field { node["bounds"] = json!(place) } else { node["key"] = Value::Null });
+    }
+    tree
+}
+
+/// The Jewel role to compare with Rune's `rune` role. Compose has no role for a plain container or a text field,
 /// so the oracle writes none, and Rune writes `group` for a keyed element without a role. That pair
 /// and the pairs in `SAME_ROLE` are the same; a Jewel node with any other role still needs that
 /// exact role.
 fn jewel_role_for(jewel: &str, rune: &str) -> String {
-    if (jewel.is_empty() && rune == "group") || SAME_ROLE.contains(&(jewel, rune)) { rune.into() } else { jewel.into() }
+    if (jewel.is_empty() && ["group", "textinput"].contains(&rune)) || SAME_ROLE.contains(&(jewel, rune)) { rune.into() } else { jewel.into() }
 }
 fn bounds(v: &Value) -> [f64; 4] { let a: Vec<f64> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect(); [a[0], a[1], a[2], a[3]] }
 
@@ -568,7 +586,7 @@ impl Geometry {
     fn from_trees(jewel: &Value, rune: &Value, popups: &[String]) -> Geometry {
         let mut g = Geometry { jn: vec![], rn: vec![], labels: vec![], images: vec![], tree_only: vec![] };
         jewel_nodes(jewel, &mut g.jn);
-        rune_nodes_with(&rune["accessibility"], popups, &mut g.rn, &mut g.labels, &mut g.images);
+        rune_nodes_with(&with_text_fields(rune, &g.jn), popups, &mut g.rn, &mut g.labels, &mut g.images);
         // A text hidden from the accessibility tree, as a tab's label that the tab carries as its
         // name (#255), is still drawn: its box comes from the dump's elements.
         let elements = rune["elements"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -1871,6 +1889,47 @@ mod label_tests {
         rune_nodes(&control, &mut nodes, &mut labels, &mut images);
         assert_eq!(labels.iter().filter(|(k, _)| k == "seg").count(), 2);
         assert_eq!(labels.iter().filter(|(k, _)| k == "inner").map(|(_, b)| b[0]).collect::<Vec<_>>(), vec![40.0]);
+    }
+
+    /// A text field of Ruwel's is its input in Rune's tree, and its key is on the box around it, among the elements (#980). Its
+    /// name and its disabled state are the input's, and its box is what Jewel's node has.
+    #[test]
+    fn a_text_field_is_compared_by_its_box_and_its_input() {
+        let jewel = json!({"key": null, "bounds": [0.0, 0.0, 100.0, 60.0], "children": [
+            {"key": "off", "role": null, "text": null, "disabled": true, "bounds": [10.0, 10.0, 80.0, 28.0]}]});
+        let rune = json!({
+            "accessibility": {"role": "window", "bounds": [0.0, 0.0, 100.0, 60.0], "children": [
+                {"role": "text-input", "name": "Name", "value": "Ada", "states": ["disabled", "read-only"], "bounds": [19.0, 16.5, 62.0, 15.5]}]},
+            "elements": [{"path": "off", "key": "off", "role": "none", "rect": [10.0, 10.0, 80.0, 28.0]},
+                         {"path": "off/#0", "role": "textbox", "rect": [19.0, 16.5, 62.0, 15.5]}]});
+        let g = Geometry::from_trees(&jewel, &rune, &[]);
+        let field = g.rn.iter().find(|n| n.key == "off").expect("the field is found by its key");
+        assert_eq!((field.name.as_str(), field.disabled, field.b), ("Name", true, [10.0, 10.0, 80.0, 28.0]));
+        let mut ledger = Ledger::new(&[]);
+        let report = tree_checks("f", &g.jn, &g.rn, &mut ledger);
+        assert_eq!(report[0]["issues"], json!(["name: Rune \"Name\", Jewel \"\""]), "only the name differs: {report:?}");
+    }
+
+    /// Any other key that Rune's tree leaves out is still missing: a panel's around one field, a panel's around two, and one that is
+    /// a control in Jewel.
+    #[test]
+    fn a_key_that_is_no_text_field_is_still_missing() {
+        let input = |y: f64| json!({"role": "text-input", "bounds": [10.0, y, 80.0, 16.0]});
+        let element = |path: &str, key: Option<&str>, role: &str, y: f64| json!({"path": path, "key": key, "role": role, "rect": [10.0, y, 80.0, 16.0]});
+        let jewel = |keys: &[(&str, Value)]| json!({"key": null, "bounds": [0.0, 0.0, 100.0, 90.0], "children":
+            keys.iter().map(|(key, role)| json!({"key": key, "role": role, "bounds": [10.0, 10.0, 80.0, 16.0]})).collect::<Vec<_>>()});
+        let missing = |jewel: Value, inputs: Vec<Value>, elements: Vec<Value>| {
+            let rune = json!({"accessibility": {"role": "window", "bounds": [0.0, 0.0, 100.0, 90.0], "children": inputs}, "elements": elements});
+            let g = Geometry::from_trees(&jewel, &rune, &[]);
+            let report = tree_checks("f", &g.jn, &g.rn, &mut Ledger::new(&[]));
+            report.iter().filter(|r| r["issues"] == json!(["missing in Rune"])).map(|r| r["key"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(missing(jewel(&[("panel", Value::Null), ("field", Value::Null)]), vec![input(10.0)],
+            vec![element("panel", Some("panel"), "none", 10.0), element("panel/field", Some("field"), "none", 10.0), element("panel/field/#0", None, "textbox", 10.0)]), ["panel"]);
+        assert_eq!(missing(jewel(&[("panel", Value::Null)]), vec![input(10.0), input(40.0)],
+            vec![element("panel", Some("panel"), "none", 10.0), element("panel/#0", None, "textbox", 10.0), element("panel/#1", None, "textbox", 40.0)]), ["panel"]);
+        assert_eq!(missing(jewel(&[("open", json!("button"))]), vec![input(10.0)],
+            vec![element("open", Some("open"), "none", 10.0), element("open/#0", None, "textbox", 10.0)]), ["open"]);
     }
 
     /// A tab whose label is hidden from the accessibility tree (#255) is judged as text over the

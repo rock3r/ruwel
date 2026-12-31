@@ -24,6 +24,7 @@ The arguments after the app go to the app. The app quits when the agent closes t
 
 - `look` gives what a screen reader gets, with one line for each element. An element without a name for a screen reader has no name for the agent.
 - `press` needs a key, and a `look` at the same window before it. It fails when the window changed after that `look`.
+  A text field takes no `press`: the agent clicks its place, and then types.
 - An error about time does not mean that nothing happened. The agent must look before it tries again, or it can send something twice.
 - `click`, `drag` and `scroll` take the same units as the places in `look`.
 - `quick_accessibility_check` is Rune's own check. It finds names that are missing and text with a low contrast, also in Jewel's own colours. It

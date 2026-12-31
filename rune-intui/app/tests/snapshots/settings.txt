@@ -5,8 +5,7 @@ window
         group "Settings" key="settings_title"
           label "Settings"
         group key="settings.split"
-          group "Search" key="settings.search"
-            text-input "Search settings"
+          text-input "Search settings" key="settings.search"
           tree "Pages" key="settings.tree" [focused]
             group key="settings.tree.view"
               scroll-view
@@ -29,8 +28,7 @@ window
               scroll-view
                 group key="settings.page.options.tools.sync"
                   group key="settings.mark.sync.server"
-                    group key="settings.option.sync.server"
-                      text-input "Server" value="a.example"
+                    text-input "Server" key="settings.option.sync.server" value="a.example"
         button "Cancel" key="settings.cancel"
         button "Apply" key="settings.apply" [disabled]
         default-button "OK" key="settings.ok"

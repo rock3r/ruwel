@@ -51,8 +51,11 @@ TextField::new(format!("email_{row}"))
 - `label` names the text for a screen reader. Without it, the name is the placeholder, after the
   texts of the slots. It stays when there is text in the field. In Jewel the placeholder leaves the
   name with the first character, and then a field may have no name at all. Give a field with no
-  placeholder a `label`. Call it before `view`: a `label` on what `view` returns names only the box
-  around the text, and the focus is on the text.
+  placeholder a `label`. Call it before `view`: a `label` on what `view` returns is lost, because a
+  screen reader does not get the box around the text.
+- A screen reader gets the field as one element: the text, with its name, its value and its state.
+  The buttons in a slot are elements of their own. The place that it gets is the text's, without the
+  border and the padding. A text area is still two elements, the box and the text.
 
 A disabled field calls none of these hooks.
 
