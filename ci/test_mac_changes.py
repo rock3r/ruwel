@@ -1,11 +1,16 @@
 """Tests for mac_changes.py. Run: python3 -m unittest discover -s ci"""
+import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 
-SCRIPT = pathlib.Path(__file__).with_name("mac_changes.py")
+from mac_changes import relevant
+
+SCRIPT = pathlib.Path(__file__).resolve().with_name("mac_changes.py")
+ROOT = SCRIPT.parent.parent
 
 
 class MacChangesTest(unittest.TestCase):
@@ -42,7 +47,8 @@ class MacChangesTest(unittest.TestCase):
         self.assertEqual(self.runs(self.start), "false\n")
 
     def test_code_and_unknown_files_do(self):
-        for file in ["rune-intui/src/lib.rs", "rune-popup-macos.patch", "jewel-oracle/build.gradle.kts", ".github/workflows/nightly.yml", "new-folder/file"]:
+        for file in ["rune-intui/src/lib.rs", "rune-popup-macos.patch", "jewel-oracle/build.gradle.kts", ".github/workflows/nightly.yml", "new-folder/file",
+                     "rune-intui/tests/data/page.md", "docs/actions.md", "plugins/ruwel/skills/ruwel/references/tests.md"]:
             with self.subTest(file):
                 last = self.git("rev-parse", "HEAD")
                 self.commit(file, "README.md")
@@ -57,6 +63,15 @@ class MacChangesTest(unittest.TestCase):
         self.git("mv", "rune-intui/src/lib.rs", "moved.md")
         self.git("commit", "-q", "-m", "move")
         self.assertEqual(self.runs(self.start), "true\n")
+
+    def test_a_file_that_the_code_contains_counts(self):
+        """Each file that `include_str!` or `include_bytes!` takes from outside its crate, such as a document that a test reads."""
+        sources = subprocess.run(["git", "ls-files", "rune-intui/*.rs"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+        contained = {os.path.normpath(os.path.join(os.path.dirname(source), path))
+                     for source in sources
+                     for path in re.findall(r'include_(?:str|bytes)!\(\s*"([^"]+)"', (ROOT / source).read_text())}
+        self.assertIn("docs/actions.md", contained)
+        self.assertEqual(sorted(contained - set(relevant(contained))), [])
 
     def test_no_earlier_run(self):
         self.assertEqual(self.runs(), "true\n")

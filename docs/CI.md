@@ -11,8 +11,8 @@ Actions tab. A scheduled run stops early when `main` is at the same commit as th
 nightly run.
 
 The Mac job is slow, so a night runs it only when it has something new to check. `ci/mac_changes.py` looks at the files that
-changed since the last time the job passed. Documents, the agent plugin, and Rune's patches for the other systems don't need a
-Mac. Any other file does. Someone who starts the workflow by hand gets the job too, unless they turn off `force`.
+changed since the last time the job passed. Most documents, most of the agent plugin, and Rune's patches for the other systems don't need
+a Mac. Any other file does. Someone who starts the workflow by hand gets the job too, unless they turn off `force`.
 
 | Job | Runner | Steps |
 | --- | --- | --- |

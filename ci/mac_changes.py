@@ -10,9 +10,12 @@ import fnmatch
 import subprocess
 import sys
 
-# `*` also matches `/`.
+# On this list, but the Mac job reads them: a test compares the keyboard table, and `ruwel-agent-pack` contains the references.
+READ = ["docs/actions.md", "plugins/ruwel/skills/ruwel/references/*"]
+
+# `*` also matches `/`. The documents in the root of the repository are ignored too.
 IGNORED = [
-    "*.md", "docs/*", "LICENSE", "NOTICE", "AUTHORS", ".gitignore",
+    "docs/*", "LICENSE", "NOTICE", "AUTHORS", ".gitignore",
     ".agents/*", ".claude/*", ".claude-plugin/*", "plugins/*",
     ".github/ISSUE_TEMPLATE/*", ".github/workflows/gate.yml", "ci/setup-mac-runner.sh", "ci/test_*.py",
     "web.sh",
@@ -23,7 +26,10 @@ IGNORED = [
 
 def relevant(files):
     """The files that can change what the Mac job finds."""
-    return [f for f in files if not any(fnmatch.fnmatchcase(f, pattern) for pattern in IGNORED)]
+    def on(patterns, file):
+        return any(fnmatch.fnmatchcase(file, pattern) for pattern in patterns)
+
+    return [f for f in files if on(READ, f) or not (on(IGNORED, f) or ("/" not in f and f.endswith(".md")))]
 
 
 def main(last):
