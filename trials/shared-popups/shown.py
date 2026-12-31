@@ -66,7 +66,9 @@ class MacOS:
         r = self.send('check')
         if r != 'ok': raise RuntimeError(r)
         self.send('front'); time.sleep(.5)
-        return [float(v) for v in self.send('window 260').split()[1:]]
+        r = self.send('window')
+        if not r.startswith('ok'): raise RuntimeError(r)
+        return [float(v) for v in r.split()[1:]]
     def stop(self): self.p.stdin.close(); self.p.wait()
     def send(self, line):
         self.p.stdin.write(line + '\n'); self.p.stdin.flush(); r = self.p.stdout.readline().strip()

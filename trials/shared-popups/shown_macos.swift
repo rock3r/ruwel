@@ -11,6 +11,11 @@ func windows() -> [Win] {
         return Win(id: w[kCGWindowNumber as String] as! Int, owner: w[kCGWindowOwnerPID as String] as! pid_t, layer: w[kCGWindowLayer as String] as! Int, rect: b)
     }
 }
+func picture(_ r: CGRect, _ name: String) -> NSBitmapImageRep? {
+    let file = "\(out)/\(name).png", p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-R\(r.minX),\(r.minY),\(r.width),\(r.height)", file]; try! p.run(); p.waitUntilExit()
+    return NSBitmapImageRep(data: (try? Data(contentsOf: URL(fileURLWithPath: file))) ?? Data())
+}
 func top(_ p: CGPoint) -> Win? { windows().first { $0.rect.contains(p) } }
 var at = before, down: CGMouseButton? = nil
 func mouse(_ t: CGEventType, _ b: CGMouseButton) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: at, mouseButton: b)!.post(tap: .cghidEventTap) }
@@ -20,9 +25,11 @@ func run(_ c: [String]) -> String {
     switch c[0] {
     case "check": return CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() ? "ok" : "no permission: input \(CGPreflightPostEventAccess()), screen \(CGPreflightScreenCaptureAccess())"
     case "front": NSRunningApplication(processIdentifier: pid)?.activate(); return "ok"
-    case "window": // the place of the content, which is N points high
-        guard let w = windows().last(where: { $0.owner == pid && $0.layer == 0 }) else { return "no window" }
-        return "ok \(w.rect.minX) \(w.rect.maxY - n[0])"
+    case "window": // the place of the content: of the magenta square in its corner
+        guard let w = windows().last(where: { $0.owner == pid && $0.layer == 0 }), let i = picture(CGRect(x: w.rect.minX, y: w.rect.minY, width: 40, height: 60), "start") else { return "no window" }
+        let k = CGFloat(i.pixelsWide) / 40
+        for y in 0..<i.pixelsHigh { for x in 0..<i.pixelsWide { if let c = i.colorAt(x: x, y: y), c.redComponent > 0.85, c.greenComponent < 0.3, c.blueComponent > 0.85 { return "ok \(w.rect.minX) \(w.rect.minY + CGFloat(y) / k)" } } }
+        return "no magenta square"
     case "point": at = CGPoint(x: n[0], y: n[1]); mouse(down == .right ? .rightMouseDragged : down == .left ? .leftMouseDragged : .mouseMoved, down ?? .left); return "ok"
     case "button":
         let b: CGMouseButton = n[0] == 3 ? .right : .left
@@ -31,16 +38,14 @@ func run(_ c: [String]) -> String {
         return "ok"
     case "key":
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return "refused: another app has the keyboard" }
-        for d in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: keys[c[1]]!, keyDown: d)!.post(tap: .cghidEventTap) }
+        for d in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: keys[c[1]]!, keyDown: d)!.postToPid(pid) }  // not through the tools that remap keys, and to no other app
         return "ok"
-    case "colours": // how many colours the app's window shows in a rectangle; the picture has that window alone
+    case "colours": // how many colours the app's window shows in a rectangle
         let r = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
         guard let w = top(CGPoint(x: r.midX, y: r.midY)), w.owner == pid else { return "refused: another window is there" }
-        let file = "\(out)/\(c[5]).png", p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(w.id)", file]; try! p.run(); p.waitUntilExit()
-        guard let i = NSBitmapImageRep(data: (try? Data(contentsOf: URL(fileURLWithPath: file))) ?? Data()) else { return "no picture" }
-        let k = CGFloat(i.pixelsWide) / w.rect.width, q = r.offsetBy(dx: -w.rect.minX, dy: -w.rect.minY); var seen = Set<String>()
-        for y in max(0, Int(q.minY * k))..<min(i.pixelsHigh, Int(q.maxY * k)) { for x in max(0, Int(q.minX * k))..<min(i.pixelsWide, Int(q.maxX * k)) { if let c = i.colorAt(x: x, y: y) { seen.insert("\(c.redComponent) \(c.greenComponent) \(c.blueComponent)") } } }
+        guard let i = picture(r, c[5]) else { return "no picture" }
+        var seen = Set<String>()
+        for y in 0..<i.pixelsHigh { for x in 0..<i.pixelsWide { if let c = i.colorAt(x: x, y: y) { seen.insert("\(c.redComponent) \(c.greenComponent) \(c.blueComponent)") } } }
         return "ok \(seen.count)"
     default: return "unknown command"
     }
