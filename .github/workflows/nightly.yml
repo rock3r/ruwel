@@ -474,7 +474,7 @@ jobs:
           set +e
           cargo build --all-targets 2>&1 | tee ../out-linux-build.log; s=${PIPESTATUS[0]}
           free -m; df -h /
-          [ $s -eq 0 ] && { cargo test 2>&1 | tee -a ../out-linux-build.log; s=${PIPESTATUS[0]}; }
+          [ $s -eq 0 ] && { cargo test --no-fail-fast 2>&1 | tee -a ../out-linux-build.log; s=${PIPESTATUS[0]}; }
           echo "Linux native build and unit tests (informational): exit $s" >> "$GITHUB_STEP_SUMMARY"
           exit $s
 

@@ -139,6 +139,9 @@ fn letters_typed_into_a_popup_leave_the_ones_before_them() {
         atlas.atlas.take_fills();
         atlas.atlas.rows_uploaded(0, (0, ATLAS_SIZE));
         let again: usize = atlas.atlas.take_fills().iter().map(|(_, fills)| fills.len()).sum();
-        assert!(again > 0 && again <= atlas.copies.len(), "{again} fills for {} copies", atlas.copies.len());
+        assert!(again <= atlas.copies.len(), "{again} fills for {} copies", atlas.copies.len());
+        // For a software GPU, Rune fills the masks on the CPU, so the page has them and none is filled again.
+        let software = gpu.adapter.get_info().device_type == rune::gpu::DeviceType::Cpu;
+        assert_eq!(again == 0, software, "{again} fills");
     }
 }
