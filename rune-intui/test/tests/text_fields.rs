@@ -1,10 +1,13 @@
 //! A text field as a screen reader and a test get it: one element, also with buttons in it (#980).
 use rune::{Cx, El, TextEdit, col, text_input};
 use ruwel::search_text_field::{SearchKeys, SearchTextField};
-use ruwel::{HasIx, Icons, Ix, TextField, Theme};
+use ruwel::scrollable_container::{HasScrolls, ScrollKeys, vertically_scrollable_container};
+use ruwel::{HasIx, Icons, Ix, Scrolls, TextField, Theme, UiKey, text_field::TextArea};
 use ruwel_test::{TestWindow, Ui, role};
 
-struct App { ix: Ix, icons: Icons, name: TextEdit, city: TextEdit, query: TextEdit, off: TextEdit, first: TextEdit, second: TextEdit }
+struct App { ix: Ix, icons: Icons, name: TextEdit, city: TextEdit, query: TextEdit, off: TextEdit, first: TextEdit, second: TextEdit, notes: TextEdit, scrolls: Scrolls }
+
+impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -14,7 +17,8 @@ impl HasIx for App {
 fn open(view: fn(&App, &mut Cx<App>) -> El) -> Ui<App> {
     let edit = TextEdit::new;
     TestWindow::new(260.0, 200.0).open(App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), name: edit("Ada"), city: edit("Rome"), query: edit("Tea"),
-                                             off: edit("Milk"), first: edit("1"), second: edit("2") }, view)
+                                             off: edit("Milk"), first: edit("1"), second: edit("2"),
+                                             notes: edit("1\n2\n3\n4\n5\n6"), scrolls: Scrolls::default() }, view)
 }
 
 #[test]
@@ -64,4 +68,54 @@ fn a_panel_around_fields_does_not_give_them_its_key() {
         r#"  text-input "Second" value="2""#,
     ]);
     assert_eq!(ui.get(role("textbox", "First")).key, "");
+}
+
+const LONG: ScrollKeys = ScrollKeys { container: UiKey::lit("long"), content: UiKey::lit("long.content"), scrollbar: UiKey::lit("long.scrollbar") };
+const OFF: ScrollKeys = ScrollKeys { container: UiKey::lit("off"), content: UiKey::lit("off.content"), scrollbar: UiKey::lit("off.scrollbar") };
+
+/// An area is the text, in what scrolls it. The text is higher than the area here.
+#[test]
+fn a_text_area_is_one_element_in_what_scrolls_it() {
+    fn view(s: &App, cx: &mut Cx<App>) -> El {
+        let t = Theme::light();
+        col().w_full().h_full().padding(8.0).gap(8.0)
+            .child(TextArea::new(LONG).placeholder("Notes").on_edit(|s: &mut App| &mut s.notes).view(s, cx, &t, &s.notes).w(200.0).h(64.0))
+            .child(TextArea::new(OFF).label("Old notes").enabled(false).on_edit(|s: &mut App| &mut s.notes).view(s, cx, &t, &s.notes).w(200.0).h(64.0))
+    }
+    let mut ui = open(view);
+    assert_eq!(ui.tree().lines().skip(1).collect::<Vec<_>>(), [
+        "  scroll-view",
+        r#"    multiline-text-input "Notes" key="long" value="1\n2\n3\n4\n5\n6""#,
+        "  scroll-view [disabled]",
+        r#"    multiline-text-input "Old notes" key="off" value="1\n2\n3\n4\n5\n6" [disabled, read-only]"#,
+    ]);
+    let (long, off) = (ui.get("long"), ui.get("off"));
+    assert_eq!((long.name.as_str(), long.bounds[3]), ("Notes", 64.0), "its place is the whole area");
+    assert!(long.is("enabled") && off.is("disabled"));
+    ui.click("long");
+    ui.type_text("!");
+    assert_eq!((ui.focused().as_deref(), ui.get("long").value.contains('!')), (Some("long"), true));
+
+    // A disabled area scrolls with the wheel, so that a long text in it can be read. Jewel's does not (#1043).
+    let top = |ui: &Ui<App>| ui.get("off.content").bounds[1];
+    let start = top(&ui);
+    ui.wheel("off", 0.0, 20.0);
+    assert!(top(&ui) < start, "{} is not above {start}", top(&ui));
+}
+
+/// The key of a panel around something that scrolls is not the key of the input in it: the container has a key of its own.
+#[test]
+fn a_panel_around_a_scrolled_input_does_not_give_it_its_key() {
+    fn view(s: &App, cx: &mut Cx<App>) -> El {
+        let t = Theme::light();
+        let input = text_input(&s.notes, t.body()).label("Raw").w(100.0).on_edit(|s: &mut App| &mut s.notes);
+        let scrolled = vertically_scrollable_container(s, cx, &t, cx.env().scale, LONG, &t.scrollbar.system_style(cx), input);
+        col().w_full().h_full().child(col().key("panel").role("none").child(scrolled.w(200.0).h(64.0)))
+    }
+    let ui = open(view);
+    assert_eq!(ui.tree().lines().skip(1).collect::<Vec<_>>(), [
+        r#"  group key="long""#,
+        "    scroll-view",
+        r#"      multiline-text-input "Raw" value="1\n2\n3\n4\n5\n6""#,
+    ]);
 }

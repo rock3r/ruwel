@@ -1,6 +1,6 @@
 //! How a test says which element it means, and what it gets.
 use rune::{ElementInfo, Runtime};
-use ruwel::{AccessibilityValue, layout_lint::glob};
+use ruwel::{AccessibilityValue, field_keys::is_input, layout_lint::glob};
 use serde_json::Value;
 
 /// Which element a test means. A string is a key, and `(x, y)` is a point of the window.
@@ -141,9 +141,9 @@ pub(crate) fn element<S: 'static>(rt: &Runtime<S>, info: ElementInfo) -> Element
         let place: Vec<f64> = n["bounds"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
         let ([x, y, w, h], [left, top, width, height]) = (info.rect.map(f64::from), place[..].try_into().unwrap_or([f64::NAN; 4]));
         let same = [(x, left), (y, top), (w, width), (h, height)].iter().all(|(a, b)| (a - b).abs() < 0.11);
-        let inside = left > x - 0.11 && top > y - 0.11 && left + width < x + w + 0.11 && top + height < y + h + 0.11;
-        let (input, key) = (n["role"] == "text-input", n["key"].as_str());
-        same && (key == info.key.as_deref() || input && info.role == "textbox") || inside && input && key.is_some() && key == info.key.as_deref()
+        let (input, key) = (is_input(string(n, "role")), n["key"].as_str());
+        // A text area's input is higher than its box when it scrolls, so the key alone says that it is the field's.
+        same && (key == info.key.as_deref() || input && info.role == "textbox") || input && key.is_some() && key == info.key.as_deref()
     });
     let of = |field: &str| node.map(|n| string(n, field).to_owned()).unwrap_or_default();
     let or = |text: String, other: &str| if text.is_empty() { other.to_owned() } else { text };
