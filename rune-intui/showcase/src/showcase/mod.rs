@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use crate::ruwel::theme::{AboutTexts, AppTexts, KeymapTexts, NotificationTexts, PaletteTexts, Plural, ShortcutFieldTexts, TaskTexts, Texts};
+use crate::ruwel::theme::{AboutTexts, AppTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, ShortcutFieldTexts, TaskTexts, Texts, UsageTexts};
 use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
@@ -717,6 +717,7 @@ fn theme(mode: Mode) -> Theme {
 fn texts(in_italian: bool) -> Texts { if in_italian { italian() } else { Texts::default() } }
 
 fn italian() -> Texts {
+    let plural = |one: &'static str, other: &'static str| Plural { one: Some(one.into()), ..Plural::new(other) };
     Texts {
         cut: "Taglia".into(),
         copy: "Copia".into(),
@@ -803,6 +804,57 @@ fn italian() -> Texts {
                 tab_key: "Tab".into(),
                 shift_tab_keys: "Maiusc+Tab".into(),
                 clear: "Svuota".into(),
+            },
+            log_viewer: LogViewerTexts {
+                all_levels: "Tutti i livelli".into(),
+                debug_and_up: "Da debug in su".into(),
+                info_and_up: "Da info in su".into(),
+                warnings_and_errors: "Avvisi ed errori".into(),
+                errors: "Errori".into(),
+                filter: "Filtra".into(),
+                copy: "Copia".into(),
+                records: "Registro".into(),
+                more_lines: plural("+{count} riga", "+{count} righe"),
+                select_record: "Seleziona una voce per leggerla tutta.".into(),
+            },
+            profiler: ProfilerTexts {
+                start: "Avvia registrazione".into(),
+                stop: "Ferma registrazione".into(),
+                slowest_frame: "Fotogramma più lento".into(),
+                all_frames: "Tutti i fotogrammi".into(),
+                recording: "Registrazione in corso. Fai quello che è lento nell'app, e poi fermala.".into(),
+                nothing_recorded: "Ancora nessuna registrazione.".into(),
+                no_frames: "Nessun fotogramma registrato. Disegna qualcosa durante la registrazione, e controlla che l'app parta con profiler::frames.".into(),
+                summary: plural("{count} fotogramma in {seconds} s. La metà ha richiesto al massimo {half}, il 95% al massimo {most}, e il più lento {slowest}.",
+                                "{count} fotogrammi in {seconds} s. La metà ha richiesto al massimo {half}, il 95% al massimo {most}, e il più lento {slowest}."),
+                too_slow: plural("{count} è durato più di quanto lo schermo mostra un fotogramma ({budget}).", "{count} sono durati più di quanto lo schermo mostra un fotogramma ({budget})."),
+                after_input: "Il 95% delle azioni dell'utente era in un fotogramma dopo al massimo {time}.".into(),
+                unchanged: plural("{count} altro fotogramma non aveva niente di nuovo.", "{count} altri fotogrammi non avevano niente di nuovo."),
+                lost: plural("{count} fotogramma all'inizio non c'è stato.", "{count} fotogrammi all'inizio non ci sono stati."),
+                milliseconds: "{number} ms".into(),
+                timeline: "Linea del tempo. {shown}".into(),
+                frame: "Fotogramma {number} di {count}: {time}".into(),
+                average: "Tutti i fotogrammi, in media: {time}".into(),
+                view: "Vista".into(),
+                layout: "Disposizione".into(),
+                text: "Testo".into(),
+                paint: "Disegno".into(),
+                gpu: "Per la GPU".into(),
+                other: "Altro lavoro".into(),
+                waiting: "Attesa".into(),
+                slowest_views: "Viste più lente".into(),
+                slowest_views_in_frame: "Viste più lente di questo fotogramma".into(),
+                no_views: "Nessuna vista misurata.".into(),
+                builds: plural("{time} in {count} volta", "{time} in {count} volte"),
+                more_views: plural("{count} altra vista", "{count} altre viste"),
+            },
+            usage: UsageTexts {
+                short: "{memory} · {share}".into(),
+                memory: "Memoria usata solo da questa app: {memory}".into(),
+                cpu: Plural::new("CPU: {busy} di {count} core, il {share} di questo computer"),
+                megabytes: "{number} MB".into(),
+                gigabytes: "{number} GB".into(),
+                percent: "{number}%".into(),
             },
         }.into(),
     }
@@ -3113,6 +3165,14 @@ mod tests {
         rt.update(|s, _| { s.about = Default::default(); s.section = KEYMAP });
         settle(&mut rt);
         for name in ["Ripristina tutto", "Premi una scorciatoia"] { assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(name)), "{name} on the keymap page"); }
+        rt.update(|s, _| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(false); s.usage_page = UsagePage::sample() });
+        settle(&mut rt);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|text| text.starts_with("151 fotogrammi in 4,7 s."))), "the numbers of the profiler");
+        for (section, name) in [(LOG_VIEWER, "+2 righe"), (USAGE, "Memoria usata solo da questa app: 312 MB")] {
+            rt.update(move |s, _| s.section = section);
+            settle(&mut rt);
+            assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(name) || e.label.as_deref() == Some(name)), "{name}");
+        }
         // What a screen reader says comes from the poll and not from the view.
         rt.update(|s, _| s.section = NOTIFICATIONS);
         rt.poll = Some(poll);

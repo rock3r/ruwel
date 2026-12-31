@@ -83,6 +83,13 @@ The time that the GPU itself needs is not in the panel.
 
 **A debug build is much slower than a release build.** Compare numbers of the same kind of build, and decide with a release build.
 
+The texts of the panel are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). `Session::summary` gives the
+text above the timeline, and takes the same texts: `session.summary(&theme.texts.app)`.
+
+![The panel in Italian. The numbers have a comma for the decimals](img/profiler-texts.png)
+
+![The panel in Italian in the dark theme](img/profiler-texts-dark.png)
+
 ## The slowest views
 
 Rune says how long the whole view function takes, but not which part of it. Ruwel measures these parts:

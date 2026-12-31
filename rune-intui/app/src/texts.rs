@@ -1,6 +1,6 @@
 //! Puts names and counts in the texts of `Theme::texts`, which an app can translate.
 use ruwel::theme::{AppTexts, Plural};
-use rune_i18n::{LocaleFormats, PluralCategory};
+use rune_i18n::{Decimal, LocaleFormats, PluralCategory};
 
 /// `text` with each `{name}` replaced by its value. Braces with another name stay, and a value is never read as a text.
 pub(crate) fn fill(text: &str, values: &[(&str, &str)]) -> String {
@@ -29,4 +29,10 @@ pub(crate) fn fill_count(texts: &AppTexts, text: &Plural, count: u64, values: &[
     };
     let count = formats.integer(i64::try_from(count).unwrap_or(i64::MAX));
     fill(form.as_ref().unwrap_or(&text.other), &[&[("count", count.as_str())], values].concat())
+}
+
+/// `value` with this many decimals, also when they are zeros, as the app's language writes it.
+pub(crate) fn number(texts: &AppTexts, value: f64, decimals: usize) -> String {
+    let rounded = format!("{value:.decimals$}");
+    Decimal::try_from_str(&rounded).map_or(rounded, |value| LocaleFormats::new(&texts.language).format_decimal(&value))
 }

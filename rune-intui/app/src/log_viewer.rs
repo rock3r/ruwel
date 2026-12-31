@@ -15,6 +15,7 @@ use ruwel::{
     scrollable_container::scrollbar_content_safe_padding,
     wrapping::wrapping_text,
 };
+use crate::texts::fill_count;
 use ruwel_app_core::logs::{Level, LevelFilter, Logs, Record, Watch};
 
 /// The key of the list. The other parts have keys that start with it.
@@ -25,13 +26,8 @@ const LEVELS: &str = "log_viewer.levels";
 const FILTER: SearchKeys = SearchKeys { field: "log_viewer.filter", clear: "log_viewer.filter.clear", history: "log_viewer.filter.search_history" };
 const COPY: &str = "log_viewer.copy";
 
-const FILTERS: [(LevelFilter, &str); 5] = [
-    (LevelFilter::Trace, "All levels"),
-    (LevelFilter::Debug, "Debug and up"),
-    (LevelFilter::Info, "Info and up"),
-    (LevelFilter::Warn, "Warnings and errors"),
-    (LevelFilter::Error, "Errors"),
-];
+/// In the order of the choices in [`levels`].
+const FILTERS: [LevelFilter; 5] = [LevelFilter::Trace, LevelFilter::Debug, LevelFilter::Info, LevelFilter::Warn, LevelFilter::Error];
 
 /// The most characters of a message in its row. The part below the list shows all of it.
 const ROW_CHARS: usize = 500;
@@ -102,7 +98,7 @@ impl LogViewer {
         let new = self.logs.records_from(self.next);
         let Some(last) = new.last() else { return false };
         self.next = last.number + 1;
-        let (before, level, text) = (self.shown.len(), FILTERS[self.used.0].0, self.used.1.to_lowercase());
+        let (before, level, text) = (self.shown.len(), FILTERS[self.used.0], self.used.1.to_lowercase());
         self.shown.extend(new.into_iter().filter(|record| {
             record.level <= level && (text.is_empty() || record.message.to_lowercase().contains(&text) || record.target.to_lowercase().contains(&text))
         }));
@@ -193,13 +189,13 @@ pub fn log_viewer<S: HasIx + HasScrolls + 'static>(
     s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32,
     get: impl Fn(&S) -> &LogViewer + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut LogViewer + Copy + 'static,
 ) -> El {
-    let viewer = get(s);
+    let (viewer, texts) = (get(s), &t.texts.app.log_viewer);
     let nothing = viewer.shown.is_empty() && !viewer.used.1.is_empty();
-    let filter = SearchTextField::new(FILTER).placeholder("Filter").decorated(true).error(nothing).on_edit(move |s: &mut S| &mut get_mut(s).filter);
-    let copy = IconButton::new(COPY, "Copy").icon(AllIconsKeys::Actions::Copy).enabled(!viewer.selected.is_empty())
+    let filter = SearchTextField::new(FILTER).placeholder(texts.filter.clone()).decorated(true).error(nothing).on_edit(move |s: &mut S| &mut get_mut(s).filter);
+    let copy = IconButton::new(COPY, texts.copy.clone()).icon(AllIconsKeys::Actions::Copy).enabled(!viewer.selected.is_empty())
         .on_click_tx(move |s: &mut S, tx| { get(s).copy(tx); });
     let bar = row().w_full().gap(8.0).center_y()
-        .child(list_combo_box(s, t, Some(icons), scale, levels(get, get_mut)).w(170.0))
+        .child(list_combo_box(s, t, Some(icons), scale, levels(t, get, get_mut)).w(170.0))
         .child(filter.view(s, t, icons, scale, &viewer.filter).grow(1.0).min_w(0.0))
         .child(copy.view(s, t, icons, scale));
     col().w_full().h_full().gap(8.0)
@@ -214,13 +210,14 @@ pub fn log_viewer<S: HasIx + HasScrolls + 'static>(
 pub fn log_viewer_popup<S: HasIx + 'static>(
     s: &S, cx: &Cx<S>, t: &Theme, get: impl Fn(&S) -> &LogViewer + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut LogViewer + Copy + 'static,
 ) -> Option<El> {
-    get(s).level.open.then(|| list_combo_box_popup(s, cx, t, levels(get, get_mut)))
+    get(s).level.open.then(|| list_combo_box_popup(s, cx, t, levels(t, get, get_mut)))
 }
 
 fn levels<S: 'static, G: Fn(&S) -> &LogViewer + Copy + 'static, M: Fn(&mut S) -> &mut LogViewer + Copy + 'static>(
-    get: G, get_mut: M,
+    t: &Theme, get: G, get_mut: M,
 ) -> ListComboBoxProps<S, impl Fn(&S) -> &ListComboState + Copy + 'static, impl Fn(&mut S) -> &mut ListComboState + Copy + 'static> {
-    let items = FILTERS.iter().map(|&(_, name)| name).collect();
+    let texts = &t.texts.app.log_viewer;
+    let items = [&texts.all_levels, &texts.debug_and_up, &texts.info_and_up, &texts.warnings_and_errors, &texts.errors].into_iter().cloned().collect();
     ListComboBoxProps::keyed(LEVEL, LEVELS, true, items, move |s: &S| &get(s).level, move |s: &mut S| &mut get_mut(s).level)
 }
 
@@ -238,7 +235,7 @@ fn records<S: HasIx + HasScrolls + 'static>(
     let list = bottom_following_container(s, cx, t, scale, keys, &t.scrollbar.system_style(cx), rows);
     // A press next to the rows doesn't take the focus, as in Ruwel's lists.
     let beside = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().keeps_text_selection().on_drag(|s: &mut S, d, _| interaction::note_press(s, d.phase));
-    col().key(LIST).role("group").label("Log").w_full().h_full().focusable(true).no_focus_ring()
+    col().key(LIST).role("group").label(t.texts.app.log_viewer.records.clone()).w_full().h_full().focusable(true).no_focus_ring()
         .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); get_mut(s).focused = focused; })
         .on_key(move |s: &mut S, k, tx| get_mut(s).key(k, tx))
         .child(beside)
@@ -270,7 +267,7 @@ fn record_row<S: HasIx + 'static>(t: &Theme, viewer: &LogViewer, record: &Record
         .child(part(record.level.to_string(), level).w(chars(5.0)))
         .child(part(record.target.clone(), gray).truncate().w(chars(18.0)))
         .child(part(first_line(&record.message), normal).truncate().grow(1.0).min_w(0.0));
-    if more > 0 { line = line.child(part(format!("+{more} {}", if more == 1 { "line" } else { "lines" }), gray)) }
+    if more > 0 { line = line.child(part(fill_count(&t.texts.app, &t.texts.app.log_viewer.more_lines, more as u64, &[]), gray)) }
     if let Some(fill) = colors.background_for(selected, viewer.focused) {
         let inner = height - metrics.outer_padding.top - metrics.outer_padding.bottom;
         line = line.fill(fill).radius(metrics.selection_background_corner_size.resolve(inner, inner));
@@ -294,7 +291,7 @@ fn details<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, scale:
     let shown = match record {
         // The tabs are only for the file.
         Some(record) => wrapping_text(&t.editor_text_style, scale, record.to_string().replace("\n\t", "\n")).color(t.content_color).selectable(true).trailing_space_on_double_click(false),
-        None => wrapping_text(&t.default_text_style, scale, "Select a record to see all of its text.").color(t.global_colors.text.info),
+        None => wrapping_text(&t.default_text_style, scale, &*t.texts.app.log_viewer.select_record).color(t.global_colors.text.info),
     };
     let keys = ScrollKeys { container: "log_viewer.details".into(), content: "log_viewer.details.content".into(), scrollbar: "log_viewer.details.scrollbar".into() };
     let padded = col().w_full().pl(8.0).pr(8.0 + scrollbar_content_safe_padding(&bar)).pt(8.0).pb(8.0).child(shown);

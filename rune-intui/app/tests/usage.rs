@@ -1,6 +1,6 @@
 //! The indicator of the memory and the CPU, driven without a window, with readings that the test makes up.
 use rune::{AppSpec, Color, Cx, El, Env, Runtime, col, render::Kind, row};
-use ruwel::{HasIx, Ix, Theme, popup::headless_host};
+use ruwel::{HasIx, Ix, Theme, popup::headless_host, theme::{AppTexts, Plural, Texts, UsageTexts}};
 use ruwel_app::usage::{INDICATOR, TOOLTIP, UsageIndicator, usage_indicator, usage_tooltip};
 use ruwel_app_core::usage::{Usage, cores};
 use std::{cell::Cell, rc::Rc, time::Duration};
@@ -9,7 +9,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 #[derive(Default)]
 struct Process { memory: Cell<u64>, cpu: Cell<Duration>, reads: Cell<u32>, unknown: Cell<bool> }
 
-struct State { ix: Ix, usage: UsageIndicator, shown: bool, dark: bool, views: Cell<u32> }
+struct State { ix: Ix, usage: UsageIndicator, shown: bool, dark: bool, views: Cell<u32>, texts: AppTexts }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -21,7 +21,7 @@ fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() 
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.views.set(s.views.get() + 1);
-    let t = theme(s.dark);
+    let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     col().w_full().h_full().justify_end()
         .child(row().key("bar").w_full().h(30.0).center_y().justify_end().children(s.shown.then(|| usage_indicator(&t, &s.usage, |s: &mut State| &mut s.usage)).flatten()))
         .children(usage_tooltip(s, cx, &t, &s.usage))
@@ -37,7 +37,7 @@ fn state() -> State {
         process.reads.set(process.reads.get() + 1);
         (!process.unknown.get()).then(|| Usage { memory: process.memory.get(), cpu: process.cpu.get() })
     };
-    State { ix: Ix::default(), usage: UsageIndicator::new(read), shown: true, dark: false, views: Cell::new(0) }
+    State { ix: Ix::default(), usage: UsageIndicator::new(read), shown: true, dark: false, views: Cell::new(0), texts: AppTexts::default() }
 }
 
 fn start() -> Rt {
@@ -147,4 +147,34 @@ fn it_looks_like_the_other_texts_of_a_status_bar() {
         let Color { r, g, b, a } = theme(dark).content_color;
         assert_eq!(letters, [[encoded(r), encoded(g), encoded(b), a].map(|v| (v * 255.0).round() as u8)]);
     }
+}
+
+#[test]
+fn the_app_translates_the_text_and_the_tooltip() {
+    let process = process();
+    process.memory.set(1536 * MB);
+    let mut rt = start();
+    rt.update(|s, _| s.texts = AppTexts {
+        language: "fr".into(),
+        usage: UsageTexts {
+            short: "{share} ; {memory}".into(), memory: "Mémoire : {memory}".into(), cpu: Plural::new("Processeur : {busy} sur {count}, {share}"),
+            megabytes: "{number} Mo".into(), gigabytes: "{number} Go".into(), percent: "{number} %".into(),
+        },
+        ..AppTexts::default()
+    });
+    process.cpu.set(Duration::from_secs(2).mul_f64(cores() as f64 / 4.0));
+    run(&mut rt, 2.0);
+    assert_eq!(shown(&rt).as_deref(), Some("25 % ; 1,5 Go"));
+    let busy = format!("{:.1}", cores() as f64 / 4.0).replace('.', ",");
+    let lines = ["Mémoire : 1,5 Go".to_owned(), format!("Processeur : {busy} sur {}, 25 %", cores())];
+    let label = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(INDICATOR)).and_then(|e| e.label);
+    assert_eq!(label, Some(lines.join(". ")));
+    let (x, y) = rt.find(INDICATOR).unwrap();
+    rt.pointer_move(x, y);
+    run(&mut rt, 1.5);
+    let texts: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains(TOOLTIP)).filter_map(|e| e.text).collect();
+    assert_eq!(texts, lines);
+    process.memory.set(300 * MB);
+    run(&mut rt, 2.0);
+    assert!(shown(&rt).unwrap().ends_with("300 Mo"));
 }

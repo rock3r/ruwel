@@ -83,6 +83,8 @@ log_viewer_popup(s, cx, &t, |s| &s.viewer, |s| &mut s.viewer)
   shows the whole record that was selected last, and its text can be selected too.
 - When the memory is full and old records go, the viewer keeps their rows a little longer, up to a sixteenth of all rows.
 - The times are in UTC, as in the file.
+- **The texts** are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). The level, the time and the message
+  of a record stay as they are in the file, and so does the text that the user copies.
 - A window can have one log viewer, because its parts have fixed keys.
 
 Jewel has no log viewer, so there is no parity fixture for this one. It is made of Ruwel's components, which have
