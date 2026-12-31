@@ -55,23 +55,6 @@ index 7b68e92f176af072cd61dbe3b277b5fc65da6b4f..f66fcc5ca01a10b08e749e9b483f453a
      }
  }
  
-diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
-index 20c7e042d4ac9459a849e1915b5f34ae84d21ab3..df7d7ef0ef1edf02a423d1ad0c30032ec0a63604 100644
---- a/crates/rune-image/src/decode.rs
-+++ b/crates/rune-image/src/decode.rs
-@@ -77,12 +77,6 @@ use crate::from_url;
- #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
- static DECODING: Mutex<DecodeQueue> = Mutex::new(DecodeQueue::new());
- 
--/// How many decoders run now, for tests that need none to be left over from an earlier job.
--#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
--pub(crate) fn running_decoders_for_test() -> usize {
--    DECODING.lock().unwrap_or_else(|e| e.into_inner()).workers
--}
--
- #[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
- #[allow(dead_code)]
- pub(crate) fn reset_aging_if_empty_for_test() {
 diff --git a/crates/rune-image/src/decode_tests.rs b/crates/rune-image/src/decode_tests.rs
 index b9d77910bcd7dd2ced9c2cac5ec72dd923a4ec92..ba500835a2c7601be5c673d105156c1535605cda 100644
 --- a/crates/rune-image/src/decode_tests.rs
@@ -344,71 +327,6 @@ index 192235f802f6ea7982d7dc39ddcc07e3e390ae87..3e0c4550e3c4d754eafcbae83d44c6f5
      };
      (iwf.max(ihf) * scale).round().clamp(1.0, f64::from(crate::MAX_SIDE)) as u32
  }
-diff --git a/crates/rune-image/src/skip_tests.rs b/crates/rune-image/src/skip_tests.rs
-index 65cacf143622c5ac0650bde0dc667d03c8485e2d..6df4a679a17e3b4fc8fc7bb970cc40bb615de35c 100644
---- a/crates/rune-image/src/skip_tests.rs
-+++ b/crates/rune-image/src/skip_tests.rs
-@@ -1,6 +1,6 @@
- //! `Image::wait_unless`: a wait that a cancelled request can end.
- use super::*;
--use crate::decode::DECODERS;
-+use crate::decode_tests::BlockedDecoders;
- use crate::image::WAITING;
- use std::sync::mpsc;
- use std::time::{Duration, Instant};
-@@ -10,31 +10,13 @@ fn small_png(seed: u32) -> Vec<u8> {
-     crate::test_fixtures::encode_png_solid(16, 16, [seed as u8, (seed >> 8) as u8, 7, 255])
- }
- 
--/// Holds every decoder on a gated job until the returned senders release them. The images must
--/// stay held, or a decoder skips their jobs.
--fn busy_decoders(cache: &ImageCache, seed: u8) -> (Vec<Image>, Vec<mpsc::Sender<()>>) {
--    // A decoder that just finished a job still counts until it leaves, and a job gated behind it
--    // would run on it: wait for the decoders to go first.
--    let deadline = Instant::now() + Duration::from_secs(2);
--    while crate::decode::running_decoders_for_test() > 0 && Instant::now() < deadline {
--        std::thread::sleep(Duration::from_millis(1));
--    }
--    (0..DECODERS as u8)
--        .map(|i| {
--            let (release, gate) = mpsc::channel();
--            let input = Input::Rgba(128, 128, vec![128; 128 * 128 * 4].into());
--            (cache.request([seed.wrapping_add(i); 32], crate::cache::SvgFontSnapshot::empty(), Input::Gated(Box::new(input), gate)), release)
--        })
--        .unzip()
--}
--
- /// `wait_unless` returns the size once the image decodes, and `None` at once when `stop` turns
- /// true and the thread that set it unparks the waiter, while the image still queues.
- #[test]
- fn wait_unless_ends_on_the_decode_or_on_stop() {
-     let cache = ImageCache::new(Arc::new(|| {}));
-     assert_eq!(cache.load(small_png(70_000)).wait_unless(|| false).map(|r| r.ok()), Some(Some([16, 16])));
--    let (busy, release) = busy_decoders(&cache, 20);
-+    let busy = BlockedDecoders::acquire();
-     let queued = cache.load(small_png(70_001));
-     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-     let waiter = std::thread::current();
-@@ -51,8 +33,7 @@ fn wait_unless_ends_on_the_decode_or_on_stop() {
-     assert!(t.elapsed() < Duration::from_millis(500), "it ended when told, not when the image decoded");
-     assert!(!queued.is_ready(), "the image still queues behind the gated decoders");
-     stopper.join().unwrap();
--    for r in release { r.send(()).ok(); }
--    drop(busy);
-+    busy.release();
- }
- 
- /// A thread parked in `wait_unless` wakes when its image decodes: the image queues behind gated
-@@ -60,7 +41,8 @@ fn wait_unless_ends_on_the_decode_or_on_stop() {
- #[test]
- fn wait_unless_wakes_when_the_decode_ends() {
-     let cache = ImageCache::new(Arc::new(|| {}));
--    let (busy, release) = busy_decoders(&cache, 40);
-+    let mut busy = BlockedDecoders::acquire();
-+    let release = busy.take_releases();
-     let queued = cache.load(small_png(70_002));
-     assert!(!queued.is_ready(), "it waits behind the gated jobs");
-     let opener = std::thread::spawn(move || {
 diff --git a/crates/rune-runtime-a11y/src/runtime/web/export.rs b/crates/rune-runtime-a11y/src/runtime/web/export.rs
 index 229ad62d699ed5655664c78c059c51b24ac2fc63..742e483ffdf7cc24b3ed31cb7d2f4258a60a8f47 100644
 --- a/crates/rune-runtime-a11y/src/runtime/web/export.rs

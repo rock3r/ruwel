@@ -295,7 +295,7 @@ index dbffe13fad46191e5fbcbf88e9ee84e758c4f50e..4d4242c4c36c7d341d9ddb1c58ccd670
              | Action::VisibleRows(..)
              | Action::FullyVisibleRows(..)
 diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
-index 9c47c9799241def5e4c9ae959c8c576cb1a31997..11affc1eb7659eab32fa6bbf145ae553b3702dba 100644
+index f4cace4d23213db4fd00f765868f2e81de29c138..9d964853636b872e82f34238f9e9233f3533ebf7 100644
 --- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 +++ b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 @@ -49,6 +49,11 @@ impl MotionState {
@@ -338,10 +338,10 @@ index 0000000000000000000000000000000000000000..e374df802bfe46cde82eb4348b025c24
 +    }
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index a3926a418e3305e819c0df3db6cd1e243fbc654e..2c1cab08bb7f11a65d123ab1c26ad179d0765a56 100644
+index bf40ac92296d318a813293c10740dfecce5aa8a5..7e0be1d576a66066117ac09e558de5ac46b9db6b 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -117,6 +117,7 @@ mod span_box_overline;
+@@ -116,6 +116,7 @@ mod span_box_overline;
  mod span_styles;
  mod springs;
  mod first_draw_sequence;
