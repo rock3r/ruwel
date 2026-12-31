@@ -184,8 +184,8 @@ Rune now has a popup host of its own, `PopupHost`, whose popups can use the app'
 ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
 ```
 
-Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus and the context
-menus of the app's window. All other popups still use the patches, and so does every popup that opens
+Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
+menus and the menu bar of the app's window. All other popups still use the patches, and so does every popup that opens
 from inside a dialog.
 
 Such a popup exists twice, because a popup of Rune's host has a focus of its own and gets no keys

@@ -1,4 +1,4 @@
-//! A window whose tooltip, combo box list, menu, submenu and context menu Rune's own popup host shows
+//! A window whose tooltip, combo box list, menu, submenu, context menu and menu bar Rune's own popup host shows
 //! (`ruwel::shared_popup`, #915). `trials/shared-popups/` drives it on a real X11 and Wayland desktop, and
 //! `tests/shared_popups.rs` without one.
 //!
@@ -6,6 +6,7 @@
 //! The scripts find the window by the magenta square in its corner.
 use rune::{App, AppSpec, Cx, El, Tx, col, el, row, text};
 use ruwel::menu::{MenuButton, MenuButtonState, MenuEntry, MenuItem, MenuProps, MenuState, Submenu};
+use ruwel::menu_bar::{BarEntry, BarItem, BarMenu, MenuBarState};
 use ruwel::menu_position::HorizontalAlignment;
 use ruwel::{HasIx, Icons, Ix, ListComboBoxProps, ListComboState, Theme, TooltipState, popup};
 use std::rc::Rc;
@@ -20,13 +21,14 @@ pub struct State {
     pub menu: MenuButtonState,
     pub context: Option<(f32, f32)>,
     context_menu: MenuState,
+    pub bar: MenuBarState<State>,
     pub picked: Vec<&'static str>,
 }
 
 impl Default for State {
     fn default() -> Self {
         State { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), tip: TooltipState::default(), city: ListComboState::default(), menu: MenuButtonState::default(),
-                context: None, context_menu: MenuState::default(), picked: Vec::new() }
+                context: None, context_menu: MenuState::default(), bar: MenuBarState::default(), picked: Vec::new() }
     }
 }
 
@@ -42,6 +44,11 @@ thread_local! { static PLACES: std::cell::RefCell<std::collections::HashMap<&'st
 
 const CITIES: &[&str] = &["Amsterdam", "Berlin", "Cairo", "Dublin", "Edinburgh", "Florence", "Geneva", "Helsinki", "Istanbul", "Jakarta", "Kyoto", "Lisbon", "Madrid", "Nairobi", "Oslo", "Paris"];
 const CITY: ListComboBoxProps<State> = ListComboBoxProps::new("city", "city_popup", true, CITIES, |s| &s.city, |s| &mut s.city);
+
+fn bar_menus() -> Vec<BarMenu<State>> {
+    let item = |key: &'static str, label: &'static str| BarEntry::Item(BarItem::new(key, label, move |s: &mut State| s.picked.push(key)));
+    vec![BarMenu::new("File", vec![item("open", "Open"), item("save", "Save")]), BarMenu::new("Help", vec![item("about", "About")])]
+}
 
 fn entries() -> Vec<MenuEntry<State>> {
     let item = |key: &'static str, label: &'static str| MenuEntry::Item(MenuItem::new(key, label, move |s: &mut State| s.picked.push(key)));
@@ -72,15 +79,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         if let Some(r) = cx.window_layout(name) && PLACES.with_borrow_mut(|p| p.insert(name, r)) != Some(r) { println!("RECT {name} {} {} {} {}", r[0], r[1], r[2], r[3]) }
     }
     let menu = MenuButton::new("menu", "Menu", |s: &State| &s.menu, |s: &mut State| &mut s.menu).entries(entries()).icons(&s.icons).view(s, cx, t);
+    let bar = ruwel::menu_bar::window_bar(cx, s, t, &s.icons, "bar", |s| &s.bar, |s| &mut s.bar, bar_menus());
     let area = ruwel::context_menu::context_menu_area(cx, s, el().w_full().h(60.0).fill(t.global_colors.borders.normal), "area", |s: &mut State, at| { s.context = Some(at); popup::opened(s, "context") });
     let tipped = ruwel::tooltip_area(&t.tooltip, |s: &mut State| &mut s.tip, el().key("tipped").size(90.0, 24.0).fill(t.global_colors.borders.normal));
     let mut root = col().w_full().h_full().padding(16.0).gap(16.0).fill(t.global_colors.panel_background).preserve_focus_on_press(true)
         .child(row().gap(16.0).child(tipped).child(ruwel::list_combo_box(s, t, Some(&s.icons), scale, CITY)).child(menu.button))
         .child(area)
-        .child(text("Text").color(t.content_color));
+        .child(row().gap(16.0).center_y().child(text("Text").color(t.content_color)).child(bar.bar));
     root = root.child(el().key("corner").absolute(0.0, 0.0).size(12.0, 12.0).fill(rune::color::hex("#FF00FF").expect("a colour")));
     if s.city.open { root = root.child(ruwel::list_combo_box_popup(s, cx, t, CITY)) }
     root = root.children(menu.menu).children(ruwel::tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, "tipped", "tip", &s.tip, || ruwel::tooltip_text(t, &t.tooltip, scale, "A tooltip")));
+    root = root.children(bar.menu);
     if let Some(at) = s.context {
         let props = MenuProps { key: "context".into(), anchor: "area".into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
             state: ruwel::menu::menu_state(|s: &State| &s.context_menu), state_mut: ruwel::menu::menu_state_mut(|s: &mut State| &mut s.context_menu),

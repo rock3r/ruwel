@@ -161,3 +161,23 @@ fn a_context_menu_stays_while_a_tooltip_shows() {
     assert!(ui.id("tip").is_some());
     assert_eq!(ui.id("context"), Some(menu));
 }
+
+/// The menus of a bar in the window: the keys and the titles are in the window, the items in the popup.
+#[test]
+fn a_menu_bar_opens_native_popups_and_moves_between_them() {
+    let mut ui = Ui::new();
+    ui.key(Key::Function(10));
+    let file = ui.open("bar_0_menu");
+    assert!(ui.texts("bar_0_menu").contains(&"Save".to_owned()));
+    ui.key(Key::Right);
+    assert_eq!((ui.id("bar_0_menu"), ui.rt.state.bar.open), (None, Some(1)));
+    assert_ne!(ui.open("bar_1_menu"), file);
+    let (x, y) = ui.rt.find("bar_0").unwrap();
+    ui.rt.pointer_move(x, y);
+    ui.settle();
+    assert_eq!((ui.id("bar_1_menu"), ui.rt.state.bar.open), (None, Some(0)), "the pointer on a title opens its menu");
+    ui.key(Key::Down);
+    assert_eq!(ui.focused().as_deref(), Some("open"));
+    ui.point("bar_0_menu", "save", true);
+    assert_eq!((ui.rt.state.picked.as_slice(), ui.rt.state.bar.open, ui.id("bar_0_menu")), (&["save"][..], None, None));
+}
