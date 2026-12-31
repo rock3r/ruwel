@@ -878,6 +878,9 @@ found as applied, or as not applied, by itself.
   Compose (#532). Rune has `Cx::no_focus_rescue`, which a view calls each time it runs. `ruwel::fonts::app` and
   `ruwel::fonts::runtime` give Rune the app's view inside a function that calls it (`app_view.rs`). With the
   `hot` feature the view goes to Rune as it is, so it calls `ruwel::app_view::run` itself.
+- `rune-web-animated-images.patch`: removed on 2026-12-30. It froze animated images on frame 0 under reduced motion.
+  Rune has `Tx::set_animated_images_paused`, which Ruwel calls when the system setting changes (`app_view.rs`). An
+  image that already plays now stops at the frame it shows, not at frame 0.
 - `rune-on_focus_change.patch`: removed on 2026-12-30. It made the hover, focus, window focus and pointer move
   handlers of an element add up (#488, #561). In Rune, `El::on_*` replaces the handler and `El::chain_on_*`
   adds one, so Ruwel now sets its handlers with `chain_on_*`. A handler that the app set before keeps
@@ -1049,44 +1052,6 @@ changes files that earlier patches change too, in lines of its own:
 
 Ruwel's focusable popups ask for `AfterClick` and dismiss themselves with the release observer
 (`popup::outside_clicks`).
-
-## rune-web-animated-images.patch
-
-Since Rune 3c430c61 (its #3028), Rune decodes animated images on the web itself. This patch keeps
-only the freeze on frame 0 under reduced motion, in
-`crates/rune-runtime-paint/src/runtime/paint/content/shape.rs` and `content/text/deco.rs`, with the
-test `crates/rune/src/runtime/tests/animated_image_pause.rs`. The list below describes the patch
-before that, and none of it is in the patch any more (only the last two bullets are about what is
-left).
-
-On the web (`wasm32`), Rune decoded raster images through `createImageBitmap`, which reads only
-frame 0 of animated GIF, WebP, APNG and AVIF files. This patch adds multi-frame decoding through
-the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`, `from_url.rs`,
-`animated.rs`, `lib.rs` and tests in `from_url_tests.rs`), and updates
-`crates/rune/src/runtime/paint/content.rs` (in lines of its own, after `rune-input-requests.patch` and
-`rune-line-trim.patch`) to freeze animated images on frame 0 under reduced motion.
-
-- `decodeImageAnimated` in `from_url.js` copies the `wasm-bindgen` byte slice (`bytes.slice()`)
-  synchronously before the first `await` so WebAssembly linear memory growth cannot detach the
-  buffer view, then checks `ImageDecoder.isTypeSupported(mime)` for GIF, WebP, PNG and AVIF.
-  Single-frame images and unsupported browsers fall back to `createImageBitmap` unchanged.
-- Multi-frame images sum the exact per-level RGBA8 mip-chain footprint (`mipChainBytes` in JS and
-  `mip_chain_bytes` in Rust) against Rune's 256 MiB budget (`MAX_ALLOC`); animations that exceed
-  the budget degrade cleanly to frame 0 instead of running out of memory. Frame durations follow
-  GIF/WebP/APNG minimum-delay rules, and WebCodecs `repetitionCount` (`0` = 1 play, `Infinity` =
-  loop forever) maps to Rune's `Motion::plays`.
-- Decoding yields to the browser task queue every 4 ms (`nextTask()`), and `land_in_slices` builds
-  per-frame linear-premultiplied mip chains in slices while freeing each raw RGBA frame buffer as
-  its mip chain completes and checking handle liveness so dropped requests stop early.
-  `ImageCache::load_scaled` keeps frame-0-only behaviour.
-- `crates/rune/src/runtime/paint/content.rs` passes `(!self.reduced_motion).then_some(now)` to
-  `place_at_filtered` and `place_at` so animated images freeze on frame 0 (and schedule no wakes)
-  under `prefers-reduced-motion: reduce` on the web or `Runtime::set_system_reduced_motion(true)` on
-  desktop.
-- Native unit tests in `from_url_tests.rs` cover `Fetched::Animated` timing, loop counts, invalid
-  monotonicity guards, non-square mip-chain budgeting, and `load_scaled` degradation;
-  `rune-intui/showcase/tests/animated_images.rs` and Google Chrome 158 WebGPU verification check live
-  animated GIF and WebP frame transitions and reduced-motion freezing.
 
 ## rune-linux-video.patch
 

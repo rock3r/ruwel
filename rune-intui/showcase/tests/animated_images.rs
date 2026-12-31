@@ -100,7 +100,7 @@ fn animated_gif_and_webp_advance_frames_on_gpu_and_freeze_under_reduced_motion()
 
     // Reduced motion: stays frozen on Frame 0 for both GIF and WebP.
     {
-        let mut rt = Runtime::new(
+        let mut rt = ruwel::fonts::runtime(
             Pair { gif, webp },
             pair_view,
             (128.0, 64.0),

@@ -47,8 +47,6 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 - **`rune-scroll-a11y.patch`:** Keeps off-viewport children of scroll containers in the AccessKit tree for screen
   readers.
 - **`rune-underline.patch`:** Sizes and positions text and link underlines from the font's `post` table like Skia.
-- **`rune-web-animated-images.patch`:** Freezes animated images on frame 0 under reduced motion. Rune decodes
-  animated images on `wasm32` itself.
 - **`rune-linux-video.patch`:** Adds Linux `rune::Player` (video/audio) and `rune::Thumbnails` via runtime `dlopen`
   of system GStreamer 1.x with zero build-time C dependencies.
 - **`rune-image-loader.patch`:** `ImageCache::load_transformed` runs an app's function on a decoded image's

@@ -1,17 +1,19 @@
 //! What Ruwel asks of Rune in each run of an app's view.
 //!
-//! Compose clears the focus when the control that has it leaves. Rune gives the focus to a control near it, unless the view
-//! calls `Cx::no_focus_rescue` each time it runs.
+//! - Compose clears the focus when the control that has it leaves. Rune gives the focus to a control near it, unless the view
+//!   calls `Cx::no_focus_rescue` each time it runs.
+//! - Animated images stand still while the system asks for reduced motion. Rune plays them until something calls
+//!   `Tx::set_animated_images_paused`.
 //!
-//! Rune has no such setting for an app. So [`fonts::app`](super::fonts::app) and [`fonts::runtime`](super::fonts::runtime)
-//! give Rune the view through [`with_setup`], which does it.
+//! Rune has no such settings for an app. So [`fonts::app`](super::fonts::app) and [`fonts::runtime`](super::fonts::runtime)
+//! give Rune the view through [`with_setup`], which does both.
 //!
 //! Rune takes the view as a plain function, which can hold no data. So `with_setup` keeps the app's view in a table, and
 //! returns one of a fixed number of functions, each of which runs its own place of the table.
 //!
 //! With the `hot` feature the app's view goes to Rune as it is, because Rune replaces that function as its code changes. Such
 //! an app's view calls [`run`] around what it shows. In the other builds `run` adds nothing, so the call can stay there.
-use rune::{Cx, El};
+use rune::{Cx, El, Tx, el};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -34,7 +36,14 @@ pub fn run<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) ->
 
 fn set_up<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> El {
     cx.no_focus_rescue();
-    view(s, cx)
+    let root = view(s, cx);
+    if cx.is_reduced_motion() { pauses_images(root) } else { root }
+}
+
+/// `root` with a child of no size that pauses the app's animated images from the frame it mounts in until it goes.
+fn pauses_images(root: El) -> El {
+    let pause = |paused: bool| move |tx: &mut Tx| { tx.live_only(); tx.set_animated_images_paused(paused) };
+    root.child(el().key("ruwel.reduced_motion").absolute(0.0, 0.0).size(0.0, 0.0).role("none").on_mount_any(pause(true)).on_unmount_any(pause(false)))
 }
 
 /// The function that runs view `N` for the state `S`.
@@ -63,7 +72,7 @@ pub(crate) fn with_setup<S: 'static>(view: View<S>) -> View<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Env, Key, KeyEvent, Mods, Runtime, col, el, text};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime, col, text};
 
     struct St { clear: bool }
 
@@ -90,6 +99,19 @@ mod tests {
         let env = || Env::new(true, 1.0);
         assert_eq!(focus_after_clear(crate::ruwel::fonts::runtime(St { clear: true }, view, (200.0, 200.0), env())), None);
         assert_eq!(focus_after_clear(Runtime::new(St { clear: true }, view, (200.0, 200.0), env())).as_deref(), Some("next"));
+    }
+
+    /// Animated images pause when the system asks for reduced motion, and play again after.
+    #[test]
+    fn animated_images_pause_under_reduced_motion() {
+        let mut rt = crate::ruwel::fonts::runtime(St { clear: true }, view, (200.0, 200.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(!rt.animated_images_paused());
+        for reduced in [true, false, true] {
+            rt.set_system_reduced_motion(reduced);
+            for _ in 0..2 { rt.frame(1.0 / 60.0); }
+            assert_eq!(rt.animated_images_paused(), reduced);
+        }
     }
 
     /// Two views for one type of state run side by side, and the same view takes one place however often it is used.
