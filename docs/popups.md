@@ -222,6 +222,9 @@ If Rune refuses a popup, Ruwel prints one line on stderr and doesn't draw it in 
 drives the same app with a real pointer and keyboard on X11 and on GNOME, each on a desktop of its own.
 `trials/shared-popups/screen_reader.py` prints what a screen reader finds on X11.
 
+**These popups are not compared with Jewel yet.** The parity harness still runs all fixtures with the
+patches. That comes before this host can be the default (#1076).
+
 **A screen reader doesn't hear where the focus is in such a popup.** It finds each item once, but no item
 says that it has the focus. Rune says that a popup has the focus only when the system gave it the
 keyboard, and these popups get their keys from the window (anomalyco/rune#13868). Until that changes, keep
