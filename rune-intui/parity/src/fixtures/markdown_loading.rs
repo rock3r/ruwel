@@ -82,7 +82,9 @@ impl Fetcher for Load {
     fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
         let at = {
             let mut net = self.net.lock();
-            let at = net.clock;
+            // A second image with the same source can ask late, on its own thread. It still ends with the first one.
+            let first = net.started.iter().find(|(url, _)| *url == self.url && url.contains("/same/")).map(|(_, at)| *at);
+            let at = first.unwrap_or(net.clock);
             net.started.push((self.url.clone(), at));
             at + takes(&self.url)
         };
