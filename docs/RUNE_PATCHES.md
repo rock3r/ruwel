@@ -17,7 +17,6 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498). It asks for the keyboard after a press on a popup of a window that doesn't have it (#927) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
-| `rune-keeps-enabled.patch` | `El::keeps_enabled`: a subtree that an ancestor's `El::aria_disabled` does not disable, as a disabled search field's clear button (#669) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
@@ -635,56 +634,6 @@ above change `text_layout` too), `rune-el/src/el/text.rs` and `text_spec/storage
 changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), `rune/src/runtime.rs`,
 to declare its test, and `rune-layout`'s `flex/*.rs` and `scratch/mod.rs`, which no other patch
 changes; it goes on after those.
-
-## rune-keeps-enabled.patch
-
-Since Rune 4918969f, an element is disabled when it or any ancestor is `disabled` or
-`aria_disabled`, as WAI-ARIA's `aria-disabled` reaches everything inside an element
-(`node_disabled` in `crates/rune-runtime/src/runtime/input/secondary.rs`, and `node_press_disabled`
-in `runtime/input/focus/query.rs`, which the press, drag and key paths ask). The accessibility tree,
-assistive technology's actions, hover and the pointer all ask these functions. A disabled search field marks its box
-`aria_disabled`, so the clear button in the box's trailing slot read as disabled and took no
-accessibility press. In Jewel the clear button of a disabled field stays enabled, focusable and
-usable: only the field's own semantics are disabled (#669, and the finding "A disabled search
-field's clear button stays enabled" in [JEWEL_FINDINGS.md](JEWEL_FINDINGS.md)).
-
-The clear button has to stay inside the box: the box is the field's keyed node, with the field's
-bounds, and a press on a slot belongs to the field. So Ruwel cannot fix this by moving the button.
-
-The patch adds `El::keeps_enabled()` (`crates/rune-el/src/el/a11y/properties.rs`). Its flag lives
-in `A11yMore` (`A11yMoreFlags::KEEPS_ENABLED`, `rune-el/src/el/a11y.rs`), not in `A11y`: `NodeCold`
-must stay within 160 bytes (`rune-runtime/src/runtime/types/node_cold.rs`), and one more byte in
-`A11y` takes it to 168. `node_disabled` and `node_press_disabled` walk up from an element as before,
-but above a `keeps_enabled` element only a hard `El::disabled` ancestor counts, not an
-`aria_disabled` one. The patch changes both functions: `node_press_disabled` is what the press,
-drag and key activation paths ask (`input/pointer/press.rs`, `input/pointer/drag.rs`,
-`input/focus/keys.rs`), so the clear button of a disabled field is not blocked there. The element itself, and what is between it and the node asked about, still
-count with both. A hard `El::disabled` ancestor still disables everything inside it, as it also
-takes the subtree out of the focus order.
-
-```mermaid
-flowchart TB
-    box["field box: aria_disabled"] --> input["text input: disabled"]
-    box --> slot["trailing slot: keeps_enabled"]
-    slot --> clear["clear button: enabled"]
-```
-
-The flag is in the `A11yMore` record, so it reaches `Node::a11y` and the memo comparison with no
-other change. Ruwel's text field marks its trailing slot with it.
-
-Ruwel's test is `a_disabled_fields_clear_button_is_enabled_in_the_accessibility_tree` in
-`rune-intui/src/ruwel/search_text_field.rs`: in a disabled field the field reads as disabled, the
-clear button does not, and an accessibility press on the button empties the field. It fails without
-the patch. The parity tree check of the `search_text_fields` fixture no longer needs its two
-allowances for `search_disabled.clear`.
-
-Rune's own test is `crates/rune/src/runtime/tests/keeps_enabled.rs`. The patch changes
-`rune-el/src/el/a11y.rs`, `a11y/properties.rs`, and `rune-runtime/src/runtime/input/secondary.rs`
-and `input/focus/query.rs`.
-
-**Why it stays** (tried on 2026-12-30). Ruwel put the disabled state on an empty element beside the slots. The clear button was
-then enabled, but the field's key named the empty element: it no longer had the field's fill, or the text and the button in it.
-Rune lacks an element that stays enabled inside an `aria_disabled` one.
 
 ## Updating Rune
 

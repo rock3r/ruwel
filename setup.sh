@@ -16,8 +16,7 @@
 # a native popup host and writes each popup as a frame of its own (rune-popup-headless.patch,
 # #389: --popup-screen), and the release observer and PopupInput::AfterClick with which Ruwel's
 # popups close after a click outside them, as Jewel's native popups (rune-popup-outside-click.patch).
-# After them, El::keeps_enabled: a subtree that an ancestor's aria_disabled doesn't disable, as a disabled
-# search field's clear button (rune-keeps-enabled.patch, #669). After that, Linux runtime-dlopen GStreamer 1.x video/audio playback and thumbnails
+# After them, Linux runtime-dlopen GStreamer 1.x video/audio playback and thumbnails
 # (rune-linux-video.patch). Then ImageCache::load_transformed: an app's function changes a decoded
 # image's pixels before Rune builds the mips, for Coil's Transformation (rune-image-loader.patch,
 # #709). Then the images of a popup's surface (rune-popup-images.patch, #548). Then the corners of
@@ -28,7 +27,7 @@ set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=10a7c672
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-pixel-centring rune-scroll-a11y rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-enabled rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius rune-input-requests"
+PATCHES="rune-pixel-centring rune-scroll-a11y rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius rune-input-requests"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   # With CRLF conversion (Git for Windows turns it on by default) the checkout would differ from
   # Rune's own files, and tools/apply_rune_patches.sh would refuse it.
