@@ -991,6 +991,8 @@ frame.
 - A panic in the function fails that image on native, like a panic in a codec.
 - `from_url.rs`: on the web, `land_in_slices` calls the function on the pixels that the browser
   decoded. It runs on the main thread. `cache/fetch.rs` passes it on.
+- Since Rune 1907254b, a HEIF still has a path of its own (`decode_still_alive` in `heif/mod.rs`), which can
+  decode the thumbnail in the file. It takes the function too, and runs it on the scaled pixels.
 - `load_scaled` passes no function, so it does what it did.
 - `pixel_transform_tests.rs` is the patch's own test file (upstream has a `transform_tests.rs` of its
   own).
@@ -1266,7 +1268,7 @@ nothing to start on, so the field's tap focuses it, and a tap ends on the releas
 
 A press on an empty, unfocused field built with the flag holds the pointer without focusing it.
 `input_up_impl` in `click.rs`, called from the release in
-`crates/rune-runtime/src/runtime/input/pointer/press.rs`, focuses the field and places the caret when the press comes up inside the field's box. A press that
+`crates/rune-runtime/src/runtime/input/pointer/release.rs`, focuses the field and places the caret when the press comes up inside the field's box. A press that
 leaves the field before it comes up does not focus it. A field with text focuses on the press as
 before, so a drag still selects. The flag is stored in `InputSpec` (`crates/rune-el/src/el/input/types.rs`), and
 the method is in `crates/rune-el/src/el/input.rs`.

@@ -15,6 +15,9 @@ pub struct AppTexts {
     pub about: AboutTexts,
     pub tasks: TaskTexts,
     pub notifications: NotificationTexts,
+    pub command_palette: PaletteTexts,
+    pub keymap_page: KeymapTexts,
+    pub shortcut_field: ShortcutFieldTexts,
 }
 
 /// The About dialog. The text that it copies stays in English, for the developer who reads a report.
@@ -80,6 +83,70 @@ pub struct NotificationTexts {
     pub yesterday: Label,
 }
 
+/// The command palette. The names of the actions and of their groups come from the app.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PaletteTexts {
+    /// The search field, for a screen reader.
+    pub search: Label,
+    /// In the search field while it is empty.
+    pub placeholder: Label,
+    /// The list, for a screen reader.
+    pub actions: Label,
+    pub no_actions: Label,
+    /// The checkbox that lists the actions that can't run too.
+    pub with_disabled: Label,
+}
+
+/// The page where the user changes the keymap. In these texts, `{action}` is the title of an action, and `{shortcut}` its keys as Rune
+/// writes them, such as "Ctrl+K".
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct KeymapTexts {
+    pub search_by_name: Label,
+    /// The field that searches by keys, for a screen reader.
+    pub search_by_shortcut: Label,
+    /// The list, for a screen reader.
+    pub actions: Label,
+    pub no_actions: Label,
+    /// Takes back every change.
+    pub reset_all: Label,
+    /// An action whose shortcuts the user changed, for a screen reader.
+    pub changed: Label,
+    /// An action with a warning sign, for a screen reader. `{actions}`
+    pub conflict: Label,
+    /// Two actions have the same keys. `{shortcut}`, `{action}`
+    pub same_keys: Label,
+    /// The keys of this action are the start of those of the other one. `{shortcut}`, `{action}`, `{hidden}` for the keys of the other one
+    pub hides: Label,
+    /// The keys of the other action are the start of those of this one. `{shortcut}`, `{action}`, `{hidden_by}` for the keys of the other one
+    pub hidden: Label,
+    /// The button that takes a shortcut away, for a screen reader. `{shortcut}`
+    pub remove: Label,
+    /// The field that records a shortcut, for a screen reader. `{action}`
+    pub new_shortcut: Label,
+    pub add: Label,
+    /// Takes back the changes to one action.
+    pub reset: Label,
+    /// Above the lines of the saved keymap that can't be read.
+    pub unreadable: Label,
+    /// Such a line. The reason is in English. `{line}` for its number, `{why}`
+    pub unreadable_line: Label,
+}
+
+/// The field that records a shortcut, and its menu with the keys that leave the field.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ShortcutFieldTexts {
+    /// In the field while it has no shortcut.
+    pub placeholder: Label,
+    /// The button that opens the menu, for a screen reader.
+    pub add_key: Label,
+    /// The names of the keys in the menu on macOS. Elsewhere the menu has the names that Rune gives them, as the field does.
+    pub return_key: Label,
+    pub escape_key: Label,
+    pub tab_key: Label,
+    pub shift_tab_keys: Label,
+    pub clear: Label,
+}
+
 /// A text with a count in it, in the forms that its language needs. The names are CLDR's, which has the
 /// [rules of each language](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html): English uses `one` and
 /// `other`, and Polish also `few` and `many`. For a form that is left out, `other` shows.
@@ -136,6 +203,40 @@ impl AppTexts {
             entry_unread: Label::Borrowed("Not read. {kind}: {text}. {time}"),
             yesterday: Label::Borrowed("Yesterday {time}"),
         },
+        command_palette: PaletteTexts {
+            search: Label::Borrowed("Search for an action"),
+            placeholder: Label::Borrowed("Type the name of an action"),
+            actions: Label::Borrowed("Actions"),
+            no_actions: Label::Borrowed("No actions found"),
+            with_disabled: Label::Borrowed("Include disabled actions"),
+        },
+        keymap_page: KeymapTexts {
+            search_by_name: Label::Borrowed("Search by name"),
+            search_by_shortcut: Label::Borrowed("Search by shortcut"),
+            actions: Label::Borrowed("Actions"),
+            no_actions: Label::Borrowed("No actions found"),
+            reset_all: Label::Borrowed("Reset All"),
+            changed: Label::Borrowed("changed"),
+            conflict: Label::Borrowed("conflict with {actions}"),
+            same_keys: Label::Borrowed("{shortcut} is also the shortcut of {action}. Only one runs where both can."),
+            hides: Label::Borrowed("{shortcut} hides {hidden} of {action} where both can run."),
+            hidden: Label::Borrowed("{shortcut} is hidden by {hidden_by} of {action} where both can run."),
+            remove: Label::Borrowed("Remove {shortcut}"),
+            new_shortcut: Label::Borrowed("New shortcut for {action}"),
+            add: Label::Borrowed("Add"),
+            reset: Label::Borrowed("Reset"),
+            unreadable: Label::Borrowed("These lines of the saved keymap can't be read. They stay in it."),
+            unreadable_line: Label::Borrowed("line {line}: {why}"),
+        },
+        shortcut_field: ShortcutFieldTexts {
+            placeholder: Label::Borrowed("Press a shortcut"),
+            add_key: Label::Borrowed("Add a key"),
+            return_key: Label::Borrowed("Return"),
+            escape_key: Label::Borrowed("Escape"),
+            tab_key: Label::Borrowed("Tab"),
+            shift_tab_keys: Label::Borrowed("Shift+Tab"),
+            clear: Label::Borrowed("Clear"),
+        },
     };
 }
 
@@ -154,4 +255,13 @@ impl Default for TaskTexts {
 }
 impl Default for NotificationTexts {
     fn default() -> Self { AppTexts::ENGLISH.notifications }
+}
+impl Default for PaletteTexts {
+    fn default() -> Self { AppTexts::ENGLISH.command_palette }
+}
+impl Default for KeymapTexts {
+    fn default() -> Self { AppTexts::ENGLISH.keymap_page }
+}
+impl Default for ShortcutFieldTexts {
+    fn default() -> Self { AppTexts::ENGLISH.shortcut_field }
 }

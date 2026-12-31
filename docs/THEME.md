@@ -161,7 +161,7 @@ change of theme. The showcase's Text fields page has a checkbox that puts the te
 Their texts are in `Texts::app`, with a struct for each part:
 
 ```rust
-use ruwel::theme::{AboutTexts, AppTexts, NotificationTexts, Plural, TaskTexts, Texts};
+use ruwel::theme::{AboutTexts, AppTexts, NotificationTexts, Plural, ShortcutFieldTexts, TaskTexts, Texts};
 
 let about = AboutTexts { title: "Informazioni su {app}".into(), close: "Chiudi".into(), copy_and_close: "Copia e chiudi".into() };
 let tasks = TaskTexts {
@@ -173,7 +173,8 @@ let tasks = TaskTexts {
     ..TaskTexts::default()
 };
 let notifications = NotificationTexts { clear_all: "Cancella tutto".into(), yesterday: "Ieri alle {time}".into(), ..NotificationTexts::default() };
-let texts = Texts { app: AppTexts { language: "it".into(), about, tasks, notifications }.into(), ..Texts::default() };
+let shortcut_field = ShortcutFieldTexts { placeholder: "Premi una scorciatoia".into(), ..ShortcutFieldTexts::default() };
+let texts = Texts { app: AppTexts { language: "it".into(), about, tasks, notifications, shortcut_field, ..AppTexts::default() }.into(), ..Texts::default() };
 ```
 
 ![The About dialog of the showcase in Italian: Informazioni su Ruwel showcase, Chiudi, Copia e chiudi](img/app-texts.png)
@@ -195,6 +196,18 @@ let texts = Texts { app: AppTexts { language: "it".into(), about, tasks, notific
 | `about` | the title and the buttons of [the About dialog](about.md). The report in it stays in English |
 | `tasks` | the indicator and the list of the [background tasks](background-tasks.md) |
 | `notifications` | the balloons, their menu, and the panel of the [notifications](notifications.md), and what a screen reader says about them |
+| `command_palette` | the field, the list and the checkbox of the [command palette](actions.md#the-command-palette) |
+| `shortcut_field` | the [shortcut field](actions.md#the-shortcut-field) and its menu |
+| `keymap_page` | the buttons, the fields and the warnings of the [keymap page](actions.md#the-keymap-page). |
+
+Two things about shortcuts stay in English:
+
+- **The names of the keys**, such as "Ctrl" or "Esc", because Rune writes them. Only the menu of the shortcut field has names of its own, on
+  macOS, where the field shows signs.
+- **The reason why a line of the saved keymap can't be read**, because a part of these reasons comes from Rune. The sentence around it is
+  `unreadable_line`.
+
+The titles and the groups of the actions come from the app.
 
 An app can't translate the other parts of `ruwel-app` yet ([#1024](https://github.com/rock3r/ruwel/issues/1024)).
 

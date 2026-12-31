@@ -4,11 +4,11 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use ruwel::ruwel::search::{MatchResult, MatchingCaseSensitivity, SpeedSearchMatcher, matched_text};
 use ruwel::ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Orientation, ScrollKeys, SearchKeys, SearchTextField, Theme, button::button_tx, divider, vertically_scrollable_container};
 use ruwel::ruwel::tooltip::{TooltipState, tooltip_area, tooltip_popup, tooltip_text};
-use ruwel::ruwel::{icon_button::{IconButton, icon_action_tooltip_placement}, theme::{TextStyle, TooltipStyle}, icons::AllIconsKeys, interaction::interactive};
+use ruwel::ruwel::{icon_button::{IconButton, icon_action_tooltip_placement}, theme::{KeymapTexts, TextStyle, TooltipStyle}, icons::AllIconsKeys, interaction::interactive};
 use ruwel_app_core::{actions::{Actions, Os, Shortcut}, keymap::{Binding, Conflict, Keymap, UserKeymap, UserKeymapError}, keymap_page::{Row, is_changed, rows}};
 use rune::{Color, Cx, El, GrowthSpec, Key, KeyEvent, Mods, TextEdit, Tx, col, el, row, text};
 
-use crate::{shortcut_field::ShortcutField, toolbar::poll_tooltips};
+use crate::{shortcut_field::ShortcutField, texts::fill, toolbar::poll_tooltips};
 
 const SEARCH: SearchKeys = SearchKeys { field: "keymap_page.search", clear: "keymap_page.search.clear", history: "keymap_page.search.history" };
 const PRESSED: &str = "keymap_page.pressed";
@@ -83,38 +83,38 @@ impl KeymapPage {
     fn title(&self, id: &str) -> String { self.actions.get(id).map_or_else(String::new, |a| a.title().to_owned()) }
 
     /// For each of `conflicts` between this action and another, the title of the other one, and what happens.
-    fn warnings(&self, conflicts: &[Conflict], id: &str) -> Vec<(String, String)> {
+    fn warnings(&self, texts: &KeymapTexts, conflicts: &[Conflict], id: &str) -> Vec<(String, String)> {
         let label = |s: &Shortcut| s.label(self.os);
         conflicts.iter().filter_map(|conflict| match conflict {
             // Whichever wins, the same action runs.
             Conflict::SameKeys(a, b) | Conflict::Hides { short: a, long: b } if a.action == b.action => None,
             Conflict::SameKeys(a, b) if a.action == id || b.action == id => {
                 let other = self.title(if a.action == id { &b.action } else { &a.action });
-                Some((other.clone(), format!("{} is also the shortcut of {other}. Only one runs where both can.", label(&a.shortcut))))
+                Some((other.clone(), fill(&texts.same_keys, &[("shortcut", &label(&a.shortcut)), ("action", &other)])))
             }
             Conflict::Hides { short, long } if short.action == id => {
                 let other = self.title(&long.action);
-                Some((other.clone(), format!("{} hides {} of {other} where both can run.", label(&short.shortcut), label(&long.shortcut))))
+                Some((other.clone(), fill(&texts.hides, &[("shortcut", &label(&short.shortcut)), ("hidden", &label(&long.shortcut)), ("action", &other)])))
             }
             Conflict::Hides { short, long } if long.action == id => {
                 let other = self.title(&short.action);
-                Some((other.clone(), format!("{} is hidden by {} of {other} where both can run.", label(&long.shortcut), label(&short.shortcut))))
+                Some((other.clone(), fill(&texts.hidden, &[("shortcut", &label(&long.shortcut)), ("hidden_by", &label(&short.shortcut)), ("action", &other)])))
             }
             _ => None,
         }).collect()
     }
 
     /// Its warnings, and those that the recorded shortcut would bring.
-    fn warnings_with_record(&self, id: &str) -> Vec<(String, String)> {
+    fn warnings_with_record(&self, texts: &KeymapTexts, id: &str) -> Vec<(String, String)> {
         let new = self.record.shortcut().map(|shortcut| self.keymap.conflicts_with(&Binding { action: id.to_owned(), shortcut: shortcut.clone() }));
-        self.warnings(&self.conflicts, id).into_iter().chain(self.warnings(&new.unwrap_or_default(), id)).collect()
+        self.warnings(texts, &self.conflicts, id).into_iter().chain(self.warnings(texts, &new.unwrap_or_default(), id)).collect()
     }
 
     /// The tooltip of the warning sign under the pointer.
     fn tooltip<S: HasIx>(&self, s: &S, cx: &Cx<S>, t: &Theme) -> Option<El> {
         let (i, state) = self.tooltips.iter().find(|(_, tooltip)| tooltip.visible(s.ix().presses))?;
         let id = self.actions.iter().nth(*i)?.id();
-        let lines = self.warnings(&self.conflicts, id).into_iter().map(|(_, warning)| tooltip_text(t, &t.tooltip, cx.env().scale, &warning));
+        let lines = self.warnings(&t.texts.app.keymap_page, &self.conflicts, id).into_iter().map(|(_, warning)| tooltip_text(t, &t.tooltip, cx.env().scale, &warning));
         tooltip_popup(s, cx, &t.tooltip, &icon_action_tooltip_placement(), sign_key(id), "keymap_page.tooltip", state, || col().shrink().gap(4.0).children(lines))
     }
 }
@@ -174,12 +174,12 @@ pub struct KeymapPageView {
 
 /// The page. It fills the width, and the list takes the height that the rest leaves.
 pub fn view<S: HasKeymapPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> KeymapPageView {
-    let (page, scale) = (s.keymap_page(), cx.env().scale);
-    let search = SearchTextField::new(SEARCH).label("Search by name").placeholder("Search by name")
+    let (page, scale, texts) = (s.keymap_page(), cx.env().scale, &t.texts.app.keymap_page);
+    let search = SearchTextField::new(SEARCH).label(texts.search_by_name.clone()).placeholder(texts.search_by_name.clone())
         .on_edit(|s: &mut S| &mut s.keymap_page_mut().query).view(s, t, icons, scale, &page.query);
-    let pressed = page.pressed.view(s, cx, t, icons, "Search by shortcut", |s: &S| &s.keymap_page().pressed, |s: &mut S| &mut s.keymap_page_mut().pressed);
+    let pressed = page.pressed.view(s, cx, t, icons, &texts.search_by_shortcut, |s: &S| &s.keymap_page().pressed, |s: &mut S| &mut s.keymap_page_mut().pressed);
     let changed = page.user != { let mut user = page.user.clone(); user.reset_all(); user };
-    let reset_all = button_tx(s, t, "keymap_page.reset_all", "Reset All", ButtonKind::Outlined, changed, |s: &mut S, tx| change(s, tx, LIST, UserKeymap::reset_all));
+    let reset_all = button_tx(s, t, "keymap_page.reset_all", texts.reset_all.clone(), ButtonKind::Outlined, changed, |s: &mut S, tx| change(s, tx, LIST, UserKeymap::reset_all));
     let (details, menu) = details(s, cx, t, icons);
     let view = col().w_full().gap(8.0)
         .child(row().w_full().gap(8.0).center_y().child(search.grow(1.0)).child(pressed.field.w(180.0)).child(reset_all))
@@ -196,7 +196,7 @@ fn list<S: HasKeymapPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> El {
     let page = s.keymap_page();
     let rows = page.rows();
     let content = if rows.is_empty() {
-        col().w_full().h_full().center().child(plain(t, "No actions found", t.global_colors.text.info))
+        col().w_full().h_full().center().child(plain(t, &*t.texts.app.keymap_page.no_actions, t.global_colors.text.info))
     } else {
         let (theme, scale, keys, built) = (t.clone(), cx.env().scale, rows.clone(), rows.clone());
         let warning = icons.icon_key(AllIconsKeys::General::BalloonWarning, t.is_dark, 16.0, scale);
@@ -212,7 +212,7 @@ fn list<S: HasKeymapPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> El {
     };
     let focused = s.ix().state(LIST, true).focused;
     let border = if focused { t.global_colors.outlines.focused } else { t.global_colors.borders.normal };
-    let list = interactive::<S>(col().key(LIST).focusable(true).no_focus_ring(), LIST, true).role("listbox").label("Actions").on_key(key::<S>)
+    let list = interactive::<S>(col().key(LIST).focusable(true).no_focus_ring(), LIST, true).role("listbox").label(t.texts.app.keymap_page.actions.clone()).on_key(key::<S>)
         .w_full().radius(4.0).border(1.0, border).padding(1.0).clip_rounded(4.0).child(content);
     match &page.selected {
         Some(id) if rows.iter().any(|row| matches!(row, Row::Action { id: other, .. } if other == id)) => list.active_descendant(row_key(id)),
@@ -221,7 +221,7 @@ fn list<S: HasKeymapPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> El {
 }
 
 fn action_row<S: HasKeymapPage>(s: &S, t: &Theme, warning: &El, id: &str, changed: bool) -> El {
-    let page = s.keymap_page();
+    let (page, texts) = (s.keymap_page(), &t.texts.app.keymap_page);
     let title = page.title(id);
     let selected = page.selected.as_deref() == Some(id);
     // As on the registry page: a changed action is bold, and blue when it is not selected.
@@ -234,7 +234,7 @@ fn action_row<S: HasKeymapPage>(s: &S, t: &Theme, warning: &El, id: &str, change
         _ => plain(&t, title.as_str(), t.content_color),
     };
     let labels: Vec<_> = page.keymap.shortcuts(id).map(|s| s.label(page.os)).collect();
-    let others: Vec<_> = page.warnings(&page.conflicts, id).into_iter().map(|(other, _)| other).collect();
+    let others: Vec<_> = page.warnings(texts, &page.conflicts, id).into_iter().map(|(other, _)| other).collect();
     let color = if changed { t.content_color } else { t.global_colors.text.info };
     let mut inner = row().w_full().h_full().center_y().gap(8.0).pl(m.inner_padding.start + INDENT).pr(m.inner_padding.end).child(name.shrink()).child(el().grow(1.0))
         .children((!others.is_empty()).then(|| sign::<S>(page, &t, warning, id).key(format!("keymap_page.sign_area.{id}"))))
@@ -243,8 +243,8 @@ fn action_row<S: HasKeymapPage>(s: &S, t: &Theme, warning: &El, id: &str, change
         let height = t.global_metrics.row_height - m.outer_padding.top - m.outer_padding.bottom;
         inner = inner.fill(background).radius(m.selection_background_corner_size.resolve(height, height));
     }
-    let conflict = (!others.is_empty()).then(|| format!("conflict with {}", others.join(", ")));
-    let name = std::iter::once(title).chain(labels).chain(changed.then(|| "changed".to_owned())).chain(conflict).collect::<Vec<_>>().join(", ");
+    let conflict = (!others.is_empty()).then(|| fill(&texts.conflict, &[("actions", &others.join(", "))]));
+    let name = std::iter::once(title).chain(labels).chain(changed.then(|| texts.changed.to_string())).chain(conflict).collect::<Vec<_>>().join(", ");
     let id = id.to_owned();
     row().key(row_key(&id)).role("option").label(name).a11y_selected(selected).focusable(false)
         .w_full().h(t.global_metrics.row_height).pl(m.outer_padding.start).pr(m.outer_padding.end).pt(m.outer_padding.top).pb(m.outer_padding.bottom)
@@ -268,35 +268,35 @@ fn sign<S: HasKeymapPage>(page: &KeymapPage, t: &Theme, warning: &El, id: &str) 
 
 /// The shortcuts of the selected action, and the menu of the field while it is open.
 fn details<S: HasKeymapPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> (Option<El>, Option<El>) {
-    let page = s.keymap_page();
+    let (page, texts) = (s.keymap_page(), &t.texts.app.keymap_page);
     let Some(id) = page.selected.clone() else { return (None, None) };
     let title = page.title(&id);
     let shortcuts = page.keymap.shortcuts(&id).enumerate().map(|(i, shortcut)| {
         let (id, shortcut, label) = (id.clone(), shortcut.clone(), shortcut.label(page.os));
-        let remove = IconButton::new(format!("keymap_page.remove.{i}"), format!("Remove {label}")).icon(AllIconsKeys::General::Close)
+        let remove = IconButton::new(format!("keymap_page.remove.{i}"), fill(&texts.remove, &[("shortcut", &label)])).icon(AllIconsKeys::General::Close)
             .on_click_tx(move |s: &mut S, tx| change(s, tx, LIST, |user| user.hide(&id, shortcut.clone()))).view(s, t, icons, cx.env().scale);
         row().key(format!("keymap_page.shortcut.{i}")).center_y().gap(4.0).pr(8.0).child(plain(t, label, t.content_color)).child(remove)
     });
-    let record = page.record.view(s, cx, t, icons, &format!("New shortcut for {title}"), |s: &S| &s.keymap_page().record, |s: &mut S| &mut s.keymap_page_mut().record);
+    let record = page.record.view(s, cx, t, icons, &fill(&texts.new_shortcut, &[("action", &title)]), |s: &S| &s.keymap_page().record, |s: &mut S| &mut s.keymap_page_mut().record);
     let (to, of) = (id.clone(), id.clone());
-    let add = button_tx(s, t, "keymap_page.add", "Add", ButtonKind::Outlined, page.record.shortcut().is_some(), move |s: &mut S, tx| {
+    let add = button_tx(s, t, "keymap_page.add", texts.add.clone(), ButtonKind::Outlined, page.record.shortcut().is_some(), move |s: &mut S, tx| {
         let record = &mut s.keymap_page_mut().record;
         let Some(shortcut) = record.shortcut().cloned() else { return };
         record.set(None);
         change(s, tx, RECORD, |user| user.add(&to, shortcut))
     });
     let changed = page.actions.get(&id).is_some_and(|action| is_changed(action, &page.keymap));
-    let reset = button_tx(s, t, "keymap_page.reset", "Reset", ButtonKind::Outlined, changed, move |s: &mut S, tx| change(s, tx, LIST, |user| user.reset(&of)));
+    let reset = button_tx(s, t, "keymap_page.reset", texts.reset.clone(), ButtonKind::Outlined, changed, move |s: &mut S, tx| change(s, tx, LIST, |user| user.reset(&of)));
     let details = col().key("keymap_page.details").w_full().gap(8.0).role("group").label(title.clone())
         // With the padding, 16 between two shortcuts and 8 between two lines.
         .child(row().w_full().flex_wrap().min_h(t.icon_button.metrics.min_size.height).gap(8.0).center_y().child(plain(t, title, t.content_color).pr(8.0)).children(shortcuts))
         .child(row().w_full().gap(8.0).center_y().child(record.field.w(180.0)).child(add).child(reset))
-        .children(page.warnings_with_record(&id).into_iter().enumerate().map(|(i, (_, warning))| wrapped(t, warning, t.global_colors.text.warning).key(format!("keymap_page.warning.{i}"))));
+        .children(page.warnings_with_record(texts, &id).into_iter().enumerate().map(|(i, (_, warning))| wrapped(t, warning, t.global_colors.text.warning).key(format!("keymap_page.warning.{i}"))));
     (Some(details), record.menu)
 }
 
 fn errors(page: &KeymapPage, t: &Theme) -> El {
     col().key("keymap_page.errors").w_full().gap(4.0).child(divider(t, Orientation::Horizontal).w_full())
-        .child(wrapped(t, "These lines of the saved keymap can't be read. They stay in it.", t.content_color))
-        .children(page.errors.iter().map(|error| wrapped(t, error.to_string(), t.global_colors.text.warning)))
+        .child(wrapped(t, &*t.texts.app.keymap_page.unreadable, t.content_color))
+        .children(page.errors.iter().map(|error| wrapped(t, fill(&t.texts.app.keymap_page.unreadable_line, &[("line", &error.line().to_string()), ("why", &error.why())]), t.global_colors.text.warning)))
 }

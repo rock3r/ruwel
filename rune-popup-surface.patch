@@ -82,7 +82,7 @@ index d40f9732fc7a3e6629db7ff32018b387b19a5862..bdf4d49a12a782c0a8b627cb59ebed37
 +    (k.prev_vp, k.vp)
 +}
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build.rs b/crates/rune-runtime-paint/src/runtime/paint/build.rs
-index 77cb2b58a3c288307dc96bc3045dd0c72637abb1..8bba22c4ea46b4b08216002bfa16e92cf30577fa 100644
+index a134b49632c7f785082696537febdc775b354b47..b7125d9d54c0fbb6881c65d4aaa2f2b112596a36 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build.rs
 @@ -102,7 +102,7 @@ impl PaintBuildCoreExt for RuntimeCore {
@@ -124,7 +124,7 @@ index 77cb2b58a3c288307dc96bc3045dd0c72637abb1..8bba22c4ea46b4b08216002bfa16e92c
              if parent_cold != 0 && self.paint.inh_cold_of(&pinh).first_fade < 1.0 {
                  self.apply_sticky_first_fade_cold(i, node_parent, &mut pinh, &mut pcold_buf);
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/finish/frame.rs b/crates/rune-runtime-paint/src/runtime/paint/build/finish/frame.rs
-index 93e5a63d154c595a398d5cf125fa9d53712825ad..89feedaea10119c9594529f8022bdaeb3c92e73f 100644
+index 4e38494980e22208841301a30f99a86bce823739..e776393c604841a6a014eaca37020d33bd26f057 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/finish/frame.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/finish/frame.rs
 @@ -21,10 +21,18 @@ impl PaintBuildFinishFrameCoreExt for RuntimeCore {
@@ -155,10 +155,10 @@ index 93e5a63d154c595a398d5cf125fa9d53712825ad..89feedaea10119c9594529f8022bdaeb
          self.hit
              .finish_frame_packed_hits(self.tree.nodes_gen(), self.commit.commit_gen());
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-index 4cc9aa190a768eb0cb03d2d9abb755729e1885f9..3c0cc6f805d72ffb677553578e88013a1cc9ae20 100644
+index 2e25ca676c25353025a46593d160a900eed8a394..875e2f61d8392a3ef26fc09a7d3885d7a2b2efe9 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-@@ -392,6 +392,7 @@ impl PaintNodeBoxInner for RuntimeCore {
+@@ -400,6 +400,7 @@ impl PaintNodeBoxInner for RuntimeCore {
              .is_some_and(|t| !t.axis_aligned_scale);
          #[cfg(any(feature = "retained-paint", any(test, feature = "test-helpers")))]
          let ca_caret_eligible = self.paint.native_carets
@@ -167,10 +167,10 @@ index 4cc9aa190a768eb0cb03d2d9abb755729e1885f9..3c0cc6f805d72ffb677553578e88013a
              && is_ca_caret_eligible_cold(self, &CaCaretCheck {
                  i, pinh, pcold_buf, sc, o, fade,
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs b/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs
-index 3664cb20903f64c13591470b5635a5c2d09fb7ea..b14e9423b60493a3b31968288bf3536318c13c8e 100644
+index 7cad45a0f7616f8a5f448afcea45852eadaec78f..6bb57f75f55430e81fa41ce802beb42aa357f510 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs
-@@ -73,6 +73,7 @@ impl PaintBuildSpatialScopeCoreExt for RuntimeCore {
+@@ -74,6 +74,7 @@ impl PaintBuildSpatialScopeCoreExt for RuntimeCore {
          let allow = !self.paint.is_snapshot()
              && self.paint.paint_rank.is_none()
              && !self.paint.has_lifted_anchors()
@@ -179,10 +179,10 @@ index 3664cb20903f64c13591470b5635a5c2d09fb7ea..b14e9423b60493a3b31968288bf35363
          let nodes_gen = self.tree.nodes_gen();
          self.paint.spatial.begin_pass(retry, vp, nodes_gen, allow);
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/shape_patch/splice.rs b/crates/rune-runtime-paint/src/runtime/paint/content/shape_patch/splice.rs
-index ba467e04b136a382daeb1837561764b769963576..d232f58e0d9be8bcdcb878d3f13d8c3d9e430b63 100644
+index a91795756687b2fed91ce55a5bfd717944844e41..3fcc99e1889dac34d040bf7c3536e241d4878b4d 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/shape_patch/splice.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/shape_patch/splice.rs
-@@ -162,6 +162,7 @@ pub(in crate::runtime::paint::content) fn shift_splice_tables(
+@@ -163,6 +163,7 @@ pub(in crate::runtime::paint::content) fn shift_splice_tables(
              draw.at = shift_u32(draw.at, delta);
          }
      }
@@ -191,7 +191,7 @@ index ba467e04b136a382daeb1837561764b769963576..d232f58e0d9be8bcdcb878d3f13d8c3d
      {
          let k = rt.paint.keep.or_insert();
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/cycle/dot_cycle.rs b/crates/rune-runtime-paint/src/runtime/paint/cycle/dot_cycle.rs
-index f5643af5198e5d21a869c4139ea88f9db91c5f9b..6db192e0a647ef63d654500d4688c87a1fb57085 100644
+index 18ad3a0f15278d7788fd70295f1dff4da326f53a..8682ec0918eac28bd25ca74ffdc5f815b2a17ebf 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/cycle/dot_cycle.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/cycle/dot_cycle.rs
 @@ -435,7 +435,7 @@ impl PaintCycleDotCycleCoreExt for RuntimeCore {
@@ -225,10 +225,10 @@ index 04e370f73859070905c35265391c8a4a68c60952..9ae3f0bc95f648ccb50012663a1b2c53
      if (vp_edges != 0 && !pow2 && slack_text.is_none()) || (is_visible && (!r.layout_vis() || (cur_sid != 0 && rt.paint.spatial.has_soft_fade(cur_sid))))
          || (non_pow2_hits && ((r.range_mask & RANGE_OVERLAY) != 0 || rt.tree.has_hover_scale || rt.tree.has_group_scale))
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/keep/layout_shift/slack_text.rs b/crates/rune-runtime-paint/src/runtime/paint/keep/layout_shift/slack_text.rs
-index 1bc6c4f18266fc08231036a01087326f1534a33c..9197beea8fdaabd3c0ccd16841b31262e30a8eed 100644
+index c90c5da846bee6fd35e34524126fdecfc400850a..1b22d0a3921703106fbbf45f2df9e3092db392a2 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/keep/layout_shift/slack_text.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/keep/layout_shift/slack_text.rs
-@@ -205,7 +205,7 @@ use crate::runtime::paint::PaintSlotExt;
+@@ -206,7 +206,7 @@ use crate::runtime::paint::PaintSlotExt;
      let bleed = spec.paint_bleed_pt() * s;
      let m = pcold.blur * s * 3.0 + bleed + 2.0;
      let new_cull = [sr0[0] - m, sr0[1] - m, sr0[2] + m, sr0[3] + m];
@@ -252,10 +252,10 @@ index b1942adead3f9796b276f17b4a809955ad584a83..233fe10103bd5646cf4a46320a7ad5c9
  
  /// What the runtime holds for a node besides it: selection and marks (`SCAN_RANGED`),
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/shift.rs b/crates/rune-runtime-paint/src/runtime/paint/shift.rs
-index 40ac3797c7a7a713e2970b9aa6d17470092c5537..8d137153aadf520ce20579175f4bb782fcf8d57c 100644
+index ab9ef59f386f7256c5d6b1e69664188e3b276522..5bc6d29f0a0516a801783b87cd51280d64018369 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/shift.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/shift.rs
-@@ -544,7 +544,7 @@ fn mark_own_inh_handle_chain(tree: &crate::runtime::types::TreeState, shift: &mu
+@@ -545,7 +545,7 @@ fn mark_own_inh_handle_chain(tree: &crate::runtime::types::TreeState, shift: &mu
          }
      }
  
@@ -264,7 +264,7 @@ index 40ac3797c7a7a713e2970b9aa6d17470092c5537..8d137153aadf520ce20579175f4bb782
      let vp_edges = super::reclip::changed_edges(prev_vp, vp, prev_vp, vp);
      // At non-pow2 scales (e.g. 1.8x), `grid(x + w, s) * s - grid(x, s) * s` can differ by 1 ULP
      // after a translation, so fail closed on shifted copies when viewport edges change.
-@@ -729,7 +729,7 @@ fn offscreen_still_hidden(
+@@ -730,7 +730,7 @@ fn offscreen_still_hidden(
  ) -> bool {
      if rt.paint.spatial.cur_sid() != 0 { return true; }
      let k = rt.paint.keep.or_init();
@@ -287,7 +287,7 @@ index 066d5d86094ef3bddf12795c156f2a4c8e478474..23f245db3f8c9f86d6972fc5fc379bb6
          let clip_edges = super::super::reclip::changed_edges(plan.old_outer_clip, plan.outer_clip, plan.old_outer_paint_clip, plan.outer_paint_clip);
          let (old_group_rect, old_fade_origin, old_paint_fade_origin, old_growth_bottom) = match k.inh.get(k.old[parent] as usize) {
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 63d427fd5d9eaab4eafa208d9add251c07825ed0..d0831137d28018407bbfb3812de6d3813dc1e392 100644
+index 2ae3c9fc51c3ad1dca2b19a7e79d1e9f324ac0af..cf0c596e2499420189a8f1aebdde8cc3228098f8 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -121,6 +121,8 @@ pub use paint::ScaledPaint;
@@ -299,7 +299,7 @@ index 63d427fd5d9eaab4eafa208d9add251c07825ed0..d0831137d28018407bbfb3812de6d381
  #[doc(hidden)] pub mod playground;
  #[doc(hidden)] pub mod rect;
  #[doc(hidden)] pub mod rest;
-@@ -421,6 +423,8 @@ runtime_core_fields! {
+@@ -422,6 +424,8 @@ runtime_core_fields! {
      /// AppKit's own tooltips, unless the view sets its own look (`Cx::help_look`), whose delay
      /// may replace this one.
      pub help_delay: f64,

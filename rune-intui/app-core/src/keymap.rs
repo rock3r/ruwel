@@ -95,15 +95,22 @@ pub struct UserKeymapError { line: usize, reason: Reason }
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Reason { NoChange, NoAction, Shortcut(ShortcutError) }
 
-impl fmt::Display for UserKeymapError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "line {}: ", self.line)?;
+impl UserKeymapError {
+    /// The number of the line. The first one is 1.
+    pub fn line(&self) -> usize { self.line }
+
+    /// Why it can't be read, in English.
+    pub fn why(&self) -> String {
         match &self.reason {
-            Reason::NoChange => f.write_str("it doesn't start with `add` or `hide`"),
-            Reason::NoAction => f.write_str("there is no ` -> ` before the action"),
-            Reason::Shortcut(error) => error.fmt(f),
+            Reason::NoChange => "it doesn't start with `add` or `hide`".to_owned(),
+            Reason::NoAction => "there is no ` -> ` before the action".to_owned(),
+            Reason::Shortcut(error) => error.to_string(),
         }
     }
+}
+
+impl fmt::Display for UserKeymapError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "line {}: {}", self.line, self.why()) }
 }
 
 impl std::error::Error for UserKeymapError {}
