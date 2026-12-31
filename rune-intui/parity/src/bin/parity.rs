@@ -272,7 +272,12 @@ fn with_text_fields(rune: &Value, jewel: &[Node]) -> Value {
 fn jewel_role_for(jewel: &str, rune: &str) -> String {
     if (jewel.is_empty() && ["group", "textinput", "multilinetextinput"].contains(&rune)) || SAME_ROLE.contains(&(jewel, rune)) { rune.into() } else { jewel.into() }
 }
-fn bounds(v: &Value) -> [f64; 4] { let a: Vec<f64> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect(); [a[0], a[1], a[2], a[3]] }
+/// A node's `bounds`. Rune gives none to a node that a scroll viewport hides (`El::a11y_clip`), and Jewel gives an empty rect.
+fn bounds(v: &Value) -> [f64; 4] {
+    if v.is_null() { return [0.0; 4] }
+    let a: Vec<f64> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+    [a[0], a[1], a[2], a[3]]
+}
 
 const CHROME_TOL: u8 = 3;      // colour channels, 0-255: fills/borders must match the palette
 const CHROME_BUDGET: f64 = 0.02; // share of chrome pixels allowed over CHROME_TOL (corner AA)
@@ -2194,6 +2199,16 @@ mod clip_tests {
     fn clip_rect_keeps_what_shows() {
         assert_eq!(clip_rect([0.0, 0.0, 10.0, 10.0], [5.0, 5.0, 10.0, 10.0]), [5.0, 5.0, 5.0, 5.0]);
         assert_eq!(clip_rect([0.0, 0.0, 10.0, 10.0], [20.0, 0.0, 10.0, 10.0]), [0.0; 4]);
+    }
+
+    /// Rune's tree leaves out the bounds of a node that a viewport hides, and Jewel's has an empty rect there.
+    #[test]
+    fn a_node_without_bounds_has_an_empty_rect() {
+        let tree = serde_json::json!({ "role": "scroll-view", "states": ["clips"], "bounds": [0.0, 0.0, 50.0, 20.0],
+            "children": [{ "key": "out", "role": "button", "name": "Out", "children": [{ "role": "label", "name": "Out" }] }] });
+        let (mut nodes, mut label, mut image) = (vec![], vec![], vec![]);
+        rune_nodes(&tree, &mut nodes, &mut label, &mut image);
+        assert_eq!((nodes.len(), nodes[0].b, label.len()), (1, [0.0; 4], 0));
     }
 }
 

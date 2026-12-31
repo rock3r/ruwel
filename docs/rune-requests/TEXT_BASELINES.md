@@ -4,6 +4,10 @@ Draft of a request to Rune, from #556, #570 and #595. It is not filed. The patch
 `rune-text-baselines.patch` prototypes it, and [RUNE_PATCHES.md](../RUNE_PATCHES.md) describes the
 patch. The sections below are the text for Rune.
 
+**Part 2 is withdrawn** (2026-12-31), and the patch no longer has it. `row_reverse()` with the text as its first child gives the
+row the text's baseline, and draws the icon at the left. `El::items_baseline()` and `El::self_baseline()` of part 1 are in Rune
+since 3c430c61.
+
 ## Goal
 
 A row of texts in several sizes lines them up by their first baselines, as Compose's `Row` does
@@ -54,12 +58,11 @@ picks the other value. Both are opt-in: a text that doesn't call them lays out a
 
 ## Evidence
 
-`crates/rune/src/runtime/baseline_tests.rs`, four tests, all passing with the patch:
+`crates/rune/src/runtime/baseline_tests.rs`, three tests, all passing with the patch:
 
 | Test | Without the patch | With it |
 | --- | --- | --- |
 | `a_baseline_row_places_its_texts_where_compose_does`: four texts at Inter 11, 25, 13 and 18 on 14, 31, 17 and 23 point lines, the last in a box with 6 points of padding above, in a baseline row at 2x | Taffy aligns their bottoms: tops at 28.5, 12, 26.5 and 14 points | Tops at 25, 12, 23.5 and 12.5, where Compose puts them (first baselines of 22, 48, 25 and 35 px) |
-| `a_row_takes_its_baseline_from_the_children_that_have_one`: a label beside a row that starts with a 14-point box with no text and then a text in the label's style, centred on the box, in a baseline row at 2x | The label sits 2.25 points off the row's text: the row reports the box's bottom | The label and the row's text share a baseline |
 | `a_text_reports_the_first_baselines_it_is_given`: a label beside a wrapping text given `first_baselines(10, 12)`, one line and several | The label sits 2.5 points above the text for both | 2.5 points above for one line, half a point above for several |
 | `a_text_on_one_line_takes_the_height_it_is_given`: a wrapping text of 17-point lines given `one_line_height(10)`, one line and several | One line is 17 points tall | One line is 10 points; several keep their 17-point lines |
 

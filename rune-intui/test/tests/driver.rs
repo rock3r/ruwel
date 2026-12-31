@@ -88,6 +88,18 @@ fn an_element_has_its_name_role_states_and_place() {
     assert_eq!((ui.get(role("textbox", "Name")).value.as_str(), ui.focused().as_deref()), ("Ada", Some("name")));
 }
 
+/// The accessibility tree has no place for a row that is scrolled out of view, and only a part of the place for one at the edge.
+#[test]
+fn a_row_out_of_view_has_its_states_too() {
+    fn rows(_: &App, _: &mut Cx<App>) -> El {
+        let row = |i: usize| el().key(format!("row{i}")).size(100.0, 30.0).role("checkbox").label(format!("Row {i}")).checked(i != 0);
+        col().child(col().key("rows").size(100.0, 40.0).scroll(rune::ScrollSpec { stick_bottom: false }).a11y_clip().children((0..10).map(row)))
+    }
+    let ui = TestWindow::new(SIZE.0, SIZE.1).open(App::default(), rows);
+    let checked = |i: usize| ui.get(format!("row{i}").as_str()).is("checked");
+    assert_eq!([0, 1, 9].map(checked), [false, true, true]);
+}
+
 #[test]
 fn clicks_carry_their_button_modifiers_and_count() {
     let mut ui = open();

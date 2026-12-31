@@ -15,7 +15,7 @@ use super::loader::ImageLoader;
 use super::request::{Dimension, ImageRequest, Scale, Size, SizeSpec};
 use super::result::{DataSource, LoadError};
 use super::slot::{ImageSlot, ImageState, SlotInner, SlotSnapshot};
-use rune::{Align, Beat, El, Easing, Image, ImageId, LayoutBound, Sequence, StepPosition, SurfaceFit, Tx, el};
+use rune::{Align, AnimExt, Curve, El, Easing, Image, ImageId, LayoutBound, Live, StepPosition, SurfaceFit, Tx, el};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -281,6 +281,8 @@ pub(super) struct Fade {
     to: (u64, ImageId),
     from: FadeFrom,
     millis: u32,
+    /// The opacity that the image and what it fades from go to. The first draw sets them.
+    opacity: [Live<f32>; 2],
 }
 
 /// What a fade starts from: what the presentation showed while the image loaded.
@@ -461,7 +463,8 @@ impl View {
         self.seen = Some(to);
         let shown_before = self.last_image.replace(image.clone());
         self.fade = None;
-        if request.crossfade_millis == 0 || *data_source == DataSource::MemoryCache {
+        // Rune would shorten the fade under Reduce Motion, and not leave it out.
+        if request.crossfade_millis == 0 || *data_source == DataSource::MemoryCache || crate::ruwel::app_view::reduced_motion() {
             return;
         }
         let from = match before {
@@ -475,7 +478,7 @@ impl View {
             // to a size that has loaded already, shows the image at once.
             Some(_) => return,
         };
-        self.fade = Some(Fade { id: next_id(), to, from, millis: request.crossfade_millis });
+        self.fade = Some(Fade { id: next_id(), to, from, millis: request.crossfade_millis, opacity: [Live::new(0.0), Live::new(1.0)] });
     }
 
     fn state(&self) -> ImageState {
@@ -696,57 +699,37 @@ impl AsyncImage {
 }
 
 /// The image over what it fades from, each in a layer that fills the element. Both start in the
-/// frame that first draws them (`Sequence::from_first_draw`), as Coil's `CrossfadePainter` starts
-/// in its first `onDraw`, and the image's layer tells the presentation when the fade ends.
+/// frame that first draws them, as Coil's `CrossfadePainter` starts in its first `onDraw`, and the
+/// image's layer tells the presentation when the fade ends.
+///
+/// Rune builds the shape of an element in the frame that paints it. So the shape of an empty
+/// element over the layers tells of their first draw, and sets where their opacities go.
 fn crossfade(e: El, fade: &Fade, image: &Image, draw: &dyn Fn(El, &Image) -> El, placeholder: Option<El>, presentation: Weak<Presentation>) -> El {
-    let layer = |name: &str, ramp: Ramp| {
-        let beats = Sequence::new(beats(fade.millis, ramp)).from_first_draw();
-        // The element has the image's name. The layers are only how it comes in.
-        el().key(format!("crossfade{}.{name}", fade.id)).absolute(0.0, 0.0).w_full().h_full().sequence(beats)
-    };
-    let from = match &fade.from {
-        FadeFrom::Placeholder => placeholder.map(|p| layer("from", Ramp::Out).center().child(p)),
-        FadeFrom::Cached(p) => Some(draw(layer("from", Ramp::Hold), p).a11y_hidden()),
-        FadeFrom::Shown(p) => Some(draw(layer("from", Ramp::Out), p).a11y_hidden()),
-    };
     let id = fade.id;
-    let to = draw(layer("to", Ramp::In), image).a11y_hidden().on_sequence_end_any(move |_| {
-        if let Some(p) = presentation.upgrade() {
-            p.end_fade(id);
-        }
-    });
-    e.children(from.into_iter().chain([to]))
-}
-
-/// How a layer's opacity goes over a fade.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Ramp {
-    /// From 0 to 1.
-    In,
-    /// From 1 to 0.
-    Out,
-    /// 1 until the end, then 0.
-    Hold,
-}
-
-/// A fade's beats, linear as Coil's, kept once for each length and ramp: a `Sequence` borrows its
-/// beats for good.
-fn beats(millis: u32, ramp: Ramp) -> &'static [Beat] {
-    /// A fade's length and ramp, and its beats.
-    type Kept = ((u32, Ramp), &'static [Beat]);
-    static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
-    let mut kept = lock(&KEPT);
-    if let Some((_, beats)) = kept.iter().find(|(key, _)| *key == (millis, ramp)) {
-        return beats;
-    }
-    let (start, end, easing) = match ramp {
-        Ramp::In => (0.0, 1.0, Easing::LINEAR),
-        Ramp::Out => (1.0, 0.0, Easing::LINEAR),
-        Ramp::Hold => (1.0, 0.0, Easing::Steps(1, StepPosition::End)),
+    let [to, from] = &fade.opacity;
+    let part = |name: &str| el().key(format!("crossfade{id}.{name}")).absolute(0.0, 0.0).w_full().h_full();
+    // The element has the image's name. The layers are only how it comes in. The opacities are linear, as Coil's.
+    let layer = |name: &str, opacity: &Live<f32>, easing: Easing| {
+        part(name).live_opacity(opacity.smooth_with(Curve::tween(fade.millis as f32 / 1000.0, easing).completion(id)))
     };
-    let beats: &'static [Beat] = Box::leak(Box::new([Beat::new(0.0).opacity(start), Beat::new(f64::from(millis) / 1000.0).opacity(end).easing(easing)]));
-    kept.push(((millis, ramp), beats));
-    beats
+    let below = match &fade.from {
+        FadeFrom::Placeholder => placeholder.map(|p| layer("from", from, Easing::LINEAR).center().child(p)),
+        FadeFrom::Cached(p) => Some(draw(layer("from", from, Easing::Steps(1, StepPosition::End)), p).a11y_hidden()),
+        FadeFrom::Shown(p) => Some(draw(layer("from", from, Easing::LINEAR), p).a11y_hidden()),
+    };
+    let end = move || if let Some(p) = presentation.upgrade() { p.end_fade(id) };
+    let (left, started) = (end.clone(), to.clone());
+    let above = draw(layer("to", to, Easing::LINEAR), image).a11y_hidden()
+        .on_anim_complete_any(move |token, _, _| if token == id { end() })
+        // Rune reports no end once the layer has left the tree. An image that comes back shows at once, as in Coil.
+        .on_unmount_any(move |_| if started.get() > 0.0 { left() });
+    let (to, from) = (to.clone(), from.clone());
+    let first_draw = part("draw").a11y_hidden().shape_with(move |_, _| {
+        to.set(1.0);
+        from.set(0.0);
+        rune::Shape::new()
+    });
+    e.children(below.into_iter().chain([above, first_draw]))
 }
 
 /// The layout lint's `stale-image` rule: an [`async_image`] inside `memo_pure` must take its slot's

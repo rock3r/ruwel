@@ -475,7 +475,7 @@ pub(super) fn panel<S: HasInspector>(s: &S, cx: &Cx<S>, t: &Theme, width: f32) -
     let from = all.animations.iter().map(Animation::start).fold(f64::INFINITY, f64::min);
     let until = all.animations.iter().map(Animation::end).fold(0.0, f64::max);
     let rows = all.animations.iter().take(MOST_ROWS).enumerate().map(|(i, animation)| list_row(s, t, i, animation, i == selected, (from, until), head));
-    let scrolls = |key: &str| col().key(key).w_full().min_h(0.0).scroll(ScrollSpec { stick_bottom: false });
+    let scrolls = |key: &str| col().key(key).w_full().min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).a11y_clip();
     let list = scrolls(LIST_KEY).grow(1.0).flex_basis(0.0).role("listbox").label("Animations").py(4.0).children(rows);
     let detail = scrolls("__insp_anim_detail").child(detail(s, t, shown, head));
     let separator = |key: &'static str| panel_separator(t, key);

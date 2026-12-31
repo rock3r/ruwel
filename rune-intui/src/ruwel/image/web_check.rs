@@ -5,7 +5,7 @@
 //!
 //! - `RUWEL-CHECK ok NAME` or `RUWEL-CHECK fail NAME: WHY` for each check, then `RUWEL-CHECK done`;
 //! - with `#image-loader-frames`, `RUWEL-FRAMES start KIND T` and `RUWEL-FRAMES end KIND T MS`
-//!   around the decode of a 4096 px PNG, APNG and SVG, `T` from `performance.now()`, then
+//!   around the decode of a 4096 px PNG with a transformation, PNG, APNG and SVG, `T` from `performance.now()`, then
 //!   `RUWEL-FRAMES done`. The script times the browser's frames between the two marks.
 //!
 //! `#image-loader-draw` writes nothing: it draws the images of [`draw_requests`] in a row, and the
@@ -16,7 +16,7 @@
 use rune::{App as RuneApp, AppSpec, Cx, El, Image, ImageCache, SurfaceFit, Waker, el, row};
 use super::{
     CachePolicy, ComponentRegistry, ContentScale, ImageData, ImageLoader, ImagePresentation, ImageRequest, ImageSlot, ImageState, LoadError, ResourceFetcherFactory, RuneDecoderFactory, Scale, Size,
-    SizeSpec, WakerRegistration, async_image,
+    SizeSpec, Transformation, WakerRegistration, async_image, transform::Bitmap,
 };
 use std::sync::Arc;
 
@@ -24,6 +24,7 @@ use std::sync::Arc;
 export function ruwelLog(line) { console.log(line); }
 export function ruwelNow() { return performance.now(); }
 export function ruwelHash() { return location.hash.slice(1); }
+export function ruwelRunners() { return new URLSearchParams(location.search).get('runners') !== '0'; }
 export function ruwelImages() { return new URLSearchParams(location.search).get('images') ?? ''; }
 ")]
 extern "C" {
@@ -33,13 +34,15 @@ extern "C" {
     fn now() -> f64;
     #[wasm_bindgen(js_name = ruwelHash)]
     fn hash() -> String;
+    #[wasm_bindgen(js_name = ruwelRunners)]
+    fn runners() -> bool;
     #[wasm_bindgen(js_name = ruwelImages)]
     fn images_origin() -> String;
 }
 
-/// The frame check's steps, in order: a 4096 px PNG, APNG and SVG through the loader, then the same
+/// The frame check's steps, in order: a 4096 px PNG with a transformation, then a PNG, APNG and SVG through the loader, then the same
 /// bytes straight through Rune's `ImageCache`, to tell the loader's cost from the decode's.
-const FRAME_STEPS: [(&str, usize, bool); 6] = [("png", 0, true), ("apng", 1, true), ("svg", 2, true), ("png-rune", 0, false), ("apng-rune", 1, false), ("svg-rune", 2, false)];
+const FRAME_STEPS: [(&str, usize, bool); 7] = [("png-transformed", 0, true), ("png", 0, true), ("apng", 1, true), ("svg", 2, true), ("png-rune", 0, false), ("apng-rune", 1, false), ("svg-rune", 2, false)];
 /// Frames to wait before the first frame check and between two, so each decode starts on a quiet
 /// page.
 const QUIET_FRAMES: u32 = 30;
@@ -64,6 +67,8 @@ impl Check {
 enum Expect {
     /// A loaded image of this size.
     Size([u32; 2]),
+    /// A loaded image of this size, whose first pixel is nearly this.
+    Pixel([u32; 2], [u8; 4]),
     /// An error.
     Error,
     /// An error whose debug form starts with this, such as `HttpStatus(404)`.
@@ -166,6 +171,33 @@ fn svg(side: u32) -> Vec<u8> {
     format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}"><defs><linearGradient id="g"><stop offset="0" stop-color="#e55"/><stop offset="1" stop-color="#55e"/></linearGradient></defs><rect width="{side}" height="{side}" fill="url(#g)"/><circle cx="{c}" cy="{c}" r="{c}" fill="#5e5" opacity="0.5"/></svg>"##, c = side / 2).into_bytes()
 }
 
+/// Keeps the left half of an image, with its red and blue swapped.
+struct SwappedHalf;
+impl Transformation for SwappedHalf {
+    fn cache_key(&self) -> String { "swapped half".into() }
+    fn transform(&self, input: Bitmap, _: Size) -> Bitmap {
+        let width = input.width / 2;
+        let rows = input.rgba.chunks_exact(input.width as usize * 4).flat_map(|row| &row[..width as usize * 4]);
+        let mut rgba: Vec<u8> = rows.copied().collect();
+        rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        Bitmap { width, height: input.height, rgba }
+    }
+}
+
+/// An image of each kind, 16 × 8 px, red on its left half, to load with [`SwappedHalf`]: the browser decodes the first four, and
+/// Rune the SVG. These also load in a page without task runners, so each name starts with `transformed`.
+fn transformed_requests() -> [(&'static str, ImageRequest); 5] {
+    let base64 = |kind: &str, data: &str| ImageRequest::new(format!("data:image/{kind};base64,{data}"));
+    [
+        ("transformed_png", ImageRequest::new(halves(16, 8, &[[[255, 0, 0], [0, 0, 255]]]))),
+        ("transformed_jpeg", base64("jpeg", "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wAARCAAIABADAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAWAQEBAQAAAAAAAAAAAAAAAAAKCAn/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwAXpTb+CGVQNe//2Q==")),
+        ("transformed_gif", base64("gif", "R0lGODdhEAAIAIEAAP8AAAAA/wAAAAAAACwAAAAAEAAIAAAIJAABCBwoMIDBgwYJEkSIUOFAhgcdFoQYQCIAihUlYrS4USPFgAA7")),
+        ("transformed_webp", base64("webp", "UklGRiYAAABXRUJQVlA4TBkAAAAvD8ABAA8Q87//8x8OxILJ/KU7U4jof+QAAA==")),
+        ("transformed_svg", ImageRequest::new("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='8'><rect width='8' height='8' fill='red'/></svg>")),
+    ]
+    .map(|(name, request)| (name, request.size(SizeSpec::Fixed(Size::new(16, 8))).transformations([Arc::new(SwappedHalf) as Arc<dyn Transformation>])))
+}
+
 impl St {
     fn setup(&mut self, waker: Waker) {
         let wake = waker.clone();
@@ -193,6 +225,7 @@ impl St {
             ("path_fails_on_the_web", ImageRequest::new(std::path::PathBuf::from("/tmp/ruwel-none.png")), Expect::Error),
         ]
         .into_iter()
+        .chain(transformed_requests().map(|(name, request)| (name, request, Expect::Pixel([8, 8], [0, 0, 255, 255]))))
         .map(|(name, request, expect)| {
             let slot = ImageSlot::new();
             loader.load_into(&slot, request);
@@ -245,6 +278,12 @@ impl St {
                     (None, None) => None,
                     (Some(got), None) if got == *want => Some(Ok(())),
                     (Some(got), None) => Some(Err(format!("{got:?}, not {want:?}"))),
+                },
+                (ImageState::Success { image, .. }, Expect::Pixel(size, pixel)) => match (image.to_rgba(), image.error()) {
+                    (_, Some(e)) => Some(Err(format!("decode failed: {e}"))),
+                    (None, None) => None,
+                    (Some((w, h, rgba)), None) if [w, h] == *size && rgba.iter().zip(pixel).all(|(a, b)| a.abs_diff(*b) < 8) => Some(Ok(())),
+                    (Some((w, h, rgba)), None) => Some(Err(format!("{w}x{h} {:?}, not {size:?} {pixel:?}", rgba.get(..4)))),
                 },
                 (ImageState::Error { .. }, Expect::Error) | (ImageState::Cancelled, Expect::Cancelled) => Some(Ok(())),
                 (ImageState::Error { error }, Expect::ErrorLike(want)) if describe(&error).starts_with(want) => Some(Ok(())),
@@ -324,7 +363,9 @@ impl St {
         log(&format!("RUWEL-FRAMES start {kind} {:.1}", now()));
         let running = if through_loader {
             let slot = ImageSlot::new();
-            loader.load_into(&slot, ImageRequest::new(bytes).animate(true));
+            let request = ImageRequest::new(bytes).animate(true);
+            let swapped = (kind == "png-transformed").then(|| Arc::new(SwappedHalf) as Arc<dyn Transformation>);
+            loader.load_into(&slot, request.transformations(swapped));
             Running::Slot(slot)
         } else if kind.starts_with("apng") {
             // Every frame, as the loader decodes an animation that fits.
@@ -430,6 +471,9 @@ fn view(s: &St, _: &mut Cx<St>) -> El {
     }
     root
 }
+
+/// Whether the page starts Rune's task runners. A check opens it with `?runners=0`, to see what loads when nothing may wait.
+pub fn starts_runners() -> bool { runners() }
 
 /// Whether the URL asks for these checks.
 pub fn wanted() -> bool { hash().starts_with("image-loader-") }

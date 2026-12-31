@@ -1,9 +1,8 @@
 //! [`Transformation`]: changes a decoded image's pixels (#709). Mirrors Coil 3.2.0's
 //! `coil3.transform.Transformation`.
 //!
-//! The [`RuneDecoder`](super::RuneDecoder) runs a request's transformations inside Rune's decode,
-//! through `ImageCache::load_transformed` (`rune-image-loader.patch`): on the sRGB pixels, after
-//! EXIF orientation, ICC conversion and scaling, and before the mips.
+//! The [`RuneDecoder`](super::RuneDecoder) runs a request's transformations on the sRGB pixels, after
+//! EXIF orientation, ICC conversion and scaling, and before Rune builds the mips.
 //!
 //! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::memory::{EXTRA_SIZE, size_text};

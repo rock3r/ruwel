@@ -1,43 +1,3 @@
-diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 176b82562096636070d748ad09a7e41d985245d6..989f19b3eac4610b8eb8c51308192ef1e9601049 100644
---- a/crates/rune-el/src/el/focus.rs
-+++ b/crates/rune-el/src/el/focus.rs
-@@ -143,6 +143,8 @@ use crate::states::downcast;
-     /// `selection_group(true).caret_browsing(true)` host, interleaved with each row's focusable
-     /// controls and inline links.
-     pub caret_row_stops: bool,
-+    /// `El::on_window_key`: every key-down of the window, before key layers, modals and focus.
-+    pub window: Option<InputKeyFn>,
- }
- 
- impl crate::cold::Empty for FocusSpec {
-@@ -200,6 +202,7 @@ impl crate::cold::Empty for FocusSpec {
-         caret_browsing: false,
-         caret_on_pointer_focus: false,
-         caret_row_stops: false,
-+        window: None,
-     };
- 
-     const RECYCLES: bool = true;
-@@ -824,6 +827,18 @@ impl El {
-         }));
-         self
-     }
-+    /// Every key-down of the window, wherever the focus is, before an active key layer, a modal's
-+    /// Escape and the focused element's handlers, as AWT's `KeyEventDispatcher` sees a window's
-+    /// keys before its focus owner. A tool around the whole view, such as an inspector in pick mode,
-+    /// takes Escape with it while a modal of the view is open. Handlers run in tree order while
-+    /// their element is mounted and outside an `El::inert` subtree, behind a modal or not. `f`
-+    /// returns true to consume the key, and then nothing else sees it. Return and Escape during an
-+    /// input method's composition stay the input method's. Key-downs only.
-+    pub fn on_window_key<S: 'static>(mut self, f: impl Fn(&mut S, &crate::KeyEvent, &mut Tx) -> bool + 'static) -> Self {
-+        self.cold_mut().focus.window = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
-+        self
-+    }
-+
-     /// A slider's or spin button's keyboard, as NSSlider's: while this element is focused, Left
-     /// and Down call `f` with -1, Right and Up with +1, Page Down with -10 and Page Up with +10,
-     /// repeating while held. On a text field, Left and Right stay with the caret while Up, Down,
 diff --git a/crates/rune-el/src/el/handlers/observers.rs b/crates/rune-el/src/el/handlers/observers.rs
 index ab3dc84b43b3cf24469886c24ae1567357da59da..eb8dc0fbac9ff2962ef680680d6e243396238de6 100644
 --- a/crates/rune-el/src/el/handlers/observers.rs
@@ -115,46 +75,6 @@ index 40cac4824a3015ee3f8d48346c7b9ed5c24e2bdc..ca05bf06d610c07047bc86cdc5f248b3
              access: None,
              submit: None,
              key: None,
-diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index 0a2afa05358aa7bd539e85760a7228370a2384fe..055c62c5561583092541b198ae9ca5878b34eb19 100644
---- a/crates/rune-el/src/memo/verify/diff/handlers.rs
-+++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
-@@ -11,6 +11,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
-         physical,
-         focus_lost,
-         release_observer,
-+        window,
-         enabled,
-         opt_out,
-         disabled,
-@@ -62,6 +63,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
-     a.physical.is_some() == physical.is_some()
-         && a.focus_lost.is_some() == focus_lost.is_some()
-         && a.release_observer.is_some() == release_observer.is_some()
-+        && a.window.is_some() == window.is_some()
-         && a.enabled == *enabled
-         && a.opt_out == *opt_out
-         && a.disabled == *disabled
-diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index 61f94f9f96ad2d84d8f1880126e1950c6b0b315f..4a6a156e8a4f36f6ad20fa463e6dcc8dd298cf91 100644
---- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-+++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-@@ -13,6 +13,7 @@ use super::*;
-         physical,
-         focus_lost,
-         release_observer,
-+        window,
-         enabled,
-         opt_out,
-         disabled,
-@@ -64,6 +65,7 @@ use super::*;
-     a.physical.is_some() == physical.is_some()
-         && a.focus_lost.is_some() == focus_lost.is_some()
-         && a.release_observer.is_some() == release_observer.is_some()
-+        && a.window.is_some() == window.is_some()
-         && a.enabled == *enabled
-         && a.opt_out == *opt_out
-         && a.disabled == *disabled
 diff --git a/crates/rune-runtime/src/runtime/hooks/edit.rs b/crates/rune-runtime/src/runtime/hooks/edit.rs
 index 76bc8a09c090f2c776c3c2ef699725fda7306c24..b104fcf96ec13218925c6e40844256df49646edf 100644
 --- a/crates/rune-runtime/src/runtime/hooks/edit.rs
@@ -207,38 +127,6 @@ index 4f686d6ac6948d7e57ec6e42652c175fbc76d07a..e1846528bb600048ab27891fc33bed9d
          if self.pointer.press.is_held() { self.pointer.clear_press_clicks(); return; }
          let activation = Some(self.classify_mouse_press());
          let prev_pos = self.pointer.pos;
-diff --git a/crates/rune-runtime/src/runtime/input/keys.rs b/crates/rune-runtime/src/runtime/input/keys.rs
-index 6be2f5653c920e1f33eb86371a764e5bf51851c1..cde1193b98effe15db0fcd53a51d28a6cdda908d 100644
---- a/crates/rune-runtime/src/runtime/input/keys.rs
-+++ b/crates/rune-runtime/src/runtime/input/keys.rs
-@@ -107,6 +107,17 @@ impl RuntimeCore {
-         if self.run_focused_edit_commands(app, &commands.cmds, read_only, one) { Handled } else { Ignored }
-     }
- 
-+    /// `El::on_window_key` handlers, in tree order: every element mounted and outside an inert
-+    /// subtree, behind a modal or not.
-+    fn el_window_key(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, tx: &mut Tx) -> bool {
-+        let handlers: Vec<_> = self.tree.walk_nodes()
-+            .filter_map(|(i, n)| Some((i, n.focus.get()?.window.clone()?)))
-+            .filter(|&(i, _)| !self.tree.node(i).inert() && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
-+            .map(|(_, f)| f)
-+            .collect();
-+        handlers.into_iter().any(|f| Tx::took(f(app.states(), ev, tx), tx))
-+    }
-+
-     fn route_key_inner(
-         &mut self,
-         app: &mut dyn AppDriver,
-@@ -142,6 +153,9 @@ impl RuntimeCore {
-             return Handled;
-         }
-         if !repeat && !composing && !app.playground_typing() && !self.focus_claims_menu_keys() && self.dispatch_menu_shortcut(app, ev, one, false) { self.cancel_pending_keymap(); return Handled; }
-+        // `El::on_window_key`: before the key layers, the previews, the focused element and a
-+        // modal's Escape (Return and Escape mid-composition stay the input method's, above).
-+        if self.el_window_key(app, ev, one) { self.cancel_pending_keymap(); return Handled; }
-         let active_layer = self.active_key_layer();
-         let layer_scope = active_layer.filter(|&l| self.focus_inside_layer(l));
-         if let Some(layer) = active_layer && layer_scope.is_none() && self.run_key_layer(app, layer, ev, one) {
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
 index b7c9b6e86eceaa84e8ad9374a154666773fbdabc..bf1f9dbbdd9e799fd0652700bddda5d68ce7f4dc 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
@@ -386,51 +274,6 @@ index 47a594b352f20a59231407e45d3954d4c939544a..900e0272331f001724eac73b0ec70aa0
 +        assert_eq!(rt.state.seen, [(button, [100.0, 60.0])], "{button:?}");
 +        assert_eq!(rt.state.pressed, 0, "{button:?} does nothing else");
 +    }
-+}
-diff --git a/crates/rune/src/runtime/input/keymap_tests.rs b/crates/rune/src/runtime/input/keymap_tests.rs
-index c20c3b7091131315ed71a91512a0f094e52a50ed..cc32ea20c4624ac92be96037b5ef81414c132108 100644
---- a/crates/rune/src/runtime/input/keymap_tests.rs
-+++ b/crates/rune/src/runtime/input/keymap_tests.rs
-@@ -951,3 +951,40 @@ fn priority_override_and_explicit_unbind_in_runtime_dispatch() {
-     rt.frame(0.0);
-     assert_eq!(rt.state.fired, vec!["ed", "user"]);
- }
-+
-+/// `El::on_window_key` handlers hear a key in tree order until one takes it, before the focused field and an open modal, but
-+/// not in an inert part, nor once their element leaves.
-+#[test]
-+fn window_key_handlers_run_in_tree_order_before_the_focus_and_a_modal() {
-+    #[derive(Default)]
-+    struct St { edit: TextEdit, heard: Vec<&'static str>, takes: &'static str, inert: bool, modal: bool, gone: bool }
-+    fn hears(e: El, name: &'static str) -> El {
-+        e.on_window_key(move |s: &mut St, _, _| { s.heard.push(name); s.takes == name })
-+    }
-+    fn view(s: &St, _: &mut Cx<St>) -> El {
-+        let part = if s.inert { col().inert() } else { col() }.child(hears(el(), "part"));
-+        let inner = hears(el().key("inner"), "inner");
-+        let outer = hears(col(), "outer").children((!s.gone).then_some(inner)).child(part);
-+        let field = text_input(&s.edit, TextStyle::new(14.0, 400.0)).key("field").w(100.0).on_edit(|s: &mut St| &mut s.edit);
-+        let modal = s.modal.then(|| el().size(50.0, 50.0).modal(true, |s: &mut St| s.modal = false));
-+        col().w_full().h_full().child(field).child(outer).children(modal)
-+    }
-+    let mut rt = Runtime::new(St::default(), view, (200.0, 200.0), Env::new(true, 1.0));
-+    rt.frame(0.0);
-+    let (x, y) = center(&rt, "field");
-+    rt.pointer_down(x, y);
-+    rt.pointer_up(x, y);
-+    rt.frame(0.0);
-+    let mut heard = |key: KeyEvent, change: fn(&mut St)| {
-+        rt.update(|s, _| change(s));
-+        rt.frame(1.0 / 60.0);
-+        rt.key(key);
-+        rt.frame(1.0 / 60.0);
-+        (std::mem::take(&mut rt.state.heard), rt.state.edit.text.clone(), rt.state.modal)
-+    };
-+    assert_eq!(heard(plain('a'), |_| ()), (vec!["outer", "inner", "part"], "a".into(), false));
-+    assert_eq!(heard(plain('b'), |s| s.takes = "outer"), (vec!["outer"], "a".into(), false), "the field gets nothing");
-+    assert_eq!(heard(esc(), |s| (s.modal, s.takes) = (true, "inner")), (vec!["outer", "inner"], "a".into(), true), "the modal stays");
-+    assert_eq!(heard(esc(), |s| (s.inert, s.takes) = (true, "")), (vec!["outer", "inner"], "a".into(), false), "the modal closes");
-+    assert_eq!(heard(esc(), |s| (s.inert, s.gone) = (false, true)).0, ["outer", "part"], "the inner element is on its way out");
 +}
 diff --git a/crates/rune/src/runtime/input_click_tests.rs b/crates/rune/src/runtime/input_click_tests.rs
 index c65fcc183de690089cc0ccd62c008de962858b2c..151fdacfc316d627afff541d0a605408be71f55d 100644

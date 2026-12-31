@@ -154,16 +154,14 @@ fn a_translucent_image_transforms_the_decoders_pixels() {
     assert_eq!(rig.load(request(&png(&pixels), &["grayscale"])).image.to_rgba(), want.to_rgba());
 }
 
-/// An SVG is transformed at the size it is drawn at, and keeps the size its document gives, also when its `viewBox` has
-/// another one.
+/// An SVG is transformed at the size it is drawn at. The result has the size of its document, and the image has only its pixels'.
 #[test]
-fn an_svg_keeps_its_document_size() {
-    for view_box in ["", r#" viewBox="0 0 160 80""#] {
+fn an_svg_is_transformed_at_its_drawn_size() {
+    for (view_box, document) in [("", [16, 8]), (r#" viewBox="0 0 160 80""#, [160, 80])] {
         let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8"{view_box}><rect width="160" height="80" fill="#f00"/></svg>"##);
-        let image = Rig::new().load(request(svg.as_bytes(), &["grayscale"]).size(SizeSpec::Fixed(Size::new(64, 64)))).image;
-        assert_eq!(image.size(), Some([64, 32]), "{view_box}");
-        assert_eq!(image.intrinsic_size(), Some([16.0, 8.0]), "{view_box}");
-        assert_eq!(&image.to_rgba().unwrap().2[..4], &[53, 53, 53, 255], "{view_box}");
+        let result = Rig::new().load(request(svg.as_bytes(), &["grayscale"]).size(SizeSpec::Fixed(Size::new(64, 64))));
+        assert_eq!((result.source_size, result.image.size()), (Some(document), Some([64, 32])), "{view_box}");
+        assert_eq!(&result.image.to_rgba().unwrap().2[..4], &[53, 53, 53, 255], "{view_box}");
     }
 }
 

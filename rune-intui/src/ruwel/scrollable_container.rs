@@ -191,13 +191,13 @@ fn container<S: HasIx>(s: &S, cx: &Cx<S>, scrolls: fn(&S) -> &Scrolls, scale: f3
     let reserves = matches!(how, Fit::Fills | Fit::Hugs) && can_scroll && style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible();
 
     let viewport = match axis {
-        Axis::Horizontal if matches!(how, Fit::Hugs) => row().w_full().min_w(0.0).scroll_x()
+        Axis::Horizontal if matches!(how, Fit::Hugs) => row().w_full().min_w(0.0).scroll_x().a11y_clip()
             .child(row().key(keys.content.as_str()).role("presentation").child(content)),
-        Axis::Vertical if let Fit::Within(max) = how => col().grow(1.0).min_w(0.0).max_h(max).scroll(ScrollSpec { stick_bottom })
+        Axis::Vertical if let Fit::Within(max) = how => col().grow(1.0).min_w(0.0).max_h(max).scroll(ScrollSpec { stick_bottom }).a11y_clip()
             .child(col().key(keys.content.as_str()).role("presentation").w_full().child(content)),
-        Axis::Vertical => col().h_full().grow(1.0).min_w(0.0).min_h(0.0).scroll(ScrollSpec { stick_bottom })
+        Axis::Vertical => col().h_full().grow(1.0).min_w(0.0).min_h(0.0).scroll(ScrollSpec { stick_bottom }).a11y_clip()
             .child(col().key(keys.content.as_str()).role("presentation").w_full().child(content)),
-        Axis::Horizontal => row().w_full().grow(1.0).min_w(0.0).min_h(0.0).scroll_x()
+        Axis::Horizontal => row().w_full().grow(1.0).min_w(0.0).min_h(0.0).scroll_x().a11y_clip()
             .child(row().key(keys.content.as_str()).role("presentation").h_full().child(content)),
     };
 
@@ -399,7 +399,7 @@ pub fn two_way_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, sc
 
     let (after_scroll, _) = lingers(style);
     // The keyed element is as large as the content, never stretched to the viewport: the lanes depend on its size.
-    let viewport = col().grow(1.0).min_w(0.0).min_h(0.0).w_full().scroll_xy()
+    let viewport = col().grow(1.0).min_w(0.0).min_h(0.0).w_full().scroll_xy().a11y_clip()
         .child(row().items_start().child(col().key(keys.content.as_str()).role("presentation").child(content)))
         .chain_scroll_offset(move |at| {
             for (kept, geometry) in &follow {
@@ -813,6 +813,39 @@ mod tests {
         let t = Theme::light();
         let style = t.scrollbar.style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::NextPage);
         col().child(vertically_scrollable_container(s, cx, &t, 2.0, KEYS, &style, el().w(80.0).h(1200.0)).w(120.0).h(120.0))
+    }
+
+    /// A screen reader gets every button of a container, also those scrolled out of view. Rune's filter, which the platforms
+    /// apply to its tree, drops them, all but the first, without `El::a11y_clip` on the viewport (#255).
+    #[test]
+    fn a_screen_reader_reaches_what_a_container_scrolled_out() {
+        use super::super::{UiKey, theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind}};
+        use rune::rune_a11y::{A11yTree, FilterResult, NodeRef, Role, common_filter};
+        fn view(s: &Held, cx: &mut Cx<Held>) -> El {
+            const DOWN: ScrollKeys = ScrollKeys { container: UiKey::lit("down"), content: UiKey::lit("down_content"), scrollbar: UiKey::lit("down_bar") };
+            const ACROSS: ScrollKeys = ScrollKeys { container: UiKey::lit("across"), content: UiKey::lit("across_content"), scrollbar: UiKey::lit("across_bar") };
+            const BOTH: TwoWayScrollKeys = TwoWayScrollKeys { container: UiKey::lit("both"), content: UiKey::lit("both_content"), vertical_scrollbar: UiKey::lit("both_down"), horizontal_scrollbar: UiKey::lit("both_across") };
+            const LIST: ScrollKeys = ScrollKeys { container: UiKey::lit("list"), content: UiKey::lit("list_content"), scrollbar: UiKey::lit("list_bar") };
+            let t = Theme::light();
+            let style = t.scrollbar.style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::NextPage);
+            let buttons = |of: &str| (1..=8).map(|i| el().size(50.0, 50.0).role("button").label(format!("{of} {i}"))).collect::<Vec<_>>();
+            row()
+                .child(vertically_scrollable_container(s, cx, &t, 2.0, DOWN, &style, col().children(buttons("down"))).w(100.0).h(100.0))
+                .child(horizontally_scrollable_container(s, cx, &t, 2.0, ACROSS, &style, row().children(buttons("across"))).w(100.0).h(100.0))
+                .child(two_way_scrollable_container(s, cx, 2.0, BOTH, &style, col().children(buttons("both"))).w(100.0).h(100.0))
+                .child(super::super::scroll_indicator(s, cx, 2.0, LIST, &style, Default::default(), col().scroll(ScrollSpec::default()), col().children(buttons("list"))).w(100.0).h(100.0))
+        }
+        fn buttons(n: &NodeRef, out: &mut Vec<String>) {
+            if n.role() == Role::Button && common_filter(n) == FilterResult::Include { out.extend(n.label()); }
+            for c in n.filtered_children(&common_filter) { buttons(&c, out); }
+        }
+        let mut rt = super::super::fonts::runtime(Held::default(), view, (400.0, 100.0), rune::Env::new(false, 2.0));
+        for _ in 0..5 { rt.frame(0.1); }
+        let tree = A11yTree::new(rt.accessibility_tree(), true);
+        let mut seen = vec![];
+        buttons(&tree.root(), &mut seen);
+        let all: Vec<_> = ["down", "across", "both", "list"].iter().flat_map(|of| (1..=8).map(move |i| format!("{of} {i}"))).collect();
+        assert_eq!(seen, all);
     }
 
     /// Jewel's `TrackPressScroller` pages at the press, again after 300 ms, then every 60 ms while

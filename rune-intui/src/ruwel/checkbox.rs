@@ -70,6 +70,16 @@ fn checkbox_suffixes(state: ToggleableState, f: ComponentState) -> [&'static str
     ]
 }
 
+/// A control's row: with content, the icon at the left and then the content.
+///
+/// The content is then the first child of a reversed row. A row takes its baseline from its first
+/// child, so a text beside the control in an `items_baseline` row sits on the content's baseline, as
+/// in Compose, and not on the icon's bottom edge (#570). `justify_end` keeps both at the left in a row
+/// that is wider than they are.
+fn control_row(has_content: bool) -> El {
+    if has_content { rune::row_reverse().justify_end() } else { row() }
+}
+
 /// A Jewel checkbox in any state, with a label (`TriStateCheckboxRow`) or without (`TriStateCheckbox`).
 /// Without one, `label` is only the accessibility name. Activation calls `on_click`; the app decides
 /// the next state, as in Jewel.
@@ -92,12 +102,12 @@ fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, 
         ("icon_asset", path.clone()),
     ]);
     let cell = row().size(m.checkbox_size.width, m.checkbox_size.height).child(icons.icon_themed(&path, &h, size, scale));
-    let r = row().key(key.as_str()).role("checkbox").label(label).focusable(enabled).disabled(!enabled).no_focus_ring().center_y();
+    let r = control_row(slot.is_some()).key(key.as_str()).role("checkbox").label(label).focusable(enabled).disabled(!enabled).no_focus_ring().center_y();
     let r = match state { ToggleableState::Indeterminate => r.checked_mixed(), _ => r.checked(state == ToggleableState::On) };
     let r = match slot {
         Some(slot) => {
             let color = cs.content_for(f).unwrap_or(t.content_color);
-            r.gap(m.icon_content_gap).child(cell).child(slot(&Content { color, font: t.body(), state: f, theme: t }))
+            r.gap(m.icon_content_gap).child(slot(&Content { color, font: t.body(), state: f, theme: t })).child(cell)
         }
         None => r.child(cell),
     };
@@ -210,12 +220,12 @@ fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl I
         ("icon_asset", path.clone()),
     ]);
     let cell = row().size(m.radio_button_size.width, m.radio_button_size.height).child(icons.icon_themed(&path, &h, size, scale));
-    let r = row().key(key.as_str()).role("radio").label(label).checked(selected).focusable(enabled).disabled(!enabled)
+    let r = control_row(slot.is_some()).key(key.as_str()).role("radio").label(label).checked(selected).focusable(enabled).disabled(!enabled)
         .no_focus_ring().center_y();
     let r = match slot {
         Some(slot) => {
             let color = cs.content_for(f).unwrap_or(t.content_color);
-            r.gap(m.icon_content_gap).child(cell).child(slot(&Content { color, font: t.body(), state: f, theme: t }))
+            r.gap(m.icon_content_gap).child(slot(&Content { color, font: t.body(), state: f, theme: t })).child(cell)
         }
         None => r.child(cell),
     };

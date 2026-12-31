@@ -9,26 +9,22 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | Patch | What it adds |
 | --- | --- |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
-| `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
 | `rune-line-trim.patch` | A text trimmed with Rune's `El::text_box_trim` is as tall as in Compose: rounded to the nearest device pixel, and never shorter than its font (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
 | `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498). It asks for the keyboard after a press on a popup of a window that doesn't have it (#927) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
-| `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
+| `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
-| `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
-| `rune-sequence-first-draw.patch` | `Sequence::from_first_draw`: a one-shot sequence that starts in the first frame that draws its element, as Coil's crossfade does (#727) |
-| `rune-sequence-end.patch` | `El::on_sequence_end`: a call when an element's one-shot sequence has played out, so a crossfade lets its placeholder go (#729) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
 | `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
-| `rune-input-requests.patch` | `El::on_window_key`: an element hears each key of the window before anything else does (#560); `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292); `El::on_any_press` hears the press that ends a middle-click autoscroll |
+| `rune-input-requests.patch` | `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292); `El::on_any_press` hears the press that ends a middle-click autoscroll |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -191,41 +187,6 @@ that labels in a scroll viewport stay on their pixels when content above them ch
 rows with and without a fill, that a label in a padded box of a row lands where Jewel's does, and that
 a reused label is centred again when its row moves around it. The
 patch also updates Rune's `crates/rune/src/runtime/tests/row_baseline.rs` for the offset rule.
-
-## rune-scroll-a11y.patch
-
-This patch keeps every child of a scroll viewport in the accessibility tree that screen readers get,
-also the children scrolled far out of view, as Compose's tree has them.
-
-Rune marks each scroll viewport as clipping its children (`clips_children`). The filter that the
-platform adapters apply to the tree, `common_filter` in Rune's own `rune-a11y` crate (it replaces
-AccessKit), then drops each child that lies outside the viewport, except the first one next to a
-child that shows. This was measured on macOS with AccessKit's filter, which `rune-a11y` replaces. So
-in the tab strips fixture, the default strip's Tab 6, wholly outside the strip, wasn't in the tree on
-macOS, while Jewel's tree has it, and a VoiceOver user couldn't reach it. In a row of eight 100-point
-buttons that scrolls in a 250-point viewport, the macOS tree had buttons 1 to 4 without the patch and
-all 8 with it. Whether the new filter drops children on screen the same way was not measured on a
-screen reader: Rune's test applies the filter to the tree.
-
-The patch changes the filter, in `crates/rune-a11y/src/filter.rs`: `is_clipped_by_scroll_parent`
-skips a parent that has `scroll_x` or `scroll_y`, so a scroll viewport drops no child. A viewport
-keeps `set_clips_children` (`crates/rune-runtime-a11y/src/a11y/node.rs`), its scroll offsets and its
-actions, and each child keeps its `scroll-into-view` action, so a reader that moves to a child out of
-view scrolls it in. A parent that clips and does not scroll still drops the children outside it. Rune's tree dump (`crates/rune-runtime-a11y/src/a11y/dump.rs`) derives
-the `clips` state from `clips_children`, which scroll viewports still set, so the dump and the
-parity comparator, which clips Rune's bounds by that state as Jewel's tree does (#217), need no
-change. The patch adds `a_reader_reaches_every_child_of_a_scrolled_row` to Rune's accessibility
-tests (`crates/rune/src/a11y/tests.rs`), which applies `rune_a11y::common_filter` to that row. Ruwel
-no longer needs `accesskit_consumer` as a dev-dependency.
-
-`a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip` in
-`rune-intui/parity/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
-without the patch.
-
-**Why it stays** (tried on 2026-12-30). `El::a11y_clip` on the content makes it a group of its own, and Rune then keeps
-all that the group holds. A screen reader reaches every tab with it, but each scroll area gets one more level, a group with no
-name, that a screen reader may stop at. Rune lacks a way for a scroll viewport to keep its children that are out of view in the
-accessibility tree.
 
 ## rune-line-trim.patch
 
@@ -512,8 +473,7 @@ an `App` option, because `text_width` has no runtime to ask. Ruwel calls it in
 ## rune-text-baselines.patch
 
 Since Rune 3c430c61 (its #4543), `El::items_baseline` and `El::self_baseline` are Rune's own. This
-patch keeps `El::first_baselines`, `El::one_line_height` and the row baseline from the children that
-have one (#570, in `rune-layout`, which replaces Taffy and `rune-taffy`). Its fields live in the boxed
+patch keeps `El::first_baselines` and `El::one_line_height`. Its fields live in the boxed
 `TextLineTuning` (see above), so `TextCold` stays within 96 bytes.
 
 This patch lets a row align its children by their first baselines, as Compose's
@@ -549,20 +509,12 @@ the baseline, and Rune moves it there only as it places it). The third row puts 
 checkbox. Upstream's flex row takes its baseline from its first item, the checkbox's icon, and counts
 an item with none as its bottom edge, so the text there sat 7 points below Jewel's (top 105.5
 against 98.5). Compose's `Row` takes the highest `FirstBaseline` of the children that have one,
-or none. The patch does the same in `rune-layout` (#570): `finish_flex` in
-`crates/rune-layout/src/flex/mod.rs` reports, for a flex row, the highest baseline of its in-flow
-children that have one (`FlexItem::own_baseline`, set in `flex/{setup,align,fast_row}.rs` and
-`scratch/mod.rs`), from where each child was placed, and none when no child has one. When Rune lays
-out only a remount boundary again, `row_first_baseline` in
-`crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs` takes the row's baseline the same
-way from all its children, not only the first.
-The text beside the checkbox then sits at 98.25, a quarter of a point from Jewel's, as beside the
-button and the field.
+or none. Ruwel's checkbox and radio button are a `row_reverse()` with the text as the first child, so the text gives
+the row its baseline and the icon is still at the left (#570). The text beside the checkbox then sits at 98.25, a quarter of a
+point from Jewel's, as beside the button and the field.
 
 Rune's `a_baseline_row_places_its_texts_where_compose_does` checks the four tops against Jewel's
-and fails without the patch; `a_row_takes_its_baseline_from_the_children_that_have_one` checks a
-label beside a row that starts with boxes without text, and fails without the `rune-layout` change
-(the label 2.25 points off). Both are in `crates/rune/src/runtime/baseline_tests.rs`. A stack of paragraphs (a by-paragraph text field) reports no baseline,
+and fails without the patch. It is in `crates/rune/src/runtime/baseline_tests.rs`. A stack of paragraphs (a by-paragraph text field) reports no baseline,
 and a text of more than one line takes its first line's baseline without Skia's rounding.
 
 ### Given first baselines (#595)
@@ -603,21 +555,15 @@ patch; Ruwel's `one_line_and_several_are_compose_s_at_every_scale` and
 
 The patch changes `rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs` (the text patches
 above change `text_layout` too), `rune-el/src/el/text.rs` and `text_spec/storage.rs` (also
-changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), `rune/src/runtime.rs`,
-to declare its test, and `rune-layout`'s `flex/*.rs` and `scratch/mod.rs`, which no other patch
-changes; it goes on after those.
+changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), and `rune/tests/runtime_misc.rs`,
+to declare its test; it goes on after those.
 
-**Why it stays** (tried on 2026-12-31). Rune lacks three things:
+**Why it stays** (tried on 2026-12-31). Rune lacks two things:
 
 - A first baseline that an app gives a text, one for a single line and one for several. The number of lines
   is known only in layout, so Ruwel can't choose before it.
 - A height that an app gives a text for a single line. `El::text_box_trim` doesn't replace it: a trimmed
   text of several lines is a device pixel off Compose's in some styles, as Skia rounds each line.
-- A flex row that takes its baseline from the children that have one. Rune takes the first child's, or its
-  bottom edge. Without this part, the text beside a checkbox in the `baseline_row` fixture sits about 7
-  points too low, at every scale. No other image of the fixtures or the showcase changes. `El::self_baseline` on
-  the label also picks it for the row, but moves the label to the row's top. So each checkbox and radio
-  button would need one more element, and so would each row of an app that starts with an icon.
 
 ## Updating Rune
 
@@ -751,8 +697,89 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
-- From `rune-input-requests.patch`, on 2026-12-30: all but `El::on_window_key`, `El::input_focus_empty_on_release` and the
-  press that ends an autoscroll. Ruwel does the rest with Rune's public API:
+- `rune-scroll-a11y.patch`: removed on 2026-12-31. It kept the children of a scroll viewport that are out of view in the tree
+  that screen readers get (#255). Rune's filter drops them, all but the first. Rune's `El::a11y_clip` on the scroll viewport
+  itself keeps them, and adds no group. The try of 2026-12-30 had it on the content, which added one. Each scroll area of
+  Ruwel and of its app crate now calls it.
+
+  What is different now:
+
+  - **An app's own scroll area needs the call too:** `col().scroll(..).a11y_clip()`. Without it, a screen reader does not reach
+    the children out of view.
+  - **A child out of view has no bounds in the tree until it scrolls into view.** With the patch it had its place outside the
+    viewport. Compose also gives such a child empty bounds (read in Compose's `ComposeAccessible.kt`), but a Mac screen reader
+    asks for its position and size on the screen, and Compose gives those in full.
+  - **Linux says that such a child shows** (`Showing`, measured in Rune's Linux adapter). With the patch it did not. Compose
+    says that every child shows (read in the same file). Windows takes the same rule for `IsOffscreen` (read in Rune's source).
+
+  - **A child that the viewport cuts has the bounds of its part in view.** So the layout check, the test driver and the keys of
+    text fields (`field_keys.rs`) now match a node also by its part in view. A control without a key that is all out of view has
+    no place, so the layout check does not match it with its element.
+
+  Not checked: how a real screen reader moves to a child without bounds. The press, focus and scroll-into-view actions of
+  such a child work (measured on the tree, without a screen reader). `a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip`
+  in `tab_strips.rs` and `a_screen_reader_reaches_what_a_container_scrolled_out` in `scrollable_container.rs` fail without
+  `a11y_clip`.
+- The row baseline of `rune-text-baselines.patch`, on 2026-12-31. It gave a flex row the highest baseline of the children that
+  have one, as Compose's `Row` does (#570). Rune takes the first child's, or its bottom edge. So Ruwel puts the text first, in a
+  `row_reverse()`, where an icon is at the left of it: in checkboxes, radio buttons and text fields with leading content.
+
+  **An app's own row that starts with an icon needs `row_reverse()` too**, also one that an app gives to `button_with`,
+  `chip_with` or `segmented_control_with`. This matters only in an `items_baseline()` row. Measured at 2x: a label beside a button
+  with an icon and a text was on the text's line with the patch, and is 3.25 points too low now. Beside an icon and a text in a
+  plain row it is 3.5 points too low.
+  `a_text_beside_a_control_with_an_icon_takes_the_baseline_of_its_text` in `baseline_row.rs` checks Ruwel's own controls.
+- `rune-sequence-first-draw.patch` and `rune-sequence-end.patch`: removed on 2026-12-31. An image's crossfade starts in the frame that
+  first draws it, and its end lets the placeholder go (#635, #727, #729). The patches gave Rune's one-shot sequences that start and
+  that end. The crossfade now has three parts of Rune's own:
+  - The opacities are `Live` values, bound with `El::live_opacity` and `Live::smooth_with(Curve::tween(..))`.
+  - An empty element over the image has a shape (`El::shape_with`). Rune builds a shape in the frame that paints it, so this
+    tells of the first draw. It sets the opacities' targets.
+  - `El::on_anim_complete_any` tells of the end, and `El::on_unmount_any` of an image that leaves the tree first.
+
+  Measured in a real window on X11, with a software renderer: a fade of 1000 ms ended 1050 ms after the image had loaded, and 1056 ms in a native popup. Two
+  earlier attempts failed: `on_intersection_any` compares an image in a popup with the main window, and `opacity_motion` jumps to its
+  end in an instant commit. The tests in `image/crossfade_tests.rs` have both cases.
+  Rune shortens a tween under Reduce Motion, but still fades. So Ruwel starts no fade then.
+- `rune-image-loader.patch`: removed on 2026-12-31. Its `ImageCache::load_transformed` ran a function on a decoded image's pixels before
+  the mips, for Coil's `Transformation` (#709). Now Ruwel gets the pixels with `rune::decode_rgba_scaled`, or with
+  `rune::image::svg_rgba` for an SVG, runs the transformations, and gives the result to Rune (`image/decoder.rs`):
+  - On native, in a task (`rune::task::spawn_reply`), and then `ImageCache::rgba_keyed`. A cancel lets go of the task.
+  - On the web, `ImageCache::reserve_keyed` gives an image that is pending, and a slot to fill later. The slot takes only encoded
+    bytes, so Ruwel gives it a PNG. An attempt on 2026-12-30 did not know of this function.
+
+  Measured on native, with a transformation that changes nothing: PNG, JPEG, WebP, BMP and ICNS sources give the same pixels as without it. At 600 × 450
+  the times are those of the patch. At 4000 × 3000 a PNG took 185 ms and not 135 ms, and a JPEG 223 ms and not 164 ms, off the UI thread. Measured in
+  Chrome 159: PNG, JPEG, GIF, WebP and SVG sources transform, also in a page without task runners, where nothing may wait. A PNG of
+  4096 × 4096 took 500 ms and not 426 ms, with a longest frame of 433 ms and not 450 ms.
+
+  **An SVG loses one thing:** `Image::intrinsic_size` of a transformed SVG is the size of its pixels, not of its document. The result's
+  `source_size` still has the document's size. No layout of Rune or Ruwel reads
+  `intrinsic_size` (read in source).
+  Not checked: a HEIF source, which Rune decodes only on macOS. And on the web, Rune's documentation says that the browser's
+  canvas rounds the colours of nearly transparent pixels before the transformation gets them.
+- `El::on_window_key` of `rune-input-requests.patch`, on 2026-12-31. It gave an element the keys of the window before the focused
+  control and before an open modal (#560). Rune's `El::key_layer` does this on an element with `modal_exempt(true)`. Rune gives
+  the keys to one key layer only, the last one in the tree. So `ruwel/window_keys.rs` keeps the handlers of one run of the view
+  in a list, and the layer that gets the key runs all of them, in the order in which the view made them. The menu bar and the
+  inspector use it. The menu bar has its layer only while no popup is open, and an open menu gives the bar its keys itself. The
+  inspector has its layer only in pick mode or while its More menu is open.
+
+  What is different now:
+
+  - An app that called `El::on_window_key` itself puts `modal_exempt(true)` and `key_layer(f)` on an element of its own.
+  - An app's own `key_layer` that comes after the menu bar in the tree takes the keys from the bar while it is there. One that
+    comes before the bar gets no keys while the bar's layer is there.
+  - With two menu bars in a window, one of them in an `El::inert` part, the active bar's layer also runs the keys of the inert
+    one. A handler cannot ask Rune whether its part is inert. An app leaves such a bar out of its view, or disables its menus.
+    One bar alone in an inert part hears no key.
+  - Read in Rune's source, not measured: while a key layer is active, Rune does not collect the edits of a field with
+    `El::coalesce_edits`, and Tab out of a `NativeView` looks for the next control only inside the layer. Ruwel uses neither.
+
+  The tests in `window_keys_tests.rs`, `the_bars_have_their_keys_behind_a_modal` in `menu_bar.rs` and
+  `escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `inspector.rs` fail without `modal_exempt`.
+- From `rune-input-requests.patch`, on 2026-12-30: all but `El::input_focus_empty_on_release`, the press that ends an
+  autoscroll, and `El::on_window_key` (the entry above). Ruwel does the rest with Rune's public API:
 
   | The patch had | Ruwel now uses |
   | --- | --- |
@@ -846,9 +873,7 @@ found as applied, or as not applied, by itself.
 - From `rune-input-requests.patch`, on 2026-12-14: `El::key_layer`, `El::key_layer_up` and the patch's
   key routing, which Rune 3c430c61 has itself (its 1e4bd1e79, #3147).
 - From `rune-text-baselines.patch`, on 2026-12-14: `El::items_baseline` and `El::self_baseline`,
-  which Rune 3c430c61 has itself (its 4c118ea1a, #4543). The patch keeps `El::first_baselines`,
-  `El::one_line_height`, and a flex row that takes its baseline from the children that have one
-  (#570): Rune's row takes its first child's, or that child's bottom edge.
+  which Rune 3c430c61 has itself (its 4c118ea1a, #4543).
 - From `rune-web-animated-images.patch`, on 2026-12-14: the WebCodecs decoding of animated images,
   which Rune 3c430c61 has itself (its 25ba6d944, #3028). The patch keeps the freeze on frame 0
   under reduced motion.
@@ -971,126 +996,6 @@ Of that, the playback code (`Player`, `gst.rs`, `decoder.rs`) and the audio are 
 - `video/thumbnails.rs` and `video/thumbnails/batch.rs` add Linux to the platforms that start the
   batch worker, and call `open_thumbnails` there. `video/mod.rs` builds `nv12` on Linux.
   `thumbnails_tests.rs` adds Linux to its platform lists.
-
-## rune-image-loader.patch
-
-Ruwel's image loader needs Coil's `Transformation`: a step that changes the decoded pixels (#709).
-Rune decodes, scales and builds the mips in one step, and gives no pixels in between.
-
-The patch adds `ImageCache::load_transformed` and the type `PixelTransform`. It loads like
-`ImageCache::load_scaled`, and also takes a key and a function. The function gets the width, the
-height and the straight-alpha sRGB RGBA8 pixels, and returns new ones. It runs after EXIF
-orientation, ICC conversion and scaling, and before the mips. An animated source gives its first
-frame.
-
-- `ImageCache::load_transformed` is in `crates/rune-image/src/cache/load.rs` (with a stub in
-  `runtime_stub/cache.rs` for builds without the runtime), and `PixelTransform` is a type alias in
-  `lib.rs`. `Input::EncodedTransformed` (`image.rs`) carries the function, boxed, and `transformed`
-  in `decode.rs` calls it. The key and its length are part of the image's identity.
-- An SVG keeps its document size as the intrinsic size while the function keeps the pixel size.
-- A panic in the function fails that image on native, like a panic in a codec.
-- `from_url.rs`: on the web, `land_in_slices` calls the function on the pixels that the browser
-  decoded. It runs on the main thread. `cache/fetch.rs` passes it on.
-- Since Rune 1907254b, a HEIF still has a path of its own (`decode_still_alive` in `heif/mod.rs`), which can
-  decode the thumbnail in the file. It takes the function too, and runs it on the scaled pixels.
-- `load_scaled` passes no function, so it does what it did.
-- `pixel_transform_tests.rs` is the patch's own test file (upstream has a `transform_tests.rs` of its
-  own).
-
-**Why it stays** (tried on 2026-12-30). Ruwel decoded with Rune's public functions, ran the transformations, and gave the pixels
-to `ImageCache::rgba`. Four things were lost. A cancelled request held its worker until the decode and the transformation ended.
-A source of 12000 × 3000 pixels failed, where Rune scales it to 8192 × 2048. An SVG lost the size of its document. And a browser
-without JSPI could not decode a JPEG, GIF or WebP that has a transformation: `rune::decode_rgba_scaled` uses the browser's
-decoder, but its result comes later, and Ruwel has no image to give at once that the result can fill. Rune lacks an image that
-the app fills later, with a size of its own for the layout. `ImageCache::load_transformed` is the smallest form that Ruwel needs.
-
-## rune-sequence-first-draw.patch
-
-A one-shot `El::sequence` starts its clock in the commit that adds the element: `sync_loops` in
-`rune-runtime/src/runtime/motion/tracks/loops.rs` starts a new track at the commit's node time (`loop_start` in
-`runtime/motion/loop_clock.rs`), whether or not anything draws the element. Coil's
-`CrossfadePainter` starts its fade in its first `onDraw` instead, so an image that loads outside
-the window, or in a part of a scroll viewport that doesn't show, fades in when it comes into view.
-On Rune it would play out unseen and first draw at full opacity (#727, for the crossfade of #635).
-
-The patch adds `Sequence::from_first_draw()` (`crates/rune-motion/src/sequence.rs`). A one-shot
-sequence with it starts its track in a new phase, `Waiting`, in `rune-motion/src/looping.rs`: the track samples its first beat, is not
-active, asks for no wake, and a catch-up or a shift leaves it where it is. `LoopTrack::drawn(now)`
-moves it to `Playing` from `now` plus the sequence's delay. `crates/rune-runtime-paint/src/runtime/paint/build/cold.rs` calls it,
-through `Motion::loop_drawn` (`rune-runtime/src/runtime/motion/tracks/loops.rs`), where it already marks a loop that shows active: the window shows,
-the element's opacity without the loop is at least one 8-bit step, Reduce Motion is off, and the
-element's box meets the window and every clip above it. That frame has drawn the first beat, so
-the fade takes its whole duration from there. Reduce Motion and an explicit settle still land the
-sequence at its last beat (`LoopTrack::finish`). A repeating sequence ignores the flag.
-
-Measured with a 20 point square in a 100 point window, a linear fade from 0 to 1 in 200 ms, added
-in an instant commit with the square at y 500, moved into the window 300 ms later, frames every
-1/60 s:
-
-| The square's opacity | In the frame that moves it in | 50 ms later | 100 ms later | 200 ms later |
-| --- | --- | --- | --- | --- |
-| Without the opt-in | 1 | 1 | 1 | 1 |
-| With `from_first_draw` | 0 | 0.25 | 0.5 | 1 |
-
-Rune's tests are in `crates/rune/src/runtime/tests/first_draw_sequence.rs`: `a_sequence_starts_in_its_commit`
-measures the first row; `a_first_draw_sequence_starts_when_it_is_drawn` the second, and that the
-waiting square asks for no frames; a square partly in the window starts at once; one in a scroll
-viewport starts in the frame that scrolls it in; Reduce Motion lands it at 1. The request this
-patch prototypes is [rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md),
-withdrawn; it says why Rune's own API is not enough for Ruwel.
-
-The patch changes `rune-motion/src/looping.rs` and `sequence.rs`,
-`rune-runtime-paint/src/runtime/paint/build.rs`, which `rune-popup-surface.patch` changes too, and
-`rune-runtime/src/runtime/motion/tracks/loops.rs`. It adds
-`runtime/tests/first_draw_sequence.rs` to `crates/rune/src/runtime/tests/mod.rs`. It goes on after
-`rune-image-loader.patch`.
-
-**Why it stays** (tried on 2026-12-30). Ruwel started the fade when `El::on_intersection_any` said that the image was in view. Rune
-measures the content of a native popup against the window there, so an image in a popup below the window never faded in. Rune
-lacks a sequence that starts when its element is first drawn.
-
-## rune-sequence-end.patch
-
-Rune tells no one when a one-shot `El::sequence` has played out. Ruwel's crossfade (#635) holds
-the image it fades from until its fade ends, and must then let it go, also in a window that draws
-nothing more and so runs no view. `El::on_visible` with a `Tx::wake_after` does not do it: it
-reports half of an element on screen, not its first draw. Measured with a 20 point square in a 100
-point window and a linear 200 ms `Sequence::from_first_draw` fade, frames every 1/60 s:
-
-| The square's top | Its fade | `on_visible` | `on_sequence_end` (this patch) |
-| --- | --- | --- | --- |
-| 0, all of it in the window | 0 to 1 by 200 ms | at 16.7 ms | at 233 ms |
-| 95, a quarter of it | 0 to 1 by 200 ms | never | at 233 ms |
-
-The patch adds `El::on_sequence_end` and `El::on_sequence_end_any` (`crates/rune-el/src/el/layout_watch.rs`),
-with a handler field (`el/handler_set.rs`) and an action, `Action::SequenceEnd`
-(`rune-runtime/src/runtime/input/action.rs`), as `on_visible` has. `LoopTrack::take_end(now)` in
-`rune-motion/src/looping.rs` is true once, when a one-shot sequence has reached the time of its
-last beat or was landed (`Done`); a track that waits for its first draw has no end yet, and a
-periodic loop or slide has none. `report_sequence_ends` in `rune-runtime/src/runtime/sequence_end.rs` runs after
-paint, next to `report_visible`, and queues the action for each element with the handler whose
-track has ended. Like `on_visible`, a queued call asks for one more frame, which runs it. The
-square above reaches 1 in the frame at 200 ms; float sums put that frame's clock a hair under
-200 ms, so the next frame queues the call and the one after runs it, at 233 ms. A sequence that
-plays while nothing draws, off screen or in a hidden window, is reported in the next frame the
-window draws.
-
-Rune's tests are in `crates/rune/src/runtime/tests/sequence_end.rs`: the call runs once, within two frames of the
-end, in a window stepped as an idle one is; a square a quarter in the window is reported; one
-that waits off screen only after its first draw and its 200 ms; Reduce Motion reports the frame
-that lands it; a repeating sequence never. The request is the second part of
-[rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md).
-
-The patch changes `rune-motion/src/looping.rs` and `rune-runtime/src/runtime/motion/tracks/loops.rs`,
-which `rune-sequence-first-draw.patch` changes too, and the handler and action files that every
-handler touches (`rune-el/src/el/handler_set.rs`, `layout_watch.rs`, `rune-runtime/src/runtime/input/action.rs`,
-`input/action/{dispatch,queue}.rs`, `frame/{drain,motion}.rs`, and the three handler comparisons:
-`rune-el/src/memo/verify/diff/handlers.rs`, `commit/apply/keep_epoch/handler_eq.rs` and
-`commit/memo_reuse/same/handlers.rs`). It goes on after
-`rune-sequence-first-draw.patch`.
-
-**Why it stays** (tried on 2026-12-30). Ruwel ended the fade with a clock of its own that ran while the image was in view. A fade
-whose image left the window for a moment ended at once. Rune lacks a call when a one-shot sequence ends.
 
 ## rune-content-scales.patch
 
@@ -1226,38 +1131,7 @@ in [rune-requests/SELECTION_RADIUS.md](rune-requests/SELECTION_RADIUS.md), not f
 
 ## rune-input-requests.patch
 
-The patch has three requests to Rune in one file. It goes on last. Its other parts are gone (see "Removed patches").
-
-### El::on_window_key (#560)
-
-`El::on_window_key(f)` lets an element hear every key-down of the window, wherever the focus is,
-before anything else, as AWT's `KeyEventDispatcher` sees a window's keys before its focus owner.
-The inspector takes Escape with it to cancel pick mode or close its More menu. Without it, with a
-control inside a modal of the inspected app focused, Rune dismissed the modal on Escape
-(`focus_key`) before the window's `on_key` ran, and `El::on_key_preview` on the inspector's wrapper
-did not help: the previews of a control inside a modal stop at the modal, because the elements
-around it are outside the modal's scope.
-
-The contract:
-
-- **Order.** On a key-down, the window key handlers run first, in tree order, before an active key
-  layer, the previews, the focused element and a modal's Escape. A handler that returns true
-  consumes the key, and no other handler sees it.
-- **Scope.** Every element that is mounted, not exiting and outside an `El::inert` subtree, behind
-  a modal or not. Ignoring the modal's scope is the point of the hook.
-- **Input methods.** Return and Escape during a composition stay the input method's.
-- **Releases.** Key-downs only, as `El::on_key_preview`.
-
-The handlers run in `el_window_key` (`crates/rune-runtime/src/runtime/input/keys.rs`), and `El::on_window_key` is in
-`rune-el/src/el/focus.rs`. The two comparisons of handlers change too (`rune-el/src/memo/verify/diff/handlers.rs` and
-`rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs`). Rune's test is
-`window_key_handlers_run_in_tree_order_before_the_focus_and_a_modal`. In Ruwel, `window_key_tests.rs` checks the contract, and
-`escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `inspector.rs` fails without the patch.
-
-**Why it stays** (tried on 2026-12-30). Rune has `App::on_key_capture`, which hears each key of a window first. It is one hook
-for the app, not for an element. Ruwel kept a list of its elements' handlers for it. The list did not know the order of the tree,
-or whether an element was inert or on its way out, and one runtime called the handlers of another. Rune lacks a key handler of an
-element that runs before the focused control and before a modal.
+The patch has two requests to Rune in one file. It goes on last. Its other parts are gone (see "Removed patches").
 
 ### El::input_focus_empty_on_release (#292)
 

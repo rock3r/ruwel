@@ -38,7 +38,8 @@ function serve() {
 }
 
 // Opens `hash` and resolves with the page's RUWEL lines once `last` arrives.
-async function run(browser, origin, images, hash, last, timeoutMs) {
+// With `runners` false, the page starts no task runners, so nothing in it may wait.
+async function run(browser, origin, images, hash, last, timeoutMs, runners = true) {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
     // A cookie for the image server, which a fetch with credentials would send.
     await page.context().addCookies([{ name: 'colour', value: '00ff00', url: images.origin }]);
@@ -63,7 +64,7 @@ async function run(browser, origin, images, hash, last, timeoutMs) {
             }
         });
     });
-    await page.goto(`${origin}/?images=${encodeURIComponent(images.origin)}#${hash}`);
+    await page.goto(`${origin}/?images=${encodeURIComponent(images.origin)}${runners ? '' : '&runners=0'}#${hash}`);
     await done;
     const frames = await page.evaluate(() => window.__frames);
     await page.close();
@@ -214,6 +215,15 @@ try {
     for (const line of serverVerdicts(images.requests())) {
         console.log(line);
         if (line.includes(' fail ')) failed = true;
+    }
+    // A transformed image also loads in a page where nothing may wait. The network needs the task runners, so its checks fail there.
+    const waitless = await run(browser, origin, images, 'image-loader-check', 'RUWEL-CHECK done', 60_000, false);
+    const transformed = waitless.lines.filter((l) => l.includes(' transformed_'));
+    for (const line of transformed) console.log(`${line} (without runners)`);
+    if (transformed.length !== 5 || transformed.some((l) => !l.startsWith('RUWEL-CHECK ok'))) failed = true;
+    if (!waitless.lines.some((l) => l.startsWith('RUWEL-CHECK fail network_png'))) {
+        console.log('RUWEL-CHECK fail without runners: the network works, so the page has runners');
+        failed = true;
     }
     for (const line of await imagesPage(browser, origin)) {
         console.log(line);

@@ -56,10 +56,21 @@ struct Setup {
     inside: bool,
     /// Whether [`set_up`] paused the animated images.
     paused: bool,
+    /// Whether the last run of the view, or the one that is running, reduces motion.
+    reduced: bool,
+    /// What takes the keys of the whole window in this run of the view ([`window_keys`](super::window_keys)).
+    window_keys: super::window_keys::Shared,
 }
 
 /// The [`Setup`] of the runtime whose view is running.
 fn setup() -> Rc<RefCell<Setup>> { rune::runtime_slot(Setup::default, None) }
+
+/// The [`Setup::window_keys`] of the view that is running.
+pub(crate) fn window_keys() -> super::window_keys::Shared { setup().borrow().window_keys.clone() }
+
+/// Whether the view that is running reduces motion, for a component that gets no [`Cx`]. A view that turns
+/// it on itself (`Cx::reduced_motion`) counts from its next run.
+pub(crate) fn reduced_motion() -> bool { setup().borrow().reduced }
 
 fn set_up<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> El {
     #[cfg(test)]
@@ -72,10 +83,13 @@ fn set_up<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> 
     cx.no_focus_rescue();
     let setup = setup();
     setup.borrow_mut().inside = true;
+    setup.borrow_mut().window_keys = Default::default();
+    if cx.is_reduced_motion() { setup.borrow_mut().reduced = true }
     let inside = Inside(setup.clone());
     let root = view(s, cx);
     drop(inside);
     let reduced = cx.is_reduced_motion();
+    setup.borrow_mut().reduced = reduced;
     if reduced == setup.borrow().paused { root } else { pauses_images(root, reduced, setup) }
 }
 

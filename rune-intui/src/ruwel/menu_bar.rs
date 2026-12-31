@@ -11,10 +11,11 @@
 //! Where the system has no menu bar ([`IN_WINDOW`]), [`window_bar`] draws the same menus in the
 //! window. Its titles look like the dropdowns of Jewel's title bar, and its menus are Jewel's popup
 //! menus, in native popups (`ruwel::menu`).
-use super::menu::{MenuEntry, MenuItem, MenuProps, MenuState, Submenu, menu_state, menu_state_mut, popup_menu};
+use super::menu::{MenuEntry, MenuItem, MenuProps, MenuState, Submenu, menu_state, menu_state_mut, popup_menu_of_bar};
 use super::menu_position::HorizontalAlignment;
-use super::{ChainHandlers, HasIx, Icons, Label, Theme, UiKey, interactive, popup};
-use rune::{AppHandle, Chord, Cx, El, Key, Mods, Shortcut, Tx, row, text};
+use super::popup::KeyHandler;
+use super::{ChainHandlers, HasIx, Icons, Label, Theme, UiKey, interactive, popup, window_keys};
+use rune::{AppHandle, Chord, Cx, El, Key, KeyEvent, Mods, Shortcut, Tx, row, text};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -230,6 +231,69 @@ pub fn window_bar<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, key: im
     }
     let Keys { items, submenus, shortcuts } = keys;
     let items = Rc::new(items);
+    let (open_key, open_items) = (key.clone(), items.clone());
+    let open_menu: Open<S> = Rc::new(move |s, i, tx| {
+        let (key, items) = (&open_key, &open_items);
+        tx.instant();
+        let other = OPEN.replace(Some((popup_key(key, i), items.clone())));
+        let bar = state_mut(s);
+        let was = bar.open.replace(i);
+        if was == Some(i) { return }
+        bar.menu = MenuState::default();
+        match (was, other) {
+            (Some(_), _) => popup::switched(s, popup_key(key, i), items, tx),
+            // The other bar's menu stays until the release of the press closes it, and keeps this
+            // one's record then (`popup::outside_clicks`). What it recorded as the focus behind
+            // stays, and a control of it gives the focus back, as for the bar's own next menu.
+            (None, Some((_, controls))) => {
+                let behind = s.ix().focused_behind.clone();
+                popup::opened(s, popup_key(key, i));
+                let ix = s.ix_mut();
+                ix.focused_behind = behind;
+                if ix.focused.as_ref().is_some_and(|f| controls.contains(f)) {
+                    ix.focused = ix.focused_behind.clone();
+                    match ix.focused.clone() { Some(k) => tx.focus(k, false), None => tx.blur() }
+                }
+            }
+            (None, None) => {
+                popup::opened(s, popup_key(key, i));
+                if let Some(field) = super::text_field::focused(tx) { s.ix_mut().focused_behind = Some(field.into()) }
+            }
+        }
+    });
+    // While a menu of the bar is open, it gives the bar its keys. While another popup is open, the bar takes none.
+    let key_open = open_menu.clone();
+    let takes = enabled.clone();
+    let keys: KeyHandler<S> = Rc::new(move |s: &mut S, k: &KeyEvent, tx: &mut Tx| {
+        let bar = state(s);
+        let step = match bar.open {
+            None if s.ix().popup.is_some() => return false,
+            None if k.key == Key::Function(10) && k.mods == Mods::default() => {
+                let Some(first) = takes.iter().position(|e| *e) else { return false };
+                key_open(s, first, tx);
+                return true;
+            }
+            None => {
+                let Some((_, action)) = shortcuts.iter().find(|(chord, _)| chord.matches_tx(k, tx)) else { return false };
+                tx.instant();
+                action(s, tx);
+                return true;
+            }
+            Some(_) if k.mods != Mods::default() => return false,
+            Some(_) => match k.key {
+                // Left closes a submenu first, and Right opens the focused item's.
+                Key::Left if bar.menu.path.is_empty() => takes.len() - 1,
+                Key::Right if !s.ix().focused.as_ref().is_some_and(|f| submenus.contains(f) && !bar.menu.path.contains(f)) => 1,
+                _ => return false,
+            },
+        };
+        let n = takes.len();
+        let at = bar.open.unwrap_or_default();
+        let Some(next) = (1..=n).map(|i| (at + i * step) % n).find(|&i| takes[i]) else { return false };
+        key_open(s, next, tx);
+        true
+    });
+    let layer = (open.is_none() && s.ix().popup.is_none()).then(|| window_keys::layer(&key, keys.clone()));
     let menu = open_entries.map(|(i, entries)| {
         let (items, bar_key) = (items.clone(), key.clone());
         let on_dismiss = move |s: &mut S, _, tx: &mut Tx| {
@@ -247,39 +311,11 @@ pub fn window_bar<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, key: im
             }
             popup::closed(s, tx)
         };
-        popup_menu(cx, s, t, icons, MenuProps {
+        popup_menu_of_bar(cx, s, t, icons, MenuProps {
             key: popup_key(&key, i), anchor: titles[i].0.clone(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
             state: menu_state(move |s: &S| &state(s).menu), state_mut: menu_state_mut(move |s: &mut S| &mut state_mut(s).menu),
             on_dismiss: Rc::new(on_dismiss),
-        }, entries)
-    });
-    let open_menu: Open<S> = Rc::new(move |s, i, tx| {
-        tx.instant();
-        let other = OPEN.replace(Some((popup_key(&key, i), items.clone())));
-        let bar = state_mut(s);
-        let was = bar.open.replace(i);
-        if was == Some(i) { return }
-        bar.menu = MenuState::default();
-        match (was, other) {
-            (Some(_), _) => popup::switched(s, popup_key(&key, i), &items, tx),
-            // The other bar's menu stays until the release of the press closes it, and keeps this
-            // one's record then (`popup::outside_clicks`). What it recorded as the focus behind
-            // stays, and a control of it gives the focus back, as for the bar's own next menu.
-            (None, Some((_, controls))) => {
-                let behind = s.ix().focused_behind.clone();
-                popup::opened(s, popup_key(&key, i));
-                let ix = s.ix_mut();
-                ix.focused_behind = behind;
-                if ix.focused.as_ref().is_some_and(|f| controls.contains(f)) {
-                    ix.focused = ix.focused_behind.clone();
-                    match ix.focused.clone() { Some(k) => tx.focus(k, false), None => tx.blur() }
-                }
-            }
-            (None, None) => {
-                popup::opened(s, popup_key(&key, i));
-                if let Some(field) = super::text_field::focused(tx) { s.ix_mut().focused_behind = Some(field.into()) }
-            }
-        }
+        }, entries, keys.clone())
     });
     let titles: Vec<_> = titles.into_iter().zip(&enabled).enumerate().map(|(i, ((key, title), &enabled))| {
         let mut st = s.ix().state(&key, enabled);
@@ -299,35 +335,7 @@ pub fn window_bar<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, key: im
         el.on_press(move |s: &mut S, tx: &mut Tx| click(s, i, tx))
             .chain_on_hover_change(move |s: &mut S, inside, tx| if inside && state(s).open.is_some() { hover(s, i, tx) })
     }).collect();
-    let bar = row().role("menubar").center_y().children(titles).on_window_key(move |s: &mut S, k, tx| {
-        let bar = state(s);
-        let step = match bar.open {
-            None if s.ix().popup.is_some() => return false,
-            None if k.key == Key::Function(10) && k.mods == Mods::default() => {
-                let Some(first) = enabled.iter().position(|e| *e) else { return false };
-                open_menu(s, first, tx);
-                return true;
-            }
-            None => {
-                let Some((_, action)) = shortcuts.iter().find(|(chord, _)| chord.matches_tx(k, tx)) else { return false };
-                tx.instant();
-                action(s, tx);
-                return true;
-            }
-            Some(_) if k.mods != Mods::default() => return false,
-            Some(_) => match k.key {
-                // Left closes a submenu first, and Right opens the focused item's.
-                Key::Left if bar.menu.path.is_empty() => enabled.len() - 1,
-                Key::Right if !s.ix().focused.as_ref().is_some_and(|f| submenus.contains(f) && !bar.menu.path.contains(f)) => 1,
-                _ => return false,
-            },
-        };
-        let n = enabled.len();
-        let at = bar.open.unwrap_or_default();
-        let Some(next) = (1..=n).map(|i| (at + i * step) % n).find(|&i| enabled[i]) else { return false };
-        open_menu(s, next, tx);
-        true
-    });
+    let bar = row().role("menubar").center_y().children(titles).children(layer);
     WindowBar { bar, menu }
 }
 
@@ -440,7 +448,7 @@ mod tests {
         let t = &Theme::light();
         let icons = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]);
         let bar = window_bar(cx, s, t, &icons, "bar", |s| &s.bar, |s| &mut s.bar, menus);
-        let menus = vec![BarMenu::new("Edit", vec![BarEntry::Item(item("copy", "Copy"))])];
+        let menus = vec![BarMenu::new("Edit", vec![BarEntry::Item(item("copy", "Copy").shortcut("mod+l".parse().unwrap()))])];
         let second = window_bar(cx, s, t, &icons, "second", |s| &s.second, |s| &mut s.second, menus);
         rune::col().w_full().h_full().child(rune::row().gap(40.0).child(bar.bar).child(second.bar)).child(rune::col().padding(8.0).pt(80.0)
             .child(crate::ruwel::text_field::TextField::<Win>::new("field").on_edit(|s: &mut Win| &mut s.field).view(s, t, &s.field))
@@ -604,6 +612,23 @@ mod tests {
         plain(&mut rt, Key::Down);
         plain(&mut rt, Key::Enter);
         assert_eq!(rt.state.picked, ["New", "New"]);
+    }
+
+    /// The bar's keys go before the focused field and an open modal, and those of the second bar work too.
+    #[test]
+    fn the_bars_have_their_keys_behind_a_modal() {
+        fn view(s: &Win, cx: &mut Cx<Win>) -> El {
+            let modal = rune::el().key("modal").size(50.0, 50.0).modal(true, |s: &mut Win| s.picked.push("dismissed"));
+            win_view(s, cx).child(modal)
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Win::default(), view, (400.0, 300.0), rune::Env::new(false, 2.0));
+        settle(&mut rt);
+        command(&mut rt, 'k');
+        assert_eq!(rt.state.picked, ["New"]);
+        command(&mut rt, 'l');
+        assert_eq!(rt.state.picked, ["New", "Copy"], "the second bar's shortcut");
+        plain(&mut rt, Key::Function(10));
+        assert_eq!(rt.state.bar.open, Some(0));
     }
 
     #[test]

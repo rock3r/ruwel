@@ -2109,9 +2109,9 @@ pub fn handle_window_key<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx)
 }
 
 /// Escape cancels pick mode and closes the More menu, and is taken only while one of them is on.
-/// `wrap` runs it as a window key handler (`El::on_window_key`, rune-input-requests.patch), before a
-/// key layer, a modal's Escape and the focused control, so a modal of the inspected app stays open
-/// while Escape cancels the inspector's own mode first (#560), as an outside click does (#506).
+/// `wrap` runs it in a key layer (`window_keys`), before a popup's key layer, a modal's Escape and the
+/// focused control, so a modal of the inspected app stays open while Escape cancels the inspector's own
+/// mode first (#560), as an outside click does (#506). The layer is there only in those modes.
 fn take_escape<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let insp = s.inspector();
     if ev.key != Key::Escape || !insp.enabled || !(insp.pick_mode || insp.more_open) {
@@ -2207,6 +2207,8 @@ pub fn wrap<S: HasInspector>(
     let picking = insp.is_picking();
     // Picking with the keys while the inspector is closed shows no control in another state.
     let held = if insp.enabled && insp.open { insp.held.clone() } else { None };
+    // Before the app's view, so that it gets a key before a menu bar of the app.
+    let layer = (insp.enabled && (insp.pick_mode || insp.more_open)).then(|| super::window_keys::layer("__insp", std::rc::Rc::new(take_escape::<S>)));
     let app_root = run_tracked_pass(active || (insp.enabled && insp.collect), picking, &insp.bridge, || {
         super::interaction::shown_in(held, || build(s, cx))
     });
@@ -2254,7 +2256,7 @@ pub fn wrap<S: HasInspector>(
         if picking {
             stage = stage.child(render_pick_veil::<S>());
         }
-        return stage.on_window_key(take_escape::<S>);
+        return stage.children(layer);
     }
 
     let mut stage = col()
@@ -2302,7 +2304,7 @@ pub fn wrap<S: HasInspector>(
             .child(col().w_full().h(panel_size.clamp(220.0, 480.0)).min_w(0.0).child(panel)),
         DockMode::Window => unreachable!(),
     };
-    workspace.on_window_key(take_escape::<S>)
+    workspace.children(layer)
 }
 
 /// Strictly 1-pt separator line in `t.divider.color` with an 8-pt invisible drag hit area pinned
@@ -3429,7 +3431,7 @@ fn render_tree_pane<S: HasInspector>(
                 .w_full()
                 .h_full()
                 .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec { stick_bottom: false }).a11y_clip()
                 .child(list),
         )
 }
@@ -3773,7 +3775,7 @@ fn render_property_sheet<S: HasInspector>(
                 .w_full()
                 .h_full()
                 .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec { stick_bottom: false }).a11y_clip()
                 .child(sheet),
         )
 }

@@ -84,6 +84,8 @@ TextField::new("width")
 text. In Jewel a `Text` in a slot joins the field's semantics, so these texts are part of the
 field's accessible name, before the placeholder; content given to `leading` or `trailing` is not.
 
+As in Jewel, Tab reaches a control in a slot after the text, also one in the leading slot.
+
 As in Jewel's decoration box, the leading content sits at the field's start and the trailing
 content at its end, both centred on the field's height. The text takes the width between them.
 Jewel adds no space between the content and the text, so content given to `leading` or

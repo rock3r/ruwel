@@ -72,7 +72,7 @@
 use super::activation::activation_key_down;
 use super::interaction::{focus_change, in_popup_scope, track_hover, track_press};
 use super::menu_position::{AnchorHorizontalMenuPositionProvider, AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin, VerticalAlignment};
-use super::popup::{self, PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties};
+use super::popup::{self, KeyHandler, PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties};
 use super::theme::menu::MenuStyle;
 use super::{ChainHandlers, ComponentState, HasIx, Icons, Theme, UiKey};
 use super::icons::{BlendMode, IconKey, IconLayout, Tint};
@@ -505,10 +505,22 @@ pub fn popup_menu<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, 
 /// as the button (`Modifier.widthIn(min = buttonWidth)`). The submenus keep their own width.
 pub fn popup_menu_at_least<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>,
                                      min_width: f32) -> El {
+    let root = below_anchor(cx, t, &p);
+    popup_menu_placed(cx, s, t, icons, p, entries, min_width, root)
+}
+
+/// Places the menu of `p` below its anchor.
+fn below_anchor<S: 'static, A, M>(cx: &Cx<S>, t: &Theme, p: &MenuProps<S, A, M>) -> Rc<dyn PopupPositionProvider> {
     let m = &t.popup_container.metrics;
     let margin = Margin { start: m.menu_margin.start, top: m.menu_margin.top, end: m.menu_margin.end, bottom: m.menu_margin.bottom };
-    let root: Rc<dyn PopupPositionProvider> = Rc::new(AnchorVerticalMenuPositionProvider { offset: (m.offset.x, m.offset.y), margin, alignment: p.alignment, scale: cx.env().scale });
-    popup_menu_placed(cx, s, t, icons, p, entries, min_width, root)
+    Rc::new(AnchorVerticalMenuPositionProvider { offset: (m.offset.x, m.offset.y), margin, alignment: p.alignment, scale: cx.env().scale })
+}
+
+/// [`popup_menu`] of a menu bar: `first` gets each key before the menu and its submenus do.
+pub(crate) fn popup_menu_of_bar<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>,
+                                     first: KeyHandler<S>) -> El {
+    let root = below_anchor(cx, t, &p);
+    menu_levels(cx, s, t, icons, p, entries, 0.0, root, Some(first))
 }
 
 /// [`popup_menu_at_least`] whose menu `root` places on its anchor, as a context menu goes at the
@@ -516,19 +528,26 @@ pub fn popup_menu_at_least<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx:
 #[allow(clippy::too_many_arguments)]
 pub fn popup_menu_placed<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>,
                                    min_width: f32, root: Rc<dyn PopupPositionProvider>) -> El {
+    menu_levels(cx, s, t, icons, p, entries, min_width, root, None)
+}
+
+/// The menu and its open submenus. `first`, if any, gets each key before them.
+#[allow(clippy::too_many_arguments)]
+fn menu_levels<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>,
+                                   min_width: f32, root: Rc<dyn PopupPositionProvider>, first: Option<KeyHandler<S>>) -> El {
     let tree = Rc::new(entries);
     let m = &t.popup_container.metrics;
     let margin = Margin { start: m.menu_margin.start, top: m.menu_margin.top, end: m.menu_margin.end, bottom: m.menu_margin.bottom };
     let scale = cx.env().scale;
     let mut layers = vec![menu_level(cx, s, t, icons, &p, &tree, 0, p.key.clone(), p.container_key.clone(), PopupProperties::FOCUSABLE,
-        PopupPlacement::Provider { anchor: p.anchor.clone(), provider: root }, min_width)];
+        PopupPlacement::Provider { anchor: p.anchor.clone(), provider: root }, min_width, first.clone())];
     let path = (p.state)(s).path.clone();
     let offset = &t.menu.metrics.submenu_metrics.offset;
     for (depth, item) in path.iter().enumerate() {
         let Some(sub) = level(&tree, &path[..depth]).and_then(|l| submenu_in(l, item)) else { break };
         let provider = Rc::new(AnchorHorizontalMenuPositionProvider { offset: (offset.x, offset.y), margin, alignment: VerticalAlignment::TOP, scale });
         layers.push(menu_level(cx, s, t, icons, &p, &tree, depth + 1, sub.popup_key.clone(), None, SUBMENU,
-            PopupPlacement::Provider { anchor: item.clone(), provider }, 0.0));
+            PopupPlacement::Provider { anchor: item.clone(), provider }, 0.0, first.clone()));
     }
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).children(layers)
 }
@@ -696,7 +715,7 @@ impl<S> Clone for MenuEntry<S> {
 #[allow(clippy::too_many_arguments)]
 fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuProps<S, A, M>, tree: &Rc<Vec<MenuEntry<S>>>, depth: usize,
                         key: UiKey, container_key: Option<UiKey>, props: PopupProperties, placement: PopupPlacement,
-                        min_width: f32) -> El {
+                        min_width: f32, first: Option<KeyHandler<S>>) -> El {
     let path = (p.state)(s).path.clone();
     let entries = level(tree, &path[..depth]).unwrap_or(&[]);
     let keys = Rc::new(focusable_keys(entries));
@@ -719,7 +738,7 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
     // takes it as a press outside (1230), and their item has the focus again, as this level's layer
     // kept it there. It puts the input mode to `Touch`.
     let level_keys = keys.clone();
-    let handlers = handlers(p, tree.clone()).press(move |s: &mut S, tx| {
+    let mut handlers = handlers(p, tree.clone()).press(move |s: &mut S, tx| {
         tx.instant();
         let st = state_mut(s);
         st.set_mode(depth, InputMode::Touch);
@@ -729,6 +748,10 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
         st.sync_modes();
         if !s.ix().focused.as_ref().is_some_and(|f| level_keys.contains(f)) { tx.focus(item.as_str(), false) }
     });
+    if let Some(first) = first {
+        let own = handlers.on_key.take();
+        handlers.on_key = Some(Rc::new(move |s: &mut S, k: &KeyEvent, tx: &mut Tx| first(s, k, tx) || own.as_ref().is_some_and(|f| f(s, k, tx))));
+    }
     // Each submenu over this level is a popup that takes the pointer in its bounds, so the items
     // it covers aren't hovered there (Compose gives the pointer to the topmost layer).
     let covers: Vec<[f32; 4]> = (depth + 1..=path.len())

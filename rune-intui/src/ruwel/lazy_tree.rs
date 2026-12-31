@@ -210,7 +210,7 @@ pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(
     // rows' bounds in the accessibility tree follow the scroll; the rows inside carry the key that
     // `scroll_to_y` targets (#217, as the selectable list).
     let viewport = col().w_full().h_full()
-        .scroll(ScrollSpec { stick_bottom: false }).child(list);
+        .scroll(ScrollSpec { stick_bottom: false }).a11y_clip().child(list);
     // Jewel's tree takes focus only from a press on a row (its item's pointer handler asks for it):
     // a press beside or below the rows leaves the focus where it is. A layer behind the rows takes
     // those presses and keeps the focus (`keeps_text_selection`: Rune would otherwise focus the

@@ -19,7 +19,6 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 
 | API | Patch | Purpose |
 |---|---|---|
-| `El::on_window_key(f)` | `rune-input-requests.patch` | Every key-down of the window, in tree order, before a key layer, a modal's Escape, previews and the focused element; ignores modal scope but not `inert` (#560) |
 | `El::input_focus_empty_on_release()` | `rune-input-requests.patch` | Focuses an empty `text_input` on release inside the box rather than pointer-down; touch stays as in Rune |
 | `El::on_any_press(f)` (change) | `rune-input-requests.patch` | Also hears the press that ends a middle-click autoscroll (Windows, Linux). That press does nothing else |
 | `El::on_any_release(f)` | `rune-popup-outside-click.patch` | Observes every release of a button that went down in the window, after its click, without taking it |
@@ -46,15 +45,11 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 
 - **`rune-pixel-centring.patch`:** Rounds centred flex children to whole device pixels (`roundToInt` half-up) to match
   Compose.
-- **`rune-scroll-a11y.patch`:** Keeps off-viewport children of scroll containers in the AccessKit tree for screen
-  readers.
 - **`rune-line-trim.patch`:** Gives a text with Rune's `El::text_box_trim` and `El::rounded_lines` Compose's height:
   the nearest whole device pixel, and never shorter than the font. (`El::trim_lines` was a patch, and is gone.)
 - **`rune-underline.patch`:** Sizes and positions text and link underlines from the font's `post` table like Skia.
 - **`rune-linux-video.patch`:** Adds Linux `rune::Player` (video/audio) and `rune::Thumbnails` via runtime `dlopen`
   of system GStreamer 1.x with zero build-time C dependencies.
-- **`rune-image-loader.patch`:** `ImageCache::load_transformed` runs an app's function on a decoded image's
-  sRGB pixels before the mips, for Ruwel's `image::Transformation`.
 - **`rune-popup-images.patch`:** Draws images (icons, check marks, pictures) on native popup surfaces, from the
   window's own textures.
 - **`rune-popup-corners.patch`:** Writes the right colour on the anti-aliased corners of a popup's snap.

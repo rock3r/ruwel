@@ -123,7 +123,7 @@ mod tests {
     /// What a screen reader gets of the strips (#255): the platform adapters filter Rune's tree with
     /// AccessKit's common filter, which drops the children of a clipping scroll viewport that lie
     /// outside it, all but the first. Tab 6 lies outside the default strip, and Jewel's tree has it,
-    /// so rune-scroll-a11y.patch keeps it: without the patch, this fails.
+    /// so the strip's viewport keeps it with `El::a11y_clip`: without that, this fails.
     #[test]
     fn a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip() {
         use rune::rune_a11y::{A11yTree, FilterResult, NodeRef, common_filter};

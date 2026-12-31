@@ -209,153 +209,6 @@ index e0e6f461ea00f6d2bb9242640f032f619a50d190..99a96b16d8b7ba0a61a8e2cf270b18ee
          || a.secure_concealed != b.secure_concealed
          || a.no_drag_selection != b.no_drag_selection
          || a.lang != b.lang
-diff --git a/crates/rune-layout/src/flex/align.rs b/crates/rune-layout/src/flex/align.rs
-index 2ccd42734c9e8614f34f2e3b34c1b4dee1d71969..f057c9342e111683228ed469c1514caaa586f794 100644
---- a/crates/rune-layout/src/flex/align.rs
-+++ b/crates/rune-layout/src/flex/align.rs
-@@ -476,6 +476,7 @@ pub(super) fn step_final_layout_pass(
-         }
-         let it = &mut solver.store.scratch.flex_items[item_idx];
-         it.baseline = baseline;
-+        it.own_baseline = lo.baselines.first.map_or(f32::NAN, |b| loc.y + b);
-         it.oof_candidates = oof;
- 
-         let advance = om + margin.main_axis_sum(dir) + size.main_axis(dir);
-diff --git a/crates/rune-layout/src/flex/fast_row.rs b/crates/rune-layout/src/flex/fast_row.rs
-index 0b41e08dd28e34c42023427adf51e2712d61dbed..6dbbc22d1bd941a0f7ffd9d5e30ee10831c9bdd7 100644
---- a/crates/rune-layout/src/flex/fast_row.rs
-+++ b/crates/rune-layout/src/flex/fast_row.rs
-@@ -378,8 +378,8 @@ pub(crate) struct FastRowResumeState {
-     pub(super) scrollbar_gutter: Point<f32>,
-     jmode: AlignContentKeyword,
-     overflow_rect: Rect<f32>,
--    child0_baseline: Option<f32>,
--    participant_baseline: Option<f32>,
-+    /// The highest first baseline the children that report one have (`flex::row_first_baseline`).
-+    own_baseline: Option<f32>,
-     oof_candidates: OofCandidates,
-     pub(super) single_pass_active: u32,
-     pub(super) single_pass_slot: SlotId,
-@@ -602,7 +602,7 @@ fn try_enter_fast_row_inner(
-             inner_h: None, free_main, grow_free: 0.0,
-             total_grow: 0.0, gap: bx.gap, cursor_x: bx.inset.left, inset: bx.inset,
-             border: bx.border, scrollbar_gutter: bx.scrollbar_gutter,
--            jmode, overflow_rect: Rect::ZERO, child0_baseline: None, participant_baseline: None,
-+            jmode, overflow_rect: Rect::ZERO, own_baseline: None,
-             oof_candidates: OofCandidates::NONE, single_pass_active, single_pass_slot,
-             single_pass_waiting: false, single_pass_done: false, single_pass_size: Size::ZERO,
-             single_pass_overflow: Rect::ZERO, single_pass_baseline: None,
-@@ -667,7 +667,7 @@ fn try_enter_fast_row_inner(
-         inner_h: bx.inner_h, free_main, grow_free, total_grow, gap: bx.gap,
-         cursor_x: bx.inset.left, inset: bx.inset, border: bx.border,
-         scrollbar_gutter: bx.scrollbar_gutter, jmode,
--        overflow_rect: Rect::ZERO, child0_baseline: None, participant_baseline: None,
-+        overflow_rect: Rect::ZERO, own_baseline: None,
-         oof_candidates: OofCandidates::NONE, single_pass_active: u32::MAX,
-         single_pass_slot: SlotId(0), single_pass_waiting: false, single_pass_done: false,
-         single_pass_size: Size::ZERO, single_pass_overflow: Rect::ZERO, single_pass_baseline: None,
-@@ -762,11 +762,10 @@ pub(crate) fn step_fast_row(
-             solver.store, cs_idx, cx, cy, &fc, &mut lo, s.border, s.is_scroll,
-             &mut s.oof_candidates, &mut s.overflow_rect,
-         );
--        let raw_b = lo.baselines.first.unwrap_or(size.height);
--        let eff_b = cy + if fc.overflow.y.is_scroll_container() { raw_b.min(size.height).max(0.0) } else { raw_b };
--        if active_k == 0 { s.child0_baseline = Some(eff_b); }
--        if fc.aself.keyword == AlignItemsKeyword::Baseline && s.participant_baseline.is_none() {
--            s.participant_baseline = Some(eff_b);
-+        // A row's baseline comes from the children that report one (`flex::finish_flex`), at the
-+        // child's box top plus its own baseline.
-+        if let Some(b) = lo.baselines.first {
-+            s.own_baseline = Some(s.own_baseline.map_or(cy + b, |o| o.min(cy + b)));
-         }
-         s.cursor_x += off_m + fc.margin.horizontal_axis_sum() + size.width;
-         s.dom_cursor += 1;
-@@ -781,7 +780,8 @@ pub(crate) fn step_fast_row(
-         s.border,
-         s.scrollbar_gutter,
-         s.overflow_rect,
--        s.participant_baseline.or(s.child0_baseline),
-+        // A row's baseline comes from the children that have one, or is none.
-+        s.own_baseline,
-         core::mem::take(&mut s.oof_candidates),
-     )
- }
-diff --git a/crates/rune-layout/src/flex/item_pack_fast_tests.rs b/crates/rune-layout/src/flex/item_pack_fast_tests.rs
-index 901052fb484d6827bda3bcc109c3f42ee909c1ca..d57e75fb99ae35e7573f8c43cd258add6711c91a 100644
---- a/crates/rune-layout/src/flex/item_pack_fast_tests.rs
-+++ b/crates/rune-layout/src/flex/item_pack_fast_tests.rs
-@@ -99,6 +99,7 @@ fn dummy_item() -> FlexItem {
-         offset_main: 0.0,
-         offset_cross: 0.0,
-         oof_candidates: OofCandidates::NONE,
-+        own_baseline: f32::NAN,
-     }
- }
- 
-@@ -195,9 +196,10 @@ fn flex_item_layout_size_bounds() {
-         "FlexItem exceeded 4 cache lines (256 B): {} B",
-         size_of::<FlexItem>(),
-     );
-+    // 208 B, and `own_baseline` with its padding.
-     assert!(
--        size_of::<FlexItem>() <= 208 + size_of::<OofCandidates>(),
--        "non-OOF FlexItem payload exceeded 208 B: total {} B, OofCandidates {} B",
-+        size_of::<FlexItem>() <= 216 + size_of::<OofCandidates>(),
-+        "non-OOF FlexItem payload exceeded 216 B: total {} B, OofCandidates {} B",
-         size_of::<FlexItem>(),
-         size_of::<OofCandidates>(),
-     );
-diff --git a/crates/rune-layout/src/flex/mod.rs b/crates/rune-layout/src/flex/mod.rs
-index d38df0026338199d9c3bdab825bc36d9e4ce9d41..3c1e982c98dbfa994109854d979a7dfc19585b01 100644
---- a/crates/rune-layout/src/flex/mod.rs
-+++ b/crates/rune-layout/src/flex/mod.rs
-@@ -711,6 +711,20 @@ fn finish_flex(
-         }
-     });
- 
-+    // A row reports its first baseline as Compose's `Row` reports `FirstBaseline`: the highest of
-+    // its in-flow children's that have one, from the row's top, and none when no child has one.
-+    // Taffy takes the first item's, and counts an item without one as its bottom edge, so a row
-+    // that starts with an icon reports the icon's bottom.
-+    let first_baseline = if s.input.run_mode == RunMode::PerformLayout && c.is_row {
-+        solver.store.scratch.flex_items[s.item_base as usize..s.item_end as usize]
-+            .iter()
-+            .map(|it| it.own_baseline)
-+            .filter(|b| !b.is_nan())
-+            .reduce(f32::min)
-+    } else {
-+        first_baseline
-+    };
-+
-     let mut candidates = OofCandidates::new();
-     align::collect_oof_candidates(solver, s.node, c, s.item_base as usize, s.item_end as usize, &mut candidates);
- 
-diff --git a/crates/rune-layout/src/flex/setup.rs b/crates/rune-layout/src/flex/setup.rs
-index d9af28dd16ed3722f0860156a10a2b855690941b..5befb104152fdd7ebb0e2fdc7a1cb9aeacbc9115 100644
---- a/crates/rune-layout/src/flex/setup.rs
-+++ b/crates/rune-layout/src/flex/setup.rs
-@@ -474,6 +474,7 @@ pub(super) fn generate_anonymous_flex_items(
-             outer_target_size: Size::ZERO,
-             content_flex_fraction: 0.0,
-             baseline: 0.0,
-+            own_baseline: f32::NAN,
-             offset_main: 0.0,
-             offset_cross: 0.0,
-             oof_candidates: OofCandidates::NONE,
-diff --git a/crates/rune-layout/src/scratch/mod.rs b/crates/rune-layout/src/scratch/mod.rs
-index cecb65d9d8fe7ec646ec6555e819ab791b6ef699..eddcaec1d65a53dfbd1cc12ad5002636199eb15f 100644
---- a/crates/rune-layout/src/scratch/mod.rs
-+++ b/crates/rune-layout/src/scratch/mod.rs
-@@ -109,6 +109,9 @@ pub(crate) struct FlexItem {
-     pub(crate) target_size: Size<f32>,
-     pub(crate) outer_target_size: Size<f32>,
-     pub(crate) baseline: f32,
-+    /// The item's first baseline from its container's top, NaN when the item reports none: what a
-+    /// flex row takes its own from (`flex::row_first_baseline`).
-+    pub(crate) own_baseline: f32,
-     pub(crate) offset_main: f32,
-     pub(crate) offset_cross: f32,
-     pub(crate) oof_candidates: OofCandidates,
 diff --git a/crates/rune-runtime/src/line_boxes.rs b/crates/rune-runtime/src/line_boxes.rs
 index 602ab5eea95c4eca1a02487e74dd0e24a52d1320..0c743b50e4c681c5e9085dad8b174123e0a106c5 100644
 --- a/crates/rune-runtime/src/line_boxes.rs
@@ -392,51 +245,6 @@ index 89d50dcf28575c69470cd8c617bd9958f35ae4ed..c5d0de7fb9a341ebbc85cd3184a92143
          && a.secure_concealed == *secure_concealed
          && a.no_drag_selection == *no_drag_selection
          && a.lang == *lang
-diff --git a/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs b/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
-index 6b31929b3dbd098135499205d372ee48f3798fd4..e75ebd03c7dc65b773aee6586e82ae30139abffa 100644
---- a/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
-+++ b/crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs
-@@ -149,6 +149,15 @@ fn propagate_spine_first_baseline(taffy: &mut LayoutEngine, tree: &types::TreeSt
-                 pst.flex_wrap(),
-             )
-         };
-+        // A row's first baseline is the highest of its in-flow children's that have one
-+        // (`rune-layout`'s `finish_flex`), so any child can carry it, not only the first: take it
-+        // again from all of them.
-+        if !parent_suppresses && matches!(parent_dir, FlexDirection::Row | FlexDirection::RowReverse) {
-+            let baseline = row_first_baseline(taffy, tree, parent_idx);
-+            taffy.set_first_baseline(parent_taffy, baseline);
-+            child_idx = parent_idx;
-+            continue;
-+        }
-         if parent_suppresses
-             || parent_wrap != FlexWrap::NoWrap
-             || !matches!(
-@@ -182,6 +191,24 @@ fn propagate_spine_first_baseline(taffy: &mut LayoutEngine, tree: &types::TreeSt
-     }
- }
- 
-+/// A flex row's first baseline as `rune-layout` reports it: the highest of its in-flow children's
-+/// that have one, from the row's top, as each child's top plus its baseline; none when no child
-+/// has one.
-+fn row_first_baseline(taffy: &LayoutEngine, tree: &types::TreeState, row_idx: usize) -> Option<f32> {
-+    let mut best: Option<f32> = None;
-+    for c in tree.children(row_idx).filter(|&c| tree.is_present(c)) {
-+        let slot = tree.node(c).taffy;
-+        let st = taffy.style(slot);
-+        if st.display() != Display::None && !st.position().is_out_of_flow()
-+            && let Some(b) = taffy.first_baseline(slot)
-+        {
-+            let at = taffy.box_layout(slot).y + b;
-+            best = Some(best.map_or(at, |o| o.min(at)));
-+        }
-+    }
-+    best
-+}
-+
- #[inline]
- fn write_origin_if_changed(
-     origins: &mut [[f32; 2]],
 diff --git a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
 index 39d9747c4715117472799a05f071455d166b6e3a..b48a190624d8f2b8752c19efe3c7617f194ba9f5 100644
 --- a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
@@ -504,10 +312,10 @@ index 39d9747c4715117472799a05f071455d166b6e3a..b48a190624d8f2b8752c19efe3c7617f
  #[inline]
 diff --git a/crates/rune/src/runtime/baseline_tests.rs b/crates/rune/src/runtime/baseline_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..8f79e4263b17ea9d740be3199a38e2704c9680a8
+index 0000000000000000000000000000000000000000..5f9c8294976451dfd7c23e36ab3b2cf42dc20424
 --- /dev/null
 +++ b/crates/rune/src/runtime/baseline_tests.rs
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,87 @@
 +//! `El::items_baseline`: a row puts its children's first baselines on one line, as Compose's
 +//! `Modifier.alignByBaseline()` does in a `Row`, with each text's baseline where Compose reports
 +//! it: on a whole device pixel, below a line height rounded the way Skia rounds it.
@@ -593,34 +401,6 @@ index 0000000000000000000000000000000000000000..8f79e4263b17ea9d740be3199a38e270
 +        rt.frame(0.0);
 +        let h = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("text")).unwrap().rect[3];
 +        if long { assert!(h >= 34.0 && h % 17.0 == 0.0, "several lines: {h}") } else { assert_eq!(h, 10.0) }
-+    }
-+}
-+
-+#[derive(Default)]
-+struct Icon { gap: bool }
-+
-+/// A label beside a row that starts with a 14-point box with no text, as a checkbox's icon, and
-+/// then a text in the same style, centred on the box; with `gap`, a 6-point empty box first.
-+fn icon_row(s: &Icon, _: &mut Cx<Icon>) -> El {
-+    let style = TextStyle::new(13.0, 400.0).lh(17.0);
-+    let inner = row().key("check").items_center().gap(4.0)
-+        .children(s.gap.then(|| el().w(6.0).h(6.0)))
-+        .child(el().w(14.0).h(14.0))
-+        .child(line("check_label", "Check", style));
-+    row().items_baseline().padding(10.0).child(line("label", "Label", style)).child(inner)
-+}
-+
-+#[test]
-+fn a_row_takes_its_baseline_from_the_children_that_have_one() {
-+    // Compose's `Row` reports the highest `FirstBaseline` of its children that have one: the
-+    // label's text and the row's text share a baseline, so their tops match, whatever boxes
-+    // without text come first.
-+    for gap in [false, true] {
-+        let mut rt = Runtime::new(Icon { gap }, icon_row, (400.0, 200.0), Env::new(true, SCALE));
-+        rt.frame(0.0);
-+        rt.frame(0.0);
-+        let top = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[1];
-+        assert_eq!(top("label"), top("check_label"), "gap: {gap}");
 +    }
 +}
 diff --git a/crates/rune/tests/runtime_misc.rs b/crates/rune/tests/runtime_misc.rs

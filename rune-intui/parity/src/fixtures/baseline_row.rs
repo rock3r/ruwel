@@ -75,4 +75,32 @@ mod tests {
         let label = top("blk_label");
         assert!((label - 98.5).abs() <= 0.25, "blk_label's top: {label}");
     }
+
+    /// A text beside a control sits on the baseline of the control's own text, also when the control has an icon at the left of
+    /// it: a checkbox, a radio button, and a text field with leading content. The icon stays at the left, also in a control that
+    /// is wider than its content.
+    #[test]
+    fn a_text_beside_a_control_with_an_icon_takes_the_baseline_of_its_text() {
+        const CONTROLS: [&str; 3] = ["check", "radio", "field"];
+        fn view(s: &State, cx: &mut Cx<State>) -> El {
+            let (t, scale) = (&Theme::light(), cx.env().scale);
+            let line = |control: El| row().gap(8.0).items_baseline().child(text("Name").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both)).child(control);
+            col().items_start().gap(10.0)
+                .child(line(checkbox(s, t, &s.icons, scale, "check", "Text", false, true, |_: &mut State| {}).w(150.0)))
+                .child(line(ruwel::radio(s, t, &s.icons, scale, "radio", "Text", false, true, |_: &mut State| {}).w(150.0)))
+                .child(line(ruwel::TextField::new("field").leading_text("Text", 4.0).on_edit(|s: &mut State| &mut s.field).view(s, t, &s.field).w(150.0)))
+        }
+        for scale in [1.0, 1.5, 2.0] {
+            let mut rt = ruwel::fonts::runtime(State::default(), view, <State as Spec>::SIZE, rune::Env::new(false, scale));
+            for _ in 0..3 { rt.frame(0.0); }
+            let els = rt.elements();
+            let texts = |s: &str| els.iter().filter(|e| e.text.as_deref() == Some(s)).map(|e| e.rect).collect::<Vec<_>>();
+            for ((control, name), own) in CONTROLS.iter().zip(texts("Name")).zip(texts("Text")) {
+                // Rune centres the control's text on a device pixel only as it places it.
+                assert!((name[1] - own[1]).abs() <= 1.0 / scale, "{control} at {scale}x: {name:?} beside {own:?}");
+                let left = els.iter().find(|e| e.key.as_deref() == Some(*control)).unwrap().rect[0];
+                assert!(own[0] - left < 30.0, "{control} at {scale}x: its content is at the left");
+            }
+        }
+    }
 }

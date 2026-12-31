@@ -81,9 +81,6 @@ pub struct TextField<S> {
     foreground: Option<Color>,
     /// The content padding in place of the style's, as the search field's (`withSearchInputStyle`).
     content_padding: Option<Padding>,
-    /// The leading slot's width, when its content takes the focus: the slot is drawn over a gap of
-    /// that width, after the text in the tree, so Tab reaches it after the text, as in Jewel.
-    leading_width: Option<f32>,
 }
 
 impl<S: HasIx + 'static> TextField<S> {
@@ -91,8 +88,7 @@ impl<S: HasIx + 'static> TextField<S> {
     /// placeholder and no outline.
     pub fn new(key: impl Into<String>) -> Self {
         TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, change: None, submit: None, key_preview: None, paste: None, label: None, active_descendant: None,
-                    leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
-                    leading_width: None }
+                    leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None }
     }
     /// Jewel's `undecorated`: the field draws no background, border or focus outline, and its
     /// decoration has no content padding and no minimum size, so the text and the slots sit at its
@@ -103,11 +99,6 @@ impl<S: HasIx + 'static> TextField<S> {
     pub(crate) fn foreground(mut self, color: Option<Color>) -> Self { self.foreground = color; self }
     /// The content padding in place of the style's, as the search field's.
     pub(crate) fn content_padding(mut self, padding: Padding) -> Self { self.content_padding = Some(padding); self }
-    /// Jewel's focus order for leading content that takes the focus, such as the search field's
-    /// history button: Compose's text field takes the focus before the content of its decoration
-    /// box, so Tab reaches the leading button after the text. Rune's Tab follows the tree, so the
-    /// leading slot, `width` points wide, is drawn over a gap of its width after the text.
-    pub(crate) fn leading_focus_after_text(mut self, width: f32) -> Self { self.leading_width = Some(width); self }
     /// The text shown, in Jewel's placeholder colour, while the field is empty.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self { self.placeholder = placeholder.into(); self }
     /// Jewel's `enabled`: a disabled field takes no focus and no input, in the disabled colours.
@@ -192,8 +183,7 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
 fn legacy<S: HasIx>(key: impl Into<super::UiKey>, placeholder: super::Label, enabled: bool, access: Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>) -> TextField<S> {
     TextField { key: key.into().into(), placeholder: placeholder.into_owned(), enabled, read_only: false, outline: Outline::None,
                 access: Some(access), change: None, submit: None, key_preview: None, paste: None, label: None, active_descendant: None,
-                leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
-                leading_width: None }
+                leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None }
 }
 
 /// A leading or trailing slot: any content, or a text that names the field too.
@@ -254,7 +244,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
     let TextField { key, placeholder, enabled, read_only, outline, access, change, submit, key_preview, paste, label, active_descendant, leading, trailing, area, scale,
-                    undecorated, foreground, content_padding, leading_width } = f;
+                    undecorated, foreground, content_padding } = f;
     // A field with no binding can't change its text: it is read-only.
     let read_only = read_only || access.is_none();
     let ix_key = UiKey::from(key.clone());
@@ -498,15 +488,15 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
             f = f.child(input);
         } else {
             // The text takes the width the slots leave, as the decoration box measures it.
-            let (start, top, bottom) = (p.start, p.top, p.bottom);
-            let (leading, after_text) = match (leading, leading_width) {
-                // A gap in the leading slot's place, and the slot over it after the text.
-                (Some(l), Some(w)) => (Some(el().w(w)), Some(l.pin(Some(start), Some(top), None, Some(bottom)))),
-                (l, _) => (l, None),
-            };
-            if let Some(l) = leading { f = f.child(l) }
-            f = f.child(row().grow(1.0).shrink().center_y().child(input));
-            if let Some(l) = after_text { f = f.child(l) }
+            let text = row().grow(1.0).shrink().center_y().child(input);
+            // The text comes before the leading content, in a reversed row. So Tab reaches leading content that takes the focus
+            // after the text, as in Jewel: Compose's text field takes the focus before the content of its decoration box. And the
+            // field's baseline is the text's: a row takes it from its first child. This row is as high as the field's content,
+            // so that each part is centred on the field, on the same pixels as without it.
+            f = f.child(match leading {
+                Some(leading) => rune::row_reverse().grow(1.0).shrink().self_stretch().center_y().child(text).child(leading),
+                None => text,
+            });
             if let Some(t) = trailing { f = f.child(t) }
         }
     }

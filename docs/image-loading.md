@@ -829,10 +829,10 @@ another length (#635). The fade follows Coil 3.2.0's `CrossfadePainter`, linear,
   fades out at the same time. A placeholder from the memory cache stays whole until the fade ends.
 - With `use_existing_image_as_placeholder(true)`, a new request shows the image that the
   presentation showed before while it loads, and the new image fades in over it.
-- The fade starts at the frame that first draws the image (`Sequence::from_first_draw`), so an image
-  that loads off screen fades when it is scrolled in. It ends through `on_sequence_end`, which lets
-  the placeholder go, also in a window that draws nothing more.
-- Under Reduce Motion the image shows at once. A switch to another partition drops the fade.
+- The fade starts at the frame that first draws the image, so an image that loads off screen fades when it is scrolled in. At
+  its end it lets the placeholder go, also in a window that draws nothing more.
+- An image that leaves the tree during its fade shows at once when it is back.
+- Under Reduce Motion the image shows at once, in a view that `ruwel::fonts::app` or `ruwel::app_view::run` runs. A switch to another partition drops the fade.
 
 Neither setting is part of the request's equality: switching the crossfade does not load the image
 again. The Images page of the showcase has a switch for it and a **Load again** button.
@@ -1567,10 +1567,9 @@ Coil's. Each test names the Coil lines it follows.
 
 ### Pixel transformations
 
-A request's transformations run inside Rune's decode: **a Rune hook runs them on the decoded sRGB
-pixels, before the mips**. The hook is `ImageCache::load_transformed`, from
-`rune-image-loader.patch` (see [RUNE_PATCHES.md](RUNE_PATCHES.md)). On the web the browser decodes
-most formats; Rune calls the hook when those pixels arrive, so they transform too.
+**Ruwel decodes the source to sRGB pixels with Rune's own functions, runs the transformations on them, and gives the result to
+Rune**, which builds the mips. On native this is one background task. On the web the browser decodes, and its pixels come later. So
+the image is pending until they are transformed (`ImageCache::reserve_keyed`).
 
 The memory cache key of a request with transformations holds everything that decides its pixels:
 
@@ -1586,7 +1585,8 @@ when both match.
 The tests compare a grayscale and a blur with what Coil 3.2.0 gives. The Gradle project
 `coil-oracle` makes those images, in `rune-intui/tests/data/coil-transformations`.
 
-#642 measured the designs before #709 built this one.
+#642 measured three designs. #709 built the hook, as a patch to Rune. Since 2026-12-31 Ruwel uses its own decode, with Rune's
+functions, because it needs no patch (see [RUNE_PATCHES.md](RUNE_PATCHES.md#removed-patches)).
 
 The two designs, and a third that the measurement added:
 
@@ -1625,8 +1625,9 @@ The other results:
   before any transformation: SVG edges, translucent pixels, and Display P3 images, where Coil gives
   the transformation pixels with no conversion and no colour space.
 
-The hook wins because it is as fast or faster at full size, keeps an SVG's size, and needs no second
-set of codecs. Own decode would need its own AVIF and ICC crates and Rune's decode limits.
+As built, own decode took about 50 ms more than the hook for a 4000 × 3000 source at full size,
+and the same at 600 × 450. A transformed SVG's `Image::intrinsic_size` is its size in pixels. The result's `source_size` has the
+document's size.
 
 The measurement was on native only. The prototype and the benchmark are on the unmerged branch
 `agent/642-prototype`.
@@ -1670,7 +1671,7 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | The weak level keeps one value for each key, and drops dead entries every 10 writes. Coil's weak cache can keep several images for one key | One value is enough without hardware bitmaps or several sizes in flight | #627 |
 | No `allowHardware` check in the size rules | Ruwel has no hardware bitmaps | #627 |
 | When the decoder reports its source, the cache plans a fresh decode and reuses a value only if the fresh decode would give the same playback and size. Coil 3.2.0 compares sizes only, with `maxBitmapSize` applied to bitmaps and after the full-size shortcut | A hit must give what a fresh load gives. Coil's size rules let a cached value ignore `max_size`, an SVG's limit or the playback rule | #627 |
-| `transformStart` has no input image, and fires only once the transformed image is there. So the time to `transformEnd` means nothing, and a transformation that fails fires neither | Rune transforms the pixels while it decodes them | #709 |
+| `transformStart` has no input image, and fires only once the transformed image is there. So the time to `transformEnd` means nothing, and a transformation that fails fires neither | The transformations run in the decoder's own step | #709 |
 | A transformation of a source with an ICC profile gets sRGB pixels. Coil gives it unconverted pixels, with no colour space | Rune converts every source to sRGB | #709 |
 | A request with transformations fails when its image comes decoded from a fetcher, or from a decoder that does not run them. Coil transforms any bitmap | Reading Rune's pixels back loses colour on translucent images | #709 |
 | A cancel reports `Cancelled` to the slot. Coil does not tell the target | A view must stop its loading indicator | #645 |

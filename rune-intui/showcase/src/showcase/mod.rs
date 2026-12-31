@@ -978,12 +978,12 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     // window root the menu.
     let (edit_button, edit_menu) = if s.section == MENUS { let v = edit_menu_button(s, cx, t); (Some(v.button), v.menu) } else { (None, None) };
     // The sections outgrow a short window, so the list scrolls.
-    let nav = col().key("nav").w(180.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
+    let nav = col().key("nav").w(180.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false }).a11y_clip()
         .child(col().w_full().padding(8.0).gap(2.0).children((0..SECTIONS.len()).map(|i| nav_item(s, t, i))));
     // The Keymap page makes its popups together with the page.
     let (keymap, keymap_popups) = if s.section == KEYMAP { let (page, popups) = actions::keymap(s, cx, t, icons); (Some(page), popups) } else { Default::default() };
     // Tall sections (Layout, Scrolling, Lists, Speed search) outgrow a 420 pt window too.
-    let content = col().key("content").grow(1.0).min_w(0.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
+    let content = col().key("content").grow(1.0).min_w(0.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false }).a11y_clip()
         .child(col().w_full().padding(24.0).gap(24.0)
             .child(text(SECTIONS[s.section]).font(H1).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
             .child(keymap.unwrap_or_else(|| demo(s, cx, t, cx.env().scale, edit_button, sample_bar))));
