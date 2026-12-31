@@ -17,7 +17,6 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498). It asks for the keyboard after a press on a popup of a window that doesn't have it (#927) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
-| `rune-keeps-motion.patch` | `El::keeps_motion`: a subtree whose layout and entrances keep their motion in a commit a handler made instant with `Tx::instant()` (#443) |
 | `rune-keeps-enabled.patch` | `El::keeps_enabled`: a subtree that an ancestor's `El::aria_disabled` does not disable, as a disabled search field's clear button (#669) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
@@ -634,53 +633,6 @@ changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), `
 to declare its test, and `rune-layout`'s `flex/*.rs` and `scratch/mod.rs`, which no other patch
 changes; it goes on after those.
 
-## rune-keeps-motion.patch
-
-Every Ruwel handler that changes a control's state calls `tx.instant()`, so the control draws its
-new state in one frame, as Jewel's does. Rune applies `instant` to the whole commit: every layout
-change, every element that mounts or unmounts, and every colour lands at once. A press that toggles
-a checkbox and also opens a section of the app's own lands the section too, so an app could not
-animate it (#443). Rune's `Tx` has no way to snap only some keys, and `El::animated_changes` only
-stops an ancestor's `El::instant_changes`, not a commit's `instant`.
-
-The patch adds `El::keeps_motion()`. In a commit whose handlers asked for `instant`, and in no
-other, the elements in a `keeps_motion` subtree keep their motion:
-
-- their layout, opacity and offset move on their springs (`runtime/commit/apply.rs`, with
-  `apply/finalize.rs`);
-- the elements they gain enter with their transition, and the ones they lose exit with it (the
-  `enters_at_once` flag in `apply.rs`, and the unmount of old nodes in `apply/exits/retire.rs`).
-
-What stays as before:
-
-- Colours land with the commit, inside the subtree too. A Ruwel control inside it still draws its
-  hover and press in one frame.
-- `Tx::settle`, a commit that no input caused (`Commit::Unprompted`), the first frame, a commit
-  that hides a secure field's text, and growth stacks still land everything.
-- An `El::instant_changes` element inside the subtree still lands its own changes.
-- Outside the subtree, the commit is instant. Mark an element that holds both the section and what
-  the section pushes, or the elements below it jump while the section grows.
-
-The flag is inherited like `instant_changes`. `El::keeps_motion` (`crates/rune-el/src/el/motion.rs`) sets
-`keeps_motion` in the element's rare record (`el/rare/mod.rs`). `Node::keeps_motion` is a `bool` field
-of `Node` itself (`crates/rune-runtime/src/runtime/types.rs`), not a bit of `NodeFlags`: every bit of
-`NodeFlags` is taken, and the byte fits in the padding, so `Node` stays 104 bytes. It is set in
-`runtime/commit/flatten/enter.rs` (and `flatten/plain_reuse*`), and carried by
-`InheritedFlatten` in `runtime/commit/memo_reuse.rs` (and `memo_reuse/same.rs`), so a memoised subtree
-is rebuilt when its parent gains or loses it. Handler comparisons that decide whether a subtree is
-the same are in `rune-el/src/memo/verify/diff/props.rs`.
-
-Ruwel's tests are in `rune-intui/src/ruwel/scoped_motion_tests.rs`. Its `keeps_motion` module
-drives Rune alone: a section and a footer in a `keeps_motion` column animate in an `instant`
-commit while a control outside lands, colours land inside, a removed section plays its exit, and
-`settle` still lands everything. `a_press_snaps_the_control_and_the_section_it_opens_animates`
-does the same through Ruwel's checkbox and button. Both fail without the patch: `keeps_motion`
-does not exist. Rune's own test binary needs more memory than the cloud containers have, so the
-tests live in Ruwel.
-
-Rune's own test is `crates/rune/src/runtime/tests/keeps_motion.rs`. The patch changes
-`rune-runtime/src/runtime/commit/apply.rs` and `types.rs`, each in lines of its own.
-
 ## rune-keeps-enabled.patch
 
 Since Rune 4918969f, an element is disabled when it or any ancestor is `disabled` or
@@ -878,6 +830,9 @@ found as applied, or as not applied, by itself.
   Compose (#532). Rune has `Cx::no_focus_rescue`, which a view calls each time it runs. `ruwel::fonts::app` and
   `ruwel::fonts::runtime` give Rune the app's view inside a function that calls it (`app_view.rs`). With the
   `hot` feature the view goes to Rune as it is, so it calls `ruwel::app_view::run` itself.
+- `rune-keeps-motion.patch`: removed on 2026-12-30. It added `El::keeps_motion`, for layout that moves on Rune's
+  springs in a commit that a Ruwel handler made instant (#443). Ruwel's own `animated_section` does not need it: it
+  steps its height itself, as Compose's tween does. Rune has no replacement for an app that wants Rune's springs there.
 - `rune-web-animated-images.patch`: removed on 2026-12-30. It froze animated images on frame 0 under reduced motion.
   Rune has `Tx::set_animated_images_paused`, which Ruwel calls when the system setting changes (`app_view.rs`). An
   image that already plays now stops at the frame it shows, not at frame 0.
