@@ -12,6 +12,8 @@
 - **Prefer an opaque token** to black or white with a low alpha, which is right in only one theme. Colours blend in sRGB, on the screen
   and in tests, as in Jewel.
 - **The tokens are Jewel's.** Do not change one because a contrast check fails.
+- **An app in another language** gives the components' own texts, such as Cut or "Close tab", to every theme that it makes:
+  `Theme::dark().with_texts(texts)`, with a `ruwel::theme::Texts`. A theme without it is in English.
 
 ## Layout
 

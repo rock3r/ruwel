@@ -113,6 +113,110 @@
       },
       "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x on the test Mac in gate run 49433508543 (#550): chrome_ratio 0.0674.",
       "owner": "#8"
+    },
+    {
+      "id": "sb-run-chevron-name",
+      "check": "tree",
+      "target": {
+        "component": "sb_run_chevron",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Show menu"
+      },
+      "reason": "Jewel names the arrow of a split button \"Chevron\", which is its shape; Ruwel says what it does, for accessibility, and an app can translate it (#984, docs/JEWEL_FINDINGS.md). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "sb-run-off-chevron-name",
+      "check": "tree",
+      "target": {
+        "component": "sb_run_off_chevron",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Show menu"
+      },
+      "reason": "Jewel names the arrow of a split button \"Chevron\", which is its shape; Ruwel says what it does, for accessibility, and an app can translate it (#984, docs/JEWEL_FINDINGS.md). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "sb-save-chevron-name",
+      "check": "tree",
+      "target": {
+        "component": "sb_save_chevron",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Show menu"
+      },
+      "reason": "Jewel names the arrow of a split button \"Chevron\", which is its shape; Ruwel says what it does, for accessibility, and an app can translate it (#984, docs/JEWEL_FINDINGS.md). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "sb-save-off-chevron-name",
+      "check": "tree",
+      "target": {
+        "component": "sb_save_off_chevron",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Show menu"
+      },
+      "reason": "Jewel names the arrow of a split button \"Chevron\", which is its shape; Ruwel says what it does, for accessibility, and an app can translate it (#984, docs/JEWEL_FINDINGS.md). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "dark-sb-run-chevron-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_sb_run_chevron",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Show menu"
+      },
+      "reason": "Jewel names the arrow of a split button \"Chevron\", which is its shape; Ruwel says what it does, for accessibility, and an app can translate it (#984, docs/JEWEL_FINDINGS.md). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "dark-sb-run-off-chevron-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_sb_run_off_chevron",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Show menu"
+      },
+      "reason": "Jewel names the arrow of a split button \"Chevron\", which is its shape; Ruwel says what it does, for accessibility, and an app can translate it (#984, docs/JEWEL_FINDINGS.md). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "dark-sb-save-chevron-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_sb_save_chevron",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Show menu"
+      },
+      "reason": "Jewel names the arrow of a split button \"Chevron\", which is its shape; Ruwel says what it does, for accessibility, and an app can translate it (#984, docs/JEWEL_FINDINGS.md). Measured headless.",
+      "owner": "#14"
+    },
+    {
+      "id": "dark-sb-save-off-chevron-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_sb_save_off_chevron",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Show menu"
+      },
+      "reason": "Jewel names the arrow of a split button \"Chevron\", which is its shape; Ruwel says what it does, for accessibility, and an app can translate it (#984, docs/JEWEL_FINDINGS.md). Measured headless.",
+      "owner": "#14"
     }
   ]
 }

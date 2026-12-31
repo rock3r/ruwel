@@ -38,15 +38,14 @@ impl BannerKind {
             BannerKind::Error => AllIconsKeys::General::BalloonError,
         }
     }
-    /// What a screen reader says for the icon. Jewel's has no description, so there the kind is only to see. An app
-    /// can't translate it yet (#984).
-    fn name(self) -> &'static str {
+    /// What a screen reader says for the icon. Jewel's has no description, so there the kind is only to see.
+    fn name(self, texts: &super::theme::Texts) -> super::Label {
         match self {
-            BannerKind::Information => "Information",
-            BannerKind::Success => "Success",
-            BannerKind::Warning => "Warning",
-            BannerKind::Error => "Error",
-        }
+            BannerKind::Information => &texts.banner_information,
+            BannerKind::Success => &texts.banner_success,
+            BannerKind::Warning => &texts.banner_warning,
+            BannerKind::Error => &texts.banner_error,
+        }.clone()
     }
     fn style(self, styles: &super::theme::BannerStyles) -> &BannerStyle {
         match self {
@@ -107,9 +106,6 @@ impl<S> BannerMore<S> {
     }
 }
 
-/// The label of Jewel's "More" dropdown link, IntelliJ's `action.text.more`.
-pub const MORE_LABEL: &str = "More";
-
 /// The items of a banner's "More" menu: the link actions it doesn't show, each keyed and labelled as
 /// its link and running its action, as Jewel's `items(allActions.drop(visibleItems))`. Give them to
 /// `menu::popup_menu` with the [`BannerMore`]'s props while its menu is open.
@@ -126,7 +122,7 @@ fn link_actions<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, links: &[
     if links.len() > MAX_LINK_ACTIONS {
         let more = more.unwrap_or_else(|| panic!("a banner with {} link actions needs a BannerMore for the ones after the second", links.len()));
         let (open, on_open) = (more.open.clone(), more.on_open.clone());
-        out.push(super::link::dropdown_link(s, t, icons, scale, more.key.clone(), MORE_LABEL, true, move |s: &S| open(s),
+        out.push(super::link::dropdown_link(s, t, icons, scale, more.key.clone(), t.texts.banner_more.clone(), true, move |s: &S| open(s),
             move |s: &mut S| on_open(s), &more.menu, more_entries(links)));
     }
     out
@@ -166,7 +162,7 @@ pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kin
     let style = kind.style(&t.default_banner);
     let (c, m) = (&style.colors, &style.metrics);
     let line = || divider_with(t, Orientation::Horizontal, DividerLook { color: Some(c.border), ..Default::default() }).w_full();
-    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image").label(kind.name());
+    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image").label(kind.name(&t.texts));
     let mut body = row().w_full().fill(c.background)
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom).center_y()
         .child(row().size(16.0, 16.0).center().child(icon))
@@ -208,7 +204,7 @@ pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind
                                message: impl Into<super::Label>, links: &[BannerLink<S>], more: Option<&BannerMore<S>>, icon_actions: &[BannerIcon<S>]) -> El {
     let style = kind.style(&t.inline_banner);
     let (c, m) = (&style.colors, &style.metrics);
-    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image").label(kind.name());
+    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image").label(kind.name(&t.texts));
     // Icon action buttons are 24 points square, 2 apart.
     let n = icon_actions.len() as f32;
     let icons_width = if icon_actions.is_empty() { 0.0 } else { n * 24.0 + (n - 1.0) * 2.0 };

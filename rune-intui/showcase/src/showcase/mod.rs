@@ -6,6 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
+use crate::ruwel::theme::Texts;
 use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
@@ -93,6 +94,8 @@ pub(crate) struct App {
     volume: f32,
     zoom: f32,
     link_clicks: u32,
+    /// Whether the components' own texts are in Italian.
+    italian: bool,
     name: TextEdit,
     /// The text menu of the Text fields and the Markdown page (`ruwel::text_context_menu`).
     text_menu: crate::ruwel::text_context_menu::TextMenuState<App>,
@@ -227,7 +230,7 @@ struct Task { id: u32, name: String, done: bool }
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), menu_bar: MenuBarState::default(), sample_bar: MenuBarState::default(), sample_toolbar: true, icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal: Default::default(), animated: Default::default(), skeleton: Default::default(), reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
+        App { ix: Ix::tracking_activation(), menu_bar: MenuBarState::default(), sample_bar: MenuBarState::default(), sample_toolbar: true, icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, italian: false, reveal: Default::default(), animated: Default::default(), skeleton: Default::default(), reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, history_open: false, search_clears: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), notes_changes: 0, warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -504,6 +507,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         TEXT_FIELDS => body
             .child(row().w(240.0).child(crate::ruwel::text_field::text_field_with_menu::<App>(cx, s, t, NAME_KEYS, &s.name, "Your name", true, name_edit)))
             .child(caption(t, "Right-click the first field for its menu".into()))
+            .child(checkbox(s, t, icons, scale, "tf_italian", "The components' own texts in Italian", s.italian, true, |s: &mut App| s.italian = !s.italian))
             .child(row().w(240.0).child(TextField::new("tf_locked").label("A disabled field").enabled(false).on_edit(locked_edit).view(s, t, &s.locked)))
             .child(caption(t, "A disabled field".into()))
             .child(row().w(240.0).child(TextField::new("tf_read_only").label("A read-only field").read_only(true).on_edit(|s: &mut App| &mut s.read_only).view(s, t, &s.read_only)))
@@ -709,6 +713,34 @@ fn theme(mode: Mode) -> Theme {
     match mode { Mode::Light => Theme::light(), Mode::LightHeader => Theme::light_with_light_header(), Mode::Dark => Theme::dark() }
 }
 
+/// The components' own texts in Italian. An app gives them to every theme that it makes.
+fn italian() -> Texts {
+    Texts {
+        cut: "Taglia".into(),
+        copy: "Copia".into(),
+        copy_as_markdown: "Copia come Markdown".into(),
+        paste: "Incolla".into(),
+        select_all: "Seleziona tutto".into(),
+        banner_more: "Altro".into(),
+        banner_information: "Informazione".into(),
+        banner_success: "Operazione riuscita".into(),
+        banner_warning: "Avviso".into(),
+        banner_error: "Errore".into(),
+        search_placeholder: "Cerca".into(),
+        search_history: "Cronologia ricerche".into(),
+        search_clear: "Cancella".into(),
+        close_tab: "Chiudi scheda".into(),
+        show_menu: "Mostra menu".into(),
+        expand: "Espandi".into(),
+        collapse: "Comprimi".into(),
+        alert_note: "Nota".into(),
+        alert_tip: "Suggerimento".into(),
+        alert_important: "Importante".into(),
+        alert_warning: "Avviso".into(),
+        alert_caution: "Attenzione".into(),
+    }
+}
+
 /// The project colour in the title bar gradient. It is the app's own value (Jewel's standalone
 /// sample picks it per project), so it is not part of the theme.
 fn project_color(mode: Mode) -> Color {
@@ -812,7 +844,7 @@ fn bar_parts(bar: Option<crate::ruwel::menu_bar::WindowBar>) -> (Option<El>, Opt
 
 fn page(s: &App, cx: &mut Cx<App>) -> El {
     s.menu_bar.show(menu_bar(s));
-    let t = &theme(s.mode);
+    let t = &theme(s.mode).with_texts(if s.italian { italian() } else { Texts::default() });
     let panel = t.global_colors.panel_background;
     let scale = cx.env().scale;
     let none;
@@ -2984,6 +3016,26 @@ mod tests {
         rt.pointer_move(ax, ay); settle(&mut rt); rt.pointer_down(ax, ay); rt.pointer_up(ax, ay); settle(&mut rt);
         assert_eq!(rt.state.name.range(), (0, 12));
         assert!(rt.state.text_menu.open.is_none());
+    }
+
+    /// The Text fields page's checkbox translates the components' own texts, and a change of theme keeps them.
+    #[test]
+    fn the_components_texts_are_in_italian_in_every_theme() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: TEXT_FIELDS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        settle(&mut rt);
+        let (x, y) = rt.find("tf_italian").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        for mode in [Mode::Light, Mode::LightHeader, Mode::Dark] {
+            rt.update(move |s, _| s.mode = mode);
+            settle(&mut rt);
+            let (x, y) = rt.find("tf_name").unwrap();
+            rt.pointer_move(x, y); rt.button_down(x, y, rune::PointerButton::Secondary); rt.button_up(x, y, rune::PointerButton::Secondary); settle(&mut rt);
+            let labels: Vec<String> = rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("tf_name_"))).filter_map(|e| e.label.clone()).collect();
+            assert!(["Taglia", "Copia", "Incolla", "Seleziona tutto"].iter().all(|text| labels.iter().any(|l| l.contains(text))), "{mode:?}: {labels:?}");
+            rt.key(rune::Key::Escape.into());
+            settle(&mut rt);
+        }
     }
 
     #[test]

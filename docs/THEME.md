@@ -106,6 +106,8 @@ button(s, &t, "theme", "Dark theme", ButtonKind::Outlined, true, |s| s.dark = !s
 If you change values of a theme that is already on screen, call `Theme::touch` after it, or parts of
 the window that Ruwel reuses keep the old values. `change_tokens` does this for you.
 
+A new theme has English texts again. If your app translates them, see [the next section](#translating-the-components-texts).
+
 Two tests check a change of theme:
 
 - The parity scenario `scenarios/theme_switch/switch.json` changes the theme of one window with the
@@ -114,6 +116,48 @@ Two tests check a change of theme:
   light theme and changes it to the two others and back. Each time, the page must have the same pixels as
   a page that had this theme from the start. The page Memory and CPU is left out, because its numbers
   change all the time.
+
+## Translating the components' texts
+
+Some components have texts of their own, such as Cut in a text field's menu, or "Close tab", which only a screen reader says.
+They are in `Theme::texts`, in English. To translate them, give `Theme::with_texts` your own:
+
+```rust
+use ruwel::theme::{Texts, Theme};
+
+fn theme(dark: bool) -> Theme {
+    let italian = Texts { cut: "Taglia".into(), copy: "Copia".into(), ..Texts::default() };
+    if dark { Theme::dark() } else { Theme::light() }.with_texts(italian)
+}
+```
+
+![The showcase's Text fields page: the text menu of a field has Taglia, Copia, Incolla and Seleziona tutto](img/theme-texts.png)
+
+![The same page in the dark theme](img/theme-texts-dark.png)
+
+Every theme that you make starts with the English texts, so call `with_texts` on each one, and not only on the first. You can do
+this in the view: the same theme with the same texts has the same generation, so the parts of the window that Ruwel reuses are not
+built again.
+
+`Texts` has these fields. A text that you leave out stays in English.
+
+| Fields | Where |
+| --- | --- |
+| `cut`, `copy`, `paste`, `select_all`, `copy_as_markdown` | the menus of text fields and of texts that people can select |
+| `banner_more` | the link of a banner for the actions that it doesn't show |
+| `banner_information`, `banner_success`, `banner_warning`, `banner_error` | a banner's icon, for a screen reader |
+| `search_placeholder` | an empty search field, if you set no placeholder |
+| `search_history`, `search_clear` | the search field's buttons, for a screen reader |
+| `close_tab` | the button that closes a tab, for a screen reader |
+| `show_menu` | the arrow of a split button, for a screen reader |
+| `expand`, `collapse` | the arrow of a tree's node, for a screen reader |
+| `alert_note`, `alert_tip`, `alert_important`, `alert_warning`, `alert_caution` | the title of a Markdown alert |
+
+The texts of `ruwel-app`, such as the ones of its dialogs and pages, are not in `Texts`, and an app can't translate them yet
+([#1024](https://github.com/rock3r/ruwel/issues/1024)).
+
+`rune-intui/test/tests/texts.rs` shows every one of these components in a window, and checks that no English text is left after a
+change of theme. The showcase's Text fields page has a checkbox that puts the texts in Italian.
 
 ## How Ruwel's tokens are checked against Jewel
 
@@ -202,6 +246,7 @@ difference needs fails as stale. The format is the same as for the other checks 
   colours; Ruwel uses a palette blue. It is not compared with Jewel yet.
 - **`extras.skeleton`.** Jewel has no skeleton. The values are Ruwel's own (see
   [skeleton-loading.md](skeleton-loading.md#specification)).
+- **`texts`.** The components' own texts, which are not a style.
 
 Checkboxes and radio buttons draw Jewel's SVG icons through the theme's icon data
 (`icons::theme_data`, see `docs/icons.md`), so their colours and geometry come from the icons and

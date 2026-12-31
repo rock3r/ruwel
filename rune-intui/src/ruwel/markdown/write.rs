@@ -3,6 +3,7 @@
 //! What it writes reads as the same document, but not always as the same characters: `_a_` comes back as `*a*`.
 use super::front_matter::{is_blank, unquoted};
 use super::parse::{Block, Code, ImageRun, Inlines, List, Marker, Table};
+use crate::ruwel::theme::Texts;
 use rune::Align;
 use std::borrow::Borrow;
 use std::cmp::Reverse;
@@ -10,18 +11,18 @@ use std::ops::Range;
 
 /// The Markdown of the texts `first..=last` of `blocks`, counted as the view draws them: a text for each paragraph,
 /// heading, code block and alert's title, and one for each item's marker, before the item's. `from` is where the first one starts,
-/// and `to` where the last one ends, in bytes. In one text it's the text without its block's marker.
-pub(super) fn markdown(blocks: &[impl Borrow<Block>], (first, from): (usize, usize), (last, to): (usize, usize)) -> String {
-    let mut writer = Writer { first, from, last, to, next: 0 };
+/// and `to` where the last one ends, in bytes. In one text it's the text without its block's marker. The titles of alerts are in `fixed`.
+pub(super) fn markdown(blocks: &[impl Borrow<Block>], (first, from): (usize, usize), (last, to): (usize, usize), fixed: &Texts) -> String {
+    let mut writer = Writer { first, from, last, to, next: 0, fixed };
     writer.blocks(blocks).into_iter().map(|b| b.source).collect::<Vec<_>>().join("\n\n")
 }
 
-struct Writer { first: usize, from: usize, last: usize, to: usize, next: usize }
+struct Writer<'a> { first: usize, from: usize, last: usize, to: usize, next: usize, fixed: &'a Texts }
 
 /// A block's source, and for a list its bullet or what follows its numbers: two lists with the same one are one.
 struct Written { source: String, paragraph: bool, list: Option<char> }
 
-impl Writer {
+impl Writer<'_> {
     /// The bytes selected in the next text, which is `len` long.
     fn range(&mut self, len: usize) -> Option<Range<usize>> {
         let n = self.next;
@@ -66,13 +67,14 @@ impl Writer {
                 written(if one { code.to_owned() } else { format!("{marks}{space}{language}\n{code}\n{marks}") })
             }),
             Block::Alert(alert, blocks) => {
-                let title = self.range(alert.title().len());
+                let title = alert.title(self.fixed);
+                let range = self.range(title.len());
                 let source = self.blocks(blocks).into_iter().map(|b| b.source).collect::<Vec<_>>().join("\n\n");
                 if one {
-                    Some(written(title.map_or(source, |range| alert.title()[range].to_owned())))
+                    Some(written(range.map_or(source, |range| title[range].to_owned())))
                 } else {
-                    let tag = format!("[!{}]", alert.title().to_uppercase());
-                    (title.is_some() || !source.is_empty()).then(|| written(indented(format!("{tag}\n{source}").trim_end(), "> ", ">")))
+                    let tag = format!("[!{}]", alert.kind());
+                    (range.is_some() || !source.is_empty()).then(|| written(indented(format!("{tag}\n{source}").trim_end(), "> ", ">")))
                 }
             }
             Block::Quote(blocks) => {
@@ -373,6 +375,8 @@ mod tests {
     use super::*;
 
     const ALL: (usize, usize) = (usize::MAX, usize::MAX);
+
+    fn markdown(blocks: &[impl Borrow<Block>], from: (usize, usize), to: (usize, usize)) -> String { super::markdown(blocks, from, to, &Texts::ENGLISH) }
 
     /// All of `source` as it is written back.
     fn written(source: &str) -> String {

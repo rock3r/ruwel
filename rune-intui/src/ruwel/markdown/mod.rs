@@ -134,7 +134,7 @@ pub fn markdown_with_menu<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, t: &Th
                                                        scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: MarkdownContents) -> El {
     let key = key.into();
     let (body, texts) = document(s, cx, t, key.clone(), doc, width, enabled, scrollbar, on_url_click, contents, true);
-    match texts { Some(texts) => selection::menu_area(s, body, &key, selection::Source::Whole(texts, doc.blocks.clone()), contents.copy_as_markdown), None => body }
+    match texts { Some(texts) => selection::menu_area(s, t, body, &key, selection::Source::Whole(texts, doc.blocks.clone()), contents.copy_as_markdown), None => body }
 }
 
 /// The document, and its texts if people can select them. With `menu`, the document around them opens the menu of a
@@ -230,11 +230,11 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
 
     /// An alert, whose title is a text of its own, as in Jewel.
     fn alert(&self, key: &str, alert: Alert, blocks: &[Block], around: Around) -> El {
-        let (color, title, title_key) = (alert_color(self.t, alert), alert.title(), format!("{key}.title"));
+        let (color, title, title_key) = (alert_color(self.t, alert), alert.title(&self.t.texts), format!("{key}.title"));
         let style = alert_title(self.t);
         let text = self.readable(wrapping_text(&style, self.scale, title).color(color), || plain(&title_key, title));
         self.beside_line(ALERT_LINE, color)
-            .child(row().h(style.line_height).items_center().gap(ALERT_ICON.1).child(fixed_icon(alert_icon(alert), ALERT_ICON.0, self.scale, color)).child(col().key(title_key).label(title).child(text)))
+            .child(row().h(style.line_height).items_center().gap(ALERT_ICON.1).child(fixed_icon(alert_icon(alert), ALERT_ICON.0, self.scale, color)).child(col().key(title_key).label(title.to_owned()).child(text)))
             .children(self.blocks(key, blocks, Around { width: (around.width - 2.0 * QUOTE_PADDING.0).max(0.0), ..around }))
     }
 

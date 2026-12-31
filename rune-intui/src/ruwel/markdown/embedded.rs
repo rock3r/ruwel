@@ -269,7 +269,7 @@ mod tests {
                 format!("@{align}({})", outline(std::slice::from_ref(b), level))
             }
             Block::Item(b) => format!("item({})", outline(b, level)),
-            Block::Alert(alert, b) => format!("{}({})", alert.title(), outline(b, level)),
+            Block::Alert(alert, b) => format!("{alert:?}({})", outline(b, level)),
             Block::FrontMatter(rows) => format!("{rows:?}"),
             Block::Table(table) => format!("T({})", table.rows.iter().map(|row| row.iter().map(inlines).collect::<Vec<_>>().join("|")).collect::<Vec<_>>().join("/")),
         }).collect::<Vec<_>>().join(" ")

@@ -1,0 +1,6 @@
+# What a split button named Run tells a screen reader
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.45.0 built from intellij-community dfcf42c94bb9, Compose 1.13.0, IntelliJ Platform 263.9005.84.
+
+text "Run"
+description "Chevron"
