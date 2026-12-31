@@ -263,6 +263,11 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &UiKey, popup_key: &Ui
     // the border (`PopupContainer.kt:55`, where `Modifier.border` draws after `drawContent()`).
     // The border is the platform's, not Jewel's (`popup::native_border`).
     let border = popup::native_border(t);
+    // A popup of Rune's own host hears no press in the window, so an element in the window hears it.
+    let in_window = super::popup::shares::<S>().then(|| {
+        let heard = on_any_press.clone();
+        el().absolute(0.0, 0.0).size(0.0, 0.0).a11y_hidden().on_any_press(heard)
+    });
     let container = move || {
         let base = col().key(container_key).min_w(field_width).on_any_press(on_any_press);
         let base = match width { Some(w) => base.w(w), None => base };
@@ -272,8 +277,8 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &UiKey, popup_key: &Ui
                 .child(content()))
             .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(border.0, border.1).inert().a11y_hidden())
     };
-    popup::popup_layer(cx, popup_key.clone(), properties(), handlers(ops),
-        PopupPlacement::Provider { anchor: key.clone(), provider: Rc::new(provider) }, container)
+    popup::shared_layer(cx, popup_key.clone(), properties(), handlers(ops),
+        PopupPlacement::Provider { anchor: key.clone(), provider: Rc::new(provider) }, container).children(in_window)
 }
 
 #[cfg(test)]

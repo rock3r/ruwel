@@ -155,6 +155,8 @@ pub struct Ix {
     /// reports both of one move together; a loss to nothing is over once the view runs again. A
     /// commit count, not the clock: a fixture with a paused clock runs many commits at one time.
     pub focus_left: Option<FocusLeft>,
+    /// The popup that the control in `focused` was built in.
+    pub(super) focus_scope: Option<UiKey>,
     /// A focus a Ruwel handler asked Rune for (`tx.focus`) that Rune hasn't reported yet: a menu
     /// item focuses itself as the pointer enters it, and a click on it in the same frame closes the
     /// menu before Rune moves the focus there. `ix.focused` mirrors only what Rune reports, so
@@ -184,13 +186,15 @@ pub struct Ix {
     held_since: std::cell::RefCell<Vec<(UiKey, u64)>>,
     /// Where the content of each popup that is higher than its limit is scrolled to.
     pub(super) popup_scrolls: super::scrollable_container::PopupScrolls,
+    /// The popups that Rune's own host shows (`ruwel::shared_popup`).
+    pub popups: super::shared_popup::Popups,
 }
 
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, field_hovered: None, field_pressed: None, visited: Default::default(), focused_by_press: Vec::new(), window_active: true, tracks_activation: false, forced: None,
-             popup: None, popup_in_window: false, hover_behind: None, hover_in_popup: None, on_popup: 0, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0,
-             hover_left: None, hover_kept: false, held_since: Default::default(), popup_scrolls: Default::default() }
+             popup: None, popup_in_window: false, hover_behind: None, hover_in_popup: None, on_popup: 0, focused_behind: None, focused_in: None, focus_left: None, focus_scope: None, focus_requested: None, presses: 0,
+             hover_left: None, hover_kept: false, held_since: Default::default(), popup_scrolls: Default::default(), popups: Default::default() }
     }
 }
 
@@ -539,6 +543,12 @@ pub(crate) fn settle_native_hover(ix: &mut Ix) {
 /// loses the focus, calls this from it.
 pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &UiKey, popup: Option<&UiKey>, focused: bool, tx: &mut rune::Tx) {
     tx.instant();
+    // Rune reports the loss before the gain. But when the focus goes to another tree, to a popup of Rune's own host or from it,
+    // the gain can come first. Then this is the loss, and the one that Rune reports later finds nothing to change.
+    if focused && super::shared_popup::of::<S>().is_some() && let Some(old) = s.ix().focused.clone().filter(|old| old != key) {
+        let scope = s.ix().focus_scope.clone();
+        focus_change(s, &old, scope.as_ref(), false, tx);
+    }
     let ix = s.ix_mut();
     // It may be losing it to the popup: it keeps its focus look until a control behind the popup
     // takes the focus, which means the focus moved elsewhere behind it.
@@ -574,7 +584,7 @@ pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &UiKey, popup: Option<&UiKe
     }
     ix.focus_left = (!focused).then(|| FocusLeft { key: key.clone(), popup: popup.cloned(), at: now });
     let is = |k: &Option<UiKey>| k.as_ref() == Some(key);
-    if focused { ix.focused = Some(key.clone()); ix.focus_requested = None } else if is(&ix.focused) {
+    if focused { ix.focused = Some(key.clone()); ix.focus_scope = popup.cloned(); ix.focus_requested = None } else if is(&ix.focused) {
         ix.focused = None;
         ix.focused_in = None;
     }

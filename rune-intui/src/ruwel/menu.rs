@@ -725,7 +725,7 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
     let style = &t.popup_container;
     let (m, c) = (&style.metrics, &style.colors);
     let scale = cx.env().scale;
-    let corner = m.corner_size.resolve(cx.layout(&key).map_or(0.0, |r| r[2]), 0.0);
+    let corner = m.corner_size.resolve(popup::layout(cx, &key).map_or(0.0, |r| r[2]), 0.0);
     // `popupShadowAndBorder`, as the combo box's popup: the border, and no shadow in a native popup's
     // content, whose window the system draws the shadow of (#389).
     // Only the selectable items count, as Jewel's `MenuContentImpl` counts them (482-487).
@@ -756,9 +756,11 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
     // it covers aren't hovered there (Compose gives the pointer to the topmost layer).
     let covers: Vec<[f32; 4]> = (depth + 1..=path.len())
         .filter_map(|d| level(tree, &path[..d - 1]).and_then(|l| submenu_in(l, &path[d - 1])))
-        .filter_map(|m| cx.layout(&m.popup_key)).collect();
+        .filter_map(|m| popup::layout(cx, &m.popup_key)).collect();
     let covers = Rc::new(covers);
     let handlers = handlers.covered_by(covers.clone());
+    // A popup of Rune's own host has a pointer of its own: this level hears nothing of it where a submenu is.
+    let covers = if popup::shares::<S>() { Rc::default() } else { covers };
     let ctx = Level { depth, tree: tree.clone(), covers, close_all: close_all(p), state, state_mut, any_icon, any_keybinding, scale };
     // Built in the menu's own popup scope, whatever level this is: the submenus are part of the
     // menu, whose popup `Ix` knows as the one open.
@@ -799,7 +801,7 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
             frame
         }
     });
-    popup::popup_layer(cx, key, props, handlers, placement, container)
+    popup::shared_layer(cx, key, props, handlers, placement, container)
 }
 
 /// What an item needs to know of its level.

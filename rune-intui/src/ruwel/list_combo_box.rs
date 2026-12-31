@@ -136,13 +136,14 @@ fn select<S, A: StateRef<S>, M: StateMut<S>>(s: &mut S, p: &ListComboBoxProps<S,
 /// The keys of the open list (`handlePopupKeyDown`, 732-756). True when the key was taken. A key
 /// that changes the selection scrolls the selected row into view, as Jewel's `setSelectedItem`
 /// does (`scrollToIndex`, 637).
-fn list_key<S, A: StateRef<S>, M: StateMut<S>>(s: &mut S, p: &ListComboBoxProps<S, A, M>, g: Geometry, k: &KeyEvent, tx: &mut Tx) -> bool {
+fn list_key<S: 'static, A: StateRef<S>, M: StateMut<S>>(s: &mut S, p: &ListComboBoxProps<S, A, M>, g: Geometry, k: &KeyEvent, tx: &mut Tx) -> bool {
     let before = (p.state)(s).selected;
     let took = list_key_moves(s, p, k, tx);
     let st = (p.state)(s);
     if took && st.selected != before && let Some(to) = g.reveal(st.selected, st.scroll.get()) {
         st.scroll.set(to);
-        tx.scroll_to_y(super::derived_keys::combo_box_list(&p.popup_key), to);
+        let list = super::derived_keys::combo_box_list(&p.popup_key);
+        super::popup::in_tree_of::<S>(&p.popup_key, tx, move |tx| tx.scroll_to_y(list.clone(), to));
     }
     took
 }

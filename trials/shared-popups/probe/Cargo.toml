@@ -1,0 +1,15 @@
+# Measures Rune's shared popups on unpatched Rune. Not part of Ruwel's workspace.
+[package]
+name = "shared-popup-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "7d903f4b911a822b7f7aefa011606aced249dc8b" }
+
+[profile.dev]
+debug = false
+incremental = false

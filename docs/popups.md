@@ -174,6 +174,63 @@ given the window's size places it, with Compose's `clipPosition` when `clipping_
 most as large as the window, so a wider popup's text wraps; and only its shield and Escape close
 it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs` check each rule.
 
+## Rune's own popup host
+
+Rune now has a popup host of its own, `PopupHost`, whose popups can use the app's state
+(`PopupHost::open_shared`). Ruwel can show some of its popups with it, without Ruwel's patches to Rune
+(#915). It is a choice of the app, and off by default:
+
+```rust
+ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
+```
+
+Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
+menus and the menu bar of the app's window. It also shows the popups that the app opens with
+`popup::popup_view`. These popups still use the patches: what the app opens with `popup::popup_layer`,
+the dialogs, the Got It tooltips, the speed search, and every popup that opens from inside a dialog.
+
+Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
+window has no copy of it:
+
+- **Size.** Rune wants a size before it opens a popup. So the window lays the content out once, before
+  the popup opens. This content has no handlers, draws nothing and takes no focus, and a screen reader
+  doesn't find it. After that, the size comes from the popup itself. When the content grows, the popup
+  grows.
+- **Focus.** There is one focus for the window and its popups. `Tx::focus` in the window can give it to
+  an element of a popup, and the other way round. The keys, the text and the input method follow it.
+- **The first key.** When a menu opens, the button that opened it keeps the focus, as in Jewel. An
+  element with no size in the window takes the keys for the menu then.
+
+`Tx::scroll_to_y`, `Tx::focus_next_in` and `Tx::focus_previous_in` reach only the tree whose handler
+runs (anomalyco/rune#13869). Inside Ruwel, `popup::in_tree_of` runs them in the popup.
+
+Use `popup::popup_view` for a popup with a text field:
+
+```rust
+popup::popup_view(s, cx, "find_popup", PopupProperties::FOCUSABLE, handlers, placement, |s: &App, cx| {
+    TextField::new("query").on_edit(|s: &mut App| &mut s.query).view(s, &s.theme, &s.query)
+})
+```
+
+It takes a closure that Ruwel can call again. The popup and the window don't draw at the same time, and
+Rune keeps a field's text and focus in the app's state. With content from the window's last view, the
+field would lose the focus at once.
+
+If Rune refuses a popup, Ruwel prints one line on stderr and doesn't draw it in the window.
+
+`tests/shared_popups.rs` runs these popups with Rune's simulated host. `trials/shared-popups/shown.py`
+drives the same app with a real pointer and keyboard on X11 and on GNOME, each on a desktop of its own.
+`trials/shared-popups/screen_reader.py` prints what a screen reader finds on X11.
+
+**These popups are not compared with Jewel yet.** The parity harness still runs all fixtures with the
+patches. That comes before this host can be the default (#1076).
+
+**A screen reader doesn't hear where the focus is in such a popup.** It finds each item once, but no item
+says that it has the focus. Rune says that a popup has the focus only when the system gave it the
+keyboard, and these popups get their keys from the window (anomalyco/rune#13868). Until that changes, keep
+the patches in an app that has to work with a screen reader. `trials/shared-popups/probe/src/bin/reach.rs`
+shows it, and the scroll and the Tab step above, with Rune alone.
+
 ## What it doesn't do yet
 
 - **Focus moving to another window of the same app.** Jewel keeps its popups open then
