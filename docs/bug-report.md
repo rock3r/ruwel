@@ -47,7 +47,6 @@ texts as the theme, for what a screen reader says.
 - **The name of the zip is translated**, because the user sees it in the save dialog.
 - **An error from the system or the network stays as it is**, in a translated sentence. When the server is busy, that sentence is
   translated too.
-- **The texts about the screenshot** can't be translated yet.
 
 ![The first step in Italian](img/bug-report-texts.png)
 

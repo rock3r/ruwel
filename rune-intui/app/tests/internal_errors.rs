@@ -1,6 +1,6 @@
 //! What the app does after a panic of a handler or a view, driven without a window. The panics here are real.
 use rune::{AppSpec, CloseResponse, Cx, El, Env, Runtime, TextEdit, Tx, col, row, text};
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, button::button_tx, icons::Embedded, theme::AppTexts, text_field::TextField};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, button::button_tx, icons::Embedded, theme::{AppTexts, InternalErrorTexts, Texts}, text_field::TextField};
 use ruwel_app::{
     bug_report::{self, BugReport, ERROR_PAGE, bug_report_dialog, caught, error_page, notify_error},
     notifications::{self, Balloons, balloon_key, balloons},
@@ -12,7 +12,7 @@ use ruwel_app_core::{
 };
 use std::{cell::Cell, fs, panic, path::PathBuf, sync::{Arc, Mutex, MutexGuard}};
 
-struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, notes: Balloons<App>, field: TextEdit, saved: u32, clicks: u32, breaks: Cell<u32>, lines: usize, dark: bool }
+struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, notes: Balloons<App>, field: TextEdit, saved: u32, clicks: u32, breaks: Cell<u32>, lines: usize, dark: bool, texts: AppTexts }
 impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -39,7 +39,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
         .children(balloons(s, cx, &t, &s.icons, |s| &s.notes, |s| &mut s.notes))
         .children(bug_report_dialog(s, cx, &t, &s.icons, |s| &s.report, |s| &mut s.report))
 }
-fn theme(s: &App) -> Theme { if s.dark { Theme::dark() } else { Theme::light() } }
+fn theme(s: &App) -> Theme { if s.dark { Theme::dark() } else { Theme::light() }.with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() }) }
 
 /// The hook of this app, in a folder of its own. The hook is one for the whole program, so one test runs at a time.
 struct Hook { crashes: Crashes, dir: PathBuf, _one: MutexGuard<'static, ()> }
@@ -68,13 +68,13 @@ impl Hook {
             ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), scrolls: Scrolls::default(),
             report: BugReport::new("Notes", Vec::new),
             notes: Balloons::new(Notifications::new([Group::new("errors", "Internal errors", Show::Sticky)], Muted::default()), |_, _| {}),
-            field: TextEdit::default(), saved: 0, clicks: 0, breaks: Cell::new(0), lines: 1, dark: false,
+            field: TextEdit::default(), saved: 0, clicks: 0, breaks: Cell::new(0), lines: 1, dark: false, texts: AppTexts::ENGLISH,
         };
         let poll = |s: &mut App, _, tx: &mut Tx| notifications::poll(s, tx, &AppTexts::ENGLISH, |s| &mut s.notes) | s.report.poll(tx, &AppTexts::ENGLISH);
         let app = ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("Notes", (900.0, 700.0), state, view) })
             .recover_panics_with(|s, panic, cx| error_page(s, panic, cx, &theme(s), |s| &s.report, |s| &mut s.report))
-            .on_panic(|s, panic, tx| if caught(s, panic, tx, |s| &mut s.report) {
-                notify_error(&mut s.notes.notifications, "errors", tx, &AppTexts::ENGLISH, |s: &mut App| &mut s.report);
+            .on_panic(|s, panic, tx| if caught(s, panic, tx, &s.texts.clone(), |s| &mut s.report) {
+                notify_error(&mut s.notes.notifications, "errors", tx, &s.texts, |s: &mut App| &mut s.report);
             });
         let mut rt = app.headless_runtime((900.0, 700.0), Env::new(dark, 2.0));
         rt.state.report = BugReport::new("Notes", Vec::new).redactor(Redactor::none()).crashes(&self.crashes);
@@ -211,4 +211,25 @@ fn the_page_is_drawn_in_the_colours_of_the_theme() {
         assert_eq!(colour("the view broke"), t.global_colors.text.info.hex());
         assert_eq!(rt.elements().iter().find(|e| e.key.as_deref() == Some(ERROR_PAGE)).unwrap().fill.hex(), t.global_colors.panel_background.hex());
     }
+}
+
+#[test]
+fn an_error_is_told_in_the_language_of_the_app() {
+    let hook = Hook::new("german");
+    let mut rt = hook.start();
+    rt.state.texts.internal_error = InternalErrorTexts {
+        title: "Etwas ging schief".into(),
+        details: "Ansehen und melden".into(),
+        page_title: "In {app} geht immer wieder etwas schief".into(),
+        page_offer: "Wenn du {app} schließt, kannst du es später melden.".into(),
+        reload: "Neu laden".into(),
+        ..Default::default()
+    };
+    click(&mut rt, "bad");
+    assert!(says(&rt, "Etwas ging schief") && says(&rt, "Ansehen und melden"), "{:?}", texts(&rt));
+    later(&mut rt);
+    rt.update(|s, _| s.breaks.set(2));
+    settle(&mut rt);
+    for words in ["In Notes geht immer wieder etwas schief", "the view broke", "Wenn du Notes schließt, kannst du es später melden.", "Neu laden"] { assert!(says(&rt, words), "{words}: {:?}", texts(&rt)) }
+    assert!(rt.take_announcements().iter().any(|(said, _)| said == "In Notes geht immer wieder etwas schief"));
 }

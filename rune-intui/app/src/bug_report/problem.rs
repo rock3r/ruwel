@@ -19,8 +19,12 @@ pub(super) enum Problem {
     NameTaken(String),
     NotShown(String),
     NotSent(NotSent),
-    /// A whole sentence about the screenshot.
-    Screenshot(String),
+    /// The window gave no picture, with the error if there is one.
+    NotTaken(Option<String>),
+    NotAdded(String),
+    NoPng,
+    /// The screenshot does not fit, for this reason.
+    CanCrop(Box<Problem>),
 }
 
 pub(super) enum NotSent {
@@ -50,7 +54,10 @@ impl Problem {
             Self::NameTaken(name) => because(&texts.not_saved, &file(&texts.name_taken, name)),
             Self::NotShown(why) => because(&texts.file_not_shown, why),
             Self::NotSent(why) => because(&texts.not_sent, &why.text(app)),
-            Self::Screenshot(sentence) => sentence.clone(),
+            Self::NotTaken(why) => because(&app.screenshot.not_taken, why.as_deref().unwrap_or(&app.screenshot.empty)),
+            Self::NotAdded(why) => because(&app.screenshot.not_added, why),
+            Self::NoPng => because(&app.screenshot.not_added, &app.screenshot.no_png),
+            Self::CanCrop(problem) => fill(&app.screenshot.can_crop, &[("problem", &problem.text(app))]),
         }
     }
 }
