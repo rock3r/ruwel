@@ -705,7 +705,8 @@ found as applied, or as not applied, by itself.
   **An app's own trimmed text needs `text_box_edge` too**, when it has an image, a larger run or a script that the font lacks.
   Without it, the text is as tall as its main font, and the rest reaches past its box.
 - `rune-linux-video.patch`: removed on 2026-12-31. Its last part was thumbnails on Linux. Rune has them since cfcd7341 (its #13799, for
-  anomalyco/rune#13794), and turns a phone's portrait clip upright as the patch did (read in `video/linux/still.rs`).
+  anomalyco/rune#13794), and they are upright for a phone's portrait clip. The patch also turned the player's picture in a headless
+  run. Rune's player ignores the rotation, in a window too, as it did with the patch (anomalyco/rune#13859).
 - `rune-selection-radius.patch`: removed on 2026-12-31. Rune has the same `SelectionStyle::radius` since 7300e6c9 (its #13798, for
   anomalyco/rune#13795), with the same default of 2 points. Ruwel's calls did not change.
 - The part of `rune-input-requests.patch` for the press that ends a middle-click autoscroll, on 2026-12-31. Rune's `El::on_any_press`
