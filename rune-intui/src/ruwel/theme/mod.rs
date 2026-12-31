@@ -38,7 +38,7 @@ mod state_table;
 pub mod tokens;
 pub mod window;
 
-pub use texts::{AboutTexts, AppTexts, NotificationTexts, Plural, TaskTexts, Texts};
+pub use texts::{AboutTexts, AppTexts, KeymapTexts, NotificationTexts, PaletteTexts, Plural, ShortcutFieldTexts, TaskTexts, Texts};
 pub use on_off_button::{OnOffButtonIcons, OnOffButtonMetrics, OnOffButtonStyle};
 pub use menu::{MenuColors, MenuIcons, MenuItemColors, MenuItemMetrics, MenuMetrics, MenuStyle, SubmenuMetrics};
 pub use combo_box::{ComboBoxColors, ComboBoxIcons, ComboBoxMetrics, ComboBoxStyle, PopupContainerColors, PopupContainerMetrics, PopupContainerStyle};

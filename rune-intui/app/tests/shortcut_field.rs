@@ -1,10 +1,10 @@
 //! The field that records a shortcut, in a dialog whose keys follow a keymap. See `docs/actions.md`.
-use ruwel::ruwel::{ButtonKind, HasIx, Icons, Ix, Theme, button, dialog::{self, DialogSpec, dialog, dialog_popups}, fonts, interaction::in_popup_scope};
+use ruwel::ruwel::{ButtonKind, HasIx, Icons, Ix, Theme, button, dialog::{self, DialogSpec, dialog, dialog_popups}, fonts, interaction::in_popup_scope, theme::{AppTexts, ShortcutFieldTexts, Texts}};
 use ruwel_app::shortcut_field::ShortcutField;
 use ruwel_app_core::{actions::{Action, Actions, Os}, keymap::{Keymap, UserKeymap}, keys::{ClaimKey, Keys, UseKeys}, scope::{BindAction, Binding}};
 use rune::{Color, Cx, El, Env, Key, KeyEvent, KeyPlatform, Mods, PhysicalInput, PhysicalKeyCode, Runtime, col};
 
-struct App { ix: Ix, icons: Icons, keys: Keys, field: ShortcutField, dark: bool, log: Vec<String> }
+struct App { ix: Ix, icons: Icons, keys: Keys, field: ShortcutField, dark: bool, log: Vec<String>, texts: AppTexts }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -14,7 +14,7 @@ fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() 
 
 /// A dialog that Escape cancels and Return confirms. It saves with Ctrl+S, comments with Ctrl+T Ctrl+U, and claims F8.
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = theme(s.dark);
+    let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let recorder = in_popup_scope("dialog", || s.field.view(s, cx, &t, &s.icons, "Shortcut", |s| &s.field, |s| &mut s.field));
     let keys = s.keys.clone();
     let spec = DialogSpec::new("dialog", "Shortcut", 250.0).around(move |content| {
@@ -37,7 +37,7 @@ fn open_in(dark: bool) -> Runtime<App> {
     for (id, keys) in [("save", "ctrl+s"), ("comment", "ctrl+t ctrl+u")] { actions.register(Action::new(id, id).with_shortcuts(&[keys])).unwrap(); }
     let keys = Keys::new(&Keymap::new(&actions, &UserKeymap::new(), Os::Linux));
     let rune = keys.rune();
-    let app = App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), keys, field: ShortcutField::new("field", Os::Linux), dark, log: vec![] };
+    let app = App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), keys, field: ShortcutField::new("field", Os::Linux), dark, log: vec![], texts: AppTexts::default() };
     let mut rt = fonts::runtime(app, view, (400.0, 300.0), Env::new(false, 2.0)).with_keymap(rune);
     rt.set_key_platform(KeyPlatform::Linux);
     rt.update(|s, _| dialog::opened(s, "dialog"));
@@ -177,5 +177,31 @@ fn the_field_is_drawn_as_a_text_field_of_the_theme() {
         assert_eq!(drawing(&rt).0, [([200.0, 28.0], colour(c.background), 1.0, colour(c.border))], "dark: {dark}, with the focus on the button");
         press(&mut rt, Key::Tab, SHIFT);
         assert_eq!(drawing(&rt).0, focused, "dark: {dark}, back with the keyboard, for which Rune has a ring of its own");
+    }
+}
+
+#[test]
+fn the_app_translates_the_field_and_its_menu() {
+    // On macOS the menu has words for the keys, and elsewhere it has Rune's names, as the field.
+    for (os, keys) in [(Os::MacOs, ["Invio", "Esci", "Tabulazione", "Maiuscole+Tabulazione"]), (Os::Linux, ["Enter", "Esc", "Tab", "Shift+Tab"])] {
+        let mut rt = open();
+        rt.update(|s, _| {
+            s.field = ShortcutField::new("field", os);
+            s.texts.shortcut_field = ShortcutFieldTexts {
+                placeholder: "Premi una scorciatoia".into(), add_key: "Aggiungi un tasto".into(), return_key: "Invio".into(), escape_key: "Esci".into(), tab_key: "Tabulazione".into(),
+                shift_tab_keys: "Maiuscole+Tabulazione".into(), clear: "Svuota".into(),
+            };
+        });
+        settle(&mut rt);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Premi una scorciatoia")));
+        let tree = |rt: &Runtime<App>| serde_json::from_str::<serde_json::Value>(&rt.accessibility_json().to_string()).unwrap();
+        assert_eq!(node(&tree(&rt), "field").unwrap()["value"], "Premi una scorciatoia");
+        assert_eq!(node(&tree(&rt), "field.add").unwrap()["name"], "Aggiungi un tasto");
+        press(&mut rt, Key::Tab, NONE);
+        press(&mut rt, Key::Text(" ".into()), NONE);
+        let tree = tree(&rt);
+        let items = ["enter", "escape", "tab", "shift_tab", "clear"].map(|id| node(&tree, &format!("field.add.{id}")).unwrap()["name"].as_str().unwrap().to_owned());
+        assert_eq!(items[..4], keys);
+        assert_eq!(items[4], "Svuota");
     }
 }

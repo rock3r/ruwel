@@ -1,5 +1,5 @@
 //! The command palette, over a window with a pane. See `docs/actions.md`.
-use ruwel::ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::AllIconsKeys, interaction::interactive, text_field::TextField};
+use ruwel::ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::AllIconsKeys, theme::{AppTexts, PaletteTexts, Texts}, interaction::interactive, text_field::TextField};
 use ruwel_app::{command_palette::{self, CommandPalette, HasCommandPalette}, toolbar::ActionToolbar};
 use ruwel_app_core::{actions::{Action, Actions, Os}, keymap::{Keymap, UserKeymap}, palette::RecentActions, scope::{BindAction, Binding}};
 use ruwel_test::{Find, TestWindow, Ui, text};
@@ -15,7 +15,8 @@ struct App { ix: Ix, scrolls: Scrolls, icons: Icons, palette: CommandPalette, ac
              note: TextEdit,
              bar: ActionToolbar,
              /// The pane's binding of Close.
-             close: Binding }
+             close: Binding,
+             texts: AppTexts }
 
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -34,7 +35,7 @@ fn bind_close(el: El, binding: Binding, place: &'static str) -> El { el.bind_act
 
 /// The window has a Copy of its own, and so has the pane, with Paste that only the pane has.
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = Theme::light();
+    let t = Theme::light().with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let pane = match &s.text {
         Some(edit) => TextField::new("field").on_edit(|s: &mut App| s.text.as_mut().unwrap()).view(s, &t, edit).w(100.0),
         None => interactive::<App>(el().key("field").label("Pane").size(50.0, 20.0).focusable(true), "field", true),
@@ -76,7 +77,7 @@ fn closed(set: impl FnOnce(&mut App)) -> Ui<App> {
     let keymap = Keymap::new(&actions, &UserKeymap::new(), Os::MacOs);
     let mut app = App { ix: Ix::default(), scrolls: Scrolls::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(),
                         palette: CommandPalette::new("find", RecentActions::default()), actions, keymap, copy: Binding::Enabled, log: vec![], text: None,
-                        pane: true, pane_disabled: false, note: TextEdit::new(""), bar: ActionToolbar::new("bar"), close: Binding::Enabled };
+                        pane: true, pane_disabled: false, note: TextEdit::new(""), bar: ActionToolbar::new("bar"), close: Binding::Enabled, texts: AppTexts::default() };
     set(&mut app);
     let mut ui = TestWindow::new(700.0, 500.0).open(app, view);
     ui.update(|_, tx| tx.focus("field", false));
@@ -310,4 +311,19 @@ fn the_palette_is_centred_and_shows_twelve_rows_of_a_list() {
     ui.click("command_palette.search");
     ui.type_text("zzz");
     assert_eq!(color(&ui, text("No actions found")), Some(t.global_colors.text.info));
+}
+
+#[test]
+fn the_app_translates_the_palette() {
+    let palette = PaletteTexts {
+        search: "Cerca un'azione".into(), placeholder: "Scrivi il nome di un'azione".into(), actions: "Azioni".into(), no_actions: "Nessuna azione trovata".into(),
+        with_disabled: "Includi le azioni disabilitate".into(),
+    };
+    let mut ui = open(|s| s.texts.command_palette = palette);
+    let named = |ui: &Ui<App>, name: &str| ui.rt.elements().iter().any(|e| e.label.as_deref() == Some(name));
+    assert!(named(&ui, "Cerca un'azione") && named(&ui, "Azioni"));
+    ui.get(text("Scrivi il nome di un'azione"));
+    ui.get(text("Includi le azioni disabilitate"));
+    ui.type_text("zzz");
+    ui.get(text("Nessuna azione trovata"));
 }

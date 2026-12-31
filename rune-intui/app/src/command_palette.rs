@@ -157,16 +157,16 @@ pub fn view<S: HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -
 }
 
 fn content<S: HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> El {
-    let (palette, scale) = (s.command_palette(), cx.env().scale);
-    let mut field = SearchTextField::new(FIELD).label("Search for an action").placeholder("Type the name of an action")
+    let (palette, scale, texts) = (s.command_palette(), cx.env().scale, &t.texts.app.command_palette);
+    let mut field = SearchTextField::new(FIELD).label(texts.search.clone()).placeholder(texts.placeholder.clone())
         .on_edit(|s: &mut S| &mut s.command_palette_mut().query).on_change(|s: &mut S, _, tx| search(s, tx)).on_fallback_key(key::<S>);
     if let Some(id) = palette.found.get(palette.selected) { field = field.active_descendant(row_key(id)) }
     let list = if palette.found.is_empty() {
-        col().w_full().h_full().center().child(text("No actions found").font(t.body()).color(t.global_colors.text.info))
+        col().w_full().h_full().center().child(text(texts.no_actions.clone()).font(t.body()).color(t.global_colors.text.info))
     } else {
         let theme = t.clone();
         // The checkbox has no `Tx` to scroll with. So each of its states has a list of its own, which scrolls when it comes.
-        let rows = col().key(format!("{ROWS}.{}", palette.with_disabled)).on_mount(|s: &mut S, tx| reveal(s.command_palette(), tx)).role("listbox").label("Actions").w_full().growth(GrowthSpec::default())
+        let rows = col().key(format!("{ROWS}.{}", palette.with_disabled)).on_mount(|s: &mut S, tx| reveal(s.command_palette(), tx)).role("listbox").label(texts.actions.clone()).w_full().growth(GrowthSpec::default())
             .virtual_rows(palette.found.len(), t.global_metrics.row_height,
                 |s: &S, i| row_key(&s.command_palette().found[i]).into(),
                 move |s: &S, i| action_row(s, &theme, i));
@@ -178,7 +178,7 @@ fn content<S: HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) ->
         .child(divider(t, Orientation::Horizontal).w_full())
         .child(col().w_full().h(SHOWN as f32 * t.global_metrics.row_height).child(list))
         .child(divider(t, Orientation::Horizontal).w_full())
-        .child(row().w_full().pl(8.0).pr(8.0).pt(6.0).pb(6.0).child(checkbox(s, t, icons, scale, DISABLED, "Include disabled actions", palette.with_disabled, true, |s: &mut S| {
+        .child(row().w_full().pl(8.0).pr(8.0).pt(6.0).pb(6.0).child(checkbox(s, t, icons, scale, DISABLED, texts.with_disabled.clone(), palette.with_disabled, true, |s: &mut S| {
             s.command_palette_mut().with_disabled ^= true;
             let found = s.command_palette().find(s.actions());
             let palette = s.command_palette_mut();

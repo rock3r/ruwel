@@ -6,7 +6,6 @@ use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, col, el, row};
 
 /// The width of the button at the end.
 const BUTTON: f32 = 24.0;
-const PLACEHOLDER: &str = "Press a shortcut";
 
 /// What the field knows. The app keeps it in its state.
 ///
@@ -57,15 +56,16 @@ impl ShortcutField {
     #[track_caller]
     #[allow(clippy::too_many_arguments)]
     pub fn view<S: HasIx>(&self, s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, label: &str, this: fn(&S) -> &ShortcutField, this_mut: fn(&mut S) -> &mut ShortcutField) -> ShortcutFieldView {
+        let placeholder = &t.texts.app.shortcut_field.placeholder;
         let shown = self.shortcut.as_ref().map_or_else(String::new, |shortcut| shortcut.label(self.os));
         // Only the look of a text field. A real one drops Return when its text can't change, and would let an input method write.
         let mut edit = TextEdit::new(shown.as_str());
         edit.focused = s.ix().state(&self.key, true).focused;
-        let look = TextField::<S>::new(format!("{}.look", self.key)).placeholder(PLACEHOLDER).trailing(el().w(BUTTON)).view(s, t, &edit).w_full().inert().a11y_hidden();
+        let look = TextField::<S>::new(format!("{}.look", self.key)).placeholder(placeholder.clone()).trailing(el().w(BUTTON)).view(s, t, &edit).w_full().inert().a11y_hidden();
         let end = t.text_field.metrics.content_padding.end;
         // It lies over the look, up to the button. Its preview comes before the window's keymap.
         let field = interactive::<S>(el().key(self.key.as_str()).focusable(true).no_focus_ring(), self.key.clone(), true)
-            .role("textbox").label(label).a11y_value(if shown.is_empty() { PLACEHOLDER } else { &shown })
+            .role("textbox").label(label).a11y_value(if shown.is_empty() { &**placeholder } else { &shown })
             .key_context(RECORDING).on_key_preview(move |s: &mut S, ev, tx| this_mut(s).press(ev, tx))
             .pin(Some(0.0), Some(0.0), Some(end + BUTTON), Some(0.0));
         let (button, menu) = self.adder(s, cx, t, icons, this, this_mut);
@@ -77,7 +77,7 @@ impl ShortcutField {
     /// The button at the end of the field, and its menu while it is open.
     #[track_caller]
     fn adder<S: HasIx>(&self, s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, this: fn(&S) -> &ShortcutField, this_mut: fn(&mut S) -> &mut ShortcutField) -> (El, Option<El>) {
-        const NAME: &str = "Add a key";
+        let texts = &t.texts.app.shortcut_field;
         let key = format!("{}.add", self.key);
         let item = |id: &str, title: String, change: fn(&mut ShortcutField)| {
             let field = self.key.clone();
@@ -90,17 +90,17 @@ impl ShortcutField {
         // As the field shows them, but in words on macOS, where it shows only signs.
         let name = |key: &str, mac: &str| if self.os == Os::MacOs { mac.to_owned() } else { key_named(key).label(self.os) };
         let entries = || vec![
-            item("enter", name("enter", "Return"), |f| f.add(key_named("enter"))),
-            item("escape", name("escape", "Escape"), |f| f.add(key_named("escape"))),
-            item("tab", name("tab", "Tab"), |f| f.add(key_named("tab"))),
-            item("shift_tab", name("shift+tab", "Shift+Tab"), |f| f.add(key_named("shift+tab"))),
+            item("enter", name("enter", &texts.return_key), |f| f.add(key_named("enter"))),
+            item("escape", name("escape", &texts.escape_key), |f| f.add(key_named("escape"))),
+            item("tab", name("tab", &texts.tab_key), |f| f.add(key_named("tab"))),
+            item("shift_tab", name("shift+tab", &texts.shift_tab_keys), |f| f.add(key_named("shift+tab"))),
             MenuEntry::Separator,
-            item("clear", "Clear".into(), |f| f.shortcut = None),
+            item("clear", texts.clear.to_string(), |f| f.shortcut = None),
         ];
-        let mut props = MenuButton::new(key.clone(), NAME, move |s: &S| &this(s).menu, move |s: &mut S| &mut this_mut(s).menu).props();
+        let mut props = MenuButton::new(key.clone(), texts.add_key.clone(), move |s: &S| &this(s).menu, move |s: &mut S| &mut this_mut(s).menu).props();
         props.focus_anchor_on_close = false;
         let popup = props.key.clone();
-        let button = IconButton::new(key.clone(), NAME).icon(AllIconsKeys::General::Add).on_click(move |s: &mut S| {
+        let button = IconButton::new(key.clone(), texts.add_key.clone()).icon(AllIconsKeys::General::Add).on_click(move |s: &mut S| {
             if std::mem::replace(&mut this_mut(s).menu.open, true) { return }
             popup::opened(s, popup.clone());
         }).view(s, t, icons, cx.env().scale);
