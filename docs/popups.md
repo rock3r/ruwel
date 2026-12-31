@@ -219,7 +219,8 @@ field would lose the focus at once.
 If Rune refuses a popup, Ruwel prints one line on stderr and doesn't draw it in the window.
 
 `tests/shared_popups.rs` runs these popups with Rune's simulated host. `trials/shared-popups/shown.py`
-drives the same app with a real pointer and keyboard on X11 and on GNOME, each on a desktop of its own.
+drives the same app with a real pointer and keyboard: on X11 and on GNOME, each on a desktop of its own,
+and on the desktop of macOS and Windows.
 `trials/shared-popups/screen_reader.py` prints what a screen reader finds on X11.
 
 **These popups are not compared with Jewel yet.** The parity harness still runs all fixtures with the

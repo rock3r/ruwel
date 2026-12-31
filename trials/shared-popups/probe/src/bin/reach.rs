@@ -51,7 +51,8 @@ mod tests {
         let id = rt.state.popup.expect("a popup");
         let all = rt.state.host.popup_elements(id);
         let get = |k: &str| all.iter().find(|e| e.key.as_deref() == Some(k)).expect("an element");
-        (get("in-popup").focused, get("list").scrolled[1])
+        // A list's offset shows in what it scrolls.
+        (get("in-popup").focused, get("row 5").scrolled[1])
     }
 
     #[test]

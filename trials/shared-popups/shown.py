@@ -2,6 +2,11 @@
 
 usage: shown.py x11 APP OUT_DIR          (Linux; python3 with Pillow; Xvfb, openbox)
        shown.sh APP OUT_DIR GTOUCH       (Linux; a headless GNOME Shell on a bus of its own; it starts this script)
+       shown.py macos APP OUT_DIR DRIVER (shown_macos.swift, built with swiftc; needs the Accessibility and Screen Recording permissions)
+       shown.py windows APP OUT_DIR      (in the session of the desktop)
+
+macOS and Windows have no private desktop: it takes the pointer and the keyboard for two minutes. It presses and types only
+when a window of the example is the target. Otherwise the step fails.
 """
 import ctypes as C, os, re, subprocess, sys, time
 
@@ -54,10 +59,68 @@ class Gnome:
         self.send('shot ' + path); i = GdkPixbuf.Pixbuf.new_from_file(path)
         return i.get_width(), i.get_height(), i.get_pixels(), i.get_rowstride(), i.get_n_channels()
 
+class MacOS:
+    def __init__(self): self.env = dict(os.environ)
+    def start(self, p):
+        self.p = subprocess.Popen([sys.argv[4], str(p.pid), OUT], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); procs.append(self.p)
+        r = self.send('check')
+        if r != 'ok': raise RuntimeError(r)
+        self.send('front'); time.sleep(.5)
+        return [float(v) for v in self.send('window 260').split()[1:]]
+    def stop(self): self.p.stdin.close(); self.p.wait()
+    def send(self, line):
+        self.p.stdin.write(line + '\n'); self.p.stdin.flush(); r = self.p.stdout.readline().strip()
+        if not r.startswith('ok'): print('driver:', line, r, flush=True)
+        time.sleep(.06); return r
+    def move(self, x, y): self.send(f'point {x} {y}')
+    def button(self, b, down): self.send(f'button {b} {int(down)}')
+    def key(self, name): self.send(f'key {name}')
+    def colours(self, x, y, w, h, name): r = self.send(f'colours {x} {y} {w} {h} {name}').split(); return int(r[1]) if r[0] == 'ok' else 0
+
+class Windows:
+    KEYS = dict(Down=0x28, Up=0x26, Left=0x25, Right=0x27, Return=0x0d, Escape=0x1b, End=0x23, Tab=0x09, h=0x48, i=0x49, space=0x20)
+    def __init__(self):
+        from ctypes import wintypes as W
+        self.env, self.W, self.u, self.g = dict(os.environ), W, C.windll.user32, C.windll.gdi32
+        self.u.SetProcessDpiAwarenessContext(C.c_void_p(-4))
+        for f in (self.u.WindowFromPoint, self.u.GetForegroundWindow, self.u.GetDC, self.g.CreateCompatibleDC, self.g.CreateCompatibleBitmap): f.restype = C.c_void_p
+        self.u.WindowFromPoint.argtypes = [W.POINT]
+    def owner(self, h): o = self.W.DWORD(); self.u.GetWindowThreadProcessId(C.c_void_p(h), C.byref(o)); return o.value
+    def start(self, p):
+        self.pid, found = p.pid, []
+        @C.WINFUNCTYPE(C.c_bool, C.c_void_p, C.c_void_p)
+        def each(h, _):
+            if self.owner(h) == self.pid and self.u.IsWindowVisible(C.c_void_p(h)) and self.u.GetWindowTextLengthW(C.c_void_p(h)): found.append(h)
+            return True
+        self.u.EnumWindows(each, None); h = C.c_void_p(found[0])
+        for order in (-1, -2): self.u.SetWindowPos(h, C.c_void_p(order), 200, 200, 0, 0, 0x11)  # over the other windows, but not for good
+        time.sleep(.5); self.scale = self.u.GetDpiForWindow(h) / 96; o = self.W.POINT(); self.u.ClientToScreen(h, C.byref(o)); print('scale', self.scale)
+        return o.x / self.scale, o.y / self.scale
+    def stop(self): pass
+    def px(self, v): return round(v * self.scale)
+    def move(self, x, y): self.pos = self.W.POINT(self.px(x), self.px(y)); self.u.SetCursorPos(self.pos.x, self.pos.y); self.u.mouse_event(1, 0, 0, 0, 0); time.sleep(.06)
+    def button(self, b, down):
+        if down and self.owner(self.u.WindowFromPoint(self.pos)) != self.pid: print('refused: another window is there', flush=True); return
+        self.u.mouse_event({1: (4, 2), 3: (16, 8)}[b][int(down)], 0, 0, 0, 0); time.sleep(.06)
+    def key(self, name):
+        if self.owner(self.u.GetForegroundWindow()) != self.pid: print('refused: another app has the keyboard', flush=True); return
+        k = self.KEYS[name]; ext = 1 if 0x23 <= k <= 0x28 else 0
+        for up in (0, 2): self.u.keybd_event(k, self.u.MapVirtualKeyW(k, 0), ext | up, 0); time.sleep(.03)
+    def colours(self, x, y, w, h, name):
+        x, y, w, h = map(self.px, (x, y, w, h))
+        if self.owner(self.u.WindowFromPoint(self.W.POINT(x + w // 2, y + h // 2))) != self.pid: print('refused: another window is there', flush=True); return 0
+        import struct
+        dc = C.c_void_p(self.u.GetDC(None)); m = C.c_void_p(self.g.CreateCompatibleDC(dc)); b = C.c_void_p(self.g.CreateCompatibleBitmap(dc, w, h)); self.g.SelectObject(m, b)
+        self.g.BitBlt(m, 0, 0, w, h, dc, x, y, 0x00CC0020); head = struct.pack('<IiiHHIIiiII', 40, w, -h, 1, 32, 0, w * h * 4, 0, 0, 0, 0); d = C.create_string_buffer(w * h * 4)
+        self.g.GetDIBits(m, b, 0, h, d, head, 0); self.g.DeleteDC(m); self.g.DeleteObject(b); self.u.ReleaseDC(None, dc)
+        open(f'{OUT}/{name}.bmp', 'wb').write(struct.pack('<2sIHHI', b'BM', 54 + len(d.raw), 0, 0, 54) + head + d.raw)
+        return len({d.raw[i:i + 3] for i in range(0, w * h * 4, 4)})
+
 class Run:
     def __init__(self, desk, name):
         self.desk, self.name = desk, name
         self.p = spawn([APP], desk.env, name); time.sleep(3 if KIND == 'x11' else 6)  # GNOME moves a new window in
+        if hasattr(desk, 'start'): self.x, self.y = desk.start(self.p); self.click('corner'); time.sleep(.5); return
         w, h, d, st, n = desk.shot(f'{OUT}/{name}-start.png')
         x, y = next((x, y) for y in range(h) for x in range(w - 6) if all(d[y * st + (x + i) * n] > 240 and d[y * st + (x + i) * n + 1] < 20 and d[y * st + (x + i) * n + 2] > 240 for i in range(6)))
         c = self.rect('corner'); self.x, self.y = x - c[0], y - c[1]
@@ -78,12 +141,17 @@ class Run:
         if not ok: failed.append(f'{self.name}: {what}')
     def drawn(self, what, k):
         """Whether the part `k` has something of its own on the screen: more than one colour, and not the window's or the desktop's alone."""
-        time.sleep(.3); w, h, d, st, n = self.shot(what.replace(' ', '-')); x, y, rw, rh = self.rect(k); x, y = int(self.x + x), int(self.y + y)
-        seen = {bytes(d[j * st + i * n:j * st + i * n + 3]) for j in range(max(y, 0), min(int(y + rh), h)) for i in range(max(x, 0), min(int(x + rw), w))}
-        ok = len(seen) > 8; print(('ok   ' if ok else 'FAIL ') + f'{what}: {k} is on the screen ({len(seen)} colours)', flush=True)
+        time.sleep(.3); x, y, rw, rh = self.rect(k); x, y = int(self.x + x), int(self.y + y); name = what.replace(' ', '-')
+        if hasattr(self.desk, 'colours'): seen = self.desk.colours(x, y, rw, rh, f'{self.name}-{name}')
+        else:
+            w, h, d, st, n = self.shot(name)
+            seen = len({bytes(d[j * st + i * n:j * st + i * n + 3]) for j in range(max(y, 0), min(int(y + rh), h)) for i in range(max(x, 0), min(int(x + rw), w))})
+        ok = seen > 8; print(('ok   ' if ok else 'FAIL ') + f'{what}: {k} is on the screen ({seen} colours)', flush=True)
         if not ok: failed.append(f'{self.name}: {what} is not on the screen')
-    def shot(self, n): return self.desk.shot(f'{OUT}/{self.name}-{n}.png')
-    def end(self): print('     still running:', self.p.poll() is None, flush=True); self.p.terminate(); time.sleep(.5); print('    ', open(f'{OUT}/{self.name}.err').read()[:600])
+    def shot(self, n): return hasattr(self.desk, 'shot') and self.desk.shot(f'{OUT}/{self.name}-{n}.png')
+    def end(self):
+        if hasattr(self.desk, 'stop'): self.desk.stop()
+        print('     still running:', self.p.poll() is None, flush=True); self.p.terminate(); time.sleep(.5); print('    ', open(f'{OUT}/{self.name}.err').read()[:600])
 
 def tooltip(a):
     a.move('tipped'); time.sleep(1.5); a.want('the pointer shows the tooltip', 'tip=true'); a.drawn('the tooltip', 'tip')
@@ -118,7 +186,7 @@ def find(a):
     a.key('Escape'); a.want('Escape closes it', 'find=false', r'focus=Some\("find"\)')
     a.key('h'); a.want('the window has the keys again', 'query="hii"')
 try:
-    desk = {'x11': X11, 'gnome': Gnome}[KIND]()
+    desk = {'x11': X11, 'gnome': Gnome, 'macos': MacOS, 'windows': Windows}[KIND]()
     for f in (tooltip, combo, menu, submenu, context, find):
         a = None
         try: a = Run(desk, f.__name__); f(a)
