@@ -342,7 +342,7 @@ regular, medium and small styles, and the editor and console styles. Each is a R
 a text that wraps with Compose's line spacing:
 
 ```rust
-text("Settings").font(t.typography.h1_text_style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
+text("Settings").font(t.typography.h1_text_style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content)
 wrapping_text(&t.typography.small, scale, description)
 ```
 

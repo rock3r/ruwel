@@ -1,24 +1,7 @@
 #!/bin/sh
-# Fetches Rune at the revision this harness was built against into vendor/rune and applies the
-# patches the Rune port needs: first Rune's own windows-sys 0.61 fix from upstream commit f0c37a20
-# (rune-windows-sys-061.patch, #579), then centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), laid-out
-# text and clip axes on ElementInfo (rune-element-info.patch, #289), elements set in a text's
-# lines (rune-inline-box.patch: El::inline, as Compose's InlineTextContent, #349), and the height
-# of a text trimmed with El::text_box_trim rounded as Compose does (rune-line-trim.patch,
-# anomalyco/rune#107), and the native popups prototype (#387): drawing a subtree on a second
-# surface (rune-popup-surface.patch), the shared popup API with placement, input routing and
-# reports (rune-popup-api.patch), one host per platform (rune-popup-macos.patch,
-# rune-popup-windows.patch, rune-popup-x11.patch, rune-popup-wayland.patch) and what
-# popup_host_probe measures (rune-popup-probe.patch). docs/POPUP_HOSTS.md says which Rune files
-# each popup patch owns. Then a read-only text field that keeps its focus and selection
-# (rune-read-only-input.patch: El::input_read_only, #444). Last, a headless run that stands in for
-# a native popup host and writes each popup as a frame of its own (rune-popup-headless.patch,
-# #389: --popup-screen), and the release observer and PopupInput::AfterClick with which Ruwel's
-# popups close after a click outside them, as Jewel's native popups (rune-popup-outside-click.patch).
-# After them, Linux runtime-dlopen GStreamer 1.x video/audio playback and thumbnails
-# (rune-linux-video.patch). Then the images of a popup's surface (rune-popup-images.patch, #548). Then the corners of
-# its snap (rune-popup-corners.patch, #550). Last, an empty text field that takes the focus on the
-# release, and the press that ends an autoscroll told to El::on_any_press (rune-input-requests.patch).
+# Fetches Rune at the revision this harness was built against into vendor/rune, and applies the patches
+# that Ruwel needs, in the order of PATCHES below. docs/RUNE_PATCHES.md says what each one does and why
+# it stays.
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=7d903f4b
