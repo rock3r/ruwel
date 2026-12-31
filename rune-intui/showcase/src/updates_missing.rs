@@ -1,13 +1,13 @@
 //! The Updates page where the update checker can't be, for the reasons in `log_viewer_missing.rs`.
 use rune::{Cx, El, Tx, Waker, text};
-use crate::ruwel::{Icons, Theme};
+use crate::ruwel::{Icons, Theme, theme::AppTexts};
 
 #[derive(Default)]
 pub struct UpdatesPage;
 
 impl UpdatesPage {
     pub fn set_waker(&mut self, _: Waker) {}
-    pub fn poll(&mut self, _: &mut Tx) -> bool { false }
+    pub fn poll(&mut self, _: &mut Tx, _: &AppTexts) -> bool { false }
 }
 
 pub fn open<S>(_: &mut S, _: impl Fn(&mut S) -> &mut UpdatesPage) {}

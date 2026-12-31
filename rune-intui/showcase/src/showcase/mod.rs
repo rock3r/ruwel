@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use crate::ruwel::theme::{AboutTexts, AppTexts, FlagTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, RegistryTexts, SettingsTexts, ShortcutFieldTexts, TaskTexts, Texts, UsageTexts};
+use crate::ruwel::theme::{AboutTexts, AppTexts, FlagTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, RegistryTexts, SafeModeTexts, SettingsTexts, ShortcutFieldTexts, TaskTexts, UpdateErrorTexts, UpdateTexts, Texts, UsageTexts};
 use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
@@ -915,6 +915,76 @@ fn italian() -> Texts {
                 setting_must_be: "{setting} deve essere {what}.".into(),
                 not_saved: "Le impostazioni non sono salvate: {why}.".into(),
                 page_not_saved: "{page}: {why}".into(),
+            },
+            safe_mode: SafeModeTexts {
+                asked: "Modalità sicura. Le tue impostazioni non sono in uso.".into(),
+                failed_starts: plural("Modalità sicura dopo {count} avvio non riuscito. Le tue impostazioni non sono in uso.", "Modalità sicura dopo {count} avvii non riusciti. Le tue impostazioni non sono in uso."),
+                restart_normally: "Riavvia normalmente".into(),
+                reset: "Ripristina le impostazioni…".into(),
+                question: "Tutte le tue modifiche alle impostazioni saranno eliminate.".into(),
+                reset_now: "Ripristina e riavvia".into(),
+                cancel: "Annulla".into(),
+                dismiss: "Chiudi il messaggio".into(),
+                no_restart_in_safe_mode: "L'app non può riavviarsi in modalità sicura: {why}.".into(),
+                no_restart_without_safe_mode: "L'app non può riavviarsi normalmente: {why}.".into(),
+                not_taken_back: "Il prossimo avvio può ancora essere come quello che hai annullato: {why}.".into(),
+                not_reset: "Le impostazioni non sono ripristinate: {why}.".into(),
+            },
+            updates: UpdateTexts {
+                title: "Aggiornamenti".into(),
+                looking: "Ricerca di aggiornamenti…".into(),
+                newest: "{app} {running} è la versione più recente.".into(),
+                available: "È disponibile {app} {version}. Tu hai la versione {running}.".into(),
+                not_checked: "{app} non può cercare aggiornamenti: {why}.".into(),
+                downloading: "Download di {app} {version}…".into(),
+                downloaded: "{done} MB di {total} MB".into(),
+                preparing: "Preparazione di {app} {version}…".into(),
+                ready: "{app} {version} è pronta. Riavvia {app} per usarla. Se la chiudi soltanto, resta la versione precedente.".into(),
+                restarting: "Riavvio di {app}…".into(),
+                not_updated: "{app} non può passare alla versione {version}: {why}.".into(),
+                reverted: "L'aggiornamento alla versione {version} non ha funzionato. Hai ancora la versione {running}.".into(),
+                notes: "Note di rilascio".into(),
+                no_notes: "Questa versione non ha note.".into(),
+                skip: "Salta questa versione".into(),
+                not_now: "Non ora".into(),
+                update: "Aggiorna".into(),
+                open_page: "Apri la pagina di download".into(),
+                restart: "Riavvia".into(),
+                later: "Più tardi".into(),
+                try_again: "Riprova".into(),
+                cancel: "Annulla".into(),
+                in_background: "Continua in background".into(),
+                close: "Chiudi".into(),
+                banner_available: "È disponibile la versione {version}.".into(),
+                banner_ready: "La versione {version} è pronta.".into(),
+                banner_not_updated: "L'aggiornamento alla versione {version} non è riuscito.".into(),
+                banner_update: "Aggiorna…".into(),
+                banner_whats_new: "Novità…".into(),
+                banner_details: "Dettagli…".into(),
+                dismiss: "Chiudi il messaggio".into(),
+            },
+            update_errors: UpdateErrorTexts {
+                no_answer: "il server degli aggiornamenti non ha risposto: {why}".into(),
+                not_a_list: "il file non è un elenco di versioni".into(),
+                wrong_signature: "la firma dell'elenco delle versioni è sbagliata".into(),
+                wrong_list: "l'elenco delle versioni contiene un errore: {why}".into(),
+                wrong_key: "il testo non è una chiave".into(),
+                other_app: "l'elenco delle versioni è per «{id}»".into(),
+                older_list: "l'elenco delle versioni ha il numero {got}, e uno precedente aveva {seen}".into(),
+                two_lists: "ci sono due elenchi di versioni con il numero {number}".into(),
+                expired: "l'elenco delle versioni è troppo vecchio".into(),
+                cannot_change: "l'app non può modificare questa installazione".into(),
+                cannot_write: "l'app non può scrivere nella sua cartella".into(),
+                in_place: "la versione {version} è già al suo posto. Chiudi l'app e riaprila".into(),
+                no_package: "non c'è un pacchetto per questo computer".into(),
+                damaged: "il file scaricato è danneggiato, o è un altro file".into(),
+                not_downloaded: "il download non è riuscito".into(),
+                gone: "la nuova versione non c'è più".into(),
+                not_started: "il programma di aggiornamento non si è avviato. Chiudi l'app e riaprila prima di riprovare".into(),
+                updater_folder: "il programma di aggiornamento non può scrivere nella sua cartella: {why}".into(),
+                not_restarted: "{why}. Chiudi l'app e riaprila prima di riprovare".into(),
+                page_not_opened: "La pagina {url} non si può aprire: {why}.".into(),
+                not_https: "è sicuro solo un link che inizia con https".into(),
             },
         }.into(),
     }
@@ -2177,7 +2247,7 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
         return s.profiler_page.poll(clock, tx) || icons;
     }
     if s.section == UPDATES {
-        return s.updates_page.poll(tx) || icons;
+        return s.updates_page.poll(tx, &texts(s.italian).app) || icons;
     }
     if s.section == ACTIONS {
         return s.actions_page.poll(&theme(s.mode), clock, s.ix.presses, tx) || icons;
@@ -3237,6 +3307,14 @@ mod tests {
         settle(&mut rt);
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Impostazioni")), "the settings dialog");
         rt.key(rune::Key::Escape.into());
+        rt.key(rune::Key::Escape.into());
+        settle(&mut rt);
+        rt.update(|s, _| { s.section = REGISTRY; s.registry_page = RegistryPage::safe_sample() });
+        settle(&mut rt);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Riavvia normalmente")), "the banner of safe mode");
+        rt.update(|s, _| { s.section = UPDATES; updates::open(s, |s| &mut s.updates_page) });
+        settle(&mut rt);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Aggiornamenti")), "the dialog about a new version");
         rt.key(rune::Key::Escape.into());
         settle(&mut rt);
         // What a screen reader says comes from the poll and not from the view.

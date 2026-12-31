@@ -1,12 +1,12 @@
 //! The banner of an app in safe mode, driven without a window.
 use rune::{Color, Cx, El, col, color::srgb_encode, render::{KIND_GLYPH, KIND_RECT}};
-use ruwel::{HasIx, Icons, Ix, Theme, icons::Embedded};
+use ruwel::{HasIx, Icons, Ix, Theme, icons::Embedded, theme::{AppTexts, Plural, SafeModeTexts}};
 use ruwel_app::safe_mode::{DISMISS, RESET, RESET_CANCEL, RESET_NOW, RESTART, SafeMode, safe_mode_banner};
 use ruwel_app_core::safe_mode::{ARGUMENT, Config, Reason, Start};
 use ruwel_test::{TestWindow, Ui, key, text};
 use std::{fs, io, path::PathBuf, process, sync::Arc};
 
-struct App { ix: Ix, icons: Icons, safe: SafeMode, resets: u32, refuse: bool }
+struct App { ix: Ix, icons: Icons, safe: SafeMode, resets: u32, refuse: bool, texts: AppTexts }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -14,7 +14,8 @@ impl HasIx for App {
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
     let env = cx.env();
-    let t = if env.system_dark { Theme::dark() } else { Theme::light() };
+    let mut t = if env.system_dark { Theme::dark() } else { Theme::light() };
+    t.texts.app = s.texts.clone().into();
     let reset = |s: &mut App| if s.refuse { Err(io::Error::other("the disk is full")) } else { s.resets += 1; Ok(()) };
     col().w_full().h_full().fill(t.global_colors.panel_background).children(safe_mode_banner(s, &t, &s.icons, env.scale, |s| &s.safe, |s| &mut s.safe, reset))
 }
@@ -36,7 +37,7 @@ impl Drop for Folder { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0);
 
 fn open(start: Start, window: TestWindow) -> Ui<App> {
     let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
-    window.open(App { ix: Ix::default(), icons, safe: SafeMode::new(start), resets: 0, refuse: false }, view)
+    window.open(App { ix: Ix::default(), icons, safe: SafeMode::new(start), resets: 0, refuse: false, texts: AppTexts::default() }, view)
 }
 fn window() -> TestWindow { TestWindow::new(900.0, 200.0) }
 /// Whether the app asked to start again.
@@ -178,4 +179,54 @@ fn the_banner_has_the_colours_of_the_theme() {
         ui.click(RESET_NOW);
         assert_eq!((drawn(&ui, KIND_RECT, warning), drawn(&ui, KIND_RECT, error)), (0, 1), "dark: {dark}");
     }
+}
+
+fn german() -> AppTexts {
+    AppTexts {
+        language: "de".into(),
+        safe_mode: SafeModeTexts {
+            asked: "Abgesichert. Deine Einstellungen ruhen.".into(),
+            failed_starts: Plural { one: Some("Abgesichert nach {count} Fehlstart.".into()), ..Plural::new("Abgesichert nach {count} Fehlstarts.") },
+            restart_normally: "Normal starten".into(),
+            reset: "Zurücksetzen…".into(),
+            question: "Alle Änderungen gehen verloren.".into(),
+            reset_now: "Zurücksetzen und starten".into(),
+            cancel: "Abbrechen".into(),
+            dismiss: "Schließen".into(),
+            no_restart_in_safe_mode: "Kein abgesicherter Start: {why}.".into(),
+            no_restart_without_safe_mode: "Kein normaler Start: {why}.".into(),
+            not_taken_back: "Der nächste Start bleibt so: {why}.".into(),
+            not_reset: "Nicht zurückgesetzt: {why}.".into(),
+        },
+        ..AppTexts::default()
+    }
+}
+
+#[test]
+fn the_app_translates_the_banner() {
+    let folder = Folder::new("german");
+    for _ in 0..3 { folder.start(); }
+    let mut ui = open(folder.start(), window());
+    ui.update(|s, _| s.texts = german());
+    let shows = |ui: &Ui<App>, texts: &[&str]| for shown in texts { assert!(ui.has(text(*shown)), "{shown}\n{}", ui.tree()) };
+    shows(&ui, &["Abgesichert nach 3 Fehlstarts.", "Normal starten", "Zurücksetzen…"]);
+    assert_eq!(ui.get(DISMISS).info.label.as_deref(), Some("Schließen"));
+    ui.rt.state.refuse = true;
+    ui.click(RESET);
+    shows(&ui, &["Alle Änderungen gehen verloren.", "Zurücksetzen und starten", "Abbrechen"]);
+    ui.click(RESET_NOW);
+    shows(&ui, &["Nicht zurückgesetzt: the disk is full."]);
+
+    let starts = |ui: &Ui<App>, start: &str| assert!(ui.rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|text| text.starts_with(start))), "{start}\n{}", ui.tree());
+    let mut ui = open(folder.asked(), window());
+    ui.update(|s, _| s.texts = german());
+    shows(&ui, &["Abgesichert. Deine Einstellungen ruhen."]);
+    folder.block();
+    ui.update(|s, tx| s.safe.restart(true, tx));
+    starts(&ui, "Kein abgesicherter Start: ");
+    ui.update(|s, tx| s.safe.restart(false, tx));
+    starts(&ui, "Kein normaler Start: ");
+    // The language can change while the banner shows a problem.
+    ui.update(|s, _| s.texts = AppTexts::default());
+    starts(&ui, "The app can't restart without safe mode: ");
 }

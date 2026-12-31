@@ -5,20 +5,21 @@ use rune::{Cx, El, Key, KeyEvent, LiveRegion, Tx, Waker, col, row, task::{Reply,
 mod install;
 #[cfg(feature = "self-update")]
 pub mod self_update;
-pub use install::{Install, Step};
+pub use install::{Failure, Install, Step};
 use ruwel::{
-    ButtonKind, HasIx, HasScrolls, Icons, MarkdownDocument, ScrollKeys, Theme,
+    ButtonKind, HasIx, HasScrolls, Icons, Label, MarkdownDocument, ScrollKeys, Theme,
     banner::{BannerIcon, BannerKind, BannerLink, default_banner},
     button::button_tx,
     dialog::{self, BUTTON_GAP, DialogSpec, PADDING, dialog},
     icons::AllIconsKeys,
     horizontal_progress_bar, indeterminate_horizontal_progress_bar, markdown,
     scrollable_container::{scrollbar_content_safe_padding, vertically_scrollable_container},
-    theme::TextStyle,
+    theme::{AppTexts, TextStyle},
     wrapping::wrapping_text,
 };
-use ruwel_update::{CheckError, Checker, Release, Version};
-use std::{sync::Arc, time::{Duration, Instant}};
+use crate::texts::{fill, number};
+use ruwel_update::{CheckError, Checker, FeedError, Release, Version};
+use std::{borrow::Cow, rc::Rc, sync::Arc, time::{Duration, Instant}};
 
 /// The key of the dialog. The other parts have keys that start with it.
 pub const UPDATES: &str = "updates";
@@ -57,7 +58,36 @@ const LOOK: Duration = Duration::from_secs(60 * 60);
 /// What a check gives. `None` if it was too early for one, and whether the user skipped the newest version.
 type Answer = Option<(Result<Vec<Release>, CheckError>, bool)>;
 
-enum View { Checking, Current, Failed(String), New(Vec<(Release, MarkdownDocument)>), Installing }
+/// Why there is no answer.
+enum NoAnswer { Check(CheckError), System(String) }
+impl NoAnswer {
+    fn text(&self, app: &AppTexts) -> String {
+        let texts = &app.update_errors;
+        match self {
+            Self::System(why) => why.clone(),
+            Self::Check(CheckError::Unreachable(why)) => fill(&texts.no_answer, &[("why", why)]),
+            Self::Check(CheckError::Feed(FeedError::NotAFeed)) => texts.not_a_list.to_string(),
+            Self::Check(CheckError::Feed(FeedError::BadSignature)) => texts.wrong_signature.to_string(),
+            Self::Check(CheckError::Feed(FeedError::Wrong(what))) => fill(&texts.wrong_list, &[("why", what)]),
+            Self::Check(CheckError::Feed(FeedError::BadKey)) => texts.wrong_key.to_string(),
+            Self::Check(CheckError::OtherApp(id)) => fill(&texts.other_app, &[("id", id)]),
+            Self::Check(CheckError::Older { seen, got }) => fill(&texts.older_list, &[("seen", &seen.to_string()), ("got", &got.to_string())]),
+            Self::Check(CheckError::Different(number)) => fill(&texts.two_lists, &[("number", &number.to_string())]),
+            Self::Check(CheckError::Expired) => texts.expired.to_string(),
+        }
+    }
+}
+
+/// A page that did not open, and the error of the system. `None` if its address is not safe.
+struct NotOpened { url: String, why: Option<String> }
+impl NotOpened {
+    fn text(&self, app: &AppTexts) -> String {
+        let texts = &app.update_errors;
+        fill(&texts.page_not_opened, &[("url", &self.url), ("why", self.why.as_deref().unwrap_or(&texts.not_https))])
+    }
+}
+
+enum View { Checking, Current, Failed(NoAnswer), New(Vec<(Release, MarkdownDocument)>), Installing }
 
 /// The state of the dialog and the banner. The app calls [`Self::poll`].
 pub struct Updates {
@@ -72,7 +102,7 @@ pub struct Updates {
     banner: Vec<Release>,
     /// The user doesn't want to hear about it until the next start.
     later: Option<Version>,
-    problem: Option<String>,
+    problem: Option<NotOpened>,
     notes_focused: bool,
     /// The handler of a link in the notes can't open it itself.
     link: Option<String>,
@@ -121,9 +151,9 @@ impl Updates {
     pub fn available(&self) -> &[Release] { &self.banner }
 
     /// Starts a check when it is time, and takes what one found. Returns whether to build the view again. Call it from the poll of
-    /// the app.
-    pub fn poll(&mut self, tx: &mut Tx) -> bool {
-        let mut opened = self.link.take().is_some_and(|url| self.open(&url, tx)) | self.poll_installer(tx);
+    /// the app. `app` is `Theme::texts.app`, for what a screen reader says.
+    pub fn poll(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
+        let mut opened = self.link.take().is_some_and(|url| self.open(&url, tx, app)) | self.poll_installer(tx, app);
         let now = Instant::now();
         if self.next.is_some_and(|next| now >= next) && let Some(every) = self.every {
             let wait = every.min(LOOK).max(Duration::from_secs(1));
@@ -134,7 +164,7 @@ impl Updates {
             if self.running.is_none() { let _ = self.start(Some(every)); }
         }
         let done = self.running.as_mut().and_then(Reply::take);
-        opened |= self.reconcile(tx);
+        opened |= self.reconcile(tx, app);
         let Some(done) = done else { return opened };
         self.running = None;
         let asked = matches!(self.view, Some(View::Checking));
@@ -142,13 +172,13 @@ impl Updates {
             Ok(None) => return opened,
             Ok(Some(answer)) => answer,
             Err(error) => {
-                if asked { self.show(Err(error.to_string()), tx) }
+                if asked { self.show(Err(NoAnswer::System(error.to_string())), tx, app) }
                 return opened || asked;
             }
         };
         if asked {
             if let Ok(releases) = &result && !self.banner.is_empty() { self.banner.clone_from(releases) }
-            self.show(result.map_err(|error| error.to_string()), tx);
+            self.show(result.map_err(NoAnswer::Check), tx, app);
             return true;
         }
         // Nobody asked, so an error is not worth a message.
@@ -156,7 +186,7 @@ impl Updates {
         let releases = match releases.first() { Some(newest) if !skipped && self.later.as_ref() != Some(&newest.version) => releases, _ => Vec::new() };
         if releases == self.banner { return opened }
         self.banner = releases;
-        if let Some(text) = self.news() { tx.announce(text, LiveRegion::Polite) }
+        if let Some(text) = self.news(app) { tx.announce(text, LiveRegion::Polite) }
         // What is below the banner must not slide over it, and take a click for its links.
         tx.instant();
         true
@@ -164,14 +194,14 @@ impl Updates {
 
     /// Compares what the user sees and what is installed with the last good check, also with one whose result nobody took: the user closed
     /// its dialog, or the app did it with [`Self::checker`]. Returns whether to build the view again.
-    fn reconcile(&mut self, tx: &mut Tx) -> bool {
+    fn reconcile(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
         let Some(latest) = self.checker.latest() else { return false };
         let before = self.banner.len();
         self.banner.retain(|one| latest.iter().any(|new| same(one, new)));
-        self.take_back(&latest, tx) | (self.banner.len() != before)
+        self.take_back(&latest, tx, app) | (self.banner.len() != before)
     }
     /// Forgets the versions that a check doesn't have any more, or that have another package now. Returns whether to build the view again.
-    fn take_back(&mut self, releases: &[Release], tx: &mut Tx) -> bool {
+    fn take_back(&mut self, releases: &[Release], tx: &mut Tx, app: &AppTexts) -> bool {
         let gone = |chosen: &Release| !releases.iter().any(|one| same(one, chosen));
         let stop = self.installing.as_ref().is_some_and(gone);
         let shown = match &self.view { Some(View::New(new)) => gone(&new[0].0), Some(View::Installing) => stop, _ => false };
@@ -180,17 +210,17 @@ impl Updates {
             self.installing = None;
             tx.instant();
         }
-        if shown { self.show(Ok(releases.to_vec()), tx) }
+        if shown { self.show(Ok(releases.to_vec()), tx, app) }
         stop || shown
     }
     /// After the last day of the feed, only a new check can say which versions are good. Returns whether that is so.
-    fn outdated(&mut self, tx: &mut Tx) -> bool {
+    fn outdated(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
         if self.checker.is_current() { return false }
         // The user chose this version, so the check must offer it again.
         if self.installing.as_ref().is_some_and(|chosen| self.later.as_ref() == Some(&chosen.version)) { self.later = None }
-        self.take_back(&[], tx);
+        self.take_back(&[], tx, app);
         self.banner.clear();
-        if self.view.is_some() { self.look(tx) } else { self.check_quietly() }
+        if self.view.is_some() { self.look(tx, app) } else { self.check_quietly() }
         true
     }
 
@@ -217,7 +247,7 @@ impl Updates {
     /// The user reads that a version did not work. They can still ask for it, but the banner must not offer it again at once.
     fn after_revert(&mut self) { if let Step::Reverted(version) = self.step() && let Ok(version) = Version::parse(&version) { self.not_now(&version) } }
 
-    fn poll_installer(&mut self, tx: &mut Tx) -> bool {
+    fn poll_installer(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
         let Some(installer) = &mut self.installer else { return false };
         let before = installer.step();
         if !installer.poll(tx) { return false }
@@ -226,13 +256,13 @@ impl Updates {
         self.seen = None;
         self.after_revert();
         let open = matches!(self.view, Some(View::Installing));
-        if step == Step::Idle && open { self.show(Ok(self.installing.clone().into_iter().collect()), tx); return true }
+        if step == Step::Idle && open { self.show(Ok(self.installing.clone().into_iter().collect()), tx, app); return true }
         // Each step has other buttons, and what is below the banner must not slide over it.
         tx.instant();
         match &step {
-            Step::Preparing if open => tx.announce(self.progress(&step), LiveRegion::Polite),
+            Step::Preparing if open => tx.announce(self.progress(app, &step), LiveRegion::Polite),
             Step::Ready | Step::Failed(_) | Step::Reverted(_) => {
-                if let Some(text) = if open { Some(self.progress(&step)) } else { self.news() } { tx.announce(text, LiveRegion::Polite) }
+                if let Some(text) = if open { Some(self.progress(app, &step)) } else { self.news(app) } { tx.announce(text, LiveRegion::Polite) }
                 // Not on "Restart": the user can be about to press Enter for the button that was there.
                 if open { tx.focus_when_shown(if step == Step::Ready { HIDE } else { CLOSE }, false) }
             }
@@ -251,12 +281,12 @@ impl Updates {
         }
     }
     /// Installs the newest version that a check found, as the button "Update" does, and shows how far it is in the dialog if that is
-    /// open. The last version again after an error or [`Self::cancel`]. For an app with a button of its own.
-    pub fn install(&mut self, tx: &mut Tx) {
-        if self.outdated(tx) { return }
+    /// open. The last version again after an error or [`Self::cancel`]. For an app with a button of its own. `app` is `Theme::texts.app`.
+    pub fn install(&mut self, tx: &mut Tx, app: &AppTexts) {
+        if self.outdated(tx, app) { return }
         let release = self.offered();
         // The user has not seen what is there in its place.
-        if self.reconcile(tx) && self.offered() != release { return }
+        if self.reconcile(tx, app) && self.offered() != release { return }
         let (Some(release), Some(installer)) = (release, &mut self.installer) else { return };
         installer.start(&release);
         self.not_now(&release.version);
@@ -265,16 +295,16 @@ impl Updates {
         if self.view.is_none() { return }
         self.view = Some(View::Installing);
         let step = self.step();
-        tx.announce(self.progress(&step), LiveRegion::Polite);
+        tx.announce(self.progress(app, &step), LiveRegion::Polite);
         tx.focus_when_shown(if matches!(step, Step::Failed(_)) { CLOSE } else { HIDE }, tx.by_keys());
         tx.instant();
     }
     /// Stops the installation, as the button "Cancel" does.
     pub fn cancel(&mut self) { if let Some(installer) = &mut self.installer { installer.cancel() } }
-    /// Starts the version that is [`Step::Ready`], as the button "Restart" does.
-    pub fn restart(&mut self, tx: &mut Tx) {
+    /// Starts the version that is [`Step::Ready`], as the button "Restart" does. `app` is `Theme::texts.app`.
+    pub fn restart(&mut self, tx: &mut Tx, app: &AppTexts) {
         let chosen = self.installing.clone();
-        if self.outdated(tx) || self.reconcile(tx) && self.installing != chosen { return }
+        if self.outdated(tx, app) || self.reconcile(tx, app) && self.installing != chosen { return }
         if let Some(installer) = &mut self.installer { installer.restart(tx) }
     }
     fn can_install(&self, release: &Release) -> bool { self.installer.as_ref().is_some_and(|installer| installer.can_install(release)) }
@@ -282,64 +312,67 @@ impl Updates {
     fn busy(&self) -> bool { self.installing.is_some() && !matches!(self.step(), Step::Idle | Step::Reverted(_)) }
 
     /// What the dialog says about a step.
-    fn progress(&self, step: &Step) -> String {
-        let (app, version) = (&self.app, self.installing.as_ref().map(|release| release.version.to_string()).unwrap_or_default());
+    fn progress(&self, app: &AppTexts, step: &Step) -> String {
+        let (texts, version) = (&app.updates, self.installing.as_ref().map(|release| release.version.to_string()).unwrap_or_default());
+        let says = |text: &str| fill(text, &[("app", &self.app), ("version", &version)]);
         match step {
-            Step::Idle | Step::Downloading { .. } => format!("Downloading {app} {version}…"),
-            Step::Preparing => format!("Preparing {app} {version}…"),
-            Step::Ready => format!("{app} {version} is ready. Restart {app} to use it. If you only quit {app}, it stays at the old version."),
-            Step::Restarting => format!("Restarting {app}…"),
-            Step::Failed(why) => format!("{app} can't be updated to {version}: {why}."),
-            Step::Reverted(version) => format!("The update to {version} did not work. You still have {}.", self.checker.running()),
+            Step::Idle | Step::Downloading { .. } => says(&texts.downloading),
+            Step::Preparing => says(&texts.preparing),
+            Step::Ready => says(&texts.ready),
+            Step::Restarting => says(&texts.restarting),
+            Step::Failed(why) => fill(&texts.not_updated, &[("app", &self.app), ("version", &version), ("why", &why.text(app))]),
+            Step::Reverted(version) => fill(&texts.reverted, &[("version", version), ("running", &self.checker.running().to_string())]),
         }
     }
 
-    fn look(&mut self, tx: &mut Tx) {
+    fn look(&mut self, tx: &mut Tx, app: &AppTexts) {
         self.view = Some(View::Checking);
         self.problem = None;
         match self.start(None) {
-            Ok(()) => { tx.announce("Looking for updates.", LiveRegion::Polite); tx.focus_when_shown(CLOSE, tx.by_keys()) }
-            Err(error) => self.show(Err(error.to_string()), tx),
+            Ok(()) => { tx.announce(app.updates.looking.to_string(), LiveRegion::Polite); tx.focus_when_shown(CLOSE, tx.by_keys()) }
+            Err(error) => self.show(Err(NoAnswer::System(error.to_string())), tx, app),
         }
     }
 
-    fn show(&mut self, result: Result<Vec<Release>, String>, tx: &mut Tx) {
+    fn show(&mut self, result: Result<Vec<Release>, NoAnswer>, tx: &mut Tx, app: &AppTexts) {
         let view = View::new(result);
-        tx.announce(self.says(&view), LiveRegion::Polite);
+        tx.announce(self.says(app, &view), LiveRegion::Polite);
         // The buttons are others now, and the one with the focus can be gone.
         tx.focus_when_shown(match &view { View::New(new) if self.can_install(&new[0].0) => INSTALL, View::New(_) => DOWNLOAD, _ => CLOSE }, false);
         tx.instant();
         self.view = Some(view);
     }
 
-    fn says(&self, view: &View) -> String {
+    fn says(&self, app: &AppTexts, view: &View) -> String {
+        let (texts, running) = (&app.updates, self.checker.running().to_string());
         match view {
-            View::Checking => "Looking for updates…".to_owned(),
-            View::Current => format!("{} {} is the newest version.", self.app, self.checker.running()),
-            View::Failed(why) => format!("{} can't look for updates: {why}.", self.app),
-            View::Installing => self.progress(&self.step()),
-            View::New(new) => format!("{} {} is available. You have {}.", self.app, new[0].0.version, self.checker.running()),
+            View::Checking => texts.looking.to_string(),
+            View::Current => fill(&texts.newest, &[("app", &self.app), ("running", &running)]),
+            View::Failed(why) => fill(&texts.not_checked, &[("app", &self.app), ("why", &why.text(app))]),
+            View::Installing => self.progress(app, &self.step()),
+            View::New(new) => fill(&texts.available, &[("app", &self.app), ("version", &new[0].0.version.to_string()), ("running", &running)]),
         }
     }
     /// The text of the banner. Short and without the name of the app, as a banner has one line.
-    fn news(&self) -> Option<String> {
-        let step = self.step();
+    fn news(&self, app: &AppTexts) -> Option<String> {
+        let (texts, step) = (&app.updates, self.step());
+        let about = |text: &str, version: &Version| fill(text, &[("version", &version.to_string())]);
         match step {
             _ if self.seen.as_ref() == Some(&step) => {}
-            Step::Ready => return Some(format!("Version {} is ready.", self.installing.as_ref()?.version)),
-            Step::Reverted(_) => return Some(self.progress(&step)),
-            Step::Failed(_) => return Some(format!("The update to {} failed.", self.installing.as_ref()?.version)),
+            Step::Ready => return Some(about(&texts.banner_ready, &self.installing.as_ref()?.version)),
+            Step::Reverted(_) => return Some(self.progress(app, &step)),
+            Step::Failed(_) => return Some(about(&texts.banner_not_updated, &self.installing.as_ref()?.version)),
             _ => {}
         }
-        self.banner.first().map(|newest| format!("Version {} is available.", newest.version))
+        self.banner.first().map(|newest| about(&texts.banner_available, &newest.version))
     }
 
     /// Returns whether there is something new to show.
-    fn open(&mut self, url: &str, tx: &mut Tx) -> bool {
+    fn open(&mut self, url: &str, tx: &mut Tx, app: &AppTexts) -> bool {
         // The notes can name each address, but one that is no web page can start a program.
-        let result = if url.starts_with("https://") { tx.open_url(url).map_err(|error| error.to_string()) } else { Err("only a link that starts with https is safe".to_owned()) };
-        self.problem = result.err().map(|error| format!("The page {url} can't be opened: {error}."));
-        if let Some(problem) = &self.problem { tx.announce(problem.clone(), LiveRegion::Assertive) }
+        let result = if url.starts_with("https://") { tx.open_url(url).map_err(|error| Some(error.to_string())) } else { Err(None) };
+        self.problem = result.err().map(|why| NotOpened { url: url.to_owned(), why });
+        if let Some(problem) = &self.problem { tx.announce(problem.text(app), LiveRegion::Assertive) }
         self.problem.is_some()
     }
 
@@ -355,23 +388,23 @@ impl Updates {
 fn same(one: &Release, other: &Release) -> bool { one.version == other.version && one.packages == other.packages }
 
 /// For the buttons "Restart".
-fn restart<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut Updates) {
+fn restart<S: HasIx>(s: &mut S, tx: &mut Tx, app: &AppTexts, get_mut: impl Fn(&mut S) -> &mut Updates) {
     let updates = get_mut(s);
     let open = updates.view.is_some();
     if !updates.checker.is_current() {
         // It can't restart before a new check, so the dialog shows that.
         updates.view.get_or_insert(View::Installing);
-        updates.outdated(tx);
+        updates.outdated(tx, app);
         if !open { dialog::opened(s, UPDATES) }
         return;
     }
     // The dialog closes first: the app can have a question of its own before it quits.
     if open { close(s, tx, &get_mut) }
-    get_mut(s).restart(tx);
+    get_mut(s).restart(tx, app);
 }
 
 impl View {
-    fn new(result: Result<Vec<Release>, String>) -> Self {
+    fn new(result: Result<Vec<Release>, NoAnswer>) -> Self {
         match result {
             Err(why) => Self::Failed(why),
             Ok(releases) if releases.is_empty() => Self::Current,
@@ -380,8 +413,9 @@ impl View {
     }
 }
 
-/// Opens the dialog and starts a check, from the handler of a menu item or a button.
-pub fn check<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut Updates) {
+/// Opens the dialog and starts a check, from the handler of a menu item or a button. `app` is `Theme::texts.app`, for what a
+/// screen reader says.
+pub fn check<S: HasIx>(s: &mut S, tx: &mut Tx, app: &AppTexts, get_mut: impl Fn(&mut S) -> &mut Updates) {
     let updates = get_mut(s);
     let open = updates.view.is_some();
     // After an error, a new check can find a version that works.
@@ -389,7 +423,7 @@ pub fn check<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut 
         updates.view = Some(View::Installing);
         // The developer can have taken the version back.
         updates.check_quietly();
-    } else { updates.look(tx) }
+    } else { updates.look(tx, app) }
     if !open { dialog::opened(s, UPDATES) }
 }
 
@@ -397,7 +431,7 @@ pub fn check<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut 
 pub fn open<S: HasIx>(s: &mut S, result: Result<Vec<Release>, CheckError>, get_mut: impl Fn(&mut S) -> &mut Updates) {
     let updates = get_mut(s);
     updates.problem = None;
-    let was_open = updates.view.replace(View::new(result.map_err(|error| error.to_string()))).is_some();
+    let was_open = updates.view.replace(View::new(result.map_err(NoAnswer::Check))).is_some();
     if !was_open { dialog::opened(s, UPDATES) }
 }
 
@@ -416,26 +450,27 @@ pub fn updates_banner<S: HasIx + 'static>(
     let updates = get(s);
     // The dialog says the same.
     if matches!(updates.view, Some(View::Installing)) { return None }
-    let text = updates.news()?;
+    let text = updates.news(&t.texts.app)?;
+    let (texts, app) = (&t.texts.app.updates, Rc::new(t.texts.app.clone()));
     let step = updates.step();
     let of_step = matches!(step, Step::Ready | Step::Failed(_) | Step::Reverted(_)) && updates.seen.as_ref() != Some(&step);
     let (kind, links) = match &step {
-        Step::Ready if of_step => (BannerKind::Information, vec![BannerLink::new_tx(BANNER_RESTART, "Restart", move |s: &mut S, tx: &mut Tx| restart(s, tx, get_mut))]),
-        Step::Failed(_) if of_step => (BannerKind::Error, vec![BannerLink::new(BANNER_DETAILS, "Details…", move |s: &mut S| {
+        Step::Ready if of_step => (BannerKind::Information, vec![BannerLink::new_tx(BANNER_RESTART, texts.restart.clone(), move |s: &mut S, tx: &mut Tx| restart(s, tx, &app, get_mut))]),
+        Step::Failed(_) if of_step => (BannerKind::Error, vec![BannerLink::new(BANNER_DETAILS, texts.banner_details.clone(), move |s: &mut S| {
             get_mut(s).view = Some(View::Installing);
             dialog::opened(s, UPDATES);
         })]),
         Step::Reverted(_) if of_step => (BannerKind::Warning, vec![]),
         _ => (BannerKind::Information, vec![
-            BannerLink::new(WHATS_NEW, if updates.banner.first().is_some_and(|newest| updates.can_install(newest)) { "Update…" } else { "What's New…" }, move |s: &mut S| { let new = get_mut(s).banner.clone(); open(s, Ok(new), get_mut) }),
-            BannerLink::new_tx(BANNER_SKIP, "Skip This Version", move |s: &mut S, tx: &mut Tx| {
+            BannerLink::new(WHATS_NEW, if updates.banner.first().is_some_and(|newest| updates.can_install(newest)) { &texts.banner_update } else { &texts.banner_whats_new }.clone(), move |s: &mut S| { let new = get_mut(s).banner.clone(); open(s, Ok(new), get_mut) }),
+            BannerLink::new_tx(BANNER_SKIP, texts.skip.clone(), move |s: &mut S, tx: &mut Tx| {
                 let updates = get_mut(s);
                 if let Some(newest) = updates.banner.first().map(|release| release.version.clone()) { updates.skip(&newest) }
                 tx.instant();
             }),
         ]),
     };
-    let dismiss = [BannerIcon::new(BANNER_CLOSE, "Dismiss", AllIconsKeys::General::Close, move |s: &mut S| {
+    let dismiss = [BannerIcon::new(BANNER_CLOSE, texts.dismiss.clone(), AllIconsKeys::General::Close, move |s: &mut S| {
         let updates = get_mut(s);
         if of_step { updates.seen = Some(updates.step()) }
         else if let Some(newest) = updates.banner.first().map(|release| release.version.clone()) { updates.not_now(&newest) }
@@ -450,6 +485,8 @@ pub fn updates_dialog<S: HasIx + HasScrolls + 'static>(
     let updates = get(s);
     let view = updates.view.as_ref()?;
     let scale = cx.env().scale;
+    let texts = &t.texts.app.updates;
+    let app: Rc<Cow<'static, AppTexts>> = Rc::new(t.texts.app.clone());
     let line = |text: String, color| wrapping_text(&t.default_text_style, scale, text).color(color);
     // Escape is as the button that changes nothing.
     let leave = move |s: &mut S, tx: &mut Tx| {
@@ -464,61 +501,68 @@ pub fn updates_dialog<S: HasIx + HasScrolls + 'static>(
     };
     let body = || {
         let head = match view {
-            View::New(_) => wrapping_text(&TextStyle { font_weight: 700.0, ..t.default_text_style }, scale, updates.says(view)).color(t.content_color),
-            _ => line(updates.says(view), t.content_color),
+            View::New(_) => wrapping_text(&TextStyle { font_weight: 700.0, ..t.default_text_style }, scale, updates.says(&t.texts.app, view)).color(t.content_color),
+            _ => line(updates.says(&t.texts.app, view), t.content_color),
         };
         col().w_full().gap(SPACE).items_start().child(head.key("updates.text"))
             .children(matches!(view, View::Checking).then(|| indeterminate_horizontal_progress_bar(t, WIDTH - 2.0 * PADDING, scale)))
             .children(matches!(view, View::Installing).then(|| bar(t, scale, &updates.step())).flatten())
             .children(if let View::New(new) = view { Some(notes(s, cx, t, updates, new, get_mut)) } else { None })
-            .children(updates.problem.clone().map(|problem| line(problem, t.global_colors.text.error).key("updates.problem")))
+            .children(updates.problem.as_ref().map(|problem| line(problem.text(&t.texts.app), t.global_colors.text.error).key("updates.problem")))
     };
-    let button = |key: &'static str, label: &'static str, kind, run: fn(&mut Updates, &mut Tx) -> bool| button_tx(s, t, key, label, kind, true, move |s: &mut S, tx: &mut Tx| {
-        if run(get_mut(s), tx) { close(s, tx, get_mut) }
-    });
+    let button = |key: &'static str, label: &Label, kind, run: fn(&mut Updates, &mut Tx, &AppTexts) -> bool| {
+        let app = app.clone();
+        button_tx(s, t, key, label.clone(), kind, true, move |s: &mut S, tx: &mut Tx| if run(get_mut(s), tx, &app) { close(s, tx, get_mut) })
+    };
     let buttons = || vec![match view {
         View::New(new) => row().w_full().gap(BUTTON_GAP)
-            .child(button(SKIP, "Skip This Version", ButtonKind::Outlined, |updates, _| { if let Some(version) = updates.newest() { updates.skip(&version) } true }))
+            .child(button(SKIP, &texts.skip, ButtonKind::Outlined, |updates, _, _| { if let Some(version) = updates.newest() { updates.skip(&version) } true }))
             .child(row().grow(1.0))
-            .child(button_tx(s, t, LATER, "Not Now", ButtonKind::Outlined, true, leave))
-            .child(if updates.can_install(&new[0].0) { button(INSTALL, "Update", ButtonKind::Default, |updates, tx| { updates.install(tx); false }).autofocus().default_button() }
-                else { button(DOWNLOAD, "Open Download Page", ButtonKind::Default, |updates, tx| {
+            .child(button_tx(s, t, LATER, texts.not_now.clone(), ButtonKind::Outlined, true, leave))
+            .child(if updates.can_install(&new[0].0) { button(INSTALL, &texts.update, ButtonKind::Default, |updates, tx, app| { updates.install(tx, app); false }).autofocus().default_button() }
+                else { button(DOWNLOAD, &texts.open_page, ButtonKind::Default, |updates, tx, app| {
                 let Some(View::New(new)) = &updates.view else { return true };
                 let (page, version) = (new[0].0.page.clone(), new[0].0.version.clone());
-                if updates.open(&page, tx) { return false }
+                if updates.open(&page, tx, app) { return false }
                 updates.not_now(&version);
                 true
             }).autofocus().default_button() }),
         View::Installing => match updates.step() {
             Step::Ready => row().gap(BUTTON_GAP)
-                .child(button_tx(s, t, RESTART, "Restart", ButtonKind::Outlined, true, move |s: &mut S, tx: &mut Tx| restart(s, tx, get_mut)))
+                .child(button_tx(s, t, RESTART, texts.restart.clone(), ButtonKind::Outlined, true, { let app = app.clone(); move |s: &mut S, tx: &mut Tx| restart(s, tx, &app, get_mut) }))
                 // In the place of "Continue in Background", which does the same.
-                .child(button_tx(s, t, HIDE, "Later", ButtonKind::Default, true, leave).autofocus().default_button()),
+                .child(button_tx(s, t, HIDE, texts.later.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
             Step::Failed(_) => row().w_full().gap(BUTTON_GAP)
-                .child(button(DOWNLOAD, "Open Download Page", ButtonKind::Outlined, |updates, tx| {
+                .child(button(DOWNLOAD, &texts.open_page, ButtonKind::Outlined, |updates, tx, app| {
                     let page = updates.installing.as_ref().map(|release| release.page.clone());
-                    if page.is_some_and(|page| updates.open(&page, tx)) { return false }
+                    if page.is_some_and(|page| updates.open(&page, tx, app)) { return false }
                     updates.seen = Some(updates.step());
                     true
                 }))
                 .child(row().grow(1.0))
-                .child(button(RETRY, "Try Again", ButtonKind::Outlined, |updates, tx| { updates.install(tx); false }))
-                .child(button_tx(s, t, CLOSE, "Close", ButtonKind::Default, true, leave).autofocus().default_button()),
-            Step::Idle | Step::Restarting | Step::Reverted(_) => row().child(button_tx(s, t, CLOSE, "Close", ButtonKind::Default, true, leave).autofocus().default_button()),
+                .child(button(RETRY, &texts.try_again, ButtonKind::Outlined, |updates, tx, app| { updates.install(tx, app); false }))
+                .child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
+            Step::Idle | Step::Restarting | Step::Reverted(_) => row().child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
             Step::Downloading { .. } | Step::Preparing => row().gap(BUTTON_GAP)
-                .child(button(CANCEL, "Cancel", ButtonKind::Outlined, |updates, _| {
+                .child(button(CANCEL, &texts.cancel, ButtonKind::Outlined, |updates, _, _| {
                     updates.cancel();
                     true
                 }))
-                .child(button_tx(s, t, HIDE, "Continue in Background", ButtonKind::Default, true, leave).autofocus().default_button()),
+                .child(button_tx(s, t, HIDE, texts.in_background.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
         },
         View::Failed(_) => row().gap(BUTTON_GAP)
-            .child(button(RETRY, "Try Again", ButtonKind::Outlined, |updates, tx| { updates.look(tx); false }))
-            .child(button_tx(s, t, CLOSE, "Close", ButtonKind::Default, true, leave).autofocus().default_button()),
-        View::Checking => row().child(button_tx(s, t, CLOSE, "Cancel", ButtonKind::Outlined, true, leave).autofocus()),
-        View::Current => row().child(button_tx(s, t, CLOSE, "Close", ButtonKind::Default, true, leave).autofocus().default_button()),
+            .child(button(RETRY, &texts.try_again, ButtonKind::Outlined, |updates, tx, app| { updates.look(tx, app); false }))
+            .child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
+        View::Checking => row().child(button_tx(s, t, CLOSE, texts.cancel.clone(), ButtonKind::Outlined, true, leave).autofocus()),
+        View::Current => row().child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
     }];
-    Some(dialog(cx, t, DialogSpec::new(UPDATES, "Updates", WIDTH), leave, body, buttons))
+    Some(dialog(cx, t, DialogSpec::new(UPDATES, texts.title.clone(), WIDTH), leave, body, buttons))
+}
+
+/// As the system does it: 1 MB is a million bytes.
+fn megabytes(app: &AppTexts, done: u64, total: u64) -> String {
+    let size = |bytes: u64| number(app, bytes as f64 / 1e6, 1);
+    fill(&app.updates.downloaded, &[("done", &size(done)), ("total", &size(total))])
 }
 
 /// How far the installation is.
@@ -527,7 +571,7 @@ fn bar(t: &Theme, scale: f32, step: &Step) -> Option<El> {
     Some(match step {
         Step::Downloading { done, total } if *total > 0 => col().w_full().gap(SPACE / 2.0).items_start()
             .child(horizontal_progress_bar(t, (*done as f64 / *total as f64).min(1.0) as f32).w(width).key("updates.bar"))
-            .child(wrapping_text(&t.default_text_style, scale, format!("{} of {}", install::size(*done), install::size(*total))).color(t.global_colors.text.info).key("updates.size")),
+            .child(wrapping_text(&t.default_text_style, scale, megabytes(&t.texts.app, *done, *total)).color(t.global_colors.text.info).key("updates.size")),
         Step::Idle | Step::Downloading { .. } | Step::Preparing | Step::Restarting => indeterminate_horizontal_progress_bar(t, width, scale),
         Step::Ready | Step::Failed(_) | Step::Reverted(_) => return None,
     })
@@ -552,14 +596,14 @@ fn notes<S: HasIx + HasScrolls + 'static>(
             .child(wrapping_text(&title, scale, release.version.to_string()).key(format!("updates.version{i}")).role("heading").color(t.content_color))
             .child(wrapping_text(&t.default_text_style, scale, release.date.clone()).key(format!("updates.date{i}")).color(t.global_colors.text.info));
         let open = move |s: &mut S, url: &str| get_mut(s).link = Some(url.to_owned());
-        let text = if release.notes.trim().is_empty() { wrapping_text(&t.default_text_style, scale, "This version has no notes.".to_owned()).color(t.global_colors.text.info) }
+        let text = if release.notes.trim().is_empty() { wrapping_text(&t.default_text_style, scale, t.texts.app.updates.no_notes.to_string()).color(t.global_colors.text.info) }
             else { markdown(s, cx, t, format!("updates.doc{i}"), doc, width, true, &bar, open) };
         col().w_full().gap(SPACE).items_start().child(head).child(text)
     }));
     let height = cx.layout_size(&keys.content).map_or(NOTES_HEIGHT, |size| size[1].min(NOTES_HEIGHT));
     let border = if updates.notes_focused { t.global_colors.outlines.focused } else { t.global_colors.borders.normal };
     let scroll = vertically_scrollable_container(s, cx, t, scale, keys, &bar, lines).w_full().h(height);
-    col().key(NOTES).role("group").label("Release notes").w_full().focusable(true).no_focus_ring().border(1.0, border).padding(1.0)
+    col().key(NOTES).role("group").label(t.texts.app.updates.notes.to_string()).w_full().focusable(true).no_focus_ring().border(1.0, border).padding(1.0)
         .chain_on_focus_change(move |s: &mut S, focused, tx: &mut Tx| { tx.instant(); get_mut(s).notes_focused = focused })
         .on_key(move |s: &mut S, k: &KeyEvent, tx: &mut Tx| {
             let (at, page) = (s.scrolls().offset("updates.scroll"), height - LINE);

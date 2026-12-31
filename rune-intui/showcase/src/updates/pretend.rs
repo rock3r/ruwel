@@ -1,6 +1,6 @@
 //! An installation that only looks like one, as the showcase has no newer version of itself. An app has `SelfUpdate` instead.
 use rune::{Tx, Waker};
-use ruwel_app::updates::{Install, Step};
+use ruwel_app::updates::{Failure, Install, Step};
 use ruwel_update::Release;
 use std::{sync::{Arc, atomic::{AtomicUsize, Ordering::Relaxed}}, time::{Duration, Instant}};
 
@@ -18,7 +18,7 @@ impl Pretend {
     fn next(&self) -> Step {
         let spent = self.since.elapsed();
         match &self.step {
-            Step::Downloading { .. } if self.end.load(Relaxed) == 1 && spent > DOWNLOAD / 2 => Step::Failed("the server gave no answer".to_owned()),
+            Step::Downloading { .. } if self.end.load(Relaxed) == 1 && spent > DOWNLOAD / 2 => Step::Failed(Failure::Other("the server gave no answer".to_owned())),
             Step::Downloading { .. } if spent < DOWNLOAD => Step::Downloading { done: (TOTAL as f64 * spent.as_secs_f64() / DOWNLOAD.as_secs_f64()) as u64, total: TOTAL },
             Step::Downloading { .. } => Step::Preparing,
             Step::Preparing if spent > DOWNLOAD + PREPARE => Step::Ready,

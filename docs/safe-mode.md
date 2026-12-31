@@ -78,6 +78,12 @@ If the app can't write its file, it doesn't restart: the next start would be lik
   says what went wrong.
 - **The close icon** hides the banner until the app ends. The app stays in safe mode.
 
+The texts are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). An error from the system stays as it is.
+
+![The banner of safe mode in Italian](img/safe-mode-texts.png)
+
+![The banner of safe mode in Italian in the dark theme](img/safe-mode-texts-dark.png)
+
 The message has one line, as in each default banner, and ends with "…" in a narrow window.
 
 ## The settings in safe mode

@@ -205,6 +205,9 @@ let texts = Texts { app: AppTexts { language: "it".into(), about, tasks, notific
 | `settings` | the buttons, the search and the messages of the [settings dialog](settings.md) |
 | `registry` | the same for the page with all flags, the [registry](feature-flags.md#the-registry) |
 | `flags` | what both say about a value: what it must be, and when a change acts |
+| `safe_mode` | the banner of [safe mode](safe-mode.md#the-banner) |
+| `updates` | the dialog and the banner about a [new version](updates.md) |
+| `update_errors` | why a check or an installation failed |
 
 Two things about shortcuts stay in English:
 
