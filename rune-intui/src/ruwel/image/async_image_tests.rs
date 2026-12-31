@@ -563,7 +563,10 @@ fn scaled(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f3
     let image = ImageSlot::new().presentation(&window);
     let view = |s: &Scaled, _: &mut Cx<Scaled>| {
         let request = ImageRequest::new("wide://").size(SizeSpec::Original);
-        col().child(async_image(&s.loader, &s.image, &request).content_scale(s.scale).alignment(s.align.0, s.align.1).build().size(s.size.0, s.size.1))
+        let image = async_image(&s.loader, &s.image, &request).content_scale(s.scale).alignment(s.align.0, s.align.1).build();
+        // A side of 0 is not set.
+        let image = if s.size.0 > 0.0 { image.w(s.size.0) } else { image };
+        col().items_start().child(if s.size.1 > 0.0 { image.h(s.size.1) } else { image })
     };
     let mut rt = crate::ruwel::fonts::runtime(Scaled { loader, image, scale, align, size }, view, (200.0, 200.0), Env::new(false, 1.0));
     // The image loads on a worker; the window runs until it draws it, and then lays it out again.
@@ -582,7 +585,10 @@ fn scaled(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f3
     let (r, c) = (i.rect, i.clip);
     let (x0, y0) = (r[0].max(c[0]), r[1].max(c[1]));
     let (x1, y1) = ((r[0] + r[2]).min(c[2]), (r[1] + r[3]).min(c[3]));
-    ([x0, y0, x1 - x0, y1 - y0], i.uv)
+    // The clip can cut the image too: the part of the image that is left.
+    let (kx, ky) = (i.uv[2] / r[2], i.uv[3] / r[3]);
+    let shown = [i.uv[0] + (x0 - r[0]) * kx, i.uv[1] + (y0 - r[1]) * ky, (x1 - x0) * kx, (y1 - y0) * ky];
+    ([x0, y0, x1 - x0, y1 - y0], shown)
 }
 
 fn scaled_rect(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> [f32; 4] { scaled(scale, align, size).0 }
@@ -625,6 +631,28 @@ fn the_alignment_places_a_cropped_or_a_small_image() {
     assert_eq!([20.0, 20.0, 80.0, 40.0], scaled_rect(ContentScale::None, (End, End), (100.0, 60.0)));
     // Fit in 40 × 40 leaves room above and below, which the vertical alignment shares.
     assert_eq!([0.0, 20.0, 40.0, 20.0], scaled_rect(ContentScale::Fit, (Center, End), (40.0, 40.0)));
+}
+
+/// `FillWidth` and `FillHeight` draw the image in a child that the element cuts. The alignment picks the
+/// part that shows, and an element with one side set takes the other from the image's shape.
+#[test]
+fn a_fit_to_one_axis_follows_the_alignment_and_the_shape_of_the_image() {
+    use rune::Align::{Center, End, Start};
+    // FillHeight in 40 × 40: the image is 80 × 40, and half of it shows.
+    for (h, x) in [(Start, 0.0), (Center, 20.0), (End, 40.0)] {
+        assert_eq!(([0.0, 0.0, 40.0, 40.0], [x, 0.0, 40.0, 40.0]), scaled(ContentScale::FillHeight, (h, Center), (40.0, 40.0)), "{h:?}");
+    }
+    // FillWidth in 80 × 20: the image is 80 × 40.
+    for (v, y) in [(Start, 0.0), (Center, 10.0), (End, 20.0)] {
+        assert_eq!(([0.0, 0.0, 80.0, 20.0], [0.0, y, 80.0, 20.0]), scaled(ContentScale::FillWidth, (Center, v), (80.0, 20.0)), "{v:?}");
+    }
+    // Room below or beside the image.
+    assert_eq!([0.0, 40.0, 40.0, 20.0], scaled_rect(ContentScale::FillWidth, (Center, End), (40.0, 60.0)));
+    assert_eq!([60.0, 0.0, 40.0, 20.0], scaled_rect(ContentScale::FillHeight, (End, Center), (100.0, 20.0)));
+    for scale in [ContentScale::Fit, ContentScale::FillWidth, ContentScale::FillHeight] {
+        assert_eq!([0.0, 0.0, 40.0, 20.0], scaled_rect(scale, (Center, Center), (40.0, 0.0)), "{scale:?}, a width");
+        assert_eq!([0.0, 0.0, 40.0, 20.0], scaled_rect(scale, (Center, Center), (0.0, 20.0)), "{scale:?}, a height");
+    }
 }
 
 fn resize(rt: &mut Runtime<St>, side: f32) {

@@ -72,7 +72,7 @@ pub fn error_page<S: HasIx + 'static>(
         .child(button_tx(s, t, "error_page.copy", texts.copy_details.to_string(), ButtonKind::Outlined, true, move |_: &mut S, tx| tx.copy(details.clone())));
     // Only the texts scroll: the buttons are always in the window, also with a long message or in a short window.
     let words = col().w_full().gap(12.0).shrink().min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).a11y_clip()
-        .child(text(heading(app, report)).font(t.typography.h3_text_style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.content_color))
+        .child(text(heading(app, report)).font(t.typography.h3_text_style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).wrap().color(t.content_color))
         .child(line(texts.page_message.to_string(), t.content_color))
         .child(line(shown, t.global_colors.text.info).key("error_page.details"))
         .children(offer);

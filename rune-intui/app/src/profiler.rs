@@ -174,7 +174,7 @@ pub fn profiler<S: HasIx>(s: &S, t: &Theme, profiler: &Profiler, get_mut: impl F
     let all = button_tx(s, t, ALL, texts.all_frames.clone(), ButtonKind::Outlined, session.is_some() && profiler.selected.is_some(), move |s: &mut S, _: &mut Tx| get_mut(s).select(None));
     let panel = col().w_full().gap(12.0)
         .child(row().gap(8.0).child(record).child(slowest).child(all))
-        .child(text(status(&t.texts.app, profiler)).key("profiler.status").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info));
+        .child(text(status(&t.texts.app, profiler)).key("profiler.status").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).wrap().color(t.global_colors.text.info));
     let Some(session) = session else { return panel };
     panel.child(timeline(s, t, session, profiler.selected, get_mut))
         .child(row().w_full().gap(24.0).items_start()
@@ -243,7 +243,7 @@ fn timeline<S: HasIx>(s: &S, t: &Theme, session: &Session, selected: Option<usiz
     area.child(row().w_full().h_full().a11y_hidden().children(bars)).child(line.a11y_hidden()).child(press.a11y_hidden())
 }
 
-fn line(t: &Theme, content: impl Into<String>) -> El { text(content.into()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(t.content_color) }
+fn line(t: &Theme, content: impl Into<String>) -> El { text(content.into()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).single_line().color(t.content_color) }
 
 fn section(t: &Theme, title: String) -> El { col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(8.0).child(line(t, title).font(t.typography.h4_text_style.to_rune()).truncate()) }
 

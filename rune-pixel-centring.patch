@@ -24,10 +24,10 @@ index 61111008a55ef03695a56b1b327a0c3cd64dc21a..2e25ca676c25353025a46593d160a900
              } else {
                  contain_shift
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
-index d18aa0afb7818eabc5a4b210351c0b43b5f002e4..c1b5d1f76f18464229054010098e4f0b8254c942 100644
+index 078483fddc2e179463386388c7ee18b001294372..2bf156726787f78182d573f80e30c2316ef890a2 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives/cold.rs
-@@ -688,12 +688,14 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
+@@ -690,12 +690,14 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
          } else {
              match snap_rest.filter(|_| unscaled) {
                  Some(p) => {
@@ -43,7 +43,7 @@ index d18aa0afb7818eabc5a4b210351c0b43b5f002e4..c1b5d1f76f18464229054010098e4f0b
                          let q = pixel_snap::quantize_px(r_exact[a] + off_d[a] - rigid[a]) + rigid[a];
                          q - r[a] + rigid_shift[a]
                      })
-@@ -764,7 +766,11 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
+@@ -766,7 +768,11 @@ impl PaintBuildPrimitivesColdCoreExt for RuntimeCore {
                  ]
              } else {
                  let x0 = pixel_snap::quantize_px(still_exact[0] - rigid[0]) + rigid[0] + rigid_shift[0];

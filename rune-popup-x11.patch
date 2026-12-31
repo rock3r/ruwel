@@ -1416,11 +1416,11 @@ index 3821a6ccf06d3108847e19137315203c6e60c598..3798c944754944683f157ff83722b830
  
  /// X11-specific methods on [`ActiveEventLoop`].
 diff --git a/crates/rune-window/src/unix/x11/connection.rs b/crates/rune-window/src/unix/x11/connection.rs
-index 8819142f2f42c9e444f77f0d8b8eaf19cf69a6c9..7d0d471d06dc851ca5f91832fb802b3f07370b4c 100644
+index f416d6e7988ecbc542fd7461a04f1f185f159389..98ddf7cd9eac0fb9d9d389b3d44686aca2aef509 100644
 --- a/crates/rune-window/src/unix/x11/connection.rs
 +++ b/crates/rune-window/src/unix/x11/connection.rs
-@@ -249,6 +249,12 @@ impl XConnection {
-         self.xi2_opcode
+@@ -271,6 +271,12 @@ impl XConnection {
+         self.xi2_version
      }
  
 +    /// The latest X server time of an event this connection read, 0 before the first.

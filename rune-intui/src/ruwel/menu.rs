@@ -911,7 +911,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
             let tint = st.choose(c.keybinding_tint, c.keybinding_tint_disabled, c.keybinding_tint_focused, c.keybinding_tint_pressed,
                 c.keybinding_tint_hovered, c.keybinding_tint);
             let kp = &im.keybindings_padding;
-            r = r.child(row().pl(kp.start).pr(kp.end).pt(kp.top).pb(kp.bottom).child(text(hint.clone()).font(hint_style(t.body())).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(tint)));
+            r = r.child(row().pl(kp.start).pr(kp.end).pt(kp.top).pb(kp.bottom).child(text(hint.clone()).font(hint_style(t.body())).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).color(tint)));
         }
         Entry::Submenu(_) => {
             // The submenu's chevron, tinted as the item's icons are.

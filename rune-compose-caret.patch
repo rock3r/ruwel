@@ -19,10 +19,10 @@ index 6c53a351ef727ff5fb7852c024109bd9f420ca32..8f620b9353130033d03e94a776476652
              no_drag_selection: *no_drag_selection,
              lang: *lang,
 diff --git a/crates/rune-el/src/el/text.rs b/crates/rune-el/src/el/text.rs
-index ec3f94ec8faebdbc2f70b608c8224a3447b46eb9..29a5aaccc8123a311b12b4a647f4d500a9c898f6 100644
+index 05e954b1e31634832b9c03c2087583843b686e17..8c2433d3bb6253b6ff839e602658d30b73aa9a2e 100644
 --- a/crates/rune-el/src/el/text.rs
 +++ b/crates/rune-el/src/el/text.rs
-@@ -617,6 +617,15 @@ impl El {
+@@ -629,6 +629,15 @@ impl El {
          /// centred leading puts them: Compose's proportional leading puts more of it above the
          /// baseline.
          [text(t)] line_boxes(lift: f32, top: f32, bottom: f32, min_height: f32) => t.cold.line_boxes = Some([lift, top, bottom, min_height]);
@@ -152,27 +152,27 @@ index 4d62d7b3ec31b2bba1e0b78e8b161f9a0893eb6b..89d50dcf28575c69470cd8c617bd9958
          && a.no_drag_selection == *no_drag_selection
          && a.lang == *lang
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index 12eacf1e5579db384420bbaf3def5e47bb2d456d..0bb9a4c1ee2e76eed028d0e261f3c0206841975b 100644
+index b8a251efb98e4c524d98f7bb1f5ca5d7ce1d1178..98b94d12817085c99902885c803d49c16d051052 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -271,6 +271,8 @@ pub use crate::layout::line_metrics::layout_height_with_mode;
- pub use crate::layout::line_metrics::spec_height;
+@@ -273,6 +273,8 @@ pub use crate::layout::line_metrics::spec_height;
+ pub use crate::layout::line_metrics::spec_height_with_mode;
  #[doc(hidden)]
- pub use crate::layout::line_metrics::{height_to_line, spec_height_with_mode};
+ pub use crate::layout::line_metrics::trimmed_height_to_line;
 +#[doc(hidden)]
 +pub use crate::layout::line_metrics::{CaretLine, caret_line};
  pub use crate::layout::line_metrics::stream_height_lag;
  #[doc(hidden)]
  pub use crate::layout::line_metrics::text_width;
 diff --git a/crates/rune-text/src/layout/line_metrics.rs b/crates/rune-text/src/layout/line_metrics.rs
-index b2d254f1019c91bc65d98e75f6be0f8ca022b487..6be0e6878a3246911ef5ef4b82697370596f43df 100644
+index d37eda72c919389921c43b39b060ed5c18e0fb6e..bf255cc28442825c247f9a4c3e8e8d83c23de2e7 100644
 --- a/crates/rune-text/src/layout/line_metrics.rs
 +++ b/crates/rune-text/src/layout/line_metrics.rs
 @@ -1,6 +1,6 @@
  //! Heights and line fill read from a finished layout.
  
--use crate::{BrokenParagraph, LineHeightMode, LineMetrics, LineView, TextBoxEdge, TextBoxOver, TextBoxTrim, TextBoxUnder};
-+use crate::{BoundingBox, BrokenParagraph, LineHeightMode, LineMetrics, LineView, TextBoxEdge, TextBoxOver, TextBoxTrim, TextBoxUnder, TextFlow};
+-use crate::{BrokenParagraph, LineHeightMode, LineMetrics, TextBoxEdge, TextBoxOver, TextBoxTrim, TextBoxUnder};
++use crate::{BoundingBox, BrokenParagraph, LineHeightMode, LineMetrics, TextBoxEdge, TextBoxOver, TextBoxTrim, TextBoxUnder, TextFlow};
  use rune_core::tok::TextStyle;
  use rune_text_types::engine_types::FontMetrics;
  
@@ -230,7 +230,7 @@ index b2d254f1019c91bc65d98e75f6be0f8ca022b487..6be0e6878a3246911ef5ef4b82697370
  /// Width and the layout use device pixels. No shaping or allocation occurs here.
  pub fn last_line_fill(l: &BrokenParagraph, width: f32) -> f32 {
 diff --git a/crates/rune-text/src/lite_api/hash.rs b/crates/rune-text/src/lite_api/hash.rs
-index b87130feb403ef1cfcc62686cf094602ee356b03..5bb322ec4b4a59b375db35b3974484b7f61c7aac 100644
+index 0b1317eaaf6d8c0a2dafb8d4fcab099a761c84f0..6a8dcaba68ed70cac95ae78f4596e8ae13faf776 100644
 --- a/crates/rune-text/src/lite_api/hash.rs
 +++ b/crates/rune-text/src/lite_api/hash.rs
 @@ -2,7 +2,8 @@
@@ -243,7 +243,7 @@ index b87130feb403ef1cfcc62686cf094602ee356b03..5bb322ec4b4a59b375db35b3974484b7
  use super::span::{CertifiedSpans, PillChip, Span};
  use super::styles::LineHeightMode;
  
-@@ -83,3 +84,17 @@ pub fn last_line_fill(l: &BrokenParagraph, width: f32) -> f32 {
+@@ -95,3 +96,17 @@ pub fn last_line_fill(l: &BrokenParagraph, width: f32) -> f32 {
  
  #[doc(hidden)]
  pub fn stream_height_lag(_l: &BrokenParagraph, _width: f32, _scale: f32) -> f32 { 0.0 }
@@ -262,7 +262,7 @@ index b87130feb403ef1cfcc62686cf094602ee356b03..5bb322ec4b4a59b375db35b3974484b7
 +#[doc(hidden)]
 +pub fn caret_line(_flow: TextFlow<'_>, _bb: BoundingBox) -> Option<CaretLine> { None }
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index db63a89185f55583bc1085586eebd6fc386c3311..871e5f5859d427841731e8e45479c2ae34e3ac8f 100644
+index 8b0fb5ef79c4a5227ec9267b364fdcc6adcf2537..74166fef38faf3e7e6b5935539ff7a16edd3b372 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
 @@ -197,7 +197,7 @@ pub use fonts::{

@@ -82,7 +82,7 @@ pub fn split_button<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>
         .min_w(m.min_size.width).h(m.min_size.height).radius(m.corner_size).border(m.border_width, c.border_for(st))
         .center().no_focus_ring()
         .child(row().pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
-            .child(text(b.label.clone()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(content)))
+            .child(text(b.label.clone()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).color(content)))
         .child(chevron(cx, t, icons, b, st.enabled, style, menu.state_mut));
     if st.focused && st.enabled {
         // As `button`: an outline of globalMetrics.outlineWidth on the shape grown by

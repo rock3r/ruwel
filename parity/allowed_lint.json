@@ -41,9 +41,9 @@
         "key": "as_*"
       },
       "allow": {
-        "max_overflow_pt": 30.0
+        "max_overflow_pt": 40.0
       },
-      "reason": "The fixture loads a 160 by 96 px image at its original size and draws it with each of Compose's content scales: FillBounds, Crop and FillHeight scale it up to cover their boxes, as Coil's AsyncImage does with the same bitmap.",
+      "reason": "The fixture loads a 160 by 96 px image at its original size and draws it with each of Compose's content scales: FillBounds, Crop and FillHeight scale it up to cover their boxes, as Coil's AsyncImage does with the same bitmap. The largest is FillHeight in the 40 by 72 pt box: 160 px drawn 240 px wide, of which the box shows 80.",
       "owner": "#625"
     },
     {

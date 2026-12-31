@@ -1,8 +1,8 @@
 diff --git a/crates/rune-host/src/lib.rs b/crates/rune-host/src/lib.rs
-index c995b21d05d6976bf50a4f6b7243c2a08e140954..ef82abfd48c023a404a123f5133a370b0848719b 100644
+index fb73cf2b198a4cc34c8cd8e344ddb67ddf78d4ac..ef25db9b69da56a4495050b064d74a406e84ad60 100644
 --- a/crates/rune-host/src/lib.rs
 +++ b/crates/rune-host/src/lib.rs
-@@ -85,6 +85,10 @@ pub mod watchdog;
+@@ -87,6 +87,10 @@ mod watchdog_stack;
  #[doc(hidden)]
  pub mod web_image;
  pub mod window;
@@ -574,7 +574,7 @@ index ac645b821f84ac6ffbf791e4e8bb14684c4303c8..cce573fc1df6b42a58fb5aa9daae1ed5
                      let first = conn.sample(p.root);
                      trace!("sample name={} at=map changed-from-under={} of={}", p.name, changed(&under, &first), first.len());
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 41a7a7f0f62a4a90e3de70b08d327f8a0a37e4be..254e9a67de2e3dd3c103264f915584aa94f783cb 100644
+index 4a5049f378107b279472ae90e6deb79e32c92c33..2aaaf5d9eb8db01bf70bfd31dc9ee2998fd74959 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
 @@ -148,6 +148,9 @@ pub mod motion_gate {

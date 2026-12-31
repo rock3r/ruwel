@@ -62,8 +62,8 @@ Use `ThumbnailPrecision::NearestKeyframe` for fast scrub previews and
 
 ## Linux architecture
 
-`rune-linux-video.patch` (see [RUNE_PATCHES.md](RUNE_PATCHES.md)) adds the Linux backend to
-`rune-media-av` without build-time headers, `pkg-config` calls or extra crates:
+Rune has a Linux backend in its
+`rune-media-av` crate, without build-time headers, `pkg-config` calls or extra crates:
 
 ```mermaid
 flowchart LR

@@ -1,8 +1,8 @@
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index 0bb9a4c1ee2e76eed028d0e261f3c0206841975b..1c2637535210bb8c7893a88ad37d9186aa4894ef 100644
+index 98b94d12817085c99902885c803d49c16d051052..adf26f09067194208fa2a340bd2c962928b474f2 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -276,6 +276,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line};
+@@ -278,6 +278,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line};
  pub use crate::layout::line_metrics::stream_height_lag;
  #[doc(hidden)]
  pub use crate::layout::line_metrics::text_width;
@@ -11,7 +11,7 @@ index 0bb9a4c1ee2e76eed028d0e261f3c0206841975b..1c2637535210bb8c7893a88ad37d9186
  #[doc(hidden)]
  pub use crate::layout::pill_chips::{PillIcon, bare_icons, bare_icons_in_lines, pill_chip_boxes, pill_chips};
 diff --git a/crates/rune-text/src/layout/line_metrics.rs b/crates/rune-text/src/layout/line_metrics.rs
-index 6be0e6878a3246911ef5ef4b82697370596f43df..3226047d68a2437d369a2ea97e5178bdf5a5b218 100644
+index bf255cc28442825c247f9a4c3e8e8d83c23de2e7..10a93bed8bf39e16133a5058d32aa8facc2e999c 100644
 --- a/crates/rune-text/src/layout/line_metrics.rs
 +++ b/crates/rune-text/src/layout/line_metrics.rs
 @@ -6,10 +6,12 @@ use rune_text_types::engine_types::FontMetrics;
@@ -30,7 +30,7 @@ index 6be0e6878a3246911ef5ef4b82697370596f43df..3226047d68a2437d369a2ea97e5178bd
  
  /// Whether `l` carries text bytes or inline boxes rather than Parley's synthetic empty-string
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index d2a7d846690306866679d43ec96fc0ce4268d0b0..22c9f43ae7aa77998e082ebd3ae3fa41fb852cb5 100644
+index 5a5af40d3fab24b36fc8c619149be14a57350b07..a09ebffc678e2412fc60b1b8ba7925ae1cacc47b 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
 @@ -77,6 +77,9 @@ mod system;
@@ -44,7 +44,7 @@ index d2a7d846690306866679d43ec96fc0ce4268d0b0..22c9f43ae7aa77998e082ebd3ae3fa41
  #[cfg(feature = "text-full")]
  pub use exports::*;
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index 871e5f5859d427841731e8e45479c2ae34e3ac8f..ee06e536c2fe1492d08289c1021cf509c6d80b08 100644
+index 74166fef38faf3e7e6b5935539ff7a16edd3b372..9451b72a98d35ed0f88b54e416e5851d829e9d58 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
 @@ -195,6 +195,7 @@ pub use fonts::{

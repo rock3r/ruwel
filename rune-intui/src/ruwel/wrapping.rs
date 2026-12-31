@@ -41,7 +41,7 @@ pub fn wrapping_text(style: &TextStyle, scale: f32, label: impl Into<String>) ->
 pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
     let (Some(c), Some(extents)) = (style.compose_lines(scale), style.font_extents(scale)) else {
         // A family whose metrics Ruwel does not know: the style's line height, trimmed by Rune.
-        return el.font(style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap_anywhere();
+        return el.font(style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).wrap_anywhere();
     };
     let (top, bottom, single) = margins(&c, extents);
     // The caret and the selection keep to a single line raised above a middle one.
@@ -234,7 +234,7 @@ pub fn bottom_boxes(style: &TextStyle, scale: f32, lines: &[LineText], boxes: &[
 /// [`wrapping`] for a text with [`BottomBoxes`].
 pub fn wrapping_on_bottom(style: &TextStyle, scale: f32, el: El, boxes: &BottomBoxes) -> El {
     let line_height = style.compose_lines(scale).map_or(style.line_height, |c| c.middle / scale);
-    el.font(rune::TextStyle { line_height, ..style.to_rune() }).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap_anywhere().mt(boxes.top).mb(boxes.bottom)
+    el.font(rune::TextStyle { line_height, ..style.to_rune() }).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).wrap_anywhere().mt(boxes.top).mb(boxes.bottom)
 }
 
 /// A text with boxes in its lines as Compose lays it out, in device pixels: its middle line, what
@@ -433,7 +433,7 @@ mod tests {
             let style = styles(&t)[s.style].clone();
             let words = if s.long { "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do" } else { "Lorem" };
             rune::row().items_baseline().gap(8.0)
-                .child(rune::row().key("label").child(rune::text("H").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both)))
+                .child(rune::row().key("label").child(rune::text("H").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content)))
                 .child(rune::col().key("sample").w(160.0).child(wrapping_text(&style, cx.env().scale, words)))
         }
         // From the oracle's typography fixture: H0, H1, H2, H3, H4, Label, Medium and Small, one

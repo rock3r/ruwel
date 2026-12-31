@@ -1,7 +1,10 @@
 # Let an app set how round a selection's highlight is
 
-Draft of an issue for Rune, for #425. Not filed. The prototype is `rune-selection-radius.patch`
-([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue.
+Not needed any more: Rune 7300e6c9 has `SelectionStyle::radius`, for
+[anomalyco/rune#13795](https://github.com/anomalyco/rune/issues/13795). The prototype,
+`rune-selection-radius.patch`, was removed on 2026-12-31 (see [RUNE_PATCHES.md](../RUNE_PATCHES.md)).
+
+The text below is the draft of the issue, for #425.
 
 **Version:** `dev` at `080b6271`.
 
