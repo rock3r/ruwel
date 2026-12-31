@@ -1,8 +1,8 @@
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-index 7282a1d5cb581aaf7b1cd0b4ab480eb2cdc5ac20..4cc9aa190a768eb0cb03d2d9abb755729e1885f9 100644
+index 61111008a55ef03695a56b1b327a0c3cd64dc21a..2e25ca676c25353025a46593d160a900eed8a394 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/primitives.rs
-@@ -354,9 +354,9 @@ impl PaintNodeBoxInner for RuntimeCore {
+@@ -362,9 +362,9 @@ impl PaintNodeBoxInner for RuntimeCore {
              && cover.is_none()
              && n.handlers.get().is_none() && n.focus.get().is_none()
              && !n.vis_flags.hit() && n.help.is_none();
@@ -14,7 +14,7 @@ index 7282a1d5cb581aaf7b1cd0b4ab480eb2cdc5ac20..4cc9aa190a768eb0cb03d2d9abb75572
          };
          let rigid = [pixel_snap::quantize_px(pinh.rigid[0] * s), scroll_pose::quantize_rigid_y(pinh.rigid[1], pc_rigid_err, pc_phase, pc_phase_err, s)];
          let eff_shift = pixel_snap::rigid_shift_px(rigid, pc_corr, pc_gliding);
-@@ -374,7 +374,7 @@ impl PaintNodeBoxInner for RuntimeCore {
+@@ -382,7 +382,7 @@ impl PaintNodeBoxInner for RuntimeCore {
              let exact_off = if pinh.snap_shifted() || un_snapped_offset {
                  [0.0; 2]
              } else if let Some(p) = snap_rest.filter(|_| unscaled) {

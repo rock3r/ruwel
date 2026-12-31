@@ -138,10 +138,10 @@ index 0000000000000000000000000000000000000000..5fa1e70f68b49999313410520cc391db
 +    (target.read(&gpu.device), size)
 +}
 diff --git a/crates/rune-host/src/window/host.rs b/crates/rune-host/src/window/host.rs
-index 95dd4b021356656b29966fb7725d7b92d6e45fea..75700d0662c7cfa8ab5b877b6fd07fa7cf7a28fd 100644
+index cf742229cb0f7f32c616de9d9005364732de4736..376c01ea3ac5153540141197f26acecff37bda3c 100644
 --- a/crates/rune-host/src/window/host.rs
 +++ b/crates/rune-host/src/window/host.rs
-@@ -233,6 +233,14 @@ use init::{HostInit, HostWaker};
+@@ -237,6 +237,14 @@ use init::{HostInit, HostWaker};
      #[doc(hidden)] pub meter: SurfaceMeter,
      /// Before `win`: drops and releases the platform hold (including Wayland `zwp_idle_inhibitor_v1`) before `Win` drops.
      #[doc(hidden)] pub idle_inhibit: crate::platform::idle_inhibit::IdleInhibit,
@@ -156,7 +156,7 @@ index 95dd4b021356656b29966fb7725d7b92d6e45fea..75700d0662c7cfa8ab5b877b6fd07fa7
      /// Before `win`: drops and releases any active shortcut grab, hook, tap, or Wayland inhibitor before `Win` drops.
      #[doc(hidden)] pub shortcuts_inhibit: crate::platform::shortcuts_inhibit::ShortcutsInhibit,
      /// Last `keyboard_layout_generation()` observed by this window once keycaps are read.
-@@ -310,6 +318,26 @@ use init::{HostInit, HostWaker};
+@@ -314,6 +322,26 @@ use init::{HostInit, HostWaker};
  }
  
  impl Host {
@@ -184,10 +184,10 @@ index 95dd4b021356656b29966fb7725d7b92d6e45fea..75700d0662c7cfa8ab5b877b6fd07fa7
      /// `App::unfocused_fps` cap lifts immediately on the next display refresh and active
      /// `FrameEncoded::input_to_frame` consumers track per-window dispatch latency.
 diff --git a/crates/rune-host/src/window/host/any_host.rs b/crates/rune-host/src/window/host/any_host.rs
-index fbcdccea95c2712b709d67b7ecdf31be451b4df9..f742c4c7fb3ab08d5c6e02bd5096e60f9df08bf8 100644
+index 4ee76dc51c216837fbedac7fb66b191bb5a05407..338833f093bcb5307c191e9e0d0fbecfc9d9f691 100644
 --- a/crates/rune-host/src/window/host/any_host.rs
 +++ b/crates/rune-host/src/window/host/any_host.rs
-@@ -301,6 +301,8 @@ impl AnyHost for Host {
+@@ -312,6 +312,8 @@ impl AnyHost for Host {
              self.idle_inhibit.release(); self.release_shortcuts_inhibit();
              self.flush_wayland_external_links(None);
              self.frame_reports.clear_input();
@@ -197,10 +197,10 @@ index fbcdccea95c2712b709d67b7ecdf31be451b4df9..f742c4c7fb3ab08d5c6e02bd5096e60f
              #[cfg(all(target_os = "linux", feature = "dbus"))]
              {
 diff --git a/crates/rune-host/src/window/host/app.rs b/crates/rune-host/src/window/host/app.rs
-index 6628d44a24cecf5a568d15c9d46026bcd33bbc66..3bd2cf23c2ed3974a56b7a0858af6d7b27ab54e9 100644
+index c5ba131e69b5cfbb1892ca730b7279750b852909..217b413fd4e51851e1c07e4a3bcb83edc31112a1 100644
 --- a/crates/rune-host/src/window/host/app.rs
 +++ b/crates/rune-host/src/window/host/app.rs
-@@ -281,6 +281,13 @@ pub(super) fn memory_warning_app_with_drop(
+@@ -288,6 +288,13 @@ pub(super) fn memory_warning_app_with_drop(
      fn has_dev_state(&self) -> bool;
      #[cfg(all(debug_assertions, not(target_os = "android")))]
      fn save_dev_state(&self) -> Option<Vec<u8>>;
@@ -215,10 +215,10 @@ index 6628d44a24cecf5a568d15c9d46026bcd33bbc66..3bd2cf23c2ed3974a56b7a0858af6d7b
  
  impl DriverBridge for dyn WindowApp + '_ {
 diff --git a/crates/rune-host/src/window/host/app/typed.rs b/crates/rune-host/src/window/host/app/typed.rs
-index 6551dcbcb2b1aa82444291d9c8f3fcc5de2a207d..60d9df8c7227a21e850cb58fb24c14afe9d75cad 100644
+index fbb11ea7a311b4e4885ac65aac347595ee006f5f..c6cd1d33783158e0b6f61bdfde44e2781a6d0823 100644
 --- a/crates/rune-host/src/window/host/app/typed.rs
 +++ b/crates/rune-host/src/window/host/app/typed.rs
-@@ -631,6 +631,18 @@ impl<S: 'static> WindowApp for TypedWindowApp<S> {
+@@ -634,6 +634,18 @@ impl<S: 'static> WindowApp for TypedWindowApp<S> {
      fn save_dev_state(&self) -> Option<Vec<u8>> {
          self.dev_state.as_ref().map(|ds| self.rt.with_state_ref(|s| ds.save(s)))
      }
@@ -379,10 +379,10 @@ index 2bb531a93912b965c14aa7e20a544fbe43e74cc3..caecb75d6696ca658713638445edcd19
          #[cfg(target_os = "macos")]
          {
 diff --git a/crates/rune-host/src/window/host/events/window/keys.rs b/crates/rune-host/src/window/host/events/window/keys.rs
-index 16934ecff0bb683099148521a6303c2077009452..f88a421abef08ba39c33c93a494646ffe1b8883c 100644
+index f6912ff29c1b09e5f3014645e25940edf695a451..5750f9988b8310bb4be6f898f09cb975a5b8aba8 100644
 --- a/crates/rune-host/src/window/host/events/window/keys.rs
 +++ b/crates/rune-host/src/window/host/events/window/keys.rs
-@@ -383,6 +383,13 @@ impl Host {
+@@ -384,6 +384,13 @@ impl Host {
          self.secure_input.set(focused && self.life.uncovered() && rt.has_secure_focus());
          rune_el::hooks::set_focus_claims_menu_keys(focused && rt.focus_claims_menu_keys());
          sync_chrome_core(rt, l, chrome, titlebar);
@@ -594,10 +594,10 @@ index a3e949d365b217e78073f782c53689b4705985a6..ef5dc1e0a44ca5c73d05562f9f49d469
          self.clear_gpu_residency(lost_epoch);
          self.gpu = None;
 diff --git a/crates/rune-host/src/window/host/init.rs b/crates/rune-host/src/window/host/init.rs
-index ce8b13a024e6e641f2e5c0e378e37220a3dea1e4..c07361fa43c0ea342e7519b88536ab37ce1cb9c1 100644
+index 8ebc0700efedef7113b66824dde1d014b5a0b932..e1d5828847cfc9862dc53d62b77661ce14cefc93 100644
 --- a/crates/rune-host/src/window/host/init.rs
 +++ b/crates/rune-host/src/window/host/init.rs
-@@ -744,6 +744,10 @@ impl Host {
+@@ -746,6 +746,10 @@ impl Host {
              inspect: super::inspect_state::HostInspectState::new(inspect_background_lock),
              meter,
              idle_inhibit,
@@ -609,10 +609,10 @@ index ce8b13a024e6e641f2e5c0e378e37220a3dea1e4..c07361fa43c0ea342e7519b88536ab37
              keyboard_layout_gen: None,
              stall_present: Default::default(),
 diff --git a/crates/rune-host/src/window/host/lifecycle/close.rs b/crates/rune-host/src/window/host/lifecycle/close.rs
-index 9b7312405e1385c91c4c826970cb546d9723b5db..03efd9d23d5133f1c2529b6664ac2d986d8b3393 100644
+index 58853fec465155f8efdfc97570e1f42a4794848b..7debb3720a04ba25e4d6000050f6eea2744f49b1 100644
 --- a/crates/rune-host/src/window/host/lifecycle/close.rs
 +++ b/crates/rune-host/src/window/host/lifecycle/close.rs
-@@ -615,6 +615,11 @@ impl Host {
+@@ -611,6 +611,11 @@ impl Host {
          if let Some(w) = &self.win { w.window.set_ime_allowed(false); }
          self.app.set_live_visible(false);
          self.app.rt_mut().cancel_timer_frame();
@@ -1055,7 +1055,7 @@ index 0000000000000000000000000000000000000000..2be965e63891ab2766a1d67b0c0fb160
 +    assert_eq!(r, Restack { close: vec![], make: names(&["c"]) });
 +}
 diff --git a/crates/rune-host/src/window/win32/cpu_frame/demote.rs b/crates/rune-host/src/window/win32/cpu_frame/demote.rs
-index 290ee71dee9c60fa95d2e3b92838cbb8eebcf216..e15ca34c9d59fc739c6e5e6fe9dceb64d6d6abb2 100644
+index b272edf9c24e6151d7b456616d7e9c73f0344c2d..a85586e670db9996fb62a2f85d30b116a9a0d7a8 100644
 --- a/crates/rune-host/src/window/win32/cpu_frame/demote.rs
 +++ b/crates/rune-host/src/window/win32/cpu_frame/demote.rs
 @@ -97,6 +97,8 @@ impl Host {
@@ -1068,7 +1068,7 @@ index 290ee71dee9c60fa95d2e3b92838cbb8eebcf216..e15ca34c9d59fc739c6e5e6fe9dceb64
              rt.set_renderer_kind(crate::RendererKind::Cpu);
              rt.reset_shader_statuses();
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index d0831137d28018407bbfb3812de6d3813dc1e392..469309249a07423a914a9531c16c19ce3cf5cdd4 100644
+index cf0c596e2499420189a8f1aebdde8cc3228098f8..4f9ebbb4df0b7932bc530cd73ed4975fdc5050b8 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -123,6 +123,8 @@ pub use paint::{CaretKind, FrameSnapshot, PaintCluster, PaintCommand, PaintTextR
@@ -1080,7 +1080,7 @@ index d0831137d28018407bbfb3812de6d3813dc1e392..469309249a07423a914a9531c16c19ce
  #[doc(hidden)] pub mod playground;
  #[doc(hidden)] pub mod rect;
  #[doc(hidden)] pub mod rest;
-@@ -425,6 +427,8 @@ runtime_core_fields! {
+@@ -426,6 +428,8 @@ runtime_core_fields! {
      pub help_delay: f64,
      /// Where this frame's popups (`El::native_popup`) are in `instances`.
      #[doc(hidden)] pub popup_runs: popup_surface::Split,

@@ -306,10 +306,10 @@ index 901052fb484d6827bda3bcc109c3f42ee909c1ca..d57e75fb99ae35e7573f8c43cd258add
          size_of::<OofCandidates>(),
      );
 diff --git a/crates/rune-layout/src/flex/mod.rs b/crates/rune-layout/src/flex/mod.rs
-index b5c9597813cd3b95fdc3250103cb3665a99f0fe5..f2ee3cf8f9b07ad40760a4b75361142ad24cb843 100644
+index d38df0026338199d9c3bdab825bc36d9e4ce9d41..3c1e982c98dbfa994109854d979a7dfc19585b01 100644
 --- a/crates/rune-layout/src/flex/mod.rs
 +++ b/crates/rune-layout/src/flex/mod.rs
-@@ -671,6 +671,20 @@ fn finish_flex(
+@@ -711,6 +711,20 @@ fn finish_flex(
          }
      });
  

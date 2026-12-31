@@ -25,7 +25,7 @@
 # told to El::on_any_press (rune-input-requests.patch).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
-REV=10a7c672
+REV=59a116fc
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
 PATCHES="rune-pixel-centring rune-scroll-a11y rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius rune-input-requests"
 if [ ! -e "$H/vendor/rune/.git" ]; then

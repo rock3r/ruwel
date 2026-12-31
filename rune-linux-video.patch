@@ -12,7 +12,7 @@ index 74b7c4bc57e844dbc9b353e582c7922f8e5b2922..9a8da0fa0b8eeba64926f580207a479b
  mod tests;
  
 diff --git a/crates/rune-media-av/src/video/linux/pipeline.rs b/crates/rune-media-av/src/video/linux/pipeline.rs
-index 95d00a4327d01d7ebad39d3605062a6740e4a7c9..e0046332110e70ee78554786ba0da47d2b944309 100644
+index a446dba262065147d22632b6f3dd2cf1744121cb..40a0feddad29f1caee988d2d7dcd476e30508568 100644
 --- a/crates/rune-media-av/src/video/linux/pipeline.rs
 +++ b/crates/rune-media-av/src/video/linux/pipeline.rs
 @@ -269,6 +269,15 @@ impl GstPipeline {

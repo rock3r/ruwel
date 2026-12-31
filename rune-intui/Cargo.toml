@@ -25,9 +25,9 @@ resolver = "3"
 [workspace.dependencies]
 # Rune with Ruwel's patches, for an app that depends on Ruwel. tools/push_rune_fork.py --push makes the
 # commit and writes it here.
-rune = { git = "https://github.com/rock3r/rune.git", rev = "8a808ab9bdcb8fc41ca648f5f7724987c046ff82" }
-rune-update = { git = "https://github.com/rock3r/rune.git", rev = "8a808ab9bdcb8fc41ca648f5f7724987c046ff82", default-features = false }
-rune-i18n = { git = "https://github.com/rock3r/rune.git", rev = "8a808ab9bdcb8fc41ca648f5f7724987c046ff82" }
+rune = { git = "https://github.com/rock3r/rune.git", rev = "9bd7336aec3b3c0cb94670b44cd29979f66dd0fe" }
+rune-update = { git = "https://github.com/rock3r/rune.git", rev = "9bd7336aec3b3c0cb94670b44cd29979f66dd0fe", default-features = false }
+rune-i18n = { git = "https://github.com/rock3r/rune.git", rev = "9bd7336aec3b3c0cb94670b44cd29979f66dd0fe" }
 
 # Builds in this repository use the Rune that setup.sh patches. Cargo reads this table only from the
 # workspace it builds, so an app gets the commit above.

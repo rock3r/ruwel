@@ -42,7 +42,7 @@ index b4a877a62ada6bef50c93fc989a6f2acb4a2f4f3..6b067c6a91b66e431c05a3a2475b0222
              obj.push(("f".into(), Value::String(fit.into())));
          }
 diff --git a/crates/rune-image/src/cache/load.rs b/crates/rune-image/src/cache/load.rs
-index 7b68e92f176af072cd61dbe3b277b5fc65da6b4f..f66fcc5ca01a10b08e749e9b483f453a376684c0 100644
+index f9f370222c23843bec7466a6026f9e1ec71b79d8..67721ee6e06f5ce4be069cb557b22937ec9fc351 100644
 --- a/crates/rune-image/src/cache/load.rs
 +++ b/crates/rune-image/src/cache/load.rs
 @@ -36,6 +36,9 @@ pub(super) const fn fit_tag(fit: SurfaceFit) -> u8 {

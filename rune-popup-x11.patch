@@ -1391,10 +1391,10 @@ index 0000000000000000000000000000000000000000..ac645b821f84ac6ffbf791e4e8bb1468
 +    match button { 4 => Some((0.0, line)), 5 => Some((0.0, -line)), 6 => Some((line, 0.0)), 7 => Some((-line, 0.0)), _ => None }
 +}
 diff --git a/crates/rune-window/src/platform/x11.rs b/crates/rune-window/src/platform/x11.rs
-index 132b6d21b2fad3700140c0d45c050d3f4b9d18c2..ad5078beefa58d78b341c164b537deb79c3bd912 100644
+index 3821a6ccf06d3108847e19137315203c6e60c598..3798c944754944683f157ff83722b830d0a9b17c 100644
 --- a/crates/rune-window/src/platform/x11.rs
 +++ b/crates/rune-window/src/platform/x11.rs
-@@ -245,6 +245,10 @@ pub trait WindowExtX11 {
+@@ -302,6 +302,10 @@ pub trait WindowExtX11 {
      fn cancel_x11_dnd_offer_read(&self);
      /// Finishes (with `Some(action)`) or rejects (`None`) the open XDND MIME-offer drop.
      fn finish_x11_dnd_offer(&self, action: Option<X11DndAction>);
@@ -1405,7 +1405,7 @@ index 132b6d21b2fad3700140c0d45c050d3f4b9d18c2..ad5078beefa58d78b341c164b537deb7
  }
  
  impl WindowExtX11 for Window {
-@@ -367,6 +371,9 @@ impl WindowExtX11 for Window {
+@@ -434,6 +438,9 @@ impl WindowExtX11 for Window {
      fn finish_x11_dnd_offer(&self, action: Option<X11DndAction>) {
          if_x11!(if let Some(w) = as_x11_window(self) { w.inner.finish_dnd_offer(action); }, else { let _ = action; })
      }

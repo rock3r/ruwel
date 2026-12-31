@@ -195,7 +195,7 @@ index 9466306af1d7cf95f167486dddd66131c3be9959..55882b5b3f4e07bdb5520e0fc3c2aa8b
      #[doc(hidden)] pub fn input_touch_down(
          &mut self,
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index 71279a7a574728995564a5d174f6b932476d6183..4aabf5676297ad3971d39c19e49eaf36addc81fd 100644
+index 4f686d6ac6948d7e57ec6e42652c175fbc76d07a..e1846528bb600048ab27891fc33bed9d0e8b8c36 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
 @@ -701,7 +701,7 @@ impl RuntimeCore {
@@ -240,7 +240,7 @@ index 6be2f5653c920e1f33eb86371a764e5bf51851c1..cde1193b98effe15db0fcd53a51d28a6
          let layer_scope = active_layer.filter(|&l| self.focus_inside_layer(l));
          if let Some(layer) = active_layer && layer_scope.is_none() && self.run_key_layer(app, layer, ev, one) {
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-index 47fd4baa492c546a831d6139e88754f5311d457a..2b325f3bbb087a502ef53a87ac132276add982dd 100644
+index b7c9b6e86eceaa84e8ad9374a154666773fbdabc..bf1f9dbbdd9e799fd0652700bddda5d68ce7f4dc 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
 +++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
 @@ -164,8 +164,9 @@ impl RuntimeCore {
@@ -254,7 +254,11 @@ index 47fd4baa492c546a831d6139e88754f5311d457a..2b325f3bbb087a502ef53a87ac132276
              let _ = self.disarm_space_for_pointer(None);
              if !touch { self.queue_press_finish_ime(); }
              self.pointer.clear_press_clicks();
-@@ -760,6 +761,7 @@ impl RuntimeCore {
+diff --git a/crates/rune-runtime/src/runtime/input/pointer/release.rs b/crates/rune-runtime/src/runtime/input/pointer/release.rs
+index 29f2251cd1b95101593ec5b8417a55c60cb31a7f..9037fcaa8cfc5bcb6eef3d566d901fd2bd72368e 100644
+--- a/crates/rune-runtime/src/runtime/input/pointer/release.rs
++++ b/crates/rune-runtime/src/runtime/input/pointer/release.rs
+@@ -190,6 +190,7 @@ impl RuntimeCore {
              {
                  self.link_up(&path, k, x, y, button, held.touch, press_clicks, activation);
              }
@@ -263,10 +267,10 @@ index 47fd4baa492c546a831d6139e88754f5311d457a..2b325f3bbb087a502ef53a87ac132276
              return moved;
          }
 diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
-index 5a7e763f70392addd2bbe136c57196ba8ada04e0..bb9b4b35957f75b5df7352f908f1d510787414ac 100644
+index 041d4ff87a362453627334f013ae95daa5ddc138..b0a3584036a6537ea54492c5281d179f9c287e64 100644
 --- a/crates/rune-runtime/src/runtime/input/secondary.rs
 +++ b/crates/rune-runtime/src/runtime/input/secondary.rs
-@@ -320,7 +320,7 @@ impl RuntimeCore {
+@@ -314,7 +314,7 @@ impl RuntimeCore {
          let prev_pos = self.pointer.pos;
          self.pointer.pos = Some((x, y));
          self.queue_press_finish_ime();
@@ -276,7 +280,7 @@ index 5a7e763f70392addd2bbe136c57196ba8ada04e0..bb9b4b35957f75b5df7352f908f1d510
          if starts_gesture { self.queue_any_press(crate::PointerButton::Secondary, x, y, touch, activation); }
          self.release_hover_hold();
 diff --git a/crates/rune-runtime/src/runtime/selection/click.rs b/crates/rune-runtime/src/runtime/selection/click.rs
-index cd75dca45b85ec92d70f471f73f85fafbaf43657..9e3c9e0566baabd28daaded40ef49212ddf31dd8 100644
+index 7c161ceda52c10b443a08daad1cc53bbb2f85777..3123f2e5e6899cceb97a179a3a1cc1df92e4a4cb 100644
 --- a/crates/rune-runtime/src/runtime/selection/click.rs
 +++ b/crates/rune-runtime/src/runtime/selection/click.rs
 @@ -52,6 +52,9 @@ use super::*;
