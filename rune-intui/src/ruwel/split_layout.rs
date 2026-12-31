@@ -38,9 +38,10 @@ pub const DRAGGABLE_WIDTH: f32 = 8.0;
 
 /// The keys of a split layout's parts: `container` is the whole, and `handle` the divider, which
 /// Tab reaches and the arrows move. `label` names it for assistive technology, for example
-/// "Resize the file list".
+/// "Resize the file list". It is a text of any type that becomes a [`Label`](super::Label), such as one that
+/// the app translates.
 #[derive(Clone, Copy, Debug)]
-pub struct SplitKeys { pub container: &'static str, pub handle: &'static str, pub label: &'static str }
+pub struct SplitKeys<L = &'static str> { pub container: &'static str, pub handle: &'static str, pub label: L }
 
 /// How far one arrow key moves the divider, in points. Page Up and Page Down move it ten times as far.
 pub const KEY_STEP: f32 = 8.0;
@@ -52,14 +53,14 @@ pub struct Panes { pub first: El, pub second: El, pub first_min: Option<f32>, pu
 /// Jewel's `HorizontalSplitLayout`: `panes.first` on the left and `panes.second` on the right, the
 /// first taking `fraction` of the width. Size the returned element.
 #[track_caller]
-pub fn horizontal_split_layout<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction: f32,
+pub fn horizontal_split_layout<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys<impl Into<super::Label>>, fraction: f32,
                                          on_change: impl Fn(&mut S, f32) + Clone + 'static, panes: Panes) -> El {
     split(cx, t, scale, keys, fraction, on_change, panes, true)
 }
 
 /// Jewel's `VerticalSplitLayout`: `panes.first` above and `panes.second` below.
 #[track_caller]
-pub fn vertical_split_layout<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction: f32,
+pub fn vertical_split_layout<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys<impl Into<super::Label>>, fraction: f32,
                                        on_change: impl Fn(&mut S, f32) + Clone + 'static, panes: Panes) -> El {
     split(cx, t, scale, keys, fraction, on_change, panes, false)
 }
@@ -111,7 +112,7 @@ pub fn dragged(size_px: i32, fraction: f32, delta_px: f32, first_min_px: f32, se
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction: f32, on_change: impl Fn(&mut S, f32) + Clone + 'static,
+fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys<impl Into<super::Label>>, fraction: f32, on_change: impl Fn(&mut S, f32) + Clone + 'static,
                    panes: Panes, horizontal: bool) -> El {
     let px = |pt: f32| (pt * scale).round() as i32;
     let thickness = t.divider.metrics.thickness;
@@ -164,7 +165,7 @@ fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction:
     // The keyboard and assistive technology use the divider line: a separator that Tab reaches.
     // It takes the drag too, which makes it a splitter for assistive technology; the handle over
     // it gets the pointer's presses first.
-    let line = el().key(keys.handle).role("separator").label(keys.label).fill(t.divider.color)
+    let line = el().key(keys.handle).role("separator").label(keys.label.into()).fill(t.divider.color)
         .range_value(percent(s.first_px as f64), percent(range_min as f64), percent(range_max as f64))
         .range_step(percent((KEY_STEP * scale) as f64))
         .focusable(true)

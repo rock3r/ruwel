@@ -21,6 +21,9 @@ pub struct AppTexts {
     pub log_viewer: LogViewerTexts,
     pub profiler: ProfilerTexts,
     pub usage: UsageTexts,
+    pub flags: FlagTexts,
+    pub registry: RegistryTexts,
+    pub settings: SettingsTexts,
 }
 
 /// The About dialog. The text that it copies stays in English, for the developer who reads a report.
@@ -240,6 +243,118 @@ pub struct UsageTexts {
     pub percent: Label,
 }
 
+/// What the settings dialog and the registry say about a setting. Its name, its description and its choices come from the app. In these texts,
+/// `{value}` is a value of the setting: a number as the user types it, [`on`](Self::on), [`off`](Self::off), or a text in
+/// [`quoted`](Self::quoted).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FlagTexts {
+    /// Below a field with a value that the setting can't have. `{what}` is one of the next three texts.
+    pub must_be: Label,
+    pub whole_number: Label,
+    /// `{min}`, `{max}`
+    pub whole_number_between: Label,
+    pub one_line: Label,
+    /// The value of a setting with a checkbox.
+    pub on: Label,
+    pub off: Label,
+    /// `{text}`
+    pub quoted: Label,
+    /// Why a change does nothing yet. `{value}`
+    pub command_line: Label,
+    /// The same in safe mode. `{next}` is the value after a restart. `{next}`, `{value}`
+    pub command_line_after_restart: Label,
+    /// `{value}`
+    pub environment: Label,
+    /// `{next}`, `{value}`
+    pub environment_after_restart: Label,
+    /// The value is from a file that a team or an installer gives.
+    pub overrides_file: Label,
+    /// The user changed the setting. `{value}` is the one that the app still uses.
+    pub waits_for_restart: Label,
+    /// The user didn't change it yet.
+    pub needs_restart: Label,
+    /// A value that the app can't use. `{problem}` says where it is and what is wrong, in English, as in the log.
+    pub ignored: Label,
+    /// After the first two of them. `{count}`
+    pub more_ignored: Plural,
+    /// The button that closes that message, for a screen reader.
+    pub close_ignored: Label,
+}
+
+/// The registry, a page with all settings of the app.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RegistryTexts {
+    /// The search field.
+    pub search: Label,
+    /// The list, for a screen reader.
+    pub settings: Label,
+    /// When the search finds nothing.
+    pub no_settings: Label,
+    /// The button that asks the question.
+    pub reset_all: Label,
+    pub question: Label,
+    /// Below the question. `{count}`
+    pub changes_lost: Plural,
+    pub cancel: Label,
+    pub reset_all_now: Label,
+    /// Takes back the change of the selected setting.
+    pub reset: Label,
+    /// The checkbox of the selected setting.
+    pub enabled: Label,
+    /// The same, for a screen reader. `{setting}`
+    pub setting_enabled: Label,
+    /// Where a value comes from, at the end of a row.
+    pub command_line: Label,
+    pub environment: Label,
+    pub overrides_file: Label,
+    /// The same when the app uses another value than the one in the row. `{source}`, `{value}` without quotes
+    pub source: Label,
+    /// At the end of a row.
+    pub restart_needed: Label,
+    /// Below the list. `{count}`
+    pub restart: Plural,
+    /// `{value}`, as in [`FlagTexts`]
+    pub without_change: Label,
+    /// `{why}` is from the system.
+    pub not_saved: Label,
+}
+
+/// The settings dialog. The names of the pages come from the app.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SettingsTexts {
+    pub title: Label,
+    pub cancel: Label,
+    pub apply: Label,
+    pub ok: Label,
+    /// The search field, for a screen reader.
+    pub search: Label,
+    /// In the search field while it is empty.
+    pub placeholder: Label,
+    pub no_settings: Label,
+    /// A screen reader says it after a search. `{count}`
+    pub pages_found: Plural,
+    /// The tree, for a screen reader.
+    pub pages: Label,
+    /// The line between the tree and the page, for a screen reader.
+    pub resize_pages: Label,
+    /// A page in the tree with a value that can't be saved, for a screen reader.
+    pub wrong: Label,
+    /// A page in the tree with a change, for a screen reader.
+    pub changed: Label,
+    /// The link that takes back the changes on the page.
+    pub reset: Label,
+    /// The same, for a screen reader.
+    pub reset_page: Label,
+    /// Before a field. `{setting}`
+    pub label: Label,
+    /// Why OK didn't work. `{setting}`, and `{what}` as in [`FlagTexts::must_be`]
+    pub setting_must_be: Label,
+    /// `{why}` is from the system.
+    pub not_saved: Label,
+    /// A page of the app can't save its changes. `{why}` is from the app. `{page}`, `{why}`
+    pub page_not_saved: Label,
+}
+
 /// A text with a count in it, in the forms that its language needs. The names are CLDR's, which has the
 /// [rules of each language](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html): English uses `one` and
 /// `other`, and Polish also `few` and `many`. For a form that is left out, `other` shows.
@@ -385,6 +500,66 @@ impl AppTexts {
             gigabytes: Label::Borrowed("{number} GB"),
             percent: Label::Borrowed("{number}%"),
         },
+        flags: FlagTexts {
+            must_be: Label::Borrowed("It must be {what}."),
+            whole_number: Label::Borrowed("a whole number"),
+            whole_number_between: Label::Borrowed("a whole number from {min} to {max}"),
+            one_line: Label::Borrowed("one line of text"),
+            on: Label::Borrowed("true"),
+            off: Label::Borrowed("false"),
+            quoted: Label::Borrowed("\"{text}\""),
+            command_line: Label::Borrowed("The command line sets it to {value} now. A change here acts at the next start without that."),
+            command_line_after_restart: Label::Borrowed("The command line sets it to {next} after a restart. Until then the value is {value}."),
+            environment: Label::Borrowed("The environment sets it to {value} now. A change here acts at the next start without that."),
+            environment_after_restart: Label::Borrowed("The environment sets it to {next} after a restart. Until then the value is {value}."),
+            overrides_file: Label::Borrowed("The value comes from the overrides file of the app."),
+            waits_for_restart: Label::Borrowed("Restart the app to use this change. Until then the value is {value}."),
+            needs_restart: Label::Borrowed("A change needs a restart of the app."),
+            ignored: Label::Borrowed("Ignored {problem}."),
+            more_ignored: english("{count} more value is ignored.", "{count} more values are ignored."),
+            close_ignored: Label::Borrowed("Close the message"),
+        },
+        registry: RegistryTexts {
+            search: Label::Borrowed("Search"),
+            settings: Label::Borrowed("Settings"),
+            no_settings: Label::Borrowed("No setting has these words."),
+            reset_all: Label::Borrowed("Reset All…"),
+            question: Label::Borrowed("Reset all settings?"),
+            changes_lost: english("Your change of {count} setting is lost.", "Your changes of {count} settings are lost."),
+            cancel: Label::Borrowed("Cancel"),
+            reset_all_now: Label::Borrowed("Reset All"),
+            reset: Label::Borrowed("Reset"),
+            enabled: Label::Borrowed("Enabled"),
+            setting_enabled: Label::Borrowed("{setting}: Enabled"),
+            command_line: Label::Borrowed("Command line"),
+            environment: Label::Borrowed("Environment"),
+            overrides_file: Label::Borrowed("Overrides file"),
+            source: Label::Borrowed("{source}: {value}"),
+            restart_needed: Label::Borrowed("Restart needed"),
+            restart: english("Restart the app to use {count} change.", "Restart the app to use {count} changes."),
+            without_change: Label::Borrowed("Without your change it is {value}."),
+            not_saved: Label::Borrowed("The change is not saved: {why}. It is lost when the app ends."),
+        },
+        settings: SettingsTexts {
+            title: Label::Borrowed("Settings"),
+            cancel: Label::Borrowed("Cancel"),
+            apply: Label::Borrowed("Apply"),
+            ok: Label::Borrowed("OK"),
+            search: Label::Borrowed("Search settings"),
+            placeholder: Label::Borrowed("Search"),
+            no_settings: Label::Borrowed("No settings found"),
+            pages_found: english("{count} page found", "{count} pages found"),
+            pages: Label::Borrowed("Pages"),
+            resize_pages: Label::Borrowed("Resize the list of pages"),
+            wrong: Label::Borrowed("has a mistake"),
+            changed: Label::Borrowed("changed"),
+            reset: Label::Borrowed("Reset"),
+            reset_page: Label::Borrowed("Reset the changes on this page"),
+            label: Label::Borrowed("{setting}:"),
+            setting_must_be: Label::Borrowed("{setting} must be {what}."),
+            not_saved: Label::Borrowed("The settings are not saved: {why}."),
+            page_not_saved: Label::Borrowed("{page}: {why}"),
+        },
     };
 }
 
@@ -421,4 +596,13 @@ impl Default for ProfilerTexts {
 }
 impl Default for UsageTexts {
     fn default() -> Self { AppTexts::ENGLISH.usage }
+}
+impl Default for FlagTexts {
+    fn default() -> Self { AppTexts::ENGLISH.flags }
+}
+impl Default for RegistryTexts {
+    fn default() -> Self { AppTexts::ENGLISH.registry }
+}
+impl Default for SettingsTexts {
+    fn default() -> Self { AppTexts::ENGLISH.settings }
 }

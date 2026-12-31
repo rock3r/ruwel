@@ -1,6 +1,6 @@
 //! The settings dialog, driven without a window.
 use rune::{Color, Cx, El, TextEdit, col, render::{KIND_GLYPH, KIND_RECT}, row};
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, ListComboBoxProps, ListComboState, Scrolls, Theme, button, icons::Embedded, list_combo_box, list_combo_box_popup, popup::native_border, text_field::TextField};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, ListComboBoxProps, ListComboState, Scrolls, Theme, button, icons::Embedded, list_combo_box, list_combo_box_popup, popup::native_border, text_field::TextField, theme::{AppTexts, FlagTexts, Plural, SettingsTexts, Texts}};
 use ruwel_app::settings::{self, APPLY, CANCEL, OK, OwnPage, PAGE, RESET, SEARCH, SETTINGS, Settings, TREE, choices_key, option_key, row_key, settings_dialog, settings_popups};
 use ruwel_app_core::{flags::{Flag, Flags, Info, Sources}, settings::{Page, PageOption, Pages}};
 use ruwel_test::{TestWindow, Ui, key, role, text};
@@ -19,7 +19,7 @@ const LONG: [&str; 14] = ["long.0", "long.1", "long.2", "long.3", "long.4", "lon
 #[derive(Default)]
 struct Own { saved: String, name: TextEdit, size: ListComboState, refuse: bool }
 
-struct App { ix: Ix, scrolls: Scrolls, icons: Icons, settings: Settings<App>, own: Own }
+struct App { ix: Ix, scrolls: Scrolls, icons: Icons, settings: Settings<App>, own: Own, texts: AppTexts }
 impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -35,7 +35,7 @@ const SIZE: ListComboBoxProps<App> = ListComboBoxProps::new("own.size", "own.siz
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
     let env = cx.env();
-    let t = if env.system_dark { Theme::dark() } else { Theme::light() };
+    let t = if env.system_dark { Theme::dark() } else { Theme::light() }.with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let page = |ui: &settings::PageUi<App>, id: &str| match id {
         "own" => col().gap(8.0)
             .child(ui.mark("own.name", TextField::new("own.name").label("Name").on_edit(|s: &mut App| &mut s.own.name).view(s, &t, &s.own.name).w(200.0)))
@@ -62,7 +62,7 @@ fn app(sources: Sources) -> App {
     ]);
     App {
         ix: Ix::default(), scrolls: Scrolls::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(),
-        settings: Settings::new(Flags::load(LIST, sources).0, pages).own_page("own", OWN), own: Own { saved: "Anna".to_owned(), ..Own::default() },
+        settings: Settings::new(Flags::load(LIST, sources).0, pages).own_page("own", OWN), own: Own { saved: "Anna".to_owned(), ..Own::default() }, texts: AppTexts::default(),
     }
 }
 
@@ -548,4 +548,68 @@ fn the_dialog_is_drawn_in_the_colours_of_the_theme() {
         ui.type_text("indent");
         assert_eq!(marked(&ui, &t), ["editor.tab-size"]);
     }
+}
+
+#[test]
+fn the_app_translates_the_dialog() {
+    let folder = Folder::new("french");
+    fs::write(folder.file(), "editor.tab-size = many\n").unwrap();
+    let mut app = app(folder.sources());
+    app.texts = AppTexts {
+        language: "fr".into(),
+        flags: FlagTexts {
+            must_be: "Il faut {what}.".into(), whole_number_between: "un nombre de {min} à {max}".into(), needs_restart: "Demande un redémarrage.".into(),
+            ignored: "Ignoré : {problem}.".into(), close_ignored: "Fermer le message".into(), ..FlagTexts::default()
+        },
+        settings: SettingsTexts {
+            title: "Réglages".into(), cancel: "Annuler".into(), apply: "Appliquer".into(), ok: "Valider".into(), search: "Chercher un réglage".into(), placeholder: "Chercher".into(),
+            no_settings: "Aucun réglage".into(), pages_found: Plural { one: Some("{count} page trouvée".into()), ..Plural::new("{count} pages trouvées") }, pages: "Liste des pages".into(),
+            resize_pages: "Largeur de la liste".into(), wrong: "contient une erreur".into(), changed: "modifiée".into(), reset: "Rétablir".into(), reset_page: "Rétablir cette page".into(),
+            label: "{setting} :".into(), setting_must_be: "{setting} : il faut {what}.".into(), not_saved: "Rien n'est enregistré : {why}.".into(), page_not_saved: "{page} : {why}".into(),
+        },
+        ..AppTexts::default()
+    };
+    let mut ui = TestWindow::new(900.0, 700.0).open(app, view);
+    ui.click("open");
+    let said = |ui: &mut Ui<App>| ui.rt.take_announcements().into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+    assert!(ui.has(role("dialog", "Réglages")));
+    assert_eq!([CANCEL, APPLY, OK].map(|button| ui.get(button).name), ["Annuler", "Appliquer", "Valider"]);
+    assert_eq!([SEARCH, TREE, "settings.split.handle", "settings.warning.close"].map(|part| ui.get(part).name), ["Chercher un réglage", "Liste des pages", "Largeur de la liste", "Fermer le message"]);
+    assert!(ui.has(text("Chercher")) && ui.has(text("Tab size :")) && ui.tree().contains("Ignoré : line 1 of "));
+    said(&mut ui);
+    for (typed, found) in [("zzz", "Aucun réglage"), ("renderer", "1 page trouvée"), ("long", "2 pages trouvées")] {
+        ui.press("mod+f");
+        ui.press("mod+a");
+        ui.type_text(typed);
+        assert_eq!(said(&mut ui).last().map(String::as_str), Some(found));
+        if typed == "zzz" { assert!(ui.has(text("Aucun réglage"))) }
+        if typed == "renderer" { assert!(ui.has(text("Demande un redémarrage."))) }
+    }
+    ui.press("escape");
+    ui.click(row_key("editor").as_str());
+    ui.click(option_key("editor.wrap").as_str());
+    assert!(ui.tree().contains("modifiée"));
+    assert_eq!((ui.get(RESET).name.as_str(), ui.has(text("Rétablir"))), ("Rétablir cette page", true));
+    ui.click(option_key("editor.tab-size").as_str());
+    ui.press("mod+a");
+    ui.type_text("0");
+    assert!(ui.has(text("Il faut un nombre de 1 à 16.")) && ui.tree().contains("contient une erreur"));
+    said(&mut ui);
+    ui.click(OK);
+    assert!(ui.has(text("Tab size : il faut un nombre de 1 à 16.")));
+    assert_eq!(said(&mut ui), ["Tab size : il faut un nombre de 1 à 16."]);
+    ui.press("mod+a");
+    ui.type_text("2");
+    // Nothing can replace a folder with a file in it.
+    fs::remove_file(folder.file()).unwrap();
+    fs::create_dir_all(folder.file().join("in the way")).unwrap();
+    ui.click(OK);
+    assert!(said(&mut ui).iter().any(|text| text.starts_with("Rien n'est enregistré : ")));
+    fs::remove_dir_all(folder.file()).unwrap();
+    ui.rt.state.own.refuse = true;
+    ui.click(row_key("own").as_str());
+    ui.click("own.name");
+    ui.type_text("B");
+    ui.click(OK);
+    assert!(ui.has(text("Names : the name is taken")));
 }

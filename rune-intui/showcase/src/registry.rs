@@ -1,6 +1,6 @@
 //! The showcase's Registry page (#397): the flags of a pretend app. Jewel has no registry. The web build and hot reload have
 //! `registry_missing.rs` in its place.
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button::button_tx, inspector::InspectorWindow};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button::button_tx, inspector::InspectorWindow, theme::AppTexts};
 use ruwel_app::{registry::{self, Registry}, safe_mode::{SafeMode, safe_mode_banner}};
 use ruwel_app_core::{crash::crash_dir, flags::{Flag, Flags, Info, Sources, Value}, safe_mode::{ARGUMENT, Config, Start}};
 use rune::{Cx, El, Tx, col, row, text};
@@ -77,7 +77,7 @@ impl RegistryPage {
         Self(Registry::new(flags), None)
     }
 
-    pub fn poll(&mut self, tx: &mut Tx) -> bool { self.0.poll(tx) }
+    pub fn poll(&mut self, tx: &mut Tx, app: &AppTexts) -> bool { self.0.poll(tx, app) }
 
     /// The showcase has a window. This is for each page.
     pub fn shown(&self) { if let Some(safe) = &self.1 { safe.start().shown() } }

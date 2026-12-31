@@ -14,11 +14,13 @@ use ruwel::{
     list_selection::{self, Bindings, ListKey, ListRow, ListSelection, SelectionMode},
     scrollable_container::scrollbar_content_safe_padding,
     text_field::{Outline, TextField},
-    theme::TextStyle,
+    theme::{AppTexts, TextStyle},
     vertically_scrollable_container,
     wrapping::wrapping_text,
 };
 use ruwel_app_core::flags::{Flags, Info, Kind, Source, State, Value};
+
+use crate::texts::{fill, fill_count};
 
 /// The key of the page. The other parts have keys that start with it.
 pub const REGISTRY: &str = "registry";
@@ -86,8 +88,9 @@ impl Registry {
         this
     }
 
-    /// Applies the search and what the user did in the editor. Returns whether to build the view again.
-    pub fn poll(&mut self, tx: &mut Tx) -> bool {
+    /// Applies the search and what the user did in the editor. Returns whether to build the view again. The texts are those of the
+    /// theme, for what a screen reader says.
+    pub fn poll(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
         let mut changed = false;
         if self.used != self.search.text {
             self.used = self.search.text.clone();
@@ -101,7 +104,7 @@ impl Registry {
         if !tx.focus_within(EDITOR) { changed |= self.apply_text() }
         if !self.choice.open && let Some((id, _)) = self.shown && let Some(Kind::Choice { choices, .. }) = self.info(id).map(|info| info.kind)
             && let Some(picked) = choices.get(self.choice.selected) { changed |= self.change(id, Value::Text((*picked).to_owned())) }
-        if mem::take(&mut self.to_tell) && let Some(problem) = &self.not_saved { tx.announce(problem.clone(), LiveRegion::Assertive) }
+        if mem::take(&mut self.to_tell) && let Some(why) = &self.not_saved { tx.announce(not_saved_text(app, why), LiveRegion::Assertive) }
         changed
     }
 
@@ -174,7 +177,7 @@ impl Registry {
     }
 
     fn saved(&mut self, saved: io::Result<()>) {
-        self.not_saved = saved.err().map(|error| format!("The change is not saved: {error}. It is lost when the app ends."));
+        self.not_saved = saved.err().map(|error| error.to_string());
         self.to_tell = self.not_saved.is_some();
         self.refresh();
     }
@@ -233,11 +236,12 @@ impl<S, F: Fn(&mut S) -> &mut Registry + Copy + 'static> GetMut<S> for F {}
 pub fn registry<S: HasIx + HasScrolls + 'static>(
     s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &Registry + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut Registry + Copy + 'static,
 ) -> El {
-    let (page, scale) = (get(s), cx.env().scale);
+    let (page, scale, app) = (get(s), cx.env().scale, &t.texts.app);
+    let texts = &app.registry;
     let nothing = page.rows.is_empty() && !page.used.is_empty();
-    let search = SearchTextField::new(SEARCH).label("Search").placeholder("Search").decorated(true).error(nothing).on_edit(move |s: &mut S| &mut get_mut(s).search);
+    let search = SearchTextField::new(SEARCH).label(texts.search.clone()).placeholder(texts.search.clone()).decorated(true).error(nothing).on_edit(move |s: &mut S| &mut get_mut(s).search);
     let any = page.flags.iter().any(State::is_changed);
-    let reset_all = button_tx(s, t, RESET_ALL, "Reset All…", ButtonKind::Outlined, any, move |s: &mut S, _: &mut Tx| {
+    let reset_all = button_tx(s, t, RESET_ALL, texts.reset_all.clone(), ButtonKind::Outlined, any, move |s: &mut S, _: &mut Tx| {
         get_mut(s).asking = true;
         dialog::opened(s, QUESTION);
     });
@@ -245,7 +249,7 @@ pub fn registry<S: HasIx + HasScrolls + 'static>(
         .child(search.view(s, t, icons, scale, &page.search).grow(1.0).min_w(0.0))
         .child(reset_all);
     let waiting = page.flags.iter().filter(|state| state.waits_for_restart()).count();
-    let restart = (waiting > 0).then(|| wrapping_text(&t.default_text_style, scale, format!("Restart the app to use {waiting} {}.", if waiting == 1 { "change" } else { "changes" }))
+    let restart = (waiting > 0).then(|| wrapping_text(&t.default_text_style, scale, fill_count(app, &texts.restart, waiting as u64, &[]))
         .key("registry.restart").color(t.content_color));
     col().key(REGISTRY).w_full().h_full().gap(8.0)
         .child(bar)
@@ -259,22 +263,24 @@ pub fn registry<S: HasIx + HasScrolls + 'static>(
 }
 
 fn not_saved<S: HasIx + 'static>(s: &S, t: &Theme, icons: &Icons, scale: f32, page: &Registry) -> Option<El> {
-    let problem = page.not_saved.clone()?;
+    let problem = not_saved_text(&t.texts.app, page.not_saved.as_ref()?);
     Some(inline_banner::<S>(s, t, icons, scale, BannerKind::Error, None, problem, &[], None, &[]).key("registry.not_saved").w_full())
 }
 
+fn not_saved_text(app: &AppTexts, why: &str) -> String { fill(&app.registry.not_saved, &[("why", why)]) }
+
 /// The values that can't be used. The first two are enough to find the file or the command that has them.
-pub(crate) fn problem_text(flags: &Flags) -> Option<String> {
+pub(crate) fn problem_text(app: &AppTexts, flags: &Flags) -> Option<String> {
     let all = flags.problems();
     if all.is_empty() { return None }
-    let mut lines: Vec<String> = all.iter().take(2).map(|problem| format!("Ignored {problem}.")).collect();
-    if all.len() > 2 { lines.push(format!("{} more values are ignored.", all.len() - 2)) }
+    let mut lines: Vec<String> = all.iter().take(2).map(|problem| fill(&app.flags.ignored, &[("problem", &problem.to_string())])).collect();
+    if all.len() > 2 { lines.push(fill_count(app, &app.flags.more_ignored, all.len() as u64 - 2, &[])) }
     Some(lines.join("\n"))
 }
 
 fn problems<S: HasIx + 'static>(s: &S, t: &Theme, icons: &Icons, scale: f32, page: &Registry, get_mut: impl GetMut<S>) -> Option<El> {
-    let text = problem_text(&page.flags).filter(|_| !page.hide_problems)?;
-    let close = [BannerIcon::new("registry.problems.close", "Close the message", AllIconsKeys::General::Close, move |s: &mut S| get_mut(s).hide_problems = true)];
+    let text = problem_text(&t.texts.app, &page.flags).filter(|_| !page.hide_problems)?;
+    let close = [BannerIcon::new("registry.problems.close", t.texts.app.flags.close_ignored.clone(), AllIconsKeys::General::Close, move |s: &mut S| get_mut(s).hide_problems = true)];
     Some(inline_banner(s, t, icons, scale, BannerKind::Warning, None, text, &[], None, &close).key("registry.problems").w_full())
 }
 
@@ -287,11 +293,12 @@ pub fn registry_popup<S: HasIx + 'static>(
     if !page.asking { return None }
     let close = move |s: &mut S, tx: &mut Tx| { get_mut(s).asking = false; dialog::closed(s, tx) };
     let count = page.flags.iter().filter(|state| state.is_changed()).count();
-    let what = if count == 1 { "Your change of 1 setting is lost.".to_owned() } else { format!("Your changes of {count} settings are lost.") };
+    let texts = &t.texts.app.registry;
+    let what = fill_count(&t.texts.app, &texts.changes_lost, count as u64, &[]);
     let body = || wrapping_text(&t.default_text_style, cx.env().scale, what).color(t.content_color);
     let buttons = || vec![
-        button_tx(s, t, "registry.question.cancel", "Cancel", ButtonKind::Outlined, true, close),
-        button_tx(s, t, RESET_ALL_NOW, "Reset All", ButtonKind::Default, true, move |s: &mut S, tx: &mut Tx| {
+        button_tx(s, t, "registry.question.cancel", texts.cancel.clone(), ButtonKind::Outlined, true, close),
+        button_tx(s, t, RESET_ALL_NOW, texts.reset_all_now.clone(), ButtonKind::Default, true, move |s: &mut S, tx: &mut Tx| {
             close(s, tx);
             let page = get_mut(s);
             let saved = page.flags.reset_all();
@@ -300,7 +307,7 @@ pub fn registry_popup<S: HasIx + 'static>(
             tx.focus(LIST, false);
         }).autofocus().default_button(),
     ];
-    Some(dialog(cx, t, DialogSpec::new(QUESTION, "Reset all settings?", 340.0), close, body, buttons))
+    Some(dialog(cx, t, DialogSpec::new(QUESTION, texts.question.clone(), 340.0), close, body, buttons))
 }
 
 #[allow(clippy::type_complexity)]
@@ -331,7 +338,7 @@ fn list<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons: &I
     let list = vertically_scrollable_container(s, cx, t, scale, keys, &t.scrollbar.system_style(cx), rows);
     // A press next to the rows doesn't take the focus, as in Ruwel's lists.
     let beside = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().keeps_text_selection().on_drag(|s: &mut S, d, _| interaction::note_press(s, d.phase));
-    col().key(LIST).role("group").label("Settings").w_full().h_full().focusable(true).no_focus_ring()
+    col().key(LIST).role("group").label(t.texts.app.registry.settings.clone()).w_full().h_full().focusable(true).no_focus_ring()
         .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); get_mut(s).focused = focused; })
         .on_key(move |s: &mut S, k, tx| get_mut(s).key(k, tx))
         .child(beside)
@@ -348,8 +355,8 @@ fn flag_row<S: HasIx + 'static>(t: &Theme, boxes: &[El; 2], page: &Registry, sta
     let name = if state.is_changed() && !selected { t.link.colors.content } else { normal };
     let part = |label: String, color| text(label).font(style).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(color);
     let is_bool = matches!(state.info().kind, Kind::Bool(_));
-    let value = if is_bool { el() } else { part(state.setting().to_string(), name) };
-    let source = text(source_text(state)).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(if selected { normal } else { t.global_colors.text.info });
+    let value = if is_bool { el() } else { part(shown(&t.texts.app, state.setting()), name) };
+    let source = text(source_text(&t.texts.app, state)).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(if selected { normal } else { t.global_colors.text.info });
     let mut line = row().w_full().h_full().center_y().gap(GAP).pl(metrics.inner_padding.start).pr(metrics.inner_padding.end)
         .child(part(id.to_owned(), name).grow(1.0).min_w(0.0))
         .child(row().w(VALUE).child(value))
@@ -388,40 +395,39 @@ fn flag_row<S: HasIx + 'static>(t: &Theme, boxes: &[El; 2], page: &Registry, sta
 
 fn bold(t: &Theme) -> TextStyle { TextStyle { font_weight: 700.0, ..t.default_text_style.clone() } }
 
-fn source_text(state: &State) -> String {
-    match source_name(state.source()) {
-        _ if state.waits_for_restart() => "Restart needed".to_owned(),
-        // The user can change the value in the row, but this is the one that the app has.
-        Some(name) if state.is_overridden() => format!("{name}: {}", state.value()),
-        name => name.unwrap_or_default().to_owned(),
-    }
-}
-
-fn source_name(source: Source) -> Option<&'static str> {
-    match source {
-        Source::CommandLine => Some("Command line"),
-        Source::Environment => Some("Environment"),
-        Source::OverridesFile => Some("Overrides file"),
+fn source_text(app: &AppTexts, state: &State) -> String {
+    let texts = &app.registry;
+    let source = match state.source() {
+        Source::CommandLine => Some(&texts.command_line),
+        Source::Environment => Some(&texts.environment),
+        Source::OverridesFile => Some(&texts.overrides_file),
         Source::User | Source::Default => None,
+    };
+    match source {
+        _ if state.waits_for_restart() => texts.restart_needed.to_string(),
+        // The user can change the value in the row, but this is the one that the app has.
+        Some(source) if state.is_overridden() => fill(&texts.source, &[("source", source), ("value", &shown(app, state.value()))]),
+        source => source.map(ToString::to_string).unwrap_or_default(),
     }
 }
 
 /// The selected flag: its title, its description, the control that changes it, and what the user must know about a change.
 fn details<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, get: impl Get<S>, get_mut: impl GetMut<S>) -> El {
-    let page = get(s);
+    let (page, app) = (get(s), &t.texts.app);
+    let texts = &app.registry;
     let body = |label: String| wrapping_text(&t.default_text_style, scale, label);
     let info_color = t.global_colors.text.info;
     let bar = t.scrollbar.system_style(cx);
     let mut parts = col().w_full().gap(8.0).pl(8.0).pr(8.0 + scrollbar_content_safe_padding(&bar)).pt(8.0).pb(8.0);
     match page.selected.and_then(|id| page.flags.state(id)) {
-        None => parts = parts.child(body("No setting has these words.".to_owned()).color(info_color)),
+        None => parts = parts.child(body(texts.no_settings.to_string()).color(info_color)),
         Some(state) => {
             let info = *state.info();
-            let error = page.typed().and_then(|(_, typed)| typed.err());
+            let error = page.typed().and_then(|(_, typed)| Some(must_be(app, &app.flags.must_be, "", &info.kind, &typed.err()?)));
             parts = parts.key(format!("registry.details.{}", info.id)).child(wrapping_text(&bold(t), scale, info.title).color(t.content_color).selectable(true).trailing_space_on_double_click(false));
             if !info.description.is_empty() { parts = parts.child(body(info.description.to_owned()).color(t.content_color).selectable(true).trailing_space_on_double_click(false)) }
             let editor = match (info.kind, choices(page, get, get_mut)) {
-                (Kind::Bool(_), _) => checkbox(s, t, icons, scale, EDITOR, "Enabled", *state.setting() == Value::Bool(true), true, move |s: &mut S| { get_mut(s).toggle(info.id); }).label(format!("{}: Enabled", info.title)),
+                (Kind::Bool(_), _) => checkbox(s, t, icons, scale, EDITOR, texts.enabled.clone(), *state.setting() == Value::Bool(true), true, move |s: &mut S| { get_mut(s).toggle(info.id); }).label(fill(&texts.setting_enabled, &[("setting", info.title)])),
                 (Kind::Choice { .. }, Some(choices)) => list_combo_box(s, t, Some(icons), scale, choices).label(info.title).w(200.0),
                 _ => {
                     let width = if matches!(info.kind, Kind::Integer { .. }) { 120.0 } else { 320.0 };
@@ -437,45 +443,68 @@ fn details<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons:
                         .view(s, t, &page.draft).w(width)
                 }
             };
-            let reset = button_tx(s, t, RESET, "Reset", ButtonKind::Outlined, state.is_changed(), move |s: &mut S, tx: &mut Tx| {
+            let reset = button_tx(s, t, RESET, texts.reset.clone(), ButtonKind::Outlined, state.is_changed(), move |s: &mut S, tx: &mut Tx| {
                 get_mut(s).reset();
                 // The button is disabled now.
                 tx.focus(LIST, false);
             });
             parts = parts.child(row().w_full().gap(12.0).center_y().justify_between().child(editor).child(reset));
-            if let Some(error) = error { parts = parts.child(body(format!("It must be {error}.")).key("registry.error").color(t.global_colors.text.error)) }
-            for (i, note) in notes(state).into_iter().enumerate() { parts = parts.child(body(note).key(format!("registry.note.{i}")).color(info_color)) }
+            if let Some(error) = error { parts = parts.child(body(error).key("registry.error").color(t.global_colors.text.error)) }
+            for (i, note) in notes(app, state).into_iter().enumerate() { parts = parts.child(body(note).key(format!("registry.note.{i}")).color(info_color)) }
         }
     }
     let keys = ScrollKeys { container: "registry.details".into(), content: "registry.details.content".into(), scrollbar: "registry.details.scrollbar".into() };
     vertically_scrollable_container(s, cx, t, scale, keys, &bar, parts).w_full().h(DETAILS)
 }
 
-fn notes(state: &State) -> Vec<String> {
-    let mut notes = value_notes(state);
-    if state.is_changed() { notes.push(format!("Without your change it is {}.", quoted(state.without_user()))) }
+fn notes(app: &AppTexts, state: &State) -> Vec<String> {
+    let mut notes = value_notes(app, state);
+    if state.is_changed() { notes.push(fill(&app.registry.without_change, &[("value", &quoted(app, state.without_user()))])) }
     notes
 }
 
 /// Why the app has another value than the one that the user sees, or when a change acts.
-pub(crate) fn value_notes(state: &State) -> Vec<String> {
-    let mut notes = Vec::new();
+pub(crate) fn value_notes(app: &AppTexts, state: &State) -> Vec<String> {
+    let (texts, mut notes) = (&app.flags, Vec::new());
+    let now = quoted(app, state.value());
     match state.source() {
         source @ (Source::CommandLine | Source::Environment) => {
-            let name = if source == Source::CommandLine { "The command line" } else { "The environment" };
+            let command_line = source == Source::CommandLine;
             // Only an app in safe mode does not use these two at once.
-            if state.waits_for_restart() { return vec![format!("{name} sets it to {} after a restart. Until then the value is {}.", quoted(state.next()), quoted(state.value()))] }
-            notes.push(format!("{name} sets it to {} now. A change here acts at the next start without that.", quoted(state.value())));
+            if state.waits_for_restart() {
+                let text = if command_line { &texts.command_line_after_restart } else { &texts.environment_after_restart };
+                return vec![fill(text, &[("next", &quoted(app, state.next())), ("value", &now)])];
+            }
+            notes.push(fill(if command_line { &texts.command_line } else { &texts.environment }, &[("value", &now)]));
         }
-        Source::OverridesFile => notes.push("The value comes from the overrides file of the app.".to_owned()),
+        Source::OverridesFile => notes.push(texts.overrides_file.to_string()),
         Source::User | Source::Default => {}
     }
     if state.waits_for_restart() {
-        notes.push(format!("Restart the app to use this change. Until then the value is {}.", quoted(state.value())));
+        notes.push(fill(&texts.waits_for_restart, &[("value", &now)]));
     } else if state.info().restart {
-        notes.push("A change needs a restart of the app.".to_owned());
+        notes.push(texts.needs_restart.to_string());
     }
     notes
 }
 
-fn quoted(value: &Value) -> String { match value { Value::Text(text) => format!("\"{text}\""), value => value.to_string() } }
+/// `text`, which is about a setting, with what its value must be. `reason` is the one of [`Kind::parse`].
+pub(crate) fn must_be(app: &AppTexts, text: &str, setting: &str, kind: &Kind, reason: &str) -> String {
+    let texts = &app.flags;
+    let what = match kind {
+        Kind::Integer { min: i64::MIN, max: i64::MAX, .. } => texts.whole_number.to_string(),
+        Kind::Integer { min, max, .. } => fill(&texts.whole_number_between, &[("min", &min.to_string()), ("max", &max.to_string())]),
+        Kind::Text(_) => texts.one_line.to_string(),
+        // Their controls have no wrong value.
+        Kind::Bool(_) | Kind::Choice { .. } => reason.to_owned(),
+    };
+    fill(text, &[("setting", setting), ("what", &what)])
+}
+
+/// A value as a word of the app's language. A number is as the user types it.
+fn shown(app: &AppTexts, value: &Value) -> String {
+    match value { Value::Bool(true) => app.flags.on.to_string(), Value::Bool(false) => app.flags.off.to_string(), value => value.to_string() }
+}
+
+/// The same in a sentence.
+fn quoted(app: &AppTexts, value: &Value) -> String { match value { Value::Text(text) => fill(&app.flags.quoted, &[("text", text)]), value => shown(app, value) } }

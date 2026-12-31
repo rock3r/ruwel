@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use crate::ruwel::theme::{AboutTexts, AppTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, ShortcutFieldTexts, TaskTexts, Texts, UsageTexts};
+use crate::ruwel::theme::{AboutTexts, AppTexts, FlagTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, RegistryTexts, SettingsTexts, ShortcutFieldTexts, TaskTexts, Texts, UsageTexts};
 use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
@@ -855,6 +855,66 @@ fn italian() -> Texts {
                 megabytes: "{number} MB".into(),
                 gigabytes: "{number} GB".into(),
                 percent: "{number}%".into(),
+            },
+            flags: FlagTexts {
+                must_be: "Deve essere {what}.".into(),
+                whole_number: "un numero intero".into(),
+                whole_number_between: "un numero intero da {min} a {max}".into(),
+                one_line: "una riga di testo".into(),
+                on: "sì".into(),
+                off: "no".into(),
+                quoted: "«{text}»".into(),
+                command_line: "La riga di comando imposta {value} adesso. Una modifica qui vale dal prossimo avvio senza quell'opzione.".into(),
+                command_line_after_restart: "Dopo il riavvio la riga di comando imposta {next}. Fino ad allora il valore è {value}.".into(),
+                environment: "L'ambiente imposta {value} adesso. Una modifica qui vale dal prossimo avvio senza quella variabile.".into(),
+                environment_after_restart: "Dopo il riavvio l'ambiente imposta {next}. Fino ad allora il valore è {value}.".into(),
+                overrides_file: "Il valore viene dal file delle impostazioni comuni dell'app.".into(),
+                waits_for_restart: "Riavvia l'app per usare questa modifica. Fino ad allora il valore è {value}.".into(),
+                needs_restart: "Una modifica vale dopo il riavvio dell'app.".into(),
+                ignored: "Ignorato {problem}.".into(),
+                more_ignored: plural("{count} altro valore è ignorato.", "{count} altri valori sono ignorati."),
+                close_ignored: "Chiudi il messaggio".into(),
+            },
+            registry: RegistryTexts {
+                search: "Cerca".into(),
+                settings: "Impostazioni".into(),
+                no_settings: "Nessuna impostazione ha queste parole.".into(),
+                reset_all: "Ripristina tutto…".into(),
+                question: "Ripristinare tutte le impostazioni?".into(),
+                changes_lost: plural("Perdi la modifica di {count} impostazione.", "Perdi le modifiche di {count} impostazioni."),
+                cancel: "Annulla".into(),
+                reset_all_now: "Ripristina tutto".into(),
+                reset: "Ripristina".into(),
+                enabled: "Attiva".into(),
+                setting_enabled: "{setting}: attiva".into(),
+                command_line: "Riga di comando".into(),
+                environment: "Ambiente".into(),
+                overrides_file: "File comune".into(),
+                source: "{source}: {value}".into(),
+                restart_needed: "Serve un riavvio".into(),
+                restart: plural("Riavvia l'app per usare {count} modifica.", "Riavvia l'app per usare {count} modifiche."),
+                without_change: "Senza la tua modifica è {value}.".into(),
+                not_saved: "La modifica non è salvata: {why}. Si perde quando l'app si chiude.".into(),
+            },
+            settings: SettingsTexts {
+                title: "Impostazioni".into(),
+                cancel: "Annulla".into(),
+                apply: "Applica".into(),
+                ok: "OK".into(),
+                search: "Cerca nelle impostazioni".into(),
+                placeholder: "Cerca".into(),
+                no_settings: "Nessuna impostazione trovata".into(),
+                pages_found: plural("{count} pagina trovata", "{count} pagine trovate"),
+                pages: "Pagine".into(),
+                resize_pages: "Ridimensiona l'elenco delle pagine".into(),
+                wrong: "contiene un errore".into(),
+                changed: "modificata".into(),
+                reset: "Ripristina".into(),
+                reset_page: "Annulla le modifiche in questa pagina".into(),
+                label: "{setting}:".into(),
+                setting_must_be: "{setting} deve essere {what}.".into(),
+                not_saved: "Le impostazioni non sono salvate: {why}.".into(),
+                page_not_saved: "{page}: {why}".into(),
             },
         }.into(),
     }
@@ -2105,7 +2165,7 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
         return s.log_page.poll(tx) || icons;
     }
     if s.section == REGISTRY {
-        return s.registry_page.poll(tx) || icons;
+        return s.registry_page.poll(tx, &texts(s.italian).app) || icons;
     }
     if s.section == USAGE {
         return s.usage_page.poll(&theme(s.mode), s.ix.presses, tx) || icons;
@@ -3165,14 +3225,20 @@ mod tests {
         rt.update(|s, _| { s.about = Default::default(); s.section = KEYMAP });
         settle(&mut rt);
         for name in ["Ripristina tutto", "Premi una scorciatoia"] { assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(name)), "{name} on the keymap page"); }
-        rt.update(|s, _| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(false); s.usage_page = UsagePage::sample() });
+        rt.update(|s, _| { s.section = PROFILER; s.profiler_page = ProfilerPage::sample(false); s.usage_page = UsagePage::sample(); s.registry_page = RegistryPage::sample() });
         settle(&mut rt);
         assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|text| text.starts_with("151 fotogrammi in 4,7 s."))), "the numbers of the profiler");
-        for (section, name) in [(LOG_VIEWER, "+2 righe"), (USAGE, "Memoria usata solo da questa app: 312 MB")] {
+        for (section, name) in [(LOG_VIEWER, "+2 righe"), (USAGE, "Memoria usata solo da questa app: 312 MB"), (REGISTRY, "Riavvia l'app per usare 1 modifica.")] {
             rt.update(move |s, _| s.section = section);
             settle(&mut rt);
             assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(name) || e.label.as_deref() == Some(name)), "{name}");
         }
+        rt.update(|s, _| { s.section = SETTINGS; settings::sample(s) });
+        settle(&mut rt);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Impostazioni")), "the settings dialog");
+        rt.key(rune::Key::Escape.into());
+        rt.key(rune::Key::Escape.into());
+        settle(&mut rt);
         // What a screen reader says comes from the poll and not from the view.
         rt.update(|s, _| s.section = NOTIFICATIONS);
         rt.poll = Some(poll);
