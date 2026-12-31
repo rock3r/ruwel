@@ -63,12 +63,13 @@ object PopupMenusFixture : Fixture {
     }
 
     /**
-     * The items, by their text and keybinding, which the item merges into one name: on macOS
-     * Jewel joins a keybinding's parts with nothing between them. They exist only while the menu
-     * is open, so they are lazy keys.
+     * The items, by their text and keybinding, which the item merges into one name. Jewel joins a
+     * keybinding's parts with nothing between them on macOS (`⌘C`), and with `+` on the other
+     * systems (`⌘+C`), so the names follow the system too (#1032). The items exist only while the
+     * menu is open, so they are lazy keys.
      */
     override val derivedKeys = PREFIXES.flatMap { p ->
-        ITEMS.filterNotNull().map { oracle.DerivedKey("$p${it.key}", "${p}menu", "", listOfNotNull(it.text, it.keybinding?.joinToString("")).merged(), lazy = true) }
+        ITEMS.filterNotNull().map { oracle.DerivedKey("$p${it.key}", "${p}menu", "", listOfNotNull(it.text, it.keybinding?.joinToString(if (oracle.IS_MAC_OS) "" else "+")).merged(), lazy = true) }
     }
 
     private val open = PREFIXES.associateWith { mutableStateOf(false) }
