@@ -47,7 +47,7 @@ an app cannot include them by accident.
 | `rune-intui/icons.txt`, `jewel-icons.txt` | The lists of the icons that the library has built in |
 | `rune-intui/embedded/` | Those icons, Jewel's fonts and the icon keys. `tools/embed_assets.py` writes the folder from the JARs that `setup.sh` fetches, and `tools/test_embed_assets.py` checks that it matches them |
 | `jewel-oracle/` | The Jewel 0.45 oracle (built from source, `jewel.properties`): the fixtures (`src/main/kotlin/fixtures`), headless renders, semantics and behaviour, and the on-screen oracle (`src/main/kotlin/ring`) |
-| `assets/` | Images that both sides load, such as the Got It image |
+| `assets/` | Images that both sides load, such as the Got It image. See [FILE_ORIGINS.md](FILE_ORIGINS.md) |
 | `plugins/ruwel/` | The Rune and Ruwel skills for coding agents, packaged as one plugin. `.agents/skills/rune` and `.agents/skills/ruwel` link to its skill folders. See [AGENT_PLUGIN.md](AGENT_PLUGIN.md) |
 | `plugins/rune-evals/`, `plugins/ruwel-evals/` | The evals of the Rune and Ruwel skills. They do not ship in the plugin |
 
@@ -63,7 +63,7 @@ an app cannot include them by accident.
 | `parity/jewel_search/` | Jewel's speed search matches, which the Ruwel matcher is tested against |
 | `parity/jewel_code/` | Code samples and the tokens that Jewel's highlighter finds in them, which the Ruwel highlighter is tested against. See [code-highlighting.md](code-highlighting.md) |
 | `parity/jewel_markdown_html/` | Markdown with HTML and the blocks that Jewel makes of it, which Ruwel's reader is tested against. See [markdown.md](markdown.md) |
-| `parity/jewel_markdown_spec/` | The Markdown in Jewel's own parser tests and the blocks that Jewel makes of it, which Ruwel's parser is tested against. See [markdown.md](markdown.md) |
+| `parity/jewel_markdown_spec/` | The Markdown in Jewel's own parser tests and the blocks that Jewel makes of it, which Ruwel's parser is tested against. See [markdown.md](markdown.md). Not under Apache 2.0: see its `LICENSE` |
 
 ## Scripts and tools
 

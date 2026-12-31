@@ -109,7 +109,7 @@ pub const LOCAL: [(&str, &str); 4] = [
 ];
 /// The network row: a key, a name and a URL. The second URL redirects, and the third is missing.
 pub const REMOTE: [(&str, &str, &str); 3] = [
-    ("sc_img_remote_webp", "WebP", "https://www.gstatic.com/webp/gallery/1.webp"),
+    ("sc_img_remote_webp", "WebP", "https://www.gstatic.com/webp/gallery/4.webp"),
     ("sc_img_remote_svg", "SVG, redirected", "https://www.rust-lang.org/static/images/rust-logo-blk.svg"),
     ("sc_img_remote_missing", "Missing", "https://www.gstatic.com/webp/gallery/none.webp"),
 ];
