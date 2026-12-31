@@ -532,22 +532,28 @@ fn restart_loads_again_and_an_old_result_goes_nowhere() {
     assert_eq!(shown.id(), image("https://example.com/another.png".len() as u8).id());
 }
 
-/// Fetches an image 80 by 40 pixels, with no decode.
+/// Fetches an image 80 by 40 pixels, or 4096 by 4, with no decode.
 struct WideFactory;
-struct WideFetcher;
+struct WideFetcher(u32, u32);
 impl FetcherFactory for WideFactory {
     fn create(&self, data: &ImageData, _: &Options, _: &ImageLoader) -> Option<Box<dyn Fetcher>> {
-        matches!(data, ImageData::Url(url) if url == "wide://").then(|| Box::new(WideFetcher) as Box<dyn Fetcher>)
+        let ImageData::Url(url) = data else { return None };
+        match url.as_str() {
+            "wide://" => Some(Box::new(WideFetcher(80, 40))),
+            "very-wide://" => Some(Box::new(WideFetcher(4096, 4))),
+            _ => None,
+        }
     }
 }
 impl Fetcher for WideFetcher {
     fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
-        let image = ImageCache::new(Arc::new(|| {})).rgba(80, 40, vec![90; 80 * 40 * 4]);
+        let image = ImageCache::new(Arc::new(|| {})).rgba(self.0, self.1, vec![90; (self.0 * self.1 * 4) as usize]);
         Ok(Some(FetchResult::Image { image, is_sampled: false, data_source: DataSource::Memory }))
     }
 }
 
 struct Scaled {
+    url: &'static str,
     loader: ImageLoader,
     image: ImagePresentation,
     scale: ContentScale,
@@ -557,18 +563,20 @@ struct Scaled {
 
 /// The image's rectangle as Rune draws it, cut to its clip, in points, and the part of the image
 /// it shows, in image pixels.
-fn scaled(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> ([f32; 4], [f32; 4]) {
+fn scaled(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> ([f32; 4], [f32; 4]) { scaled_of("wide://", scale, align, size) }
+
+fn scaled_of(url: &'static str, scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> ([f32; 4], [f32; 4]) {
     let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(WideFactory)).build();
     let window = waker(&loader);
     let image = ImageSlot::new().presentation(&window);
     let view = |s: &Scaled, _: &mut Cx<Scaled>| {
-        let request = ImageRequest::new("wide://").size(SizeSpec::Original);
+        let request = ImageRequest::new(s.url).size(SizeSpec::Original);
         let image = async_image(&s.loader, &s.image, &request).content_scale(s.scale).alignment(s.align.0, s.align.1).build();
         // A side of 0 is not set.
         let image = if s.size.0 > 0.0 { image.w(s.size.0) } else { image };
         col().items_start().child(if s.size.1 > 0.0 { image.h(s.size.1) } else { image })
     };
-    let mut rt = crate::ruwel::fonts::runtime(Scaled { loader, image, scale, align, size }, view, (200.0, 200.0), Env::new(false, 1.0));
+    let mut rt = crate::ruwel::fonts::runtime(Scaled { url, loader, image, scale, align, size }, view, (200.0, 200.0), Env::new(false, 1.0));
     // The image loads on a worker; the window runs until it draws it, and then lays it out again.
     let image = |rt: &Runtime<Scaled>| rt.instances.iter().any(|i| i.kind() == Some(rune::render::Kind::Image));
     for _ in 0..400 {
@@ -646,6 +654,8 @@ fn a_fit_to_one_axis_follows_the_alignment_and_the_shape_of_the_image() {
     for (v, y) in [(Start, 0.0), (Center, 10.0), (End, 20.0)] {
         assert_eq!(([0.0, 0.0, 80.0, 20.0], [0.0, y, 80.0, 20.0]), scaled(ContentScale::FillWidth, (Center, v), (80.0, 20.0)), "{v:?}");
     }
+    // A very wide image still has the element's height.
+    assert_eq!([0.0, 0.0, 100.0, 180.0], scaled_of("very-wide://", ContentScale::FillHeight, (Center, Center), (100.0, 180.0)).0);
     // Room below or beside the image.
     assert_eq!([0.0, 40.0, 40.0, 20.0], scaled_rect(ContentScale::FillWidth, (Center, End), (40.0, 60.0)));
     assert_eq!([60.0, 0.0, 40.0, 20.0], scaled_rect(ContentScale::FillHeight, (End, Center), (100.0, 20.0)));
