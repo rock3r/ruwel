@@ -770,6 +770,9 @@ found as applied, or as not applied, by itself.
   - An app that called `El::on_window_key` itself puts `modal_exempt(true)` and `key_layer(f)` on an element of its own.
   - An app's own `key_layer` that comes after the menu bar in the tree takes the keys from the bar while it is there. One that
     comes before the bar gets no keys while the bar's layer is there.
+  - With two menu bars in a window, one of them in an `El::inert` part, the active bar's layer also runs the keys of the inert
+    one. A handler cannot ask Rune whether its part is inert. An app leaves such a bar out of its view, or disables its menus.
+    One bar alone in an inert part hears no key.
   - Read in Rune's source, not measured: while a key layer is active, Rune does not collect the edits of a field with
     `El::coalesce_edits`, and Tab out of a `NativeView` looks for the next control only inside the layer. Ruwel uses neither.
 

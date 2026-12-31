@@ -5,6 +5,10 @@
 //! (`El::modal_exempt`). Rune gives the keys to one layer only: the last one in the tree. So the layer that gets a key runs the
 //! handlers of all of them, in the order in which the view made them, until one takes the key.
 //!
+//! Rune gives no key to a layer in an `El::inert` part. But a handler cannot ask Rune whether its part is inert. So with two
+//! layers in a window, the active one also runs the handler of the inert one. An app with a second menu bar in an inert part
+//! leaves that bar out of its view, or disables its menus.
+//!
 //! A key layer of a popup, or of the app, gets no key while one of these comes after it in the tree. So have the layer in the
 //! tree only while its handler can take a key.
 use super::popup::KeyHandler;

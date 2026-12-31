@@ -97,3 +97,19 @@ fn a_leaving_part_hears_no_key() {
     rt.frame(0.0);
     assert_eq!(heard(&mut rt), [""; 0]);
 }
+
+/// A layer in an inert part hears no key, when it is the only one in the window.
+#[test]
+fn an_inert_part_hears_no_key() {
+    fn view(s: &St, _: &mut Cx<St>) -> El {
+        let tool = layer("tool", Rc::new(|s: &mut St, k: &KeyEvent, _: &mut rune::Tx| { s.heard.push(k.key.clone()); true }));
+        let part = col().child(tool);
+        col().w_full().h_full().child(if s.listens { part } else { part.inert() })
+    }
+    for (listens, heard) in [(true, 1), (false, 0)] {
+        let mut rt = crate::ruwel::fonts::runtime(St { listens, ..St::default() }, view, (200.0, 200.0), Env::new(false, 2.0));
+        for _ in 0..3 { rt.frame(0.0); }
+        escape(&mut rt);
+        assert_eq!(rt.state.heard.len(), heard, "listens: {listens}");
+    }
+}
