@@ -165,6 +165,9 @@ fn tls() -> &'static (String, Arc<rustls::ServerConfig>) {
             params
         };
         let mut authority = params(&[]);
+        // A name of its own. With rcgen's one name for both, the server's certificate names itself as
+        // its issuer. Windows then checks its signature with its own key, and refuses it.
+        authority.distinguished_name.push(rcgen::DnType::CommonName, "Ruwel test authority");
         authority.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         authority.key_usages = vec![KeyUsagePurpose::KeyCertSign];
         let key = KeyPair::generate().unwrap();

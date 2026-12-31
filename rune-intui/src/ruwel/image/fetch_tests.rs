@@ -18,7 +18,7 @@
 use super::super::*;
 use super::Recorder;
 use rune::ImageCache;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -82,6 +82,13 @@ fn fetch(data: impl Into<ImageData>, components: ComponentRegistry) -> Result<Fe
     }
 }
 
+/// The path part of a `file:` URL for `path`: `/folder/a%20cat.png`, or `/C:/folder/a%20cat.png` on
+/// Windows.
+fn url_path(path: &Path) -> String {
+    let text = path.to_str().unwrap().replace(' ', "%20");
+    if cfg!(windows) { format!("/{}", text.replace('\\', "/")) } else { text }
+}
+
 /// The memory cache key the loader's keyers give.
 fn key(request: &ImageRequest) -> Option<String> {
     let loader = ImageLoader::builder().build();
@@ -113,8 +120,7 @@ fn files_load_from_a_path_or_a_file_url() {
     let dir = folder("forms");
     let file = dir.join("a cat.png");
     std::fs::write(&file, png([10, 200, 10])).unwrap();
-    let text = file.to_str().unwrap();
-    let encoded = text.replace(' ', "%20");
+    let encoded = url_path(&file);
     for data in [
         ImageData::Path(file.clone()),
         ImageData::Url(format!("file://{encoded}")),
@@ -128,9 +134,9 @@ fn files_load_from_a_path_or_a_file_url() {
         assert_eq!(&*bytes, &png([10, 200, 10])[..], "{data:?}");
     }
     // A path's key is a URL that reads the same file, even with `%`, `?` and `#` in its name.
-    #[cfg(unix)]
     {
-        let odd = dir.join("odd%41 name?x#y.png");
+        // Windows does not allow `?` in a name.
+        let odd = dir.join(if cfg!(windows) { "odd%41 name#y.png" } else { "odd%41 name?x#y.png" });
         std::fs::write(&odd, png([1, 2, 3])).unwrap();
         let url = key(&ImageRequest::new(odd.clone())).unwrap();
         assert_eq!(&*fetch(ImageData::Url(url.clone()), ComponentRegistry::new()).unwrap_or_else(|e| panic!("{url}: {e}")).2, &png([1, 2, 3])[..]);
@@ -138,6 +144,46 @@ fn files_load_from_a_path_or_a_file_url() {
     // A file with no extension has no MIME type; the decoder reads its content.
     std::fs::write(dir.join("noext"), SVG).unwrap();
     assert_eq!(fetch(dir.join("noext"), ComponentRegistry::new()).unwrap().0, None);
+}
+
+/// The other forms that name a file on Windows: `file://` and a path as Windows writes it, which has
+/// the drive where a URL has its host, and a path with no scheme. A path in the form that
+/// `canonicalize` gives has a key that reads the same file.
+#[cfg(windows)]
+#[test]
+fn windows_paths_in_urls_load() {
+    let dir = folder("windows");
+    let file = dir.join("a cat.png");
+    std::fs::write(&file, png([10, 200, 10])).unwrap();
+    let text = file.to_str().unwrap();
+    let forward = text.replace('\\', "/");
+    let long = std::fs::canonicalize(&file).unwrap();
+    assert!(long.to_str().unwrap().starts_with(r"\\?\"), "{long:?}");
+    for url in [
+        format!("file://{text}"),
+        format!("file://{forward}"),
+        format!("file:///{text}"),
+        format!("file:{text}"),
+        text.to_owned(),
+        key(&ImageRequest::new(file.clone())).unwrap(),
+        key(&ImageRequest::new(long)).unwrap(),
+    ] {
+        let (_, _, bytes) = fetch(ImageData::Url(url.clone()), ComponentRegistry::new()).unwrap_or_else(|e| panic!("{url}: {e}"));
+        assert_eq!(&*bytes, &png([10, 200, 10])[..], "{url}");
+    }
+}
+
+/// The path on Windows of each form of a URL for a file on another computer. As in Coil, the
+/// fetcher drops a URL's host, so a network folder needs four slashes.
+#[cfg(windows)]
+#[test]
+fn a_network_folder_is_a_path_and_not_a_host_on_windows() {
+    use super::super::fetch::file_url_path;
+    let path = |url: &str| file_url_path(url).unwrap().unwrap();
+    for url in ["file:////server/share/a%20b.png", r"\\server\share\a b.png", r"file:\\server\share\a%20b.png"] {
+        assert_eq!(path(url), Path::new(r"\\server\share\a b.png"), "{url}");
+    }
+    assert_eq!(path("file://server/share/a.png"), Path::new("/share/a.png"));
 }
 
 /// Each local fetcher, through the whole pipeline: the events Coil fires, and the image.
@@ -192,7 +238,7 @@ fn missing_files_and_resources_are_not_found() {
     let dir = folder("missing");
     let events = Arc::new(Recorder::default());
     let loader = loader(ComponentRegistry::new().add_fetcher_factory(ResourceFetcherFactory::new().add("here.png", png([1, 2, 3]))), &events);
-    for (data, fetcher) in [(ImageData::Path(dir.join("gone.png")), "FileFetcher"), (format!("file://{}", dir.join("gone.png").display()).into(), "FileFetcher"), (ImageData::Resource("gone.png".into()), "ResourceFetcher")] {
+    for (data, fetcher) in [(ImageData::Path(dir.join("gone.png")), "FileFetcher"), (format!("file://{}", url_path(&dir.join("gone.png"))).into(), "FileFetcher"), (ImageData::Resource("gone.png".into()), "ResourceFetcher")] {
         let error = failure(loader.execute(ImageRequest::new(data.clone())));
         assert!(error.is_not_found(), "{data:?}: {error:?}");
         let fetches: Vec<String> = events.take().into_iter().filter(|e| e.starts_with("fetch")).collect();
@@ -298,7 +344,9 @@ fn the_apps_fetchers_go_first_and_other_schemes_are_not_files() {
 #[test]
 fn local_data_has_memory_cache_keys() {
     let k = |data: ImageData| key(&ImageRequest::new(data));
-    assert_eq!(k(PathBuf::from("/images/a.png").into()), Some("file:/images/a.png".into()));
+    // An absolute path has a drive on Windows.
+    let root = if cfg!(windows) { "C:" } else { "" };
+    assert_eq!(k(PathBuf::from(format!("{root}/images/a.png")).into()), Some(format!("file:{root}/images/a.png")));
     assert_eq!(k("file:///images/a.png".into()), Some("file:///images/a.png".into()));
     assert_eq!(k("/images/a.png".into()), Some("/images/a.png".into()));
     // A relative URL is its text too, as in Coil.
@@ -319,8 +367,8 @@ fn local_data_has_memory_cache_keys() {
     assert_ne!(k("data:image/gif;base64,AAAA".into()), Some(data));
     // A path's key is the URL that names the same file, and no other: `%`, `?` and `#` are
     // escaped, and a path that starts with `//` gets an empty authority.
-    assert_eq!(k(PathBuf::from("/a%20b?c#d.png").into()), Some("file:/a%2520b%3Fc%23d.png".into()));
-    assert_ne!(k(PathBuf::from("/a%20b").into()), k("file:/a%20b".into()));
+    assert_eq!(k(PathBuf::from(format!("{root}/a%20b?c#d.png")).into()), Some(format!("file:{root}/a%2520b%3Fc%23d.png")));
+    assert_ne!(k(PathBuf::from(format!("{root}/a%20b")).into()), k(format!("file:{root}/a%20b").into()));
     assert_eq!(k(PathBuf::from("//host/x.png").into()), Some("file:////host/x.png".into()));
     assert_ne!(k(PathBuf::from("//host/x.png").into()), k("file://host/x.png".into()));
     // Custom data has no default key.

@@ -160,6 +160,10 @@ Some details:
 - A `file:` URL can have a host (`file://localhost/a.png`), a query and a fragment. The fetcher
   drops them, and decodes `%XX` escapes in the path. A URL with no scheme is a file path too, as in
   Coil.
+- On Windows, the usual form is `file:///C:/img/a%20b.png`. `file://` and then a path, such as
+  `file://C:\img\a b.png`, works too. A network folder has four slashes,
+  `file:////server/share/a.png`, because the fetcher drops a host. `ImageData::Path` takes any path
+  and needs no escapes.
 - A `data:` URL can be base64 (`;base64,`) or percent-encoded text, such as an SVG. Base64 can
   leave out its padding and hold line breaks. The MIME type is the media type without its
   parameters, so `image/svg+xml;charset=utf-8` reports `image/svg+xml`.
@@ -232,6 +236,10 @@ let loader = ImageLoader::builder()
 **Proxies.** By default they come from `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, or from the
 system's settings on macOS and Windows. `proxy` replaces them for both schemes, `proxy_bypass` lists
 the hosts that skip it, and `no_proxy` uses none.
+
+**An authority of your own.** Give the authority and the server's certificate different subject
+names. If the names are the same, Windows takes the server's certificate for one that signed itself.
+It then refuses it, with "The signature of the certificate cannot be verified".
 
 **Redirects.** The loader follows 10. One to another scheme, host or port drops `Authorization`,
 `Cookie`, `Proxy-Authorization` and the headers that `private_header` marks.
@@ -1640,6 +1648,7 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | Images that play an animation are kept only in the weak level. Coil keeps none in memory | A hit from the strong level would resume the animation where a window last drew it | #641 |
 | Bytes have a key, a SHA-256 hash of the bytes. Coil has no keyer for a `ByteArray`, so it never caches bytes | Every local kind should be cached, and a hash keys bytes without holding them | #630 |
 | A `data:` URL's key is a SHA-256 hash of the URL. Coil keys it by its whole text | A large URL would sit in the cache's keys, which the cache does not count | #630 |
+| On Windows, a drive after `file://` starts the path, so `file://D:\a.png` reads from drive D. Coil 3.2.0 takes `D:` for a host and drops it (read in its source, not run) | The app names a file on that drive. Browsers read the URL this way too | #1044 |
 | A path's key is `file:` and the absolute path, with `%`, `?` and `#` escaped. Coil writes the path as given, so in Coil the path `/a%20b` and the URL `file:/a%20b`, which names `/a b`, share a key | A key must name one file. A relative path depends on the working directory | #630 |
 | With the modification time option, the key adds the time in nanoseconds and the length, after a NUL character. Coil adds `-<milliseconds>`, so in Coil `a.png` with the option can share the key of a file called `a.png-<milliseconds>`. A file whose time cannot be read gets no key; Coil fails the request | A key must name one version of one file. An edit within one millisecond must still change the key | #630 |
 | A `data:` URL can be percent-encoded, base64 can leave out its padding and hold whitespace or `%XX` escapes, and the scheme is not case-sensitive. Coil reads strict base64 only | RFC 2397 allows both encodings, and #625 asks for both | #630 |

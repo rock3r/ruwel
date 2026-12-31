@@ -183,7 +183,9 @@ impl<S: HasIx + HasScrolls, F: Fn(&mut S, &str) + Clone + 'static> Page<'_, S, F
         self.texts.borrow_mut().push(text());
         // The text takes the right press, so Rune selects no word on the release and its own menus stay shut.
         let el = if self.menu { el.on_secondary_press(|_: &mut S, _, _| {}).on_link_secondary(|_: &mut S, _, _, _| {}) } else { el };
-        el.selectable(true).selection_style(rune::SelectionStyle::new(self.t.extras.text_selection_background).radius(0.0))
+        // On Windows, Rune also selects the spaces after a word that a double-click takes, and an image
+        // in the line counts as one. Compose selects the word alone on every system.
+        el.selectable(true).trailing_space_on_double_click(false).selection_style(rune::SelectionStyle::new(self.t.extras.text_selection_background).radius(0.0))
     }
 
     fn blocks(&self, key: &str, blocks: &[Block], around: Around) -> Vec<El> {

@@ -144,7 +144,7 @@ let contents = MarkdownContents { selectable: true, ..Default::default() };
 markdown_with(s, cx, t, "notes", &s.notes, 420.0, true, &bar, on_url_click, contents)
 ```
 
-A drag selects across blocks, a double-click takes a word and a triple-click a whole block. A click on a link still
+A drag selects across blocks, a double-click takes a word, without the space after it, and a triple-click a whole block. A click on a link still
 opens it, and a drag that starts on a link only selects. Copying gives plain text and no HTML, with each block on a
 line of its own, and also each bullet or number of a list, as in Jewel. A drawn image copies as its Markdown source,
 such as `![A cat](cat.png)`. An image can't be selected by itself.
