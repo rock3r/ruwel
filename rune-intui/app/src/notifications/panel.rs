@@ -89,7 +89,7 @@ fn entry<S: HasIx + HasScrolls>(
     let opens = list.menu_is(id, true);
 
     let plain = &t.default_text_style;
-    let body = |style: &TextStyle, content: &str| wrapping_text(style, scale, content).color(t.content_color).selectable(true);
+    let body = |style: &TextStyle, content: &str| wrapping_text(style, scale, content).color(t.content_color).selectable(true).trailing_space_on_double_click(false);
     let title = (!entry.title().is_empty()).then(|| body(&TextStyle { font_weight: 700.0, ..plain.clone() }, entry.title()));
     let words = (!entry.text().is_empty()).then(|| body(plain, entry.text()));
     let (first, below) = if title.is_some() { (title, words) } else { (words, None) };

@@ -418,8 +418,8 @@ fn details<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons:
         Some(state) => {
             let info = *state.info();
             let error = page.typed().and_then(|(_, typed)| typed.err());
-            parts = parts.key(format!("registry.details.{}", info.id)).child(wrapping_text(&bold(t), scale, info.title).color(t.content_color).selectable(true));
-            if !info.description.is_empty() { parts = parts.child(body(info.description.to_owned()).color(t.content_color).selectable(true)) }
+            parts = parts.key(format!("registry.details.{}", info.id)).child(wrapping_text(&bold(t), scale, info.title).color(t.content_color).selectable(true).trailing_space_on_double_click(false));
+            if !info.description.is_empty() { parts = parts.child(body(info.description.to_owned()).color(t.content_color).selectable(true).trailing_space_on_double_click(false)) }
             let editor = match (info.kind, choices(page, get, get_mut)) {
                 (Kind::Bool(_), _) => checkbox(s, t, icons, scale, EDITOR, "Enabled", *state.setting() == Value::Bool(true), true, move |s: &mut S| { get_mut(s).toggle(info.id); }).label(format!("{}: Enabled", info.title)),
                 (Kind::Choice { .. }, Some(choices)) => list_combo_box(s, t, Some(icons), scale, choices).label(info.title).w(200.0),

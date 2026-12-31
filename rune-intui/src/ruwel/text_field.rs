@@ -303,6 +303,9 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     // into a scrolled area shows where the caret is (`El::reveal_caret_on_focus`, Rune's own since
     // 4918969f, which removed rune-caret-follow.patch; #452).
     let input = input.reveal_caret_on_focus(true);
+    // On Windows, Rune's double-click also takes the spaces after the word. Compose takes the word alone
+    // on every system (#680).
+    let input = input.trailing_space_on_double_click(false);
     // A press on the field, or on a slot that leaves it to the field.
     let press_key = ix_key.clone();
     let press = move |s: &mut S, phase: rune::Phase, tx: &mut Tx| {

@@ -293,7 +293,7 @@ fn details<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, scale:
     let bar = t.scrollbar.system_style(cx);
     let shown = match record {
         // The tabs are only for the file.
-        Some(record) => wrapping_text(&t.editor_text_style, scale, record.to_string().replace("\n\t", "\n")).color(t.content_color).selectable(true),
+        Some(record) => wrapping_text(&t.editor_text_style, scale, record.to_string().replace("\n\t", "\n")).color(t.content_color).selectable(true).trailing_space_on_double_click(false),
         None => wrapping_text(&t.default_text_style, scale, "Select a record to see all of its text.").color(t.global_colors.text.info),
     };
     let keys = ScrollKeys { container: "log_viewer.details".into(), content: "log_viewer.details.content".into(), scrollbar: "log_viewer.details.scrollbar".into() };
