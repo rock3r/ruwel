@@ -48,7 +48,7 @@ pub fn connect<S>(app: &App<S>, get: fn(&mut S) -> &mut Tasks<S>) { ruwel_app_co
 pub fn poll<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut TasksPage<S>) -> bool { tasks::poll(s, tx, |s| &mut get_mut(s).list) }
 
 pub fn page<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &TasksPage<S>, get_mut: impl Fn(&mut S) -> &mut TasksPage<S> + Copy + Send + 'static) -> El {
-    let body = |content: String| text(content).font(t.body()).rounded_lines().trim_lines();
+    let body = |content: String| text(content).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both);
     let info = t.global_colors.text.info;
     let caption = "Each button starts pretend work on another thread. Copy Files and Count Files finish, Upload Files fails, and Sort Files panics. \
                    The bar below shows the oldest task. Press its text to see them all.";

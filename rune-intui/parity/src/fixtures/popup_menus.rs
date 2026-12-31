@@ -138,7 +138,7 @@ mod tests {
     fn widest_hint(join: &str) -> f32 {
         struct Hint(String);
         fn view(s: &Hint, _: &mut Cx<Hint>) -> El {
-            row().child(rune::text(s.0.clone()).font(Theme::light().body()).rounded_lines().trim_lines().key("hint"))
+            row().child(rune::text(s.0.clone()).font(Theme::light().body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).key("hint"))
         }
         ["X", "C", "V", "A"].iter().map(|k| {
             let mut rt = ruwel::fonts::runtime(Hint(format!("⌘{join}{k}")), view, (200.0, 40.0), rune::Env::new(false, 2.0));

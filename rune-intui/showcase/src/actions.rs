@@ -61,7 +61,7 @@ impl HasKeymapPage for crate::showcase::App {
 /// The Keymap page, and its open menus.
 pub fn keymap<S: HasKeymapPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> (El, Vec<El>) {
     let view = keymap_page::view(s, cx, t, icons);
-    let line = |label: String, color| text(label).font(t.body()).rounded_lines().trim_lines().color(color).wrap();
+    let line = |label: String, color| text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(color).wrap();
     let saved = s.keymap_page().user().to_string();
     let page = col().w_full().gap(12.0)
         .child(line("These are the shortcuts of the Actions page. Pick an action to change its own.".into(), t.global_colors.text.info))
@@ -131,7 +131,7 @@ fn bind<S: HasActionsPage>(el: El, place: &'static str, binding: Binding) -> El 
 
 pub fn page<S: HasActionsPage + HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> El {
     let p = s.actions_page();
-    let line = |label: String, color| text(label).font(t.body()).rounded_lines().trim_lines().color(color).wrap();
+    let line = |label: String, color| text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(color).wrap();
     let caption = |label: &str| line(label.to_owned(), t.global_colors.text.info);
     let pane = |key: &'static str, title: &str, note: &str| {
         let focused = s.ix().focused.as_deref() == Some(key);

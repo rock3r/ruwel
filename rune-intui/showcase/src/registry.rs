@@ -84,7 +84,7 @@ impl RegistryPage {
 }
 
 pub fn page<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &RegistryPage + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut RegistryPage + Copy + 'static) -> El {
-    let caption = |label: String| text(label).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap();
+    let caption = |label: String| text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap();
     let on = |on| if on { "on" } else { "off" };
     let flags = &get(s).0.flags;
     let used = format!(

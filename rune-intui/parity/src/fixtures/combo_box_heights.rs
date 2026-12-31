@@ -30,7 +30,7 @@ fn rows(t: &Theme, i: usize) -> El {
     col().items_start().children((1..=ROWS[i]).map(|n| {
         let label = format!("Row {n}");
         row().key(format!("{}_{n}", KEYS[i])).label(label.clone()).h(24.0).pl(8.0).pr(8.0)
-            .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+            .child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
     }))
 }
 

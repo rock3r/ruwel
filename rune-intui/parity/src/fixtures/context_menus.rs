@@ -61,7 +61,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
     let area = col().w_full().h_full().items_start()
         // Not keyed, as the oracle's isn't: the area's own check covers its pixels.
-        .child(col().padding(8.0).child(text("Right-click anywhere here").font(t.body()).rounded_lines().trim_lines().color(t.content_color)))
+        .child(col().padding(8.0).child(text("Right-click anywhere here").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)))
         // A control that can have the focus before the menu opens, at the bottom centre as the oracle's.
         .child(el().grow(1.0))
         .child(row().w_full().justify_center().pb(8.0).child(button(s, &t, "ctx_other", "Other", ButtonKind::Outlined, true, |_: &mut State| {})));

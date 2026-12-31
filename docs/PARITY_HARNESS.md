@@ -425,7 +425,7 @@ The tool does not touch `tree`, `behaviour` or `tokens` entries, which need a de
 Rune's value (`{"rune": value}`). It lists their insufficient entries so you can look at them.
 
 `shims` records constants in Ruwel's code that bend Ruwel towards Jewel. It is empty now: the last
-one, `LINE_TRIM_SHIM`, went when Rune got the line trim (`rune-line-trim.patch`).
+one, `LINE_TRIM_SHIM`, went when Rune got the line trim (now `El::text_box_trim`).
 The comparator cannot apply these, so it checks that each one is still declared with the recorded
 value, and that every `*_SHIM` constant under `rune-intui/src` is recorded. `cargo test` checks the
 file and the shims too, so a malformed file fails without macOS.

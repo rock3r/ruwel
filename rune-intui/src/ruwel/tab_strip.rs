@@ -174,7 +174,7 @@ fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Th
     let alpha = t.tab.editor.content_alpha.content_for(st);
     // The tab carries the label as its name, as Jewel merges a tab's text into the tab, so the text
     // isn't a node of its own in the accessibility tree (#255).
-    let label = text(tab.label.clone()).font(t.body()).rounded_lines().trim_lines().color(content_color.alpha(content_color.a * alpha)).a11y_hidden();
+    let label = text(tab.label.clone()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(content_color.alpha(content_color.a * alpha)).a11y_hidden();
     // Jewel's `SimpleTabContent`: the icon, then the label, in a row that takes the content alpha.
     // The two don't overlap, so the icon's own opacity draws what the row's would.
     let content = match tab.icon {

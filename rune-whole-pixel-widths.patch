@@ -1,8 +1,8 @@
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index 74f13e458a17e4f498bf1f793445380f6b0920b0..081cb7d5d8c885acd1e26afd058f7c38ba4195a6 100644
+index 0bb9a4c1ee2e76eed028d0e261f3c0206841975b..1c2637535210bb8c7893a88ad37d9186aa4894ef 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -276,6 +276,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line, content_bottom, con
+@@ -276,6 +276,7 @@ pub use crate::layout::line_metrics::{CaretLine, caret_line};
  pub use crate::layout::line_metrics::stream_height_lag;
  #[doc(hidden)]
  pub use crate::layout::line_metrics::text_width;
@@ -11,7 +11,7 @@ index 74f13e458a17e4f498bf1f793445380f6b0920b0..081cb7d5d8c885acd1e26afd058f7c38
  #[doc(hidden)]
  pub use crate::layout::pill_chips::{PillIcon, bare_icons, bare_icons_in_lines, pill_chip_boxes, pill_chips};
 diff --git a/crates/rune-text/src/layout/line_metrics.rs b/crates/rune-text/src/layout/line_metrics.rs
-index 8e26efcad9db3a8b6c63f1c3cdc43ae805bcf8f1..12194f3df6d6186c41e87713bd793f157692247e 100644
+index 6be0e6878a3246911ef5ef4b82697370596f43df..3226047d68a2437d369a2ea97e5178bdf5a5b218 100644
 --- a/crates/rune-text/src/layout/line_metrics.rs
 +++ b/crates/rune-text/src/layout/line_metrics.rs
 @@ -6,10 +6,12 @@ use rune_text_types::engine_types::FontMetrics;
@@ -44,7 +44,7 @@ index d2a7d846690306866679d43ec96fc0ce4268d0b0..22c9f43ae7aa77998e082ebd3ae3fa41
  #[cfg(feature = "text-full")]
  pub use exports::*;
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index 8c9b996a35c48cd6ee646a72c6df27bad88eeb28..102a7305faa8e5ac49f9b3ade60e79a0086993fe 100644
+index 871e5f5859d427841731e8e45479c2ae34e3ac8f..ee06e536c2fe1492d08289c1021cf509c6d80b08 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
 @@ -195,6 +195,7 @@ pub use fonts::{
@@ -54,7 +54,7 @@ index 8c9b996a35c48cd6ee646a72c6df27bad88eeb28..102a7305faa8e5ac49f9b3ade60e79a0
 +pub use crate::whole_pixel_widths::set_whole_pixel_widths;
  pub use hash::{
      HangingIndent, LineLayout, Source as CaseSource, TextCase, byte_ordered, directed, elide_key,
-     CaretLine, caret_line, content_bottom, content_top, flow_trim, last_line_fill, layout_height, layout_height_with_mode, line_trim, mix_element_features,
+     CaretLine, caret_line, last_line_fill, layout_height, layout_height_with_mode, mix_element_features,
 diff --git a/crates/rune-text/src/whole_pixel_widths.rs b/crates/rune-text/src/whole_pixel_widths.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..68fdd1fbb2eef79cdfbf0e4ce6f67200022ad22e

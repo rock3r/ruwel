@@ -27,7 +27,7 @@ impl Content<'_> {
     /// A one-line label in the content's colour and text style, as the component's text function
     /// draws its label.
     pub fn text(&self, label: impl Into<String>) -> El {
-        text(label.into()).font(self.font).rounded_lines().trim_lines().color(self.color)
+        text(label.into()).font(self.font).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(self.color)
     }
 
     /// A one-line label in the content's colour with each byte range in `matches` highlighted, as

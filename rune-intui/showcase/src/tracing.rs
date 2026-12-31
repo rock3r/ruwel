@@ -100,7 +100,7 @@ fn import() {
 }
 
 pub fn page<S: HasIx>(s: &S, t: &Theme, page: &TracingPage, get_mut: impl Fn(&mut S) -> &mut TracingPage + Copy + 'static) -> El {
-    let body = |content: String| text(content).font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info);
+    let body = |content: String| text(content).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info);
     let recording = trace::enabled();
     let shown = match &page.last { Last::Saved(saved) if !recording => Some(saved.path.clone()), _ => None };
     let start = button(s, t, "tr_record", if recording { "Stop Recording" } else { "Start Recording" }, ButtonKind::Default, true,

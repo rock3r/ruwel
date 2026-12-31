@@ -112,7 +112,7 @@ pub fn simple_list_item_matched(t: &Theme, label: &str, selected: bool, active: 
     let (c, m) = (&t.simple_list_item.colors, &t.simple_list_item.metrics);
     let content = c.content_for(selected, active).unwrap_or(t.content_color);
     let label = if matches.is_empty() {
-        text(label.to_string()).font(t.body()).rounded_lines().trim_lines().single_line().truncate().color(content)
+        text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(content)
     } else { matched_label(t, label, content, matches, MatchLine::ListRow) };
     let mut inner = row().w_full().h_full().center_y().gap(m.icon_text_gap)
         .pl(m.inner_padding.start).pr(m.inner_padding.end).pt(m.inner_padding.top).pb(m.inner_padding.bottom)
@@ -194,7 +194,7 @@ pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matche
     let spans: Vec<rune::Span> = matches.iter().map(|r| rune::Span::new(r.start, r.end).color(mc.foreground)).collect();
     // Compose's `getBoundingBox` gives the line untrimmed, `lineHeight` (17 points) tall, while the
     // text takes the trimmed line, Inter's ascent and descent, rounded up to device pixels with the
-    // baseline kept a descent above its bottom; Rune's trimmed line (`El::trim_lines`) ends where
+    // baseline kept a descent above its bottom; Rune's trimmed line (`El::text_box_trim`) ends where
     // Compose's does. The untrimmed line spreads its leading over Inter's natural height in
     // proportion to the ascent and descent (`LineHeightStyle.Alignment.Proportional`), from that
     // baseline: the descent's share goes below the box, and the rest, with the rounding, above it.
@@ -212,7 +212,7 @@ pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matche
         };
         stack = stack.child(fill.pin(Some(x0), Some(-mm.padding.top - above), None, Some(-mm.padding.bottom - below)).w(x1 - x0).radius(radius));
     }
-    stack.child(text(label.to_string()).spans(spans).font(style).rounded_lines().trim_lines().single_line().truncate().color(content))
+    stack.child(text(label.to_string()).spans(spans).font(style).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(content))
 }
 
 /// Jewel's `SelectableLazyColumn`: the list keyed `key`, its state at `access`, its rows drawn as

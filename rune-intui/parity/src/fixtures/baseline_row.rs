@@ -28,14 +28,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // glyph_offsets fixture); the row takes its text's baseline.
     let label = |key: &'static str, s: &str, style: rune::TextStyle| {
         row().key(key).label(s.to_owned())
-            .child(text(s.to_owned()).font(style).rounded_lines().trim_lines().color(t.content_color))
+            .child(text(s.to_owned()).font(style).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
     };
     let texts = row().gap(8.0).items_baseline()
         .child(label("bl_small", "Small", t.typography.small.to_rune()))
         .child(label("bl_h0", "Title", t.typography.h0_text_style.to_rune()))
         .child(label("bl_regular", "Body", t.body()))
         .child(el().key("bl_box").pt(6.0)
-            .child(text("Boxed").font(t.typography.h2_text_style.to_rune()).rounded_lines().trim_lines().color(t.content_color)));
+            .child(text("Boxed").font(t.typography.h2_text_style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)));
     let controls = row().gap(8.0).items_baseline()
         .child(label("blc_label", "Name", t.body()))
         .child(button(s, t, "blc_button", "Save", ButtonKind::Default, true, |_: &mut State| {}))

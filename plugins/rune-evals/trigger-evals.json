@@ -6,7 +6,7 @@
   {"query": "How do I animate an expandable drawer with Spring in rune without tx.instant() snapping it, while settling scroll glides on tab switch?", "should_trigger": true},
   {"query": "In rune, clicking our menu button highlights item 0 like keyboard Space, Enter does nothing, and closing the menu steals focus from a newly opened modal.", "should_trigger": true},
   {"query": "Scrolling our rune ScrollSpec pane re-runs the whole view function every frame because we check width with cx.window_layout.", "should_trigger": true},
-  {"query": "Write a wake-aware headless rune::Runtime test for tx.wake_after and check which El methods (on_key_preview, trim_lines, on_focus_change) come from Ruwel's Rune patches.", "should_trigger": true},
+  {"query": "Write a wake-aware headless rune::Runtime test for tx.wake_after and check which El methods (on_key_preview, compose_caret, on_focus_change) come from Ruwel's Rune patches.", "should_trigger": true},
   {"query": "How do I cancel an in-progress El::on_drag resize gesture on Escape without committing Phase::Up in rune?", "should_trigger": true},
   {"query": "Center a specific row inside one of two rune scroll viewports without scrolling the left sidebar list.", "should_trigger": true},
   {"query": "Write a Kotlin Jetpack Compose Jewel ComboBox with IntUiTheme in an IntelliJ plugin.", "should_trigger": false},

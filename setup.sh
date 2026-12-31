@@ -4,8 +4,8 @@
 # (rune-windows-sys-061.patch, #579), then centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), scrolled-out
 # children kept in the accessibility tree (rune-scroll-a11y.patch, #255), laid-out
 # text and clip axes on ElementInfo (rune-element-info.patch, #289), elements set in a text's
-# lines (rune-inline-box.patch: El::inline, as Compose's InlineTextContent, #349), and the leading
-# of a text's first and last lines trimmed as Compose does (rune-line-trim.patch: El::trim_lines,
+# lines (rune-inline-box.patch: El::inline, as Compose's InlineTextContent, #349), and the height
+# of a text trimmed with El::text_box_trim rounded as Compose does (rune-line-trim.patch,
 # anomalyco/rune#107), and the native popups prototype (#387): drawing a subtree on a second
 # surface (rune-popup-surface.patch), the shared popup API with placement, input routing and
 # reports (rune-popup-api.patch), one host per platform (rune-popup-macos.patch,

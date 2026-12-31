@@ -312,7 +312,7 @@ regular, medium and small styles, and the editor and console styles. Each is a R
 a text that wraps with Compose's line spacing:
 
 ```rust
-text("Settings").font(t.typography.h1_text_style.to_rune()).rounded_lines().trim_lines()
+text("Settings").font(t.typography.h1_text_style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
 wrapping_text(&t.typography.small, scale, description)
 ```
 
@@ -349,10 +349,10 @@ Compose trims the leading above a text's first line and below its last line (its
 `size x (1984 + 494) / 2048`, rounded to whole device pixels: 15.73 dp for Inter 13 (16 px at 1x,
 31 px at 2x) and 14.52 dp for Inter 12 (15 px at 1x, 29 px at 2x).
 
-Rune does the same trim when a text asks for it with `El::trim_lines`, which
-`rune-line-trim.patch` adds (anomalyco/rune#107, see [RUNE_PATCHES.md](RUNE_PATCHES.md)).
+Rune does the same trim when a text asks for it with `El::text_box_trim`. `rune-line-trim.patch` makes
+its height Compose's (anomalyco/rune#107, see [RUNE_PATCHES.md](RUNE_PATCHES.md)).
 `TextStyle::to_rune()` gives Rune the theme's line height, and every Ruwel text asks for the trim
-and for whole device pixels (`.rounded_lines().trim_lines()`). The first baseline then sits one
+and for whole device pixels (`.rounded_lines().text_box_trim(rune::TextBoxTrim::Both)`). The first baseline then sits one
 ascent below the text's top, as in Compose.
 
 Rune trims to the font's unrounded ascent and descent and rounds the result to the nearest device

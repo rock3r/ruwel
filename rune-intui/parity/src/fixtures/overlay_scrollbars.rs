@@ -24,7 +24,7 @@ fn rows(s: &State, cx: &Cx<State>, t: &Theme, key: String, platform: ScrollbarPl
         // A keyed row named by its text, as the oracle tags the text's own node, which has no role.
         let label = format!("Row {n}");
         content = content.child(row().key(format!("{key}_row_{n}")).label(label.clone()).w_full().h(24.0).pl(8.0).items_start()
-            .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color)));
+            .child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)));
     }
     let keys = ScrollKeys { content: UiKey::from(format!("{key}_content")), scrollbar: UiKey::from(format!("{key}_scrollbar")), container: UiKey::from(key) };
     let style = t.scrollbar.style(platform, VisibilityKind::WhenScrolling, TrackClickBehavior::JumpToSpot);

@@ -325,8 +325,7 @@ the tests of host code, because `rune-host`'s own tests do not build alone (they
 `rune-host/src/window/native_popup.rs` (the API, then one arm for each host, then images and the
 outside-click rule), `rune-runtime/src/runtime/popup_api.rs` (the API, the headless run and the outside-click
 rule) and `crates/rune/src/window/mod.rs` (the macOS, X11 and Wayland tests). The popup patches also
-change `rune-runtime/src/runtime.rs`, which `rune-line-trim.patch`
-changes too. [RUNE_PATCHES.md](RUNE_PATCHES.md) records these overlaps. `tools/bump_rune.py` moves the
+change `rune-runtime/src/runtime.rs`. [RUNE_PATCHES.md](RUNE_PATCHES.md) records these overlaps. `tools/bump_rune.py` moves the
 patches to a new Rune as one stack of commits, so patches that share a file move together.
 
 | Patch | Owns | What it does |

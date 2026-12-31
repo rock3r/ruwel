@@ -12,30 +12,34 @@ index e3a40e44be243979bdffa7ede3cd5e2928af3b74..1ab599afd87cc529162dc316f0d4a34a
  #[cfg(not(target_arch = "wasm32"))]
  #[doc(hidden)] pub use tx::PreparedRequest;
 diff --git a/crates/rune-el/src/el/isolates.rs b/crates/rune-el/src/el/isolates.rs
-index 96ccf4aa99d16ee955c317c866163881a7e11eda..96ab0972dc48c9bbbadded3c7bfd994678155905 100644
+index 8f620b9353130033d03e94a7764766524741779e..be84828cca61ab5f021c6ee0bf1639f12b6cffc6 100644
 --- a/crates/rune-el/src/el/isolates.rs
 +++ b/crates/rune-el/src/el/isolates.rs
-@@ -545,6 +545,7 @@ impl TextSpec {
+@@ -543,8 +543,8 @@ impl TextSpec {
+             align_y,
+             mono_tab_columns,
              secure_revealed,
-             trim_lines,
+-            line_boxes,
              compose_caret,
 +            tuning,
              secure_concealed,
              no_drag_selection,
              lang,
-@@ -563,6 +564,7 @@ impl TextSpec {
+@@ -561,8 +561,8 @@ impl TextSpec {
+             align_y: *align_y,
+             mono_tab_columns: *mono_tab_columns,
              secure_revealed: *secure_revealed,
-             trim_lines: *trim_lines,
+-            line_boxes: *line_boxes,
              compose_caret: *compose_caret,
 +            tuning: tuning.clone(),
              secure_concealed: *secure_concealed,
              no_drag_selection: *no_drag_selection,
              lang: *lang,
 diff --git a/crates/rune-el/src/el/text.rs b/crates/rune-el/src/el/text.rs
-index ef719cbdfd8de025c545d3f45ffb7436c169dc7d..437a9875387e55db69d2651c27eabd2bcb0d7743 100644
+index 29a5aaccc8123a311b12b4a647f4d500a9c898f6..4e58eaece449224ad3b663d30c5dfb7c798c2218 100644
 --- a/crates/rune-el/src/el/text.rs
 +++ b/crates/rune-el/src/el/text.rs
-@@ -624,7 +624,7 @@ impl El {
+@@ -616,7 +616,7 @@ impl El {
          /// pulled into place with margins, whose line boxes sit higher on its glyphs than Rune's
          /// centred leading puts them: Compose's proportional leading puts more of it above the
          /// baseline.
@@ -44,7 +48,7 @@ index ef719cbdfd8de025c545d3f45ffb7436c169dc7d..437a9875387e55db69d2651c27eabd2b
          /// Draws this field's caret as Compose draws a text field's cursor (`SkiaParagraph
          /// .getCursorRect`): from its line's baseline up by the font's ascent and down by its descent,
          /// each scaled by `line_height` over the font's height as Skia scales a line, except the
-@@ -634,6 +634,18 @@ impl El {
+@@ -626,6 +626,18 @@ impl El {
          /// width is odd. Without it the caret takes the middle 80% of its line box, 1.5 points wide.
          /// `line_height` is in points, the style's own, not the pitch the text is laid out at.
          [text(t)] compose_caret(line_height: f32) => t.cold.compose_caret = line_height;
@@ -77,7 +81,7 @@ index 29a7cee21b2f56640c6321fc79714dfc9951283f..c205d4efe5767c8ac6083f0141ee9b9e
  #[doc(hidden)] pub use style_ref::StyleRef;
  pub use text_str::{InlineTextStr, IntoTextStr, TextStr};
 diff --git a/crates/rune-el/src/el/text_spec/storage.rs b/crates/rune-el/src/el/text_spec/storage.rs
-index c24d20e427cd7746392f5e177bce7b03615b41f9..468eb3868d1b8c4f557308d5955fb861f09a43af 100644
+index 62bfe026dedc4424335e2faa1e101704224280ea..18a6ee3f16627da0ca8b7f0da1dcd1a9c974b52e 100644
 --- a/crates/rune-el/src/el/text_spec/storage.rs
 +++ b/crates/rune-el/src/el/text_spec/storage.rs
 @@ -23,6 +23,33 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
@@ -114,10 +118,10 @@ index c24d20e427cd7746392f5e177bce7b03615b41f9..468eb3868d1b8c4f557308d5955fb861
  /// Common cold scalars kept inline (<= 96 B) so texts that only set `selection_color`,
  /// `copy_breaks`, `copy_prefix`, or `span_radius` avoid allocating [`TextRare`] (`<= 160 B`).
  /// Rare fields auto-deref through `rare: Cold<TextRare>` with zero allocation on reads.
-@@ -48,13 +75,13 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
-     /// See [`El::trim_lines`](crate::El::trim_lines): the leading above the first line and below
-     /// the last one is taken off.
-     #[doc(hidden)] pub trim_lines: bool,
+@@ -45,13 +72,13 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
+     /// Width of each monospace tab stop in space columns (`El::mono_tab_columns`); defaults to 4.
+     #[doc(hidden)] pub mono_tab_columns: std::num::NonZeroU8,
+     pub secure_revealed: bool,
 -    /// See [`El::line_boxes`](crate::El::line_boxes): how far the line boxes lift, in points,
 -    /// how far inside the text's top and bottom they stay, and the least height the text takes.
 -    #[doc(hidden)] pub line_boxes: Option<[f32; 4]>,
@@ -131,15 +135,17 @@ index c24d20e427cd7746392f5e177bce7b03615b41f9..468eb3868d1b8c4f557308d5955fb861
      /// Set exclusively by [`TextSpec::conceal`] once `content` has been wiped and replaced with
      /// Rune's static bullet mask; cleared on any content replacement.
      #[doc(hidden)] pub secure_concealed: bool,
-@@ -196,6 +223,7 @@ impl Clone for TextCold {
+@@ -191,8 +218,8 @@ impl Clone for TextCold {
+             align_y: self.align_y,
+             mono_tab_columns: self.mono_tab_columns,
              secure_revealed: self.secure_revealed,
-             trim_lines: self.trim_lines,
+-            line_boxes: self.line_boxes,
              compose_caret: self.compose_caret,
 +            tuning: self.tuning.clone(),
              secure_concealed: self.secure_concealed,
              no_drag_selection: self.no_drag_selection,
              lang: self.lang,
-@@ -295,6 +323,30 @@ impl Clone for TextExtra {
+@@ -292,6 +319,30 @@ impl Clone for TextExtra {
  }
  
  impl TextCold {
@@ -170,17 +176,17 @@ index c24d20e427cd7746392f5e177bce7b03615b41f9..468eb3868d1b8c4f557308d5955fb861
      /// Whether any per-source-line layout override has a negative horizontal offset (outdent).
      #[inline]
      #[doc(hidden)] pub fn has_negative_line_layout(&self) -> bool {
-@@ -336,8 +388,8 @@ impl Empty for TextCold {
+@@ -332,8 +383,8 @@ impl Empty for TextCold {
+         align_y: Align::Start,
          mono_tab_columns: crate::text::DEFAULT_MONO_TAB_COLUMNS,
          secure_revealed: false,
-         trim_lines: false,
 -        line_boxes: None,
          compose_caret: 0.0,
 +        tuning: None,
          secure_concealed: false,
          no_drag_selection: false,
          lang: None,
-@@ -677,7 +729,7 @@ mod tests {
+@@ -673,7 +724,7 @@ mod tests {
      fn isolate_stays_in_text_cold_and_apply_clears_box_to_none() {
          assert!(std::mem::size_of::<TextCold>() <= 96);
          #[cfg(target_pointer_width = "64")]
@@ -190,13 +196,13 @@ index c24d20e427cd7746392f5e177bce7b03615b41f9..468eb3868d1b8c4f557308d5955fb861
          let mut iso = text("hello world").isolate(0..5, crate::Direction::Ltr);
          let spec = iso.text.as_deref().unwrap();
 diff --git a/crates/rune-el/src/memo/verify/diff.rs b/crates/rune-el/src/memo/verify/diff.rs
-index 627adf2c8052364290e01b56e484054fc3b9b67c..8c8f2fdd9ea1e93d3e00e0ee7652d3dc8b74aabc 100644
+index e0e6f461ea00f6d2bb9242640f032f619a50d190..99a96b16d8b7ba0a61a8e2cf270b18ee24c7ad6c 100644
 --- a/crates/rune-el/src/memo/verify/diff.rs
 +++ b/crates/rune-el/src/memo/verify/diff.rs
-@@ -415,8 +415,8 @@ fn same_text_cold(ta: &TextSpec, tb: &TextSpec) -> bool {
+@@ -414,8 +414,8 @@ fn same_text_cold(ta: &TextSpec, tb: &TextSpec) -> bool {
+         || a.align_y != b.align_y
          || a.mono_tab_columns != b.mono_tab_columns
          || a.secure_revealed != b.secure_revealed
-         || a.trim_lines != b.trim_lines
 -        || a.line_boxes.map(|v| v.map(f32::to_bits)) != b.line_boxes.map(|v| v.map(f32::to_bits))
          || a.compose_caret.to_bits() != b.compose_caret.to_bits()
 +        || !crate::el::TextLineTuning::same_opt(a.tuning.as_deref(), b.tuning.as_deref())
@@ -350,36 +356,36 @@ index cecb65d9d8fe7ec646ec6555e819ab791b6ef699..eddcaec1d65a53dfbd1cc12ad5002636
      pub(crate) offset_main: f32,
      pub(crate) offset_cross: f32,
      pub(crate) oof_candidates: OofCandidates,
-diff --git a/crates/rune-runtime/src/line_trim.rs b/crates/rune-runtime/src/line_trim.rs
-index d3e3d394785c4868adb64ea87e071b768d2a25d4..0e53bd430dbed42b7fd542af583fce18ee250ef6 100644
---- a/crates/rune-runtime/src/line_trim.rs
-+++ b/crates/rune-runtime/src/line_trim.rs
-@@ -16,7 +16,7 @@ use crate::el::TextSpec;
-         let (y0, y1) = (top, l.height() - bottom);
-         (bb.y0, bb.y1) = (bb.y0.max(y0).min(y1), bb.y1.min(y1).max(y0));
-     }
+diff --git a/crates/rune-runtime/src/line_boxes.rs b/crates/rune-runtime/src/line_boxes.rs
+index 602ab5eea95c4eca1a02487e74dd0e24a52d1320..0c743b50e4c681c5e9085dad8b174123e0a106c5 100644
+--- a/crates/rune-runtime/src/line_boxes.rs
++++ b/crates/rune-runtime/src/line_boxes.rs
+@@ -8,7 +8,7 @@ use crate::el::TextSpec;
+ /// [`El::line_boxes`](crate::El::line_boxes) it lifts and stays inside the range that sets.
+ /// Unchanged without.
+ #[doc(hidden)] pub fn line_box(l: TextFlow<'_>, spec: &TextSpec, mut bb: BoundingBox, s: f32) -> BoundingBox {
 -    if let Some([lift, top, bottom, min]) = spec.cold.line_boxes {
 +    if let Some([lift, top, bottom, min]) = spec.cold.line_boxes() {
          let (lift, y0) = (lift * s, top * s);
          let y1 = l.height().max(min * s) - bottom * s;
          (bb.y0, bb.y1) = ((bb.y0 - lift).max(y0).min(y1), (bb.y1 - lift).min(y1).max(y0));
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
-index ad4006b96b249ca29994dfa2d7cb6513163432c9..06f9412e249940d799ad6cc72df13b3fc83101b0 100644
+index 89d50dcf28575c69470cd8c617bd9958f35ae4ed..c5d0de7fb9a341ebbc85cd3184a921432b3f78d9 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs
 @@ -206,7 +206,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
      }
      let crate::el::TextCold {
          rare, selection, copy_prefix, span_radius, text_indent, fade_em,
--        copy_breaks, align_y, mono_tab_columns, secure_revealed, trim_lines, line_boxes, compose_caret, secure_concealed,
-+        copy_breaks, align_y, mono_tab_columns, secure_revealed, trim_lines, compose_caret, tuning, secure_concealed,
+-        copy_breaks, align_y, mono_tab_columns, secure_revealed, line_boxes, compose_caret, secure_concealed,
++        copy_breaks, align_y, mono_tab_columns, secure_revealed, compose_caret, tuning, secure_concealed,
          no_drag_selection, lang, isolates,
      } = &**b;
      a.selection == *selection
-@@ -219,8 +219,8 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+@@ -218,8 +218,8 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
+         && a.align_y == *align_y
          && a.mono_tab_columns == *mono_tab_columns
          && a.secure_revealed == *secure_revealed
-         && a.trim_lines == *trim_lines
 -        && a.line_boxes.map(|v| v.map(f32::to_bits)) == line_boxes.map(|v| v.map(f32::to_bits))
          && a.compose_caret.to_bits() == compose_caret.to_bits()
 +        && crate::el::TextLineTuning::same_opt(a.tuning.as_deref(), tuning.as_deref())
@@ -432,16 +438,16 @@ index 6b31929b3dbd098135499205d372ee48f3798fd4..e75ebd03c7dc65b773aee6586e82ae30
  fn write_origin_if_changed(
      origins: &mut [[f32; 2]],
 diff --git a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
-index 92c37729c2323b51b7e78e12b8346b8e4845a945..cb1bb9b6940a95fa2ca0f26c88deb96390db57ec 100644
+index 39d9747c4715117472799a05f071455d166b6e3a..b48a190624d8f2b8752c19efe3c7617f194ba9f5 100644
 --- a/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
 +++ b/crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs
 @@ -349,7 +349,9 @@ fn compute_layout_inner(
                  if let Some(w) = r.advance(*at, scale) {
-                     let th = crate::text::text_height(TextFlow::Single(&r.layout), spec, scale) / scale;
+                     let th = crate::text::spec_height(&r.layout, spec.style, scale, spec.exact_lines) / scale;
                      if want_baseline
--                        && let Some(b) = r.layout.get(0).map(|line| (line.metrics().baseline - crate::text::top_trim(TextFlow::Single(&r.layout), spec)) / scale).filter(|b| b.is_finite())
+-                        && let Some(b) = r.layout.get(0).map(|line| line.metrics().baseline / scale).filter(|b| b.is_finite())
 +                        && let Some(b) = compose_first_baseline(TextFlow::Single(&r.layout), spec, scale)
-+                            .or_else(|| r.layout.get(0).map(|line| (line.metrics().baseline - crate::text::top_trim(TextFlow::Single(&r.layout), spec)) / scale))
++                            .or_else(|| r.layout.get(0).map(|line| line.metrics().baseline / scale))
 +                            .filter(|b| b.is_finite())
                      {
                          leaf_baseline = Some((b, th));
@@ -450,10 +456,10 @@ index 92c37729c2323b51b7e78e12b8346b8e4845a945..cb1bb9b6940a95fa2ca0f26c88deb963
              let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
              let text_h = text_height(spec, l, scale) / scale;
              let measured_baseline = (want_baseline || cache_min_content || can_memo_wrapped)
--                .then(|| l.first_baseline().map(|base_px| ((base_px - crate::text::top_trim(l, spec)) / scale, text_h)))
+-                .then(|| l.first_baseline().map(|base_px| (base_px / scale, text_h)))
 +                .then(|| {
 +                    compose_first_baseline(l, spec, scale)
-+                        .or_else(|| l.first_baseline().map(|base_px| (base_px - crate::text::top_trim(l, spec)) / scale))
++                        .or_else(|| l.first_baseline().map(|base_px| base_px / scale))
 +                        .map(|b| (b, text_h))
 +                })
                  .flatten();
@@ -468,17 +474,17 @@ index 92c37729c2323b51b7e78e12b8346b8e4845a945..cb1bb9b6940a95fa2ca0f26c88deb963
              if let Some(trailing) = spec.cold.trailing_last_line
                  && matches!(l, TextFlow::Single(_) | TextFlow::Custom(_) | TextFlow::Paragraphs(_))
                  && let Some([child_w, child_h]) = inline::trailing_size(trailing_sizes, i)
-@@ -653,6 +663,29 @@ fn compute_layout_inner(
+@@ -653,6 +663,27 @@ fn compute_layout_inner(
      scratch.wrapped_size.clear();
  }
  
 +/// The first line's baseline of `l` below the top of its text, in points, as Compose reports a
-+/// text's `FirstBaseline`: where paint places it, less the leading the line loses to
-+/// [`El::trim_lines`](crate::El::trim_lines), on the nearest whole device pixel. Skia rounds a line's
-+/// height to whole pixels and puts what the rounding adds or takes above the baseline, so one
-+/// trimmed line on whole pixels ([`El::rounded_lines`](crate::El::rounded_lines)) has its baseline at
-+/// its height less its descent: Inter 11 at 2x is 26.62 px tall, laid out 27, and its baseline is
-+/// 21.69 px down, not the 21.31 of its ascent. None for a stack of paragraphs, or no line.
++/// text's `FirstBaseline`: where paint places it, on the nearest whole device pixel. Skia rounds a
++/// line's height to whole pixels and puts what the rounding adds or takes above the baseline, so one
++/// trimmed line ([`El::text_box_trim`](crate::El::text_box_trim)) on whole pixels
++/// ([`El::rounded_lines`](crate::El::rounded_lines)) has its baseline at its height less its descent:
++/// Inter 11 at 2x is 26.62 px tall, laid out 27, and its baseline is 21.69 px down, not the 21.31 of
++/// its ascent. None for a stack of paragraphs, or no line.
 +fn compose_first_baseline(l: TextFlow<'_>, spec: &TextSpec, scale: f32) -> Option<f32> {
 +    let TextFlow::Single(single) = l else { return None };
 +    let line = single.lines().next()?;
@@ -486,11 +492,9 @@ index 92c37729c2323b51b7e78e12b8346b8e4845a945..cb1bb9b6940a95fa2ca0f26c88deb963
 +    if !one.is_nan() {
 +        return Some(if single.len() == 1 { one } else { many });
 +    }
-+    let mut b = line.metrics().baseline - crate::text::top_trim(l, spec);
-+    if spec.cold.trim_lines && !spec.exact_lines && single.len() == 1 {
-+        let (top, bottom) = crate::text::line_trim(single);
-+        let exact = single.height().max(spec.style.line_px() * scale) - top - bottom;
-+        b += crate::text::text_height(l, spec, scale) - exact;
++    let mut b = line.metrics().baseline;
++    if spec.cold.text_box_trim == crate::text::TextBoxTrim::Both && !spec.exact_lines && single.len() == 1 {
++        b += text_height(spec, l, scale) - single.height();
 +    }
 +    Some(b.round() / scale)
 +}
@@ -500,7 +504,7 @@ index 92c37729c2323b51b7e78e12b8346b8e4845a945..cb1bb9b6940a95fa2ca0f26c88deb963
  #[inline]
 diff --git a/crates/rune/src/runtime/baseline_tests.rs b/crates/rune/src/runtime/baseline_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..cf70571f97422ae2f0a187abfdc3bfb9c903006d
+index 0000000000000000000000000000000000000000..8f79e4263b17ea9d740be3199a38e2704c9680a8
 --- /dev/null
 +++ b/crates/rune/src/runtime/baseline_tests.rs
 @@ -0,0 +1,115 @@
@@ -517,7 +521,7 @@ index 0000000000000000000000000000000000000000..cf70571f97422ae2f0a187abfdc3bfb9
 +
 +/// One trimmed line on whole pixels, as Compose lays it out.
 +fn line(key: &'static str, s: &'static str, style: TextStyle) -> El {
-+    text(s).key(key).font(style).rounded_lines().trim_lines()
++    text(s).key(key).font(style).rounded_lines().text_box_trim(crate::text::TextBoxTrim::Both)
 +}
 +
 +fn view(s: &S, _: &mut Cx<S>) -> El {
@@ -620,13 +624,13 @@ index 0000000000000000000000000000000000000000..cf70571f97422ae2f0a187abfdc3bfb9
 +    }
 +}
 diff --git a/crates/rune/tests/runtime_misc.rs b/crates/rune/tests/runtime_misc.rs
-index 2f32a65cba8b826456ea31f3530422f5fb30d43e..a7b60425a57540bb5cc5bb56133255cafc431c26 100644
+index a922ff79b7653616f4cddeaf034bedd1c8be50c8..b4e607fb794617ea1edc9335b60f99b8902780e3 100644
 --- a/crates/rune/tests/runtime_misc.rs
 +++ b/crates/rune/tests/runtime_misc.rs
-@@ -31,6 +31,7 @@ pub mod runtime {
-     mod anchored_grow_tests;
-     mod line_trim_tests;
+@@ -32,6 +32,7 @@ pub mod runtime {
+     mod line_boxes_tests;
      mod any_handlers_tests;
+     mod text_box_trim_tests;
 +    mod baseline_tests;
      mod aspect_fit_tests;
      mod aspect_ratio_tests;

@@ -175,7 +175,7 @@ let field = TextField::new("email").label("Email").placeholder("name@example.com
     .outline(if wrong { Outline::Error } else { Outline::None })
     .on_edit(|s: &mut App| &mut s.email).on_change(|s: &mut App, _text, _tx| s.email_typed = true).on_submit(|_: &mut App, _tx| {})
     .view(s, t, &s.email).w(240.0);
-let problem = wrong.then(|| text("An email address has an @.").font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.error));
+let problem = wrong.then(|| text("An email address has an @.").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.error));
 col().gap(4.0).child(field).children(problem)
 ```
 
@@ -468,7 +468,7 @@ col().w(240.0)
 
 ## Show text, icons and pictures
 
-A label is `text(..).font(t.body()).rounded_lines().trim_lines().color(t.content_color)`. **`info_text`**: a grey help text.
+A label is `text(..).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)`. **`info_text`**: a grey help text.
 **`wrapping_text`**: text of more than one line. **`badge`**: a short mark, such as New. `clickable_badge` acts on a click.
 
 ```rust

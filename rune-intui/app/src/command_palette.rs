@@ -192,7 +192,7 @@ fn action_row<S: HasCommandPalette>(s: &S, t: &Theme, i: usize) -> El {
     let (title, group) = s.actions().get(&id).map_or(("", None), |a: &Action| (a.title(), a.group()));
     let (selected, enabled) = (i == palette.selected, palette.pane.borrow().can_run(&id));
     let (c, m) = (&t.simple_list_item.colors, &t.simple_list_item.metrics);
-    let plain = |s: &str, color| text(s.to_owned()).font(t.body()).rounded_lines().trim_lines().single_line().color(color);
+    let plain = |s: &str, color| text(s.to_owned()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(color);
     let hint = if enabled { t.global_colors.text.info } else { t.global_colors.text.disabled };
     let name = match palette.matcher().matches(title) {
         MatchResult::Match(ranges) if enabled => matched_text(t, title, &ranges),

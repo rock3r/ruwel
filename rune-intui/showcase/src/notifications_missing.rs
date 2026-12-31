@@ -15,7 +15,7 @@ impl<S> NotificationsPage<S> {
 pub fn poll<S>(_: &mut S, _: &mut Tx, _: impl Fn(&mut S) -> &mut NotificationsPage<S>) -> bool { false }
 
 pub fn page<S>(_: &S, _: &Cx<S>, t: &Theme, _: &Icons, _: impl Fn(&S) -> &NotificationsPage<S>, _: impl Fn(&mut S) -> &mut NotificationsPage<S>) -> El {
-    text("The Notifications page isn't in hot reload. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
+    text("The Notifications page isn't in hot reload. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info)
 }
 
 pub fn popup<S>(_: &S, _: &Cx<S>, _: &Theme, _: &Icons, _: impl Fn(&S) -> &NotificationsPage<S>, _: impl Fn(&mut S) -> &mut NotificationsPage<S>) -> Vec<El> { Vec::new() }

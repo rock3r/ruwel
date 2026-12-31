@@ -194,7 +194,7 @@ pub fn missing_codec_hint(err: &str) -> Option<&'static str> {
 }
 
 fn caption(t: &Theme, text_str: String) -> El {
-    text(text_str).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info)
+    text(text_str).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info)
 }
 
 fn animated_card(t: &Theme, key: &'static str, label: &'static str, title: &'static str, img: Option<&Image>) -> El {
@@ -228,7 +228,7 @@ fn animated_card(t: &Theme, key: &'static str, label: &'static str, title: &'sta
         .w(210.0)
         .gap(4.0)
         .child(preview)
-        .child(text(title).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+        .child(text(title).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
         .child(caption(t, detail))
 }
 
@@ -295,14 +295,14 @@ pub fn page<S: HasIx>(
                 text("Video unavailable")
                     .font(rune::TextStyle { weight: 600.0, ..t.body() })
                     .rounded_lines()
-                    .trim_lines()
+                    .text_box_trim(rune::TextBoxTrim::Both)
                     .color(t.global_colors.text.error),
             )
             .child(
                 text(err.clone())
                     .font(t.body())
                     .rounded_lines()
-                    .trim_lines()
+                    .text_box_trim(rune::TextBoxTrim::Both)
                     .color(t.content_color)
                     .wrap()
                     .w(250.0),
@@ -313,7 +313,7 @@ pub fn page<S: HasIx>(
                     .key("sc_media_video_hint")
                     .font(t.body())
                     .rounded_lines()
-                    .trim_lines()
+                    .text_box_trim(rune::TextBoxTrim::Both)
                     .color(t.global_colors.text.info)
                     .wrap()
                     .w(250.0),

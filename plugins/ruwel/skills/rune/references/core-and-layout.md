@@ -56,8 +56,8 @@ Top-level constructors re-exported at `rune::*`:
 
 Patched text/element builders (**Ruwel patch**, see [ruwel-patches.md](ruwel-patches.md)):
 
-- `El::trim_lines()` **(Ruwel patch)**: trims leading above the first line and below the last line to match Compose
-  `LineHeightStyle.Trim.Both` (pair with upstream `El::rounded_lines()`).
+- `El::text_box_trim(rune::TextBoxTrim::Both)`: Rune's own trim of the leading above the first line and below the last
+  line. A Ruwel patch makes its height Compose's (`LineHeightStyle.Trim.Both`). Pair it with `El::rounded_lines()`.
 - `El::read_only(bool)`: on a `text_input`, keeps focus, caret, selection, and Copy while blocking edits.
 - `El::inline(at, w, h, align, child)` **(Ruwel patch)**: embeds a child `El` inline before byte `at`
   (`rune::InlineAlign` **(Ruwel patch)**).

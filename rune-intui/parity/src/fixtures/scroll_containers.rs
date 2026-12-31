@@ -54,7 +54,7 @@ fn rows(t: &Theme, key: &str, count: usize) -> El {
         // A keyed row named by its text, as the oracle tags the text's own node, which has no role.
         let label = format!("Row {n}");
         c = c.child(row().key(format!("{key}_row_{n}")).label(label.clone()).w_full().h(24.0).pl(8.0).items_start()
-            .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color)));
+            .child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)));
     }
     c
 }
@@ -64,7 +64,7 @@ fn columns(t: &Theme, key: &str) -> El {
     for n in 1..=8 {
         let label = format!("Column {n}");
         r = r.child(col().key(format!("{key}_col_{n}")).label(label.clone()).w(80.0).h_full().pl(8.0).pt(8.0).items_start()
-            .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color)));
+            .child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)));
     }
     r
 }

@@ -49,7 +49,7 @@ pub fn skeleton_like(t: &Theme, mut content: El) -> El {
     let mut out = el();
     out.style = content.style.clone();
     if let Some(text) = content.text.take() {
-        let blocks = bars(t, &text.style, text.cold.trim_lines);
+        let blocks = bars(t, &text.style, text.cold.text_box_trim == rune::TextBoxTrim::Both);
         let mut words = el().shrink().min_w(0.0).selectable(false).opacity(0.0);
         words.text = Some(text);
         // The words give the size, and the blocks lie over them.
@@ -77,7 +77,7 @@ fn line_height(style: &rune::TextStyle) -> f32 { if style.line_height > 0.0 { st
 fn letters_height(style: &rune::TextStyle) -> f32 { style.size * 1.25 }
 
 /// A block for each line of `style` that fits in the element's height. `trimmed`: the element doesn't have the space above its first
-/// line and below its last one, as after `El::trim_lines`.
+/// line and below its last one, as after `El::text_box_trim`.
 fn bars(t: &Theme, style: &rune::TextStyle, trimmed: bool) -> El {
     let (metrics, color) = (t.extras.skeleton.metrics.clone(), t.extras.skeleton.colors.background);
     let line = line_height(style);

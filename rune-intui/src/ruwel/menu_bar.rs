@@ -290,7 +290,7 @@ pub fn window_bar<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, key: im
         let el = row().key(key.as_str()).role("menuitem").label(title.clone()).focusable(false).disabled(!enabled).preserve_focus_on_press(true)
             .h(d.metrics.min_size.height).pl(pad).pr(pad).center_y().radius(d.metrics.corner_size)
             .fill(st.choose(c.background, c.background_disabled, c.background_focused, c.background_pressed, c.background_hovered, c.background))
-            .child(text(title).font(t.body()).rounded_lines().trim_lines()
+            .child(text(title).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                 // The dropdown's disabled text looks enabled, so a disabled title takes its arrow's colour.
                 .color(st.choose(c.content, c.icon_tint_disabled, c.content_focused, c.content_pressed, c.content_hovered, c.content)));
         let el = interactive::<S>(el, key, enabled);
