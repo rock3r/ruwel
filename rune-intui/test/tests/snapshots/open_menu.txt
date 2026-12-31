@@ -1,6 +1,5 @@
 window
-  group key="name"
-    text-input "Name"
+  text-input "Name" key="name"
   button "Same" key="one"
   button "Same" key="two" [disabled]
   button "Pad" key="pad"

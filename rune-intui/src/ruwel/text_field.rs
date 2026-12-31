@@ -334,12 +334,13 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
         // on a field that doesn't take the focus (`ruwel::text_context_menu`).
         .input_selection_unfocused();
     // Jewel's field is one node, and what it shows names it, in the decoration box's order: the text slots, then the placeholder,
-    // which goes when there is text. Ruwel's field is two nodes, and the box keeps Jewel's name. The input, where the focus is, has
-    // the label, or that name, and there the placeholder stays: without it a field with text in it would have no name.
+    // which goes when there is text. Ruwel's field is one node too, the input, where the focus is. It has the label, or that name,
+    // and there the placeholder stays: without it a field with text in it would have no name. An area is still two nodes, for its
+    // scrolling is between them, and its box keeps Jewel's name.
     let slot_text = |s: &Option<Slot>| match s { Some(Slot::Text(text, _)) => Some(text.clone()), _ => None };
     let name = |placeholder: Option<&String>| [slot_text(&leading), slot_text(&trailing), placeholder.cloned()].into_iter().flatten()
         .filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ");
-    let box_name = name(edit.text.is_empty().then_some(&placeholder_name));
+    let area_name = name(edit.text.is_empty().then_some(&placeholder_name));
     let input_name = label.unwrap_or_else(|| name(Some(&placeholder_name)));
     if !input_name.is_empty() { input = input.label(input_name) }
     if let Some(key) = active_descendant { input = input.active_descendant(key) }
@@ -482,14 +483,15 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     // content itself; a text field's is a row.
     let (mut f, input) = match scroll {
         Some(scroll) => (scroll(input), None),
-        None => (row().key(key), Some(input)),
+        // The box is not a node of its own to a screen reader (#980). `field_keys` finds the field by its key.
+        None => (row().key(key).role("none"), Some(input)),
     };
     // The box says the field is disabled, and the input in it takes no focus. Rune 4918969f takes
     // an `El::disabled` container's whole subtree out of the focus order, so the box is only
     // `aria_disabled`: a control in a slot, as a search field's clear button, keeps its focus, as in
     // Jewel. The slots are `keeps_enabled`, so the box's state doesn't reach that control either.
     f = f.aria_disabled(!enabled);
-    if !box_name.is_empty() { f = f.label(box_name) }
+    if area && !area_name.is_empty() { f = f.label(area_name) }
     f = f.radius(m.corner_size);
     if !undecorated { f = f.min_w(m.min_size.width).min_h(m.min_size.height) }
     if let Some(input) = input {
@@ -928,13 +930,13 @@ mod tests {
         }
         let mut rt = empty_runtime();
         rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
-        // Jewel's field has the placeholder for its name only while it is empty, and so has Ruwel's box.
-        for (typed, roles) in [("", vec!["group", "text-input"]), ("A", vec!["text-input"])] {
+        // Jewel's field has the placeholder for its name only while it is empty.
+        for typed in ["", "A"] {
             rt.paste(typed);
             rt.frame(1.0);
             let mut found = Vec::new();
             named(&rt.accessibility_value(), &mut found);
-            assert_eq!(found, roles, "with the text {typed:?}");
+            assert_eq!(found, ["text-input"], "with the text {typed:?}");
         }
     }
 

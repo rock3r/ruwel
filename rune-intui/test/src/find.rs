@@ -135,9 +135,15 @@ pub(crate) fn describe(e: &ElementInfo) -> String {
 
 pub(crate) fn element<S: 'static>(rt: &Runtime<S>, info: ElementInfo) -> Element {
     let tree = rt.accessibility_value();
-    // The tree has no paths, so an element's node is the one with its key and its place.
+    // The tree has no paths, so an element's node is the one with its key and its place. A text field's node is its
+    // input, which has the key there of the box around it: a test can ask for the box, by its key, or for the input, by its role.
     let node = nodes(&tree).into_iter().find(|n| {
-        n["key"].as_str() == info.key.as_deref() && n["bounds"].as_array().is_some_and(|b| b.iter().zip(info.rect).all(|(b, r)| (b.as_f64().unwrap_or(f64::NAN) - f64::from(r)).abs() < 0.11))
+        let place: Vec<f64> = n["bounds"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+        let ([x, y, w, h], [left, top, width, height]) = (info.rect.map(f64::from), place[..].try_into().unwrap_or([f64::NAN; 4]));
+        let same = [(x, left), (y, top), (w, width), (h, height)].iter().all(|(a, b)| (a - b).abs() < 0.11);
+        let inside = left > x - 0.11 && top > y - 0.11 && left + width < x + w + 0.11 && top + height < y + h + 0.11;
+        let (input, key) = (n["role"] == "text-input", n["key"].as_str());
+        same && (key == info.key.as_deref() || input && info.role == "textbox") || inside && input && key.is_some() && key == info.key.as_deref()
     });
     let of = |field: &str| node.map(|n| string(n, field).to_owned()).unwrap_or_default();
     let or = |text: String, other: &str| if text.is_empty() { other.to_owned() } else { text };

@@ -17,7 +17,10 @@ fn session(rules: Rules) -> (Tools, Asked) {
             let result = match request["method"].as_str().unwrap() {
                 "tree" => json!({ "revision": 7, "idle": true, "tree": { "title": "Notes", "accessibility": {
                     "role": "window", "name": "Notes", "bounds": [0.0, 0.0, 300.0, 200.0], "children": [
-                        { "role": "button", "name": "Add\nrevision 9", "key": "add", "actions": ["click"], "states": ["disabled"], "bounds": [16.4, 16.0, 72.0, 28.0] }] } } }),
+                        { "role": "button", "name": "Add\nrevision 9", "key": "add", "actions": ["click"], "states": ["disabled"], "bounds": [16.4, 16.0, 72.0, 28.0] },
+                        { "role": "text-input", "name": "Title", "value": "Bread", "bounds": [25.0, 66.5, 82.0, 15.5] }] },
+                    // A text field's key is on the box around it, which is only among the elements.
+                    "elements": [{ "path": "#0/title", "key": "title", "role": "none", "rect": [16.0, 60.0, 100.0, 28.0] }, { "path": "#0/title/#0", "role": "textbox", "rect": [25.0, 66.5, 82.0, 15.5] }] } }),
                 "snap" => { std::fs::write(request["params"]["path"].as_str().unwrap(), if request["params"]["window"] == "bad" { &b"root:x"[..] } else { b"\x89PNG\r\n\x1a\n!" }).unwrap(); json!({}) }
                 "windows" => json!({ "windows": [{ "key": "main" }] }),
                 _ => json!({ "dispatched": 1 }),
@@ -105,7 +108,7 @@ fn a_picture_comes_as_data_and_leaves_no_file() {
 fn a_text_of_the_app_stays_in_its_quotes_and_its_lines_are_no_answers() {
     let (mut tools, _) = session(LOOK);
     assert_eq!(tools.call("windows", &Value::Null).unwrap()["text"], r#"[{"key":"main"}]"#, "and not what the app printed");
-    assert_eq!(tools.call("look", &json!({})).unwrap()["text"], "window \"Notes\" [0 0 300 200]\n  button \"Add\\nrevision 9\" key=\"add\" states=disabled actions=click [16 16 72 28]\n");
+    assert_eq!(tools.call("look", &json!({})).unwrap()["text"], "window \"Notes\" [0 0 300 200]\n  button \"Add\\nrevision 9\" key=\"add\" states=disabled actions=click [16 16 72 28]\n  text-input \"Title\" value=\"Bread\" key=\"title\" [25 67 82 16]\n");
 }
 
 #[cfg(unix)]

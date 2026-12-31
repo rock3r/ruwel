@@ -7,6 +7,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// Ruwel's own file, so that a text field has its key here as in its tests. It needs only `serde_json`.
+#[path = "../../src/ruwel/field_keys.rs"]
+mod field_keys;
+
 /// What the person who starts the session allows.
 #[derive(Clone, Copy)]
 pub struct Rules { pub act: bool, pub pictures: bool }
@@ -178,7 +182,10 @@ fn event(name: &str, given: &Given) -> Result<Value, String> {
 /// The tree that a screen reader gets, one line for each element.
 fn outline(answer: &Value) -> String {
     let mut out = String::from(if answer["idle"] == true { "" } else { "still moving\n" });
-    lines(&answer["tree"]["accessibility"], 0, &mut out);
+    let mut tree = answer["tree"]["accessibility"].clone();
+    let elements: Vec<_> = answer["tree"]["elements"].as_array().into_iter().flatten().filter_map(field_keys::Part::of).collect();
+    field_keys::give_fields_their_keys(&mut tree, &elements);
+    lines(&tree, 0, &mut out);
     out
 }
 
