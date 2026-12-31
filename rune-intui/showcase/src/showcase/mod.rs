@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use crate::ruwel::theme::Texts;
+use crate::ruwel::theme::{AboutTexts, AppTexts, Plural, TaskTexts, Texts};
 use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
@@ -507,7 +507,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
         TEXT_FIELDS => body
             .child(row().w(240.0).child(crate::ruwel::text_field::text_field_with_menu::<App>(cx, s, t, NAME_KEYS, &s.name, "Your name", true, name_edit)))
             .child(caption(t, "Right-click the first field for its menu".into()))
-            .child(checkbox(s, t, icons, scale, "tf_italian", "The components' own texts in Italian", s.italian, true, |s: &mut App| s.italian = !s.italian))
+            .child(checkbox(s, t, icons, scale, "tf_italian", "Ruwel's own texts in Italian, on every page", s.italian, true, |s: &mut App| s.italian = !s.italian))
             .child(row().w(240.0).child(TextField::new("tf_locked").label("A disabled field").enabled(false).on_edit(locked_edit).view(s, t, &s.locked)))
             .child(caption(t, "A disabled field".into()))
             .child(row().w(240.0).child(TextField::new("tf_read_only").label("A read-only field").read_only(true).on_edit(|s: &mut App| &mut s.read_only).view(s, t, &s.read_only)))
@@ -713,7 +713,7 @@ fn theme(mode: Mode) -> Theme {
     match mode { Mode::Light => Theme::light(), Mode::LightHeader => Theme::light_with_light_header(), Mode::Dark => Theme::dark() }
 }
 
-/// The components' own texts in Italian. An app gives them to every theme that it makes.
+/// Ruwel's own texts in Italian. An app gives them to every theme that it makes.
 fn italian() -> Texts {
     Texts {
         cut: "Taglia".into(),
@@ -738,6 +738,20 @@ fn italian() -> Texts {
         alert_important: "Importante".into(),
         alert_warning: "Avviso".into(),
         alert_caution: "Attenzione".into(),
+        app: AppTexts {
+            language: "it".into(),
+            about: AboutTexts { title: "Informazioni su {app}".into(), close: "Chiudi".into(), copy_and_close: "Copia e chiudi".into() },
+            tasks: TaskTexts {
+                title: "Attività in background".into(),
+                hide: "Nascondi".into(),
+                cancel: "Annulla {task}".into(),
+                stopping: "In arresto…".into(),
+                stopping_task: "In arresto: {task}".into(),
+                progress: "{task}: {progress}".into(),
+                indicator: "Attività in background: {task}".into(),
+                indicator_more: Plural { one: Some("Attività in background: {task}, e un'altra".into()), ..Plural::new("Attività in background: {task}, e altre {count}") },
+            },
+        }.into(),
     }
 }
 
@@ -3019,10 +3033,11 @@ mod tests {
         assert!(rt.state.text_menu.open.is_none());
     }
 
-    /// The Text fields page's checkbox translates the components' own texts, and a change of theme keeps them.
+    /// The Text fields page's checkbox translates Ruwel's own texts, also on the other pages, and a change of theme keeps them.
     #[test]
-    fn the_components_texts_are_in_italian_in_every_theme() {
-        let mut rt = crate::ruwel::fonts::runtime(App { section: TEXT_FIELDS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+    fn ruwels_texts_are_in_italian_in_every_theme() {
+        let icons = app_icons(std::sync::Arc::new(|| {})).blocking();
+        let mut rt = crate::ruwel::fonts::runtime(App { section: TEXT_FIELDS, icons: Some(icons), ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
         let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
         settle(&mut rt);
         let (x, y) = rt.find("tf_italian").unwrap();
@@ -3037,6 +3052,11 @@ mod tests {
             rt.key(rune::Key::Escape.into());
             settle(&mut rt);
         }
+        rt.update(|s, _| s.section = ABOUT);
+        settle(&mut rt);
+        let (x, y) = rt.find("ab_open").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Informazioni su Ruwel showcase")), "the About dialog");
     }
 
     #[test]

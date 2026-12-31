@@ -27,12 +27,14 @@ resolver = "3"
 # commit and writes it here.
 rune = { git = "https://github.com/rock3r/rune.git", rev = "8a808ab9bdcb8fc41ca648f5f7724987c046ff82" }
 rune-update = { git = "https://github.com/rock3r/rune.git", rev = "8a808ab9bdcb8fc41ca648f5f7724987c046ff82", default-features = false }
+rune-i18n = { git = "https://github.com/rock3r/rune.git", rev = "8a808ab9bdcb8fc41ca648f5f7724987c046ff82" }
 
 # Builds in this repository use the Rune that setup.sh patches. Cargo reads this table only from the
 # workspace it builds, so an app gets the commit above.
 [patch."https://github.com/rock3r/rune.git"]
 rune = { path = "../vendor/rune/crates/rune" }
 rune-update = { path = "../vendor/rune/crates/rune-update" }
+rune-i18n = { path = "../vendor/rune/crates/rune-i18n" }
 
 [features]
 # Turns on the parts of examples/chrome_spike.rs that need rune-window-chrome.patch applied to

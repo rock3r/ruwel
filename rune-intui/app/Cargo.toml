@@ -16,6 +16,8 @@ self-update = ["dep:rune-update"]
 ruwel = { path = ".." }
 ruwel-app-core = { path = "../app-core", features = ["crash", "flags", "freeze", "keys", "logs", "markup", "notifications", "profiler", "report", "safe-mode", "scope", "settings", "system", "tasks", "usage"] }
 rune = { workspace = true }
+# The plural forms and the numbers of the language of the app's texts.
+rune-i18n = { workspace = true }
 
 # The bug report opens the file dialogs of the OS. Without this feature, Rune only answers with an error.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

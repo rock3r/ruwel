@@ -11,6 +11,8 @@ use ruwel::{
 };
 use ruwel_app_core::system::SystemInfo;
 
+use crate::texts::fill;
+
 /// The key of the dialog. The other parts have keys that start with it.
 pub const ABOUT: &str = "about";
 /// The width and the height of the app's icon, in points.
@@ -87,7 +89,7 @@ pub fn about_dialog<S: HasIx + HasScrolls + 'static>(
             .child(text)
     };
     let buttons = || vec![row().gap(BUTTON_GAP).on_key(on_key)
-        .child(button_tx(s, t, format!("{ABOUT}.close"), "Close", ButtonKind::Outlined, true, close))
-        .child(button_tx(s, t, format!("{ABOUT}.copy"), "Copy and Close", ButtonKind::Default, true, copy).autofocus().default_button())];
-    Some(dialog(cx, t, DialogSpec::new(ABOUT, format!("About {}", info.app), WIDTH), close, body, buttons))
+        .child(button_tx(s, t, format!("{ABOUT}.close"), t.texts.app.about.close.clone(), ButtonKind::Outlined, true, close))
+        .child(button_tx(s, t, format!("{ABOUT}.copy"), t.texts.app.about.copy_and_close.clone(), ButtonKind::Default, true, copy).autofocus().default_button())];
+    Some(dialog(cx, t, DialogSpec::new(ABOUT, fill(&t.texts.app.about.title, &[("app", &info.app)]), WIDTH), close, body, buttons))
 }

@@ -1,5 +1,9 @@
 //! The fixed texts of the components, which an app can translate.
 use crate::ruwel::Label;
+use std::borrow::Cow;
+
+mod app;
+pub use app::{AboutTexts, AppTexts, Plural, TaskTexts};
 
 /// The texts that the components show or give a screen reader and that an app doesn't pass itself, in English by default.
 /// They are in [`Theme::texts`](super::Theme::texts); see [`Theme::with_texts`](super::Theme::with_texts).
@@ -36,6 +40,8 @@ pub struct Texts {
     pub alert_important: Label,
     pub alert_warning: Label,
     pub alert_caution: Label,
+    /// The texts of the parts in `ruwel-app`. Only an app that uses it needs them.
+    pub app: Cow<'static, AppTexts>,
 }
 
 impl Texts {
@@ -63,6 +69,7 @@ impl Texts {
         alert_important: Label::Borrowed("Important"),
         alert_warning: Label::Borrowed("Warning"),
         alert_caution: Label::Borrowed("Caution"),
+        app: Cow::Borrowed(&AppTexts::ENGLISH),
     };
 }
 

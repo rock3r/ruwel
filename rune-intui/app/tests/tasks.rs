@@ -1,12 +1,13 @@
 //! The indicator and the popup of the background tasks, driven without a window. The tasks run on real threads.
 use rune::{AppSpec, Color, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
+use ruwel::theme::{AppTexts, Plural, TaskTexts, Texts};
 use ruwel::{AccessibilityValue, ButtonKind, HasIx, Icons, Ix, Theme, button, icons::Embedded, popup::{headless_host, native_border}};
 use ruwel_app::tasks::{CANCEL, HIDE, POPUP, SHOW, TaskList, cancel_key, poll, task_indicator, task_popup};
 use ruwel_app_core::tasks::{Outcome, Task, TaskId, connect};
 use serde_json::Value;
 use std::{sync::{Arc, mpsc::{self, Receiver, Sender}}, thread::sleep, time::{Duration, Instant}};
 
-struct State { ix: Ix, icons: Icons, list: TaskList<State>, ended: Vec<String>, other: u32, dark: bool }
+struct State { ix: Ix, icons: Icons, list: TaskList<State>, ended: Vec<String>, other: u32, dark: bool, texts: AppTexts }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -17,7 +18,7 @@ const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
 fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() } }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = theme(s.dark);
+    let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     col().w_full().h_full().justify_between()
         .child(row().child(button(s, &t, "other", "Other", ButtonKind::Outlined, true, |s: &mut State| s.other += 1)))
         .child(row().w_full().justify_end().children(task_indicator(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list)))
@@ -26,7 +27,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn start() -> Rt { start_in((900.0, 700.0)) }
 fn start_in(size: (f32, f32)) -> Rt {
-    let state = || State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list: TaskList::default(), ended: Vec::new(), other: 0, dark: false };
+    let state = || State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list: TaskList::default(), ended: Vec::new(), other: 0, dark: false, texts: AppTexts::default() };
     let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
     connect(&app, |s| &mut s.list.tasks);
     let mut rt = app.headless_runtime(size, Env::new(false, 2.0));
@@ -115,6 +116,47 @@ fn the_indicator_shows_the_oldest_task_and_how_many_more() {
     assert!(shows(&rt, "Upload") && !shows(&rt, "+1"));
     finish(&mut rt, &second);
     assert!(rt.find("tasks").is_none());
+}
+
+#[test]
+fn the_app_translates_the_indicator_and_the_list() {
+    let mut rt = start();
+    rt.state.texts.tasks = TaskTexts {
+        title: "Attività".into(), hide: "Nascondi".into(), cancel: "Annulla {task}".into(), stopping: "In arresto…".into(), stopping_task: "In arresto: {task}".into(),
+        progress: "{progress} di {task}".into(), indicator: "Attività: {task}".into(), indicator_more: Plural::new("Altre {count} dopo {task}"),
+    };
+    // A value with braces is not a place for another value.
+    // It sees the cancel only when the test lets it.
+    let (go, wait_for) = mpsc::channel::<()>();
+    let (copy, _finish) = task(&mut rt, "Copia {progress}", move |task| { task.report(0.4, "4 {count}"); let _ = wait_for.recv(); });
+    wait(&mut rt, |rt| rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|text| text.contains("4 {count}"))));
+    assert_eq!(names(&rt, "button"), ["Other", "Attività: 4 {count} di Copia {progress}", "Annulla Copia {progress}"]);
+    let (_, send) = task(&mut rt, "Invio", |_| {});
+    assert_eq!(names(&rt, "button")[1], "Altre 1 dopo 4 {count} di Copia {progress}");
+    click(&mut rt, SHOW);
+    assert!(shows(&rt, "Attività") && names(&rt, "button").contains(&"Nascondi".to_owned()), "{:?}", names(&rt, "button"));
+    assert!(names(&rt, "group").contains(&"Attività".to_owned()), "{:?}", names(&rt, "group"));
+    rt.state.list.tasks.cancel(copy);
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(shows(&rt, "In arresto…") && shows(&rt, "In arresto: Copia {progress}"));
+    go.send(()).unwrap();
+    finish(&mut rt, &send);
+}
+
+/// The language says which form a count needs. For a form that is left out, `other` shows.
+#[test]
+fn a_count_has_the_form_of_its_language() {
+    let mut rt = start();
+    rt.state.texts = AppTexts { language: "pl".into(), tasks: TaskTexts { indicator_more: Plural { few: Some("{count} inne".into()), ..Plural::new("{count} innych") }, ..TaskTexts::default() }, ..AppTexts::default() };
+    let _first = task(&mut rt, "A", |_| {});
+    let mut running = Vec::new();
+    let mut seen = Vec::new();
+    for more in 1..=5 {
+        running.push(task(&mut rt, "B", |_| {}));
+        if [2, 5].contains(&more) { seen.push(names(&rt, "button")[1].clone()) }
+    }
+    assert_eq!(seen, ["2 inne", "5 innych"]);
 }
 
 #[test]

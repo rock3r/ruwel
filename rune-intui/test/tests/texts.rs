@@ -81,7 +81,7 @@ fn everything(ui: &mut Ui<App>) -> String {
 /// Each text with the name of its field.
 macro_rules! texts {
     ($($field:ident),*) => {
-        ([$(Texts::ENGLISH.$field.into_owned()),*], [$(concat!("<", stringify!($field), ">")),*], Texts { $($field: concat!("<", stringify!($field), ">").into()),* })
+        ([$(Texts::ENGLISH.$field.into_owned()),*], [$(concat!("<", stringify!($field), ">")),*], Texts { $($field: concat!("<", stringify!($field), ">").into()),*, app: Default::default() })
     };
 }
 

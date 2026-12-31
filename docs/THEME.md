@@ -106,7 +106,7 @@ button(s, &t, "theme", "Dark theme", ButtonKind::Outlined, true, |s| s.dark = !s
 If you change values of a theme that is already on screen, call `Theme::touch` after it, or parts of
 the window that Ruwel reuses keep the old values. `change_tokens` does this for you.
 
-A new theme has English texts again. If your app translates them, see [the next section](#translating-the-components-texts).
+A new theme has English texts again. If your app translates them, see [the next section](#translating-ruwels-texts).
 
 Two tests check a change of theme:
 
@@ -117,7 +117,7 @@ Two tests check a change of theme:
   a page that had this theme from the start. The page Memory and CPU is left out, because its numbers
   change all the time.
 
-## Translating the components' texts
+## Translating Ruwel's texts
 
 Some components have texts of their own, such as Cut in a text field's menu, or "Close tab", which only a screen reader says.
 They are in `Theme::texts`, in English. To translate them, give `Theme::with_texts` your own:
@@ -153,11 +153,44 @@ built again.
 | `expand`, `collapse` | the arrow of a tree's node, for a screen reader |
 | `alert_note`, `alert_tip`, `alert_important`, `alert_warning`, `alert_caution` | the title of a Markdown alert |
 
-The texts of `ruwel-app`, such as the ones of its dialogs and pages, are not in `Texts`, and an app can't translate them yet
-([#1024](https://github.com/rock3r/ruwel/issues/1024)).
-
 `rune-intui/test/tests/texts.rs` shows every one of these components in a window, and checks that no English text is left after a
-change of theme. The showcase's Text fields page has a checkbox that puts the texts in Italian.
+change of theme. The showcase's Text fields page has a checkbox that puts the texts in Italian, on every page.
+
+### The parts of `ruwel-app`
+
+Their texts are in `Texts::app`, with a struct for each part:
+
+```rust
+use ruwel::theme::{AboutTexts, AppTexts, Plural, TaskTexts, Texts};
+
+let about = AboutTexts { title: "Informazioni su {app}".into(), close: "Chiudi".into(), copy_and_close: "Copia e chiudi".into() };
+let tasks = TaskTexts {
+    cancel: "Annulla {task}".into(),
+    indicator_more: Plural {
+        one: Some("Attività in background: {task}, e un'altra".into()),
+        ..Plural::new("Attività in background: {task}, e altre {count}")
+    },
+    ..TaskTexts::default()
+};
+let texts = Texts { app: AppTexts { language: "it".into(), about, tasks }.into(), ..Texts::default() };
+```
+
+![The About dialog of the showcase in Italian: Informazioni su Ruwel showcase, Chiudi, Copia e chiudi](img/app-texts.png)
+
+![The same dialog in the dark theme](img/app-texts-dark.png)
+
+- **A word in braces is a place for a value**, such as `{app}` for the name of the app. The comment of each field says which ones it
+  has. Put them in the order that your language needs. Braces with any other word show as they are.
+- **A text with a count is a `Plural`.** It has a form for each plural category of [CLDR](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
+  English uses `one` and `other`, and Polish also `few` and `many`. For a form that you leave out, `other` shows.
+- **`language`** chooses the form, and how a number looks. Rune's `rune-i18n` has the rules.
+
+| Part | Texts |
+| --- | --- |
+| `about` | the title and the buttons of [the About dialog](about.md). The report in it stays in English |
+| `tasks` | the indicator and the list of the [background tasks](background-tasks.md) |
+
+An app can't translate the other parts of `ruwel-app` yet ([#1024](https://github.com/rock3r/ruwel/issues/1024)).
 
 ## How Ruwel's tokens are checked against Jewel
 
