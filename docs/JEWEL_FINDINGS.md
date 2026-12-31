@@ -66,6 +66,26 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A split button's arrow is named "Chevron" for a screen reader
+
+- **Status:** open
+- **Found:** 2026-12-30, while working on [#984](https://github.com/rock3r/ruwel/issues/984)
+- **Jewel version:** 0.45.0, built from source at `dfcf42c94bb9`, with Compose 1.13.0
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Button.kt`, the `contentDescription` of the arrow's icon. It
+  is a fixed English text, so an app can't translate it.
+- **Certainty:** measured with a headless Compose test
+
+**What happens.** The arrow, which opens the button's menu, has the description "Chevron".
+
+**What should happen.** The description says what the arrow does, in the app's language.
+
+**How we found it.** We listed the fixed texts of Ruwel's components, which had this one from Jewel.
+
+**Minimal repro.** `SplitButtonFindingsTest.theArrowIsNamedAfterItsShape` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/63-split-button-arrow.txt`.
+
+**Effect on Ruwel.** A difference: the arrow is named "Show menu", and an app can translate it.
+
 ### A pressed link's underline keeps the hovered colour
 
 - **Status:** open

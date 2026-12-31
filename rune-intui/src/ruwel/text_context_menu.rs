@@ -161,15 +161,15 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
     });
     let props: MenuProps<S> = MenuProps { key: open.keys.menu.clone(), anchor: open.keys.field.clone(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                             state: |s: &S| &s.text_menu().menu, state_mut: |s: &mut S| &mut s.text_menu_mut().menu, on_dismiss };
-    let (selected, k) = (open.selected, open.keys.clone());
+    let (selected, k, texts) = (open.selected, open.keys.clone(), &t.texts);
     let edit = match open.target {
         TextMenuTarget::Field { edit, .. } => edit,
         TextMenuTarget::Selection { text, markdown } => {
-            let copy = MenuItem::with_tx(k.copy, "Copy", move |_: &mut S, tx: &mut Tx| tx.copy(text.clone()));
+            let copy = MenuItem::with_tx(k.copy, texts.copy.clone(), move |_: &mut S, tx: &mut Tx| tx.copy(text.clone()));
             let copy = copy.icon(AllIconsKeys::Actions::Copy).keybinding(KEYS[1]).enabled(selected);
             let mut entries = vec![MenuEntry::Item(copy)];
             if let Some(markdown) = markdown {
-                entries.push(MenuEntry::Item(MenuItem::with_tx(format!("{}.copy_as_markdown", k.field), "Copy as Markdown", move |_: &mut S, tx: &mut Tx| tx.copy(markdown.clone())).enabled(selected)));
+                entries.push(MenuEntry::Item(MenuItem::with_tx(format!("{}.copy_as_markdown", k.field), texts.copy_as_markdown.clone(), move |_: &mut S, tx: &mut Tx| tx.copy(markdown.clone())).enabled(selected)));
             }
             // The text stays selected after a press on the menu, as in Jewel.
             return Some(context_menu(cx, s, t, icons, props, open.at, entries).keeps_text_selection());
@@ -177,14 +177,14 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
     };
     let (cut, copy, paste, all) = (edit.clone(), edit.clone(), edit.clone(), edit);
     let entries = vec![
-        MenuEntry::Item(MenuItem::with_tx(k.cut.clone(), "Cut", move |s: &mut S, tx: &mut Tx| {
+        MenuEntry::Item(MenuItem::with_tx(k.cut.clone(), texts.cut.clone(), move |s: &mut S, tx: &mut Tx| {
             let e = cut(s);
             let text = e.selected().to_owned();
             if text.is_empty() { return }
             tx.copy(text);
             e.insert("");
         }).icon(AllIconsKeys::Actions::MenuCut).keybinding(KEYS[0]).enabled(selected)),
-        MenuEntry::Item(MenuItem::with_tx(k.copy.clone(), "Copy", move |s: &mut S, tx: &mut Tx| {
+        MenuEntry::Item(MenuItem::with_tx(k.copy.clone(), texts.copy.clone(), move |s: &mut S, tx: &mut Tx| {
             let e = copy(s);
             let text = e.selected().to_owned();
             if text.is_empty() { return }
@@ -192,7 +192,7 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
             let (_, b) = e.range();
             e.set_caret(b);
         }).icon(AllIconsKeys::Actions::Copy).keybinding(KEYS[1]).enabled(selected)),
-        MenuEntry::Item(MenuItem::with_tx(k.paste.clone(), "Paste", move |_: &mut S, tx: &mut Tx| {
+        MenuEntry::Item(MenuItem::with_tx(k.paste.clone(), texts.paste.clone(), move |_: &mut S, tx: &mut Tx| {
             let paste = paste.clone();
             tx.read_clipboard(move |s: &mut S, content: &rune::ClipboardContent, _| {
                 // `TextEdit::paste`, as a paste from the keyboard: it sanitises the text, so a
@@ -205,7 +205,7 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
             });
         }).icon(AllIconsKeys::Actions::MenuPaste).keybinding(KEYS[2]).enabled(m.can_paste)),
         MenuEntry::Separator,
-        MenuEntry::Item(MenuItem::with_tx(k.select_all.clone(), "Select all", move |s: &mut S, _: &mut Tx| {
+        MenuEntry::Item(MenuItem::with_tx(k.select_all.clone(), texts.select_all.clone(), move |s: &mut S, _: &mut Tx| {
             let e = all(s);
             let n = e.text.len();
             e.set_selection(0, n);

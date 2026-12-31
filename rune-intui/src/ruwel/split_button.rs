@@ -7,7 +7,7 @@
 //!   content, inside the button's padding, then the chevron. The chevron is a box as wide as the
 //!   button is tall, with a divider at its start, `dividerPadding` from the top and bottom, and the
 //!   `ChevronDown` icon in its middle, which the default kind strokes in `chevronColor`. The chevron
-//!   is a button of its own named "Chevron" in the accessibility tree, and takes no focus.
+//!   is a button of its own named "Show menu" in the accessibility tree ("Chevron" in Jewel), and takes no focus.
 //! - A click on the content runs `on_click`. A click on the chevron runs `on_chevron`, opens the
 //!   menu, and focuses the button.
 //! - Down on the focused button opens the menu (`onPreviewKeyEvent`); Space and Enter click it, as a
@@ -128,7 +128,7 @@ fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, l
     let divider = el().w(sm.divider_metrics.thickness)
         .pin(Some(0.0), Some(sm.divider_padding), None, Some(sm.divider_padding))
         .fill(if looks_enabled { sc.divider_color } else { sc.divider_disabled_color });
-    let r = row().key(b.chevron_key.as_str()).role("button").label("Chevron").disabled(!b.enabled).w(size).h(size).center()
+    let r = row().key(b.chevron_key.as_str()).role("button").label(t.texts.show_menu.clone()).disabled(!b.enabled).w(size).h(size).center()
         .child(divider).child(icon.a11y_hidden());
     if !b.enabled { return r }
     let (on_chevron, open, on_open, key) = (b.on_chevron.clone(), b.open.clone(), b.on_open.clone(), b.key.clone());

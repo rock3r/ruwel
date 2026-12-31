@@ -453,7 +453,7 @@ An alert is a quote whose first line has only its kind: `[!NOTE]`, `[!TIP]`, `[!
 and an alert with nothing in it isn't drawn. Without the extension it is a quote with the kind in its text.
 
 The title is a text like the others: people can select it, and a copy has it on a line of its own. Copy as Markdown
-gives the alert back with its kind.
+gives the alert back with its kind. An app can [translate the titles](THEME.md#translating-the-components-texts).
 
 ## Markdown tables
 

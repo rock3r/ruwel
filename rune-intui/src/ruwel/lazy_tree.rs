@@ -400,7 +400,7 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
         // what a click does. The other keys go on to the tree. See docs/JEWEL_FINDINGS.md.
         // An image, as Ruwel's icon buttons keep their icon: Jewel's chevron is an unnamed node with
         // no role, and its pixels are judged as a glyph. It has a name because Tab gets to it.
-        let chevron = el().role("image").label(if r.open { "Collapse" } else { "Expand" }).size(16.0, 16.0).focusable(true).no_focus_ring()
+        let chevron = el().role("image").label(if r.open { t.texts.collapse.clone() } else { t.texts.expand.clone() }).size(16.0, 16.0).focusable(true).no_focus_ring()
             .on_key(move |s: &mut S, k, tx| {
                 let activates = match &k.key { Key::Enter => true, Key::Text(t) => t == " ", _ => false };
                 if !activates { return false }

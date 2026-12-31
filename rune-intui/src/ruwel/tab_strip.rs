@@ -197,7 +197,7 @@ fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Th
         let path = pick(icons, &hints, style.icons.close.new_ui_path, &[stateful_suffix(close_state)], 16.0, scale);
         // A button named "Close tab" in the accessibility tree, as Jewel's (TabImpl), which Tab
         // doesn't stop at: it isn't focusable (#253).
-        let close = super::interactive::<S>(el().key(tab.close_key.as_str()).role("button").label("Close tab").size(16.0, 16.0)
+        let close = super::interactive::<S>(el().key(tab.close_key.as_str()).role("button").label(t.texts.close_tab.clone()).size(16.0, 16.0)
             .child(icons.icon(&path, t.is_dark, 16.0, scale)), tab.close_key.clone(), true)
             .on_press(move |st: &mut S, tx: &mut rune::Tx| { tx.instant(); (actions.on_close)(st, index) });
         r = r.child(close);

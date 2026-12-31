@@ -29,6 +29,7 @@ pub mod palette;
 pub mod scrollbar;
 pub mod skeleton;
 pub mod tabs;
+pub mod texts;
 pub mod got_it;
 pub mod tooltip;
 pub mod native_popup;
@@ -37,6 +38,7 @@ mod state_table;
 pub mod tokens;
 pub mod window;
 
+pub use texts::Texts;
 pub use on_off_button::{OnOffButtonIcons, OnOffButtonMetrics, OnOffButtonStyle};
 pub use menu::{MenuColors, MenuIcons, MenuItemColors, MenuItemMetrics, MenuMetrics, MenuStyle, SubmenuMetrics};
 pub use combo_box::{ComboBoxColors, ComboBoxIcons, ComboBoxMetrics, ComboBoxStyle, PopupContainerColors, PopupContainerMetrics, PopupContainerStyle};
@@ -168,6 +170,8 @@ pub struct Theme {
     pub decorated_window: DecoratedWindowStyle,
     pub title_bar: TitleBarStyle,
     pub extras: Extras,
+    /// The components' fixed texts, not in Jewel's styling dump. To translate them, see [`Theme::with_texts`].
+    pub texts: Texts,
 }
 
 /// Runs `$do!(field, key)` for every field of [`Theme`] that has tokens.
@@ -316,6 +320,7 @@ impl Theme {
                 text_selection_background: compose_selection(),
                 skeleton,
             },
+            texts: Texts::ENGLISH,
         }
     }
 
@@ -382,6 +387,7 @@ impl Theme {
                 text_selection_background: compose_selection(),
                 skeleton,
             },
+            texts: Texts::ENGLISH,
         }
     }
 
@@ -395,6 +401,29 @@ impl Theme {
         // Above the built-in themes' fixed generations.
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 32);
         self.generation = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// This theme with the components' fixed texts in another language. A theme that replaces this one has English texts again, so
+    /// give them to each theme that the app builds:
+    ///
+    /// ```
+    /// use ruwel::theme::{Texts, Theme};
+    /// fn theme(dark: bool) -> Theme {
+    ///     let italian = Texts { cut: "Taglia".into(), copy: "Copia".into(), ..Texts::default() };
+    ///     if dark { Theme::dark() } else { Theme::light() }.with_texts(italian)
+    /// }
+    /// assert_eq!(theme(true).texts, theme(false).texts);
+    /// ```
+    ///
+    /// The same theme with the same texts has the same [`Theme::generation`], so a view may call this in every frame.
+    pub fn with_texts(mut self, texts: Texts) -> Theme {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        (self.generation, &texts).hash(&mut hash);
+        // The top bit keeps it apart from the built-in themes' generations and the ones of `touch`.
+        self.generation = hash.finish() | 1 << 63;
+        self.texts = texts;
+        self
     }
 
     /// The themes the styling dump covers, by the dump's theme id.

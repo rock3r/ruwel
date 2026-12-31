@@ -67,7 +67,7 @@ type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
 /// and its options. Draw it with [`Self::view`].
 pub struct SearchTextField<S> {
     keys: SearchKeys,
-    placeholder: Label,
+    placeholder: Option<Label>,
     label: Option<String>,
     active_descendant: Option<String>,
     enabled: bool,
@@ -88,12 +88,12 @@ impl<S: HasIx + 'static> SearchTextField<S> {
     /// An enabled, undecorated search field keyed `keys`, with Jewel's "Search" placeholder, a
     /// clear button and no history.
     pub fn new(keys: SearchKeys) -> Self {
-        SearchTextField { keys, placeholder: "Search".into(), label: None, active_descendant: None, enabled: true, error: false, decorated: false, allow_clear: true,
+        SearchTextField { keys, placeholder: None, label: None, active_descendant: None, enabled: true, error: false, decorated: false, allow_clear: true,
                           has_history: false, history_open: false, access: None, change: None, show_history: None, hide_history: None,
                           fallback_key: None, clear: None }
     }
-    /// The text shown while the field is empty, "Search" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<Label>) -> Self { self.placeholder = placeholder.into(); self }
+    /// The text shown while the field is empty, [`Texts::search_placeholder`](super::theme::Texts::search_placeholder) by default.
+    pub fn placeholder(mut self, placeholder: impl Into<Label>) -> Self { self.placeholder = Some(placeholder.into()); self }
     /// As [`TextField::label`].
     pub fn label(mut self, label: impl Into<String>) -> Self { self.label = Some(label.into()); self }
     /// As [`TextField::active_descendant`].
@@ -150,19 +150,19 @@ impl<S: HasIx + 'static> SearchTextField<S> {
         let p = &sm.content_padding;
         let icon = if has_history {
             let show = show_history.clone();
-            IconButton::new(keys.history, "Search History").icon(icon_key(&st.icons.search_history_icon)).style(&tf.icon_button_style)
+            IconButton::new(keys.history, t.texts.search_history.clone()).icon(icon_key(&st.icons.search_history_icon)).style(&tf.icon_button_style)
                 .on_click_tx(move |s: &mut S, tx| if let Some(f) = &show { f(s, tx) }).view(s, t, icons, scale)
         } else {
             icons.icon_themed(st.icons.search_icon.new_ui_path, &IconHints::int_ui(t.is_dark), 16.0, scale).a11y_hidden()
         };
         let leading = leading(t, icon).center_y();
-        let mut f = TextField::new(keys.field).placeholder(placeholder.into_owned()).enabled(enabled)
+        let mut f = TextField::new(keys.field).placeholder(placeholder.unwrap_or_else(|| t.texts.search_placeholder.clone()).into_owned()).enabled(enabled)
             .undecorated(!decorated).foreground(foreground).content_padding(sm.content_padding.clone()).leading(leading);
         if let Some(label) = label { f = f.label(label) }
         if let Some(key) = active_descendant { f = f.active_descendant(key) }
         if allow_clear && !edit.text.is_empty() {
             let (edit_access, on_change, on_clear) = (access.clone(), change.clone(), clear);
-            let button = IconButton::new(keys.clear, "Clear").icon(icon_key(&st.icons.clear_icon)).style(&tf.icon_button_style)
+            let button = IconButton::new(keys.clear, t.texts.search_clear.clone()).icon(icon_key(&st.icons.clear_icon)).style(&tf.icon_button_style)
                 .on_click_tx(move |s: &mut S, tx| {
                     if let Some(a) = &edit_access {
                         let e = a(s);

@@ -65,7 +65,8 @@ headless oracle runs Jewel and records what it does, and Ruwel matches that.
 - A click on the label runs `on_click`. Space and Enter click the focused split button once, on
   release, as a button's keys do.
 - A click on the chevron runs `on_chevron`, opens the menu, and focuses the button. The chevron
-  takes no focus of its own.
+  takes no focus of its own. A screen reader says "Show menu" for it, where Jewel has "Chevron", and an app can
+  [translate it](THEME.md#translating-the-components-texts).
 - Down on the focused split button opens the menu. While the menu is open, the button looks
   focused, and the keys go to the menu: Down, Up and Tab move through its items, Enter or Space
   picks one, and Escape closes it.

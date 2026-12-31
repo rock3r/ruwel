@@ -1,7 +1,7 @@
 //! The texts of a document that people can select: what copying them gives, and the menu that a right press
 //! opens on them.
 use crate::ruwel::text_context_menu::{HasTextMenu, OpenTextMenu, TextMenuKeys, TextMenuState, TextMenuTarget};
-use crate::ruwel::{UiKey, popup};
+use crate::ruwel::{Theme, UiKey, popup, theme::Texts as FixedTexts};
 use rune::{El, PointerButton, TextSelection, Tx};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -112,10 +112,10 @@ impl Picked {
     fn has(&self, key: &str, at: usize) -> bool { self.parts.iter().any(|part| self.texts[part.n].key == key && part.range.start <= at && at <= part.range.end) }
 
     /// What copying the parts gives as Markdown, with the blocks of the whole document.
-    fn markdown(&self, blocks: &[Arc<Block>]) -> String {
+    fn markdown(&self, blocks: &[Arc<Block>], fixed: &FixedTexts) -> String {
         let (Some(first), Some(last)) = (self.parts.first(), self.parts.last()) else { return String::new() };
         let (from, to) = (self.texts[first.n].parsed(first.range.clone()).start, self.texts[last.n].parsed(last.range.clone()).end);
-        write::markdown(&blocks[self.blocks.clone()], (first.n, from), (last.n, to))
+        write::markdown(&blocks[self.blocks.clone()], (first.n, from), (last.n, to), fixed)
     }
 }
 
@@ -127,6 +127,8 @@ pub(super) struct LazyTexts {
     pub key: String,
     pub blocks: Arc<Vec<Arc<Block>>>,
     pub ids: Arc<Vec<usize>>,
+    /// The theme's texts, for the titles of alerts.
+    pub fixed: FixedTexts,
     /// The texts of the rows that this view has built. Rune keeps the rows at both ends of a selection built when they
     /// leave the view, so those are always here, and a selection's bytes fit them.
     pub drawn: RefCell<HashMap<usize, Vec<Text>>>,
@@ -138,7 +140,7 @@ impl LazyTexts {
         let drawn = self.drawn.borrow();
         rows.flat_map(|row| drawn.get(&row).cloned().unwrap_or_else(|| {
             let mut texts = Vec::new();
-            block_texts(format!("{}_{}", self.key, self.ids[row]), &self.blocks[row], 0, &mut texts);
+            block_texts(format!("{}_{}", self.key, self.ids[row]), &self.blocks[row], 0, &self.fixed, &mut texts);
             texts
         })).collect()
     }
@@ -165,17 +167,17 @@ impl LazyTexts {
 
 /// Adds the texts of `block`, keyed `key`, that the view draws when the app gives no image for it. `level` is how many
 /// lists it is in. Without links, as only a right press reads them, and it lands on a row that is drawn.
-fn block_texts(key: String, block: &Block, level: usize, out: &mut Vec<Text>) {
-    let nested = |blocks: &[Block], key: &str, level, out: &mut Vec<Text>| for (i, block) in blocks.iter().enumerate() { block_texts(format!("{key}_{i}"), block, level, out) };
+fn block_texts(key: String, block: &Block, level: usize, fixed: &FixedTexts, out: &mut Vec<Text>) {
+    let nested = |blocks: &[Block], key: &str, level, out: &mut Vec<Text>| for (i, block) in blocks.iter().enumerate() { block_texts(format!("{key}_{i}"), block, level, fixed, out) };
     match block {
         Block::Paragraph(i) | Block::Heading(_, i) => out.push(super::plain(&key, &i.text)),
         Block::Code(code, _) => out.push(super::plain(&key, code)),
         Block::Alert(alert, blocks) => {
-            out.push(super::plain(&format!("{key}.title"), alert.title()));
+            out.push(super::plain(&format!("{key}.title"), alert.title(fixed)));
             nested(blocks, &key, level, out);
         }
         Block::Quote(blocks) | Block::Item(blocks) => nested(blocks, &key, level, out),
-        Block::Attributed(_, block) => block_texts(key, block, level, out),
+        Block::Attributed(_, block) => block_texts(key, block, level, fixed, out),
         Block::List(list) => {
             let level = if list.outermost { 0 } else { level };
             for (i, blocks) in list.items.iter().enumerate() {
@@ -217,16 +219,16 @@ fn copied_parts(parts: &[Part], texts: &[Text]) -> String {
 /// `body`, the document keyed `key` with the texts of `source`, with the text menu of a right press, as Jewel's: Copy,
 /// at the press. A press in the selection keeps it, and one on another word selects the word. One on a link or beside
 /// the texts leaves nothing selected. With `as_markdown`, the menu also has Copy as Markdown.
-pub(super) fn menu_area<S: HasTextMenu>(s: &S, body: El, key: &UiKey, source: Source, as_markdown: bool) -> El {
+pub(super) fn menu_area<S: HasTextMenu>(s: &S, t: &Theme, body: El, key: &UiKey, source: Source, as_markdown: bool) -> El {
     let popup_open = s.ix().popup.is_some();
-    let (keys, source) = (TextMenuKeys::derived(key.clone()), Rc::new(source));
+    let (keys, source, fixed) = (TextMenuKeys::derived(key.clone()), Rc::new(source), Rc::new(t.texts.clone()));
     body.on_any_press_seen(move |_: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
         if seen.button != PointerButton::Secondary || !seen.on_self || popup_open { return }
         tx.instant();
         // Rune asks the boxes of the link. The caret position is also a link's end for a press beside the link.
         let hovered = tx.hovered().map(str::to_owned);
         let selection = source.selected(tx);
-        let (keys, source, at) = (keys.clone(), source.clone(), (seen.at[0], seen.at[1]));
+        let (keys, source, fixed, at) = (keys.clone(), source.clone(), fixed.clone(), (seen.at[0], seen.at[1]));
         tx.text_at_in(keys.field.as_str().to_owned(), at.0, at.1, false, move |s: &mut S, hit, tx| {
             // A link takes the press as nothing to select, even one in the selection.
             let hit = hit.and_then(|hit| {
@@ -246,7 +248,7 @@ pub(super) fn menu_area<S: HasTextMenu>(s: &S, body: El, key: &UiKey, source: So
                 }
             };
             let text = picked.as_ref().map_or(String::new(), |picked| copied_parts(&picked.parts, &picked.texts));
-            let markdown = as_markdown.then(|| picked.map_or(String::new(), |picked| picked.markdown(source.blocks())));
+            let markdown = as_markdown.then(|| picked.map_or(String::new(), |picked| picked.markdown(source.blocks(), &fixed)));
             popup::opened(s, keys.menu.clone());
             *s.text_menu_mut() = TextMenuState { open: Some(OpenTextMenu { keys, at, selected: !text.is_empty(), target: TextMenuTarget::Selection { text, markdown } }), ..Default::default() };
         });

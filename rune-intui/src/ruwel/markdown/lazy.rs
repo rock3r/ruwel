@@ -75,13 +75,13 @@ pub fn lazy_markdown_with_menu<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, t
                                                             scrollbar: &ScrollbarStyle, on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: LazyMarkdownContents<S>) -> El {
     let (key, selectable, as_markdown) = (key.into(), contents.selectable, contents.copy_as_markdown);
     let (body, texts) = document(cx, t, &key, doc, width, enabled, scrollbar, on_url_click, contents, true);
-    if selectable { selection::menu_area(s, body, &key, Source::Lazy(texts), as_markdown) } else { body }
+    if selectable { selection::menu_area(s, t, body, &key, Source::Lazy(texts), as_markdown) } else { body }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn document<S: HasIx + HasScrolls>(cx: &Cx<S>, t: &Theme, key: &UiKey, doc: &MarkdownDocument, width: f32, enabled: bool, scrollbar: &ScrollbarStyle,
                                    on_url_click: impl Fn(&mut S, &str) + Clone + 'static, contents: LazyMarkdownContents<S>, menu: bool) -> (El, Rc<LazyTexts>) {
-    let texts = Rc::new(LazyTexts { key: key.as_str().to_owned(), blocks: doc.blocks.clone(), ids: doc.ids.clone(), drawn: RefCell::default() });
+    let texts = Rc::new(LazyTexts { key: key.as_str().to_owned(), blocks: doc.blocks.clone(), ids: doc.ids.clone(), fixed: t.texts.clone(), drawn: RefCell::default() });
     // The rows are built after this view, so they take what it was built with.
     let (cx, t, scrollbar, rows, selectable) = (cx.retype::<S>(), t.clone(), scrollbar.clone(), texts.clone(), contents.selectable);
     let (theme, blocks, ids) = (t.clone(), texts.blocks.clone(), texts.ids.clone());
@@ -124,7 +124,7 @@ mod tests {
     const EXTENSIONS: [crate::ruwel::MarkdownExtension; 3] = [crate::ruwel::MarkdownExtension::Alerts, crate::ruwel::MarkdownExtension::Tables, crate::ruwel::MarkdownExtension::FrontMatter];
 
     #[derive(Default)]
-    struct Pane { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Pane>, whole: bool, follows: bool, fade_in: bool, coloured: bool, width: f32, opened: Vec<String> }
+    struct Pane { ix: Ix, scrolls: Scrolls, doc: MarkdownDocument, menu: TextMenuState<Pane>, whole: bool, follows: bool, fade_in: bool, coloured: bool, width: f32, opened: Vec<String>, texts: crate::ruwel::theme::Texts }
     impl HasIx for Pane {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -140,7 +140,7 @@ mod tests {
 
     fn show_at(width: f32, source: &str, whole: bool) -> (Runtime<Pane>, rune::clipboard::MemoryClipboard) {
         let view = |s: &Pane, cx: &mut Cx<Pane>| {
-            let t = Theme::light();
+            let t = Theme::light().with_texts(s.texts.clone());
             let bar = t.scrollbar.system_style(cx);
             let open = |s: &mut Pane, url: &str| s.opened.push(url.to_owned());
             let colours = |s: &Pane, c: MarkdownCode| s.coloured.then(|| Arc::new(SimpleCodeHighlighter::new(SyntaxHighlightColors::light()).highlight(c.code, c.language, None)));
@@ -409,6 +409,37 @@ mod tests {
         let lazy = copied(false);
         assert!(lazy.as_deref().is_some_and(|text| text.starts_with("title\nLong\ntags\n•\na\n•\nb\nShort.\n") && text.ends_with("wrap onto a second line")), "{:?}", lazy.map(|t| t.len()));
         assert_eq!(lazy, copied(true));
+    }
+
+    /// Also the title of an alert that isn't drawn. As Markdown the alert keeps its kind, and a part of its title is that text.
+    #[test]
+    fn an_alerts_title_is_copied_as_the_app_translates_it() {
+        let source = format!("> [!NOTE]\n> a\n\n{}> [!TIP]\n> b", long(30));
+        for whole in [true, false] {
+            let (mut rt, clipboard) = show(&source, whole);
+            rt.update(|s, _| (s.texts.alert_note, s.texts.alert_tip) = ("Da ricordare bene".into(), "Un consiglio".into()));
+            for _ in 0..3 { rt.frame(0.1); }
+            let label = rt.elements().iter().find(|e| e.key.as_deref() == Some("docs/doc_0.title")).and_then(|e| e.label.clone());
+            assert_eq!(label.as_deref(), Some("Da ricordare bene"));
+            press(&mut rt, (250.0, 60.0), PointerButton::Primary);
+            command(&mut rt, "a");
+            command(&mut rt, "c");
+            let copied = clipboard.text().unwrap().to_string();
+            assert!(copied.starts_with("Da ricordare bene\na\n") && copied.ends_with("\nUn consiglio\nb"), "{whole}: {} … {}", &copied[..40], &copied[copied.len() - 40..]);
+            if whole { continue }
+            let copy_as_markdown = |rt: &mut Runtime<Pane>, at| {
+                press(rt, at, PointerButton::Secondary);
+                let copy = rt.find("docs/doc.copy_as_markdown").unwrap();
+                press(rt, copy, PointerButton::Primary);
+                clipboard.text().unwrap().to_string()
+            };
+            // The end of the title is past the end of the English one.
+            let [x, y, w, h] = rt.elements().iter().find(|e| e.key.as_deref() == Some("docs/doc_0.title")).unwrap().rect;
+            let end = (x + w - 6.0, y + h / 2.0);
+            assert!(copy_as_markdown(&mut rt, end).starts_with("> [!NOTE]\n> a\n\n## Part 0"));
+            press(&mut rt, (250.0, 60.0), PointerButton::Primary);
+            assert_eq!(copy_as_markdown(&mut rt, end), "bene");
+        }
     }
 
     #[test]

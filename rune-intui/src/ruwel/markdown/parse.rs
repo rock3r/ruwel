@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use super::MarkdownCode;
+use crate::ruwel::theme::Texts;
 
 /// A parsed Markdown document. Parse it once, when its source changes, and keep it in the app's
 /// state: the view reads it every frame.
@@ -69,9 +70,20 @@ pub(super) enum Alert { Note, Tip, Important, Warning, Caution }
 impl Alert {
     const ALL: [Alert; 5] = [Alert::Note, Alert::Tip, Alert::Important, Alert::Warning, Alert::Caution];
 
+    /// What it is called in Markdown.
+    pub fn kind(self) -> &'static str {
+        match self { Alert::Note => "NOTE", Alert::Tip => "TIP", Alert::Important => "IMPORTANT", Alert::Warning => "WARNING", Alert::Caution => "CAUTION" }
+    }
+
     /// What it is called above its text.
-    pub fn title(self) -> &'static str {
-        match self { Alert::Note => "Note", Alert::Tip => "Tip", Alert::Important => "Important", Alert::Warning => "Warning", Alert::Caution => "Caution" }
+    pub fn title(self, texts: &Texts) -> &str {
+        match self {
+            Alert::Note => &texts.alert_note,
+            Alert::Tip => &texts.alert_tip,
+            Alert::Important => &texts.alert_important,
+            Alert::Warning => &texts.alert_warning,
+            Alert::Caution => &texts.alert_caution,
+        }
     }
 
     /// The kind that the quote at the start of `source` has on its first line, and where. Jewel's `AlertStartRegex`.
@@ -83,7 +95,7 @@ impl Alert {
         let start = line.len() - tag.len();
         let tag = tag.trim_end_matches(is_space);
         let kind = tag.strip_prefix("[!")?.strip_suffix(']')?;
-        Some((Alert::ALL.into_iter().find(|alert| alert.title().eq_ignore_ascii_case(kind))?, start..start + tag.len()))
+        Some((Alert::ALL.into_iter().find(|alert| alert.kind().eq_ignore_ascii_case(kind))?, start..start + tag.len()))
     }
 }
 
@@ -759,7 +771,7 @@ mod tests {
             Block::Paragraph(i) => format!("p:{}", i.text),
             Block::Heading(level, i) => format!("h{level}:{}", i.text),
             Block::Quote(b) => format!(">({})", outline(b)),
-            Block::Alert(alert, b) => format!("{}({})", alert.title(), outline(b)),
+            Block::Alert(alert, b) => format!("{alert:?}({})", outline(b)),
             Block::List(l) => {
                 let marker = match l.marker { Marker::Bullet => "-".into(), Marker::Number { start, delimiter } => format!("{start}{delimiter}") };
                 format!("{marker}{}({})", if l.tight { "" } else { "~" }, l.items.iter().map(|i| outline(i)).collect::<Vec<_>>().join("|"))
