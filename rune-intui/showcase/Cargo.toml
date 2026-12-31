@@ -25,7 +25,7 @@ crate-type = ["cdylib", "rlib"]
 inspector = ["ruwel/inspector"]
 
 [dependencies]
-ruwel = { package = "rune-intui", path = ".." }
+ruwel = { path = ".." }
 rune = { workspace = true }
 # The Actions and Notifications pages.
 ruwel-app = { path = "../app" }

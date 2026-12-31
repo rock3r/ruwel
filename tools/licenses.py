@@ -20,7 +20,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The crates that an app adds. The showcase and the parity harness are apps, or only for this repository.
-SHIPPED = {"rune-intui", "ruwel", "ruwel-app", "ruwel-app-core", "ruwel-update"}
+SHIPPED = {"ruwel", "ruwel-app", "ruwel-app-core", "ruwel-update"}
 # Licenses that let an app under any license ship the crate, as long as it keeps the notice.
 ALLOWED = {
     "0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "CDLA-Permissive-2.0", "ISC", "MIT",

@@ -60,7 +60,7 @@ An app needs no `setup.sh`. Add both packages to its `Cargo.toml`:
 
 ```toml
 [dependencies]
-ruwel = { package = "rune-intui", git = "https://github.com/rock3r/ruwel.git", rev = "<a commit of main>" }
+ruwel = { git = "https://github.com/rock3r/ruwel.git", rev = "<a commit of main>" }
 rune = { git = "https://github.com/rock3r/rune.git", rev = "<the commit that rune-intui/Cargo.toml names there>" }
 ```
 

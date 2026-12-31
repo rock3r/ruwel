@@ -8,7 +8,7 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
-ruwel = { package = "rune-intui", path = ".." }
+ruwel = { path = ".." }
 # Two fixtures draw a page or an icon of the showcase.
 ruwel-showcase = { path = "../showcase" }
 rune = { workspace = true }

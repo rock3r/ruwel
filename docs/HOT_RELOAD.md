@@ -132,7 +132,7 @@ program.
 The Log viewer, About, Actions, Bug report, Background tasks, Registry and Notifications pages are not in this program, which shows a line of text in their place. They need
 `ruwel-app`, and that crate is built with the library's own `Theme`, not with this program's copy.
 
-The copy that `rune-dev` builds must hold only the `rune-intui` package. Dioxus CLI patches the package
+The copy that `rune-dev` builds must hold only the `ruwel` package, the one in `rune-intui` itself. Dioxus CLI patches the package
 of the edited file and every workspace member that depends on it. It stops with "Missing rustc args for
 replay" for a member that it has not built. So `rune-intui/Cargo.toml` names each member in
 `exclude` too. Cargo ignores that, because `members` wins, and `rune-dev` leaves the package out of its
