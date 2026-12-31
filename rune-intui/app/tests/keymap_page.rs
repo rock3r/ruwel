@@ -1,5 +1,5 @@
 //! The page where the user changes the keymap. See `docs/actions.md`.
-use ruwel::ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, fonts};
+use ruwel::ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, fonts, theme::{AppTexts, KeymapTexts, Texts}};
 use ruwel_app::keymap_page::{self, HasKeymapPage, KeymapPage};
 use ruwel_test::TestWindow;
 use ruwel_app_core::{actions::{Action, Actions, Os}, keymap::UserKeymap};
@@ -7,7 +7,8 @@ use rune::{render::Kind, Cx, El, Env, Key, KeyEvent, KeyPlatform, Mods, Color, R
 
 struct App { ix: Ix, scrolls: Scrolls, icons: Icons, page: KeymapPage, dark: bool,
              /// What the app saved at each change.
-             saved: Vec<String> }
+             saved: Vec<String>,
+             texts: AppTexts }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -22,7 +23,8 @@ impl HasKeymapPage for App {
 fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() } }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let page = keymap_page::view(s, cx, &theme(s.dark), &s.icons);
+    let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
+    let page = keymap_page::view(s, cx, &t, &s.icons);
     col().w_full().h_full().child(page.page.h_full()).children(page.popups)
 }
 
@@ -49,7 +51,7 @@ fn open_sized(actions: Actions, saved: &str, dark: bool, size: (f32, f32)) -> Ru
 }
 fn app(actions: Actions, saved: &str, dark: bool) -> App {
     let (user, errors) = UserKeymap::read(saved);
-    App { ix: Ix::default(), scrolls: Scrolls::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), page: KeymapPage::new(actions, user, errors, Os::Linux), dark, saved: vec![] }
+    App { ix: Ix::default(), scrolls: Scrolls::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), page: KeymapPage::new(actions, user, errors, Os::Linux), dark, saved: vec![], texts: AppTexts::default() }
 }
 
 fn click(rt: &mut Runtime<App>, key: &str) {
@@ -293,4 +295,33 @@ fn the_list_shows_the_keyboards_focus_with_the_border_of_the_theme_only() {
         assert_eq!(focus(&rt).as_deref(), Some("keymap_page.list"));
         assert_eq!(borders(&rt), [(1.0, colour(c.outlines.focused))], "dark: {dark}");
     }
+}
+
+#[test]
+fn the_app_translates_the_page() {
+    let mut rt = open("add mod+k -> save\nadd mod+o -> comment\nnonsense\n");
+    rt.update(|s, _| s.texts.keymap_page = KeymapTexts {
+        search_by_name: "Cerca per nome".into(), search_by_shortcut: "Cerca per scorciatoia".into(), actions: "Azioni".into(), no_actions: "Nessuna azione trovata".into(),
+        reset_all: "Ripristina tutto".into(), changed: "modificata".into(), conflict: "in conflitto con {actions}".into(), same_keys: "{action} ha anche {shortcut}.".into(),
+        hides: "{shortcut} nasconde {hidden} di {action}.".into(), hidden: "{hidden_by} di {action} nasconde {shortcut}.".into(), remove: "Togli {shortcut}".into(),
+        new_shortcut: "Nuova scorciatoia per {action}".into(), add: "Aggiungi".into(), reset: "Ripristina".into(), unreadable: "Righe illeggibili:".into(), unreadable_line: "riga {line} ({why})".into(),
+    });
+    settle(&mut rt);
+    let named = |rt: &Runtime<App>, name: &str| rt.elements().iter().any(|e| e.label.as_deref() == Some(name));
+    assert_eq!(listed(&rt), ["Save, Ctrl+S, Ctrl+K, modificata, in conflitto con Comment", "Open, Ctrl+O, in conflitto con Comment", "Comment, Ctrl+K Ctrl+C, Ctrl+O, modificata, in conflitto con Save, Open"]);
+    for name in ["Cerca per nome", "Cerca per scorciatoia", "Azioni"] { assert!(named(&rt, name), "{name}"); }
+    for text in ["Cerca per nome", "Ripristina tutto", "Righe illeggibili:", "riga 3 (it doesn't start with `add` or `hide`)"] { assert!(shows(&rt, text), "{text}"); }
+    click(&mut rt, "keymap_page.row.comment");
+    for text in ["Aggiungi", "Ripristina", "Open ha anche Ctrl+O.", "Ctrl+K di Save nasconde Ctrl+K Ctrl+C."] { assert!(shows(&rt, text), "{text}"); }
+    for name in ["Togli Ctrl+O", "Nuova scorciatoia per Comment"] { assert!(named(&rt, name), "{name}"); }
+    // The tooltip of a warning sign has the same words.
+    let (x, y) = rt.find("keymap_page.sign.save").unwrap();
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    rt.update(|s, tx| { let at = tx.clock() + 5.0; s.page.poll(&Theme::light().tooltip, at, s.ix.presses); });
+    settle(&mut rt);
+    assert!(shows(&rt, "Ctrl+K nasconde Ctrl+K Ctrl+C di Comment."));
+    click(&mut rt, "keymap_page.search");
+    press(&mut rt, Key::Text("zzz".into()), false);
+    assert!(shows(&rt, "Nessuna azione trovata"));
 }

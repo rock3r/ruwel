@@ -228,7 +228,7 @@ let keymap = Keymap::new(&actions, &user, Os::Linux);
 - **Saving.** `user.to_string()` has one change on each line, such as `add ctrl+k ctrl+s -> file.save`. The app
   keeps that text where it likes.
 - **A line that can't be read**, for example because a newer version of the app wrote it, changes nothing.
-  `errors` says which line it is, and saving writes it again as it was.
+  `errors` says which line it is and why, and saving writes it again as it was.
 - **An action that no longer exists** keeps its lines in the user's keymap, and has no shortcut in `Keymap`.
 - **Conflicts.** `keymap.conflicts()` lists the pairs of shortcuts with the same keys, and the pairs where one
   starts the other, such as `ctrl+k` and `ctrl+k ctrl+c`. They get in each other's way only where both actions can
@@ -269,6 +269,10 @@ root.child(record.field).children(record.menu)
 
 ![The same page in the dark theme](img/keymap-page-dark.png)
 
+![The page in Italian: Cerca per nome, Ripristina tutto, Aggiungi, Ripristina, and a warning. The actions keep the names that the app gave them](img/keymap-page-texts.png)
+
+![The page in Italian in the dark theme](img/keymap-page-texts-dark.png)
+
 ```rust
 use ruwel_app::keymap_page::{self, HasKeymapPage, KeymapPage};
 
@@ -305,6 +309,8 @@ root.child(view.page.h_full()).children(view.popups)
   action. The sentences also say what the recorded shortcut would do, before the user adds it. The user can keep both, because the two may never run in the same place.
 - **Lines that can't be read** are at the bottom with the reason. They stay in what the app saves, also after "Reset All".
 - **`popups`** are the open menus of the page's two shortcut fields and the tooltip. Put them where the popups of the window are.
+- **The texts** are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). This is so for the palette and the
+  shortcut field too.
 - **Not in the page:** keymaps with a name, mouse shortcuts, and import or export.
 
 ## The keys of a window

@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use crate::ruwel::theme::{AboutTexts, AppTexts, NotificationTexts, Plural, TaskTexts, Texts};
+use crate::ruwel::theme::{AboutTexts, AppTexts, KeymapTexts, NotificationTexts, PaletteTexts, Plural, ShortcutFieldTexts, TaskTexts, Texts};
 use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
@@ -769,6 +769,40 @@ fn italian() -> Texts {
                 entry: "{kind}: {text}. {time}".into(),
                 entry_unread: "Da leggere. {kind}: {text}. {time}".into(),
                 yesterday: "Ieri alle {time}".into(),
+            },
+            command_palette: PaletteTexts {
+                search: "Cerca un'azione".into(),
+                placeholder: "Scrivi il nome di un'azione".into(),
+                actions: "Azioni".into(),
+                no_actions: "Nessuna azione trovata".into(),
+                with_disabled: "Includi le azioni disabilitate".into(),
+            },
+            keymap_page: KeymapTexts {
+                search_by_name: "Cerca per nome".into(),
+                search_by_shortcut: "Cerca per scorciatoia".into(),
+                actions: "Azioni".into(),
+                no_actions: "Nessuna azione trovata".into(),
+                reset_all: "Ripristina tutto".into(),
+                changed: "modificata".into(),
+                conflict: "in conflitto con {actions}".into(),
+                same_keys: "{shortcut} è anche la scorciatoia di {action}. Dove possono agire entrambe, ne parte solo una.".into(),
+                hides: "{shortcut} nasconde {hidden} di {action} dove possono agire entrambe.".into(),
+                hidden: "{hidden_by} di {action} nasconde {shortcut} dove possono agire entrambe.".into(),
+                remove: "Rimuovi {shortcut}".into(),
+                new_shortcut: "Nuova scorciatoia per {action}".into(),
+                add: "Aggiungi".into(),
+                reset: "Ripristina".into(),
+                unreadable: "Queste righe delle scorciatoie salvate non si possono leggere. Restano dove sono.".into(),
+                unreadable_line: "riga {line}: {why}".into(),
+            },
+            shortcut_field: ShortcutFieldTexts {
+                placeholder: "Premi una scorciatoia".into(),
+                add_key: "Aggiungi un tasto".into(),
+                return_key: "Invio".into(),
+                escape_key: "Esc".into(),
+                tab_key: "Tab".into(),
+                shift_tab_keys: "Maiusc+Tab".into(),
+                clear: "Svuota".into(),
             },
         }.into(),
     }
@@ -3076,8 +3110,11 @@ mod tests {
         let (x, y) = rt.find("ab_open").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Informazioni su Ruwel showcase")), "the About dialog");
+        rt.update(|s, _| { s.about = Default::default(); s.section = KEYMAP });
+        settle(&mut rt);
+        for name in ["Ripristina tutto", "Premi una scorciatoia"] { assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(name)), "{name} on the keymap page"); }
         // What a screen reader says comes from the poll and not from the view.
-        rt.update(|s, _| { s.about = Default::default(); s.section = NOTIFICATIONS });
+        rt.update(|s, _| s.section = NOTIFICATIONS);
         rt.poll = Some(poll);
         settle(&mut rt);
         let (x, y) = rt.find("nt_failed").unwrap();
