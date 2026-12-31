@@ -29,7 +29,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
 | `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
-| `rune-input-requests.patch` | `El::on_window_key`: an element hears each key of the window before anything else does (#560); `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292) |
+| `rune-input-requests.patch` | `El::on_window_key`: an element hears each key of the window before anything else does (#560); `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292); `El::on_any_press` hears the press that ends a middle-click autoscroll |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -818,8 +818,8 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
-- From `rune-input-requests.patch`, on 2026-12-30: all but `El::on_window_key` and `El::input_focus_empty_on_release`. Ruwel
-  does the rest with Rune's public API:
+- From `rune-input-requests.patch`, on 2026-12-30: all but `El::on_window_key`, `El::input_focus_empty_on_release` and the
+  press that ends an autoscroll. Ruwel does the rest with Rune's public API:
 
   | The patch had | Ruwel now uses |
   | --- | --- |
@@ -1283,7 +1283,7 @@ in [rune-requests/SELECTION_RADIUS.md](rune-requests/SELECTION_RADIUS.md), not f
 
 ## rune-input-requests.patch
 
-The patch has two requests to Rune in one file. It goes on last. Its other parts are gone (see "Removed patches").
+The patch has three requests to Rune in one file. It goes on last. Its other parts are gone (see "Removed patches").
 
 ### El::on_window_key (#560)
 
@@ -1354,3 +1354,18 @@ mouse and the touch, and `the_empty_field_takes_the_focus_when_the_press_comes_u
 **Why it stays** (tried on 2026-12-30). With Rune's `El::on_input_press` a field can take the press, and ask for the focus when the
 press ends. But then a touch does not focus the field and does not open the software keyboard, and the end of the press does not
 say where it was. Rune lacks a choice of when a press focuses a field.
+
+### The press that ends a middle-click autoscroll
+
+On Windows and Linux, a middle click on something that scrolls starts Rune's autoscroll, and the next press ends it. Rune
+takes that press, and tells no element of it. In Ruwel, a right click there closed the autoscroll and opened no context menu.
+
+With the patch, `El::on_any_press` hears that press too, for every button. The press still does nothing else: no click, no
+focus, no `El::on_secondary_press`. The change is one line in each of the three places that take the press:
+`secondary.rs`, `gesture.rs` and `pointer/press.rs`, in `crates/rune-runtime/src/runtime/input/`.
+
+Rune's test is `a_press_that_ends_an_autoscroll_reaches_on_any_press_and_nothing_else`. In Ruwel,
+`a_press_that_ends_an_autoscroll_opens_the_menu` in `context_menu.rs` fails without the patch.
+
+**Why it stays** (tried on 2026-12-31). `El::on_any_press` is the only observer of presses in the window, and Rune returns before
+it calls the observers. Rune lacks an observer that hears this press.

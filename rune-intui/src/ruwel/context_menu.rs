@@ -154,4 +154,21 @@ mod tests {
         let m = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("m")).expect("the menu").rect;
         assert_eq!((m[0], m[1]), (100.0, 92.0), "the menu at the press, 2 pt down");
     }
+
+    /// A right press that ends a middle-click autoscroll, which Rune has on Windows and Linux, opens the menu too.
+    #[test]
+    fn a_press_that_ends_an_autoscroll_opens_the_menu() {
+        let mut rt = Runtime::new(St::default(), view, (200.0, 300.0), Env::new(true, 1.0));
+        rt.core_mut().set_autoscroll_enabled(true);
+        rt.frame(0.0);
+        rt.pointer_move(50.0, 90.0);
+        rt.button_down(50.0, 90.0, PointerButton::Middle);
+        rt.button_up(50.0, 90.0, PointerButton::Middle);
+        rt.frame(0.0);
+        assert!(rt.core().pointer.autoscroll_active(), "the middle click scrolls");
+        rt.button_down(50.0, 90.0, PointerButton::Secondary);
+        rt.frame(0.0);
+        assert!(!rt.core().pointer.autoscroll_active(), "the press ends it");
+        assert_eq!(rt.state.at, Some((50.0, 90.0)));
+    }
 }

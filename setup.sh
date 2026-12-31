@@ -22,7 +22,8 @@
 # image's pixels before Rune builds the mips, for Coil's Transformation (rune-image-loader.patch,
 # #709). Then the images of a popup's surface (rune-popup-images.patch, #548). Then the corners of
 # its snap (rune-popup-corners.patch, #550). Last, keys that an element hears before the focused control
-# and a modal, and an empty text field that takes the focus on the release (rune-input-requests.patch).
+# and a modal, an empty text field that takes the focus on the release, and the press that ends an autoscroll
+# told to El::on_any_press (rune-input-requests.patch).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=10a7c672
