@@ -26,7 +26,10 @@ const SCALE: f32 = 2.0;
 /// A checkbox that shows a section, and a button that does the same, over a column that holds the
 /// section and a footer the section pushes down. A second button, `go`, that the tests remove or
 /// disable.
-fn view(s: &App, cx: &mut Cx<App>) -> El {
+/// As the view of an app that can run with the `hot` feature.
+fn view(s: &App, cx: &mut Cx<App>) -> El { super::app_view::run(s, cx, shown) }
+
+fn shown(s: &App, cx: &mut Cx<App>) -> El {
     let t = &Theme::light();
     let content = el().key("content").h(80.0).w_full().fill(t.palette.gray(10));
     let height = cx.layout_size("content").map_or(0.0, |s| s[1]);

@@ -102,7 +102,7 @@ pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
 /// (`popup::headless_host`): Ruwel's popups are always native windows, placed on a virtual screen
 /// around the window.
 pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (f32, f32), env: Env) -> Runtime<S> {
-    let mut rt = Runtime::with_text(state, super::app_view::with_setup(view), viewport, env, text_system());
+    let mut rt = super::app_view::runtime(state, view, viewport, env, text_system());
     rt.set_dither(false);
     // The runtime of an app has it from `App::on_key_capture`. Rune's documentation leaves out this way to set it.
     rt.hooks.on_key_capture = Some(super::window_keys::capture::<S>);
