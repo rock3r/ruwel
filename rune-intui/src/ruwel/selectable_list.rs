@@ -235,7 +235,7 @@ pub(crate) fn column<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(
     // accessibility tree follow the scroll (#217). Left out of the tree ("presentation"), it took the
     // scroll and the clip with it. The rows inside carry the key that `scroll_to_y` targets, and the
     // list itself is the keyed, focusable element around it, with no role, as Jewel's `LazyColumn`.
-    let viewport = col().w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(rows);
+    let viewport = col().w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).a11y_clip().child(rows);
     // Jewel's list takes focus only from a row's pointer handler (it asks for focus): a press below
     // the rows, or on a row that can't be selected, which has no handler, leaves the focus where it
     // is (#213). A layer behind the rows takes those presses and keeps the focus

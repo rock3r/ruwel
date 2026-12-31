@@ -929,18 +929,15 @@ impl<'a> A11yWalk<'a> {
         {
             return Some(e);
         }
-        let [bx, by, bw, bh] = bounds?;
-        self.els
-            .iter()
-            .filter(|e| {
-                !e.exiting
-                    && !e.virtual_extent
-                    && (e.rect[0] - bx).abs() <= 0.35
-                    && (e.rect[1] - by).abs() <= 0.35
-                    && (e.rect[2] - bw).abs() <= 0.35
-                    && (e.rect[3] - bh).abs() <= 0.35
-            })
-            .max_by_key(|e| (is_interactive_control(e) as u8, e.path.len()))
+        let bounds = bounds?;
+        let at = |place: fn(&ElementInfo) -> [f32; 4]| {
+            self.els
+                .iter()
+                .filter(|e| !e.exiting && !e.virtual_extent && place(e).iter().zip(bounds).all(|(a, b)| (a - b).abs() <= 0.35))
+                .max_by_key(|e| (is_interactive_control(e) as u8, e.path.len()))
+        };
+        // A scroll viewport cuts a node's bounds to the part that is in view (`El::a11y_clip`).
+        at(|e| e.rect).or_else(|| at(|e| e.visible))
     }
 }
 
@@ -1017,6 +1014,14 @@ fn walk_a11y_node(
         walk.disabled_paths.push(e.path.clone());
     }
 
+    // Rune cuts a node's bounds to the scroll viewport around it, and gives none out of view (`El::a11y_clip`): the element has
+    // its whole size.
+    let size = match (bounds, matched) {
+        (Some([_, _, w, h]), Some(e)) => Some([w.max(e.rect[2]), h.max(e.rect[3])]),
+        (None, Some(e)) => Some([e.rect[2], e.rect[3]]),
+        (bounds, None) => bounds.map(|[_, _, w, h]| [w, h]),
+    };
+
     let push_node = |out: &mut Vec<Violation>, rule: &str, overflow_pt: f32, detail: String| {
         if let Some(e) = matched {
             out.push(violation_for(rule, e, overflow_pt, detail));
@@ -1054,7 +1059,7 @@ fn walk_a11y_node(
 
         // 14. Single-line-height inputs (`<= 32 pt`) must not expose `multiline-text-input`.
         if role == "multiline-text-input"
-            && let Some([_, _, bw, bh]) = bounds
+            && let Some([bw, bh]) = size
             && bw > 0.5
             && bh > 0.5
             && bh <= 32.0
@@ -1089,7 +1094,7 @@ fn walk_a11y_node(
                     | "search-input"
                     | "password-input"
             )
-            && let Some([_, _, bw, bh]) = bounds
+            && let Some([bw, bh]) = size
             && bw > 0.1
             && bh > 0.1
             && (bw < 11.95 || bh < 11.95)
@@ -3464,6 +3469,20 @@ mod tests {
         );
 
         assert_eq!(run_runtime(clean, VIEW), Vec::new(), "named controls, disabled controls, single_line inputs, and >=64pt text areas must pass");
+    }
+
+    /// A button at the edge of a scroll viewport has only its part in view in the accessibility tree, and one out of view has no
+    /// size there. The rules take the whole button.
+    #[test]
+    fn a_scrolled_button_is_as_large_as_the_whole_button() {
+        fn view(_: &(), _: &mut Cx<()>) -> El {
+            let button = |name: &'static str, h: f32| el().role("button").label(name).w(40.0).h(h).fill(c("#DFE1E5")).on_press(|_: &mut ()| {});
+            col().fill(Color::WHITE).padding(12.0).child(col().key("rows").size(60.0, 34.0).scroll(ScrollSpec { stick_bottom: false }).a11y_clip()
+                .children([button("whole", 28.0).key("whole"), button("cut", 28.0), button("keyed", 28.0).key("keyed"), button("tiny", 8.0).key("tiny")]))
+        }
+        let tiny: Vec<_> = run_runtime(view, VIEW).into_iter().filter(|v| v.rule == "tiny-hit-target").map(|v| v.key).collect();
+        assert_eq!(tiny.len(), 1, "{tiny:?}");
+        assert!(tiny[0].starts_with("tiny"), "{tiny:?}");
     }
 
     #[test]

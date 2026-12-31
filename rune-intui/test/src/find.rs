@@ -140,8 +140,9 @@ pub(crate) fn element<S: 'static>(rt: &Runtime<S>, info: ElementInfo) -> Element
     // input, which has the key there of the box around it: a test can ask for the box, by its key, or for the input, by its role.
     let node = nodes(&tree).into_iter().find(|n| {
         let place: Vec<f64> = n["bounds"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
-        let ([x, y, w, h], [left, top, width, height]) = (info.rect.map(f64::from), place[..].try_into().unwrap_or([f64::NAN; 4]));
-        let same = [(x, left), (y, top), (w, width), (h, height)].iter().all(|(a, b)| (a - b).abs() < 0.11);
+        let at = |rect: [f32; 4]| place.len() == 4 && rect.iter().zip(&place).all(|(a, b)| (f64::from(*a) - b).abs() < 0.11);
+        // A scroll viewport can cut a node's place to the part that is in view, and take it away when none is (`El::a11y_clip`).
+        let same = at(info.rect) || info.key.is_some() && (place.is_empty() || at(info.visible));
         let (input, key) = (is_input(string(n, "role")), n["key"].as_str());
         // A text area's input is higher than its box when it scrolls, so the key alone says that it is the field's.
         same && (key == info.key.as_deref() || input && info.role == "textbox") || input && key.is_some() && key == info.key.as_deref()

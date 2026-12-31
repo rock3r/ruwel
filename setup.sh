@@ -1,8 +1,7 @@
 #!/bin/sh
 # Fetches Rune at the revision this harness was built against into vendor/rune and applies the
 # patches the Rune port needs: first Rune's own windows-sys 0.61 fix from upstream commit f0c37a20
-# (rune-windows-sys-061.patch, #579), then centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), scrolled-out
-# children kept in the accessibility tree (rune-scroll-a11y.patch, #255), laid-out
+# (rune-windows-sys-061.patch, #579), then centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), laid-out
 # text and clip axes on ElementInfo (rune-element-info.patch, #289), elements set in a text's
 # lines (rune-inline-box.patch: El::inline, as Compose's InlineTextContent, #349), and the height
 # of a text trimmed with El::text_box_trim rounded as Compose does (rune-line-trim.patch,
@@ -26,7 +25,7 @@ set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=59a116fc
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-pixel-centring rune-scroll-a11y rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius rune-input-requests"
+PATCHES="rune-pixel-centring rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius rune-input-requests"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   # With CRLF conversion (Git for Windows turns it on by default) the checkout would differ from
   # Rune's own files, and tools/apply_rune_patches.sh would refuse it.

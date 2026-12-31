@@ -63,7 +63,7 @@ pub fn scroll_indicator<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, scale: f32, ke
 
     let (follow, clock) = (kept.clone(), kept.clone());
     let content = content.key(keys.content.as_str()).role("presentation");
-    let mut viewport = viewport.w_full().h_full().child(match axis { Axis::Vertical => content.w_full(), Axis::Horizontal => content })
+    let mut viewport = viewport.a11y_clip().w_full().h_full().child(match axis { Axis::Vertical => content.w_full(), Axis::Horizontal => content })
         .chain_scroll_offset(move |at| {
             follow.pos.set(Some(at));
             follow.offset.set(geometry[follow.expanded.get() as usize].live_offset(at));

@@ -225,7 +225,7 @@ fn balloon<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, entry: &Entry<
         .children((!title.is_empty()).then(|| wrapping_text(&bold, scale, title).max_lines(2).color(look.text).w(beside)))
         .children((!entry.text().is_empty()).then(|| {
             let text = wrapping_text(plain, scale, entry.text()).color(look.text).w(if title.is_empty() { beside } else { text_width });
-            col().key(text_key(id)).max_h(room).scroll(ScrollSpec { stick_bottom: false }).mt(if title.is_empty() { 0.0 } else { below_title }).child(text)
+            col().key(text_key(id)).max_h(room).scroll(ScrollSpec { stick_bottom: false }).a11y_clip().mt(if title.is_empty() { 0.0 } else { below_title }).child(text)
         }))
         .children((!actions.is_empty()).then(|| row().flex_wrap().gap(ACTION_GAP).w(text_width).mt(above_actions).children(actions.iter().enumerate().map(|(i, action)| {
             link_with_style(s, t, &look.link, scale, action_key(id, i), action.label().to_owned(), true, move |s: &mut S, tx| {

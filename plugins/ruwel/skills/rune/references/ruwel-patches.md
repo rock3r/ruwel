@@ -45,8 +45,6 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 
 - **`rune-pixel-centring.patch`:** Rounds centred flex children to whole device pixels (`roundToInt` half-up) to match
   Compose.
-- **`rune-scroll-a11y.patch`:** Keeps off-viewport children of scroll containers in the AccessKit tree for screen
-  readers.
 - **`rune-line-trim.patch`:** Gives a text with Rune's `El::text_box_trim` and `El::rounded_lines` Compose's height:
   the nearest whole device pixel, and never shorter than the font. (`El::trim_lines` was a patch, and is gone.)
 - **`rune-underline.patch`:** Sizes and positions text and link underlines from the font's `post` table like Skia.

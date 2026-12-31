@@ -255,7 +255,7 @@ pub fn list_combo_box_popup<S: HasIx + 'static, A: StateRef<S>, M: StateMut<S>>(
         // follow the scroll (#217). Every row is built, while Jewel's lazy list composes only those
         // that show: a row out of view is an empty rect in Rune's tree and absent from Jewel's.
         let scroll = st.scroll.clone();
-        col().w_full().h(height).scroll(rune::ScrollSpec { stick_bottom: false })
+        col().w_full().h(height).scroll(rune::ScrollSpec { stick_bottom: false }).a11y_clip()
             .on_scroll_offset(move |at| scroll.set(at.offset[1]))
             .child(list)
     };

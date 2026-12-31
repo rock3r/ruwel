@@ -3431,7 +3431,7 @@ fn render_tree_pane<S: HasInspector>(
                 .w_full()
                 .h_full()
                 .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec { stick_bottom: false }).a11y_clip()
                 .child(list),
         )
 }
@@ -3775,7 +3775,7 @@ fn render_property_sheet<S: HasInspector>(
                 .w_full()
                 .h_full()
                 .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec { stick_bottom: false }).a11y_clip()
                 .child(sheet),
         )
 }

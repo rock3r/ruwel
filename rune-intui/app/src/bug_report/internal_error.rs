@@ -67,7 +67,7 @@ pub fn error_page<S: HasIx + 'static>(
         }))
         .child(button_tx(s, t, "error_page.copy", "Copy Details", ButtonKind::Outlined, true, move |_: &mut S, tx| tx.copy(details.clone())));
     // Only the texts scroll: the buttons are always in the window, also with a long message or in a short window.
-    let texts = col().w_full().gap(12.0).shrink().min_h(0.0).scroll(ScrollSpec { stick_bottom: false })
+    let texts = col().w_full().gap(12.0).shrink().min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).a11y_clip()
         .child(text(heading(report)).font(t.typography.h3_text_style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.content_color))
         .child(line("What you did last may not be finished. Reload the window to go on.".to_owned(), t.content_color))
         .child(line(shown, t.global_colors.text.info).key("error_page.details"))

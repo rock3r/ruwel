@@ -153,7 +153,7 @@ pub fn task_popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: im
         col().w(WIDTH).pt(10.0).pb(18.0).gap(8.0).role("group").label(texts.title.clone())
             .fill(style.colors.background).radius(style.metrics.corner_size.resolve(WIDTH, 0.0)).border(border.0, border.1)
             .child(title)
-            .child(col().w_full().max_h(MAX_LIST).scroll(ScrollSpec { stick_bottom: false }).children(rows))
+            .child(col().w_full().max_h(MAX_LIST).scroll(ScrollSpec { stick_bottom: false }).a11y_clip().children(rows))
     }))
 }
 

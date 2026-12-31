@@ -146,6 +146,8 @@ Three classic layout bugs:
 - **Scrollable list inside flex columns:** Every intermediate `col().grow(1.0)` above `.scroll(ScrollSpec { .. })` must
   set `.min_h(0.0)` (and `.w_full()` when stretching rows), otherwise Taffy's `min-height: auto` expands the column to
   the full list height and disables scrolling.
+- **Children scrolled out of view:** Add `.a11y_clip()` to an element that scrolls. Without it, a screen reader does not
+  reach the children out of view. Ruwel's own containers and lists have it.
 - **`el()` lays out like `row()`:** `el()` is a row (`FlexDirection::Row`), so wrapping text inside it overflows unless
   the text has `.w_full().min_w(0.0)`; `.wrap()` alone does not wrap there, because the row gives the text no width.
   Use `col()` for a block of wrapped text, or give the text that width.

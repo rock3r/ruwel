@@ -9,7 +9,6 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | Patch | What it adds |
 | --- | --- |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
-| `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
 | `rune-line-trim.patch` | A text trimmed with Rune's `El::text_box_trim` is as tall as in Compose: rounded to the nearest device pixel, and never shorter than its font (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
@@ -191,41 +190,6 @@ that labels in a scroll viewport stay on their pixels when content above them ch
 rows with and without a fill, that a label in a padded box of a row lands where Jewel's does, and that
 a reused label is centred again when its row moves around it. The
 patch also updates Rune's `crates/rune/src/runtime/tests/row_baseline.rs` for the offset rule.
-
-## rune-scroll-a11y.patch
-
-This patch keeps every child of a scroll viewport in the accessibility tree that screen readers get,
-also the children scrolled far out of view, as Compose's tree has them.
-
-Rune marks each scroll viewport as clipping its children (`clips_children`). The filter that the
-platform adapters apply to the tree, `common_filter` in Rune's own `rune-a11y` crate (it replaces
-AccessKit), then drops each child that lies outside the viewport, except the first one next to a
-child that shows. This was measured on macOS with AccessKit's filter, which `rune-a11y` replaces. So
-in the tab strips fixture, the default strip's Tab 6, wholly outside the strip, wasn't in the tree on
-macOS, while Jewel's tree has it, and a VoiceOver user couldn't reach it. In a row of eight 100-point
-buttons that scrolls in a 250-point viewport, the macOS tree had buttons 1 to 4 without the patch and
-all 8 with it. Whether the new filter drops children on screen the same way was not measured on a
-screen reader: Rune's test applies the filter to the tree.
-
-The patch changes the filter, in `crates/rune-a11y/src/filter.rs`: `is_clipped_by_scroll_parent`
-skips a parent that has `scroll_x` or `scroll_y`, so a scroll viewport drops no child. A viewport
-keeps `set_clips_children` (`crates/rune-runtime-a11y/src/a11y/node.rs`), its scroll offsets and its
-actions, and each child keeps its `scroll-into-view` action, so a reader that moves to a child out of
-view scrolls it in. A parent that clips and does not scroll still drops the children outside it. Rune's tree dump (`crates/rune-runtime-a11y/src/a11y/dump.rs`) derives
-the `clips` state from `clips_children`, which scroll viewports still set, so the dump and the
-parity comparator, which clips Rune's bounds by that state as Jewel's tree does (#217), need no
-change. The patch adds `a_reader_reaches_every_child_of_a_scrolled_row` to Rune's accessibility
-tests (`crates/rune/src/a11y/tests.rs`), which applies `rune_a11y::common_filter` to that row. Ruwel
-no longer needs `accesskit_consumer` as a dev-dependency.
-
-`a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip` in
-`rune-intui/parity/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
-without the patch.
-
-**Why it stays** (tried on 2026-12-30). `El::a11y_clip` on the content makes it a group of its own, and Rune then keeps
-all that the group holds. A screen reader reaches every tab with it, but each scroll area gets one more level, a group with no
-name, that a screen reader may stop at. Rune lacks a way for a scroll viewport to keep its children that are out of view in the
-accessibility tree.
 
 ## rune-line-trim.patch
 
@@ -751,6 +715,29 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
+- `rune-scroll-a11y.patch`: removed on 2026-12-31. It kept the children of a scroll viewport that are out of view in the tree
+  that screen readers get (#255). Rune's filter drops them, all but the first. Rune's `El::a11y_clip` on the scroll viewport
+  itself keeps them, and adds no group. The try of 2026-12-30 had it on the content, which added one. Each scroll area of
+  Ruwel and of its app crate now calls it.
+
+  What is different now:
+
+  - **An app's own scroll area needs the call too:** `col().scroll(..).a11y_clip()`. Without it, a screen reader does not reach
+    the children out of view.
+  - **A child out of view has no bounds in the tree until it scrolls into view.** With the patch it had its place outside the
+    viewport. Compose also gives such a child empty bounds (read in Compose's `ComposeAccessible.kt`), but a Mac screen reader
+    asks for its position and size on the screen, and Compose gives those in full.
+  - **Linux says that such a child shows** (`Showing`, measured in Rune's Linux adapter). With the patch it did not. Compose
+    says that every child shows (read in the same file). Windows takes the same rule for `IsOffscreen` (read in Rune's source).
+
+  - **A child that the viewport cuts has the bounds of its part in view.** So the layout check, the test driver and the keys of
+    text fields (`field_keys.rs`) now match a node also by its part in view. A control without a key that is all out of view has
+    no place, so the layout check does not match it with its element.
+
+  Not checked: how a real screen reader moves to a child without bounds. The press, focus and scroll-into-view actions of
+  such a child work (measured on the tree, without a screen reader). `a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip`
+  in `tab_strips.rs` and `a_screen_reader_reaches_what_a_container_scrolled_out` in `scrollable_container.rs` fail without
+  `a11y_clip`.
 - `El::on_window_key` of `rune-input-requests.patch`, on 2026-12-31. It gave an element the keys of the window before the focused
   control and before an open modal (#560). Rune's `El::key_layer` does this on an element with `modal_exempt(true)`. Rune gives
   the keys to one key layer only, the last one in the tree. So `ruwel/window_keys.rs` keeps the handlers of one run of the view
