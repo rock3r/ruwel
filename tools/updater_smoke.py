@@ -189,8 +189,9 @@ def main():
         test.stop(program)
 
         program = test.install()
-        test.start(program)
-        test.wait("1.0.0 start")
+        test.start(program, UPDATING_SLOW="1")
+        # Only the first copy that makes its updater can install.
+        test.wait("1.0.0 made its updater")
         other = test.start(program, "idle")
         test.wait_for_2()
         check("another copy of the app that runs goes on", test.version(program) == "2.0.0" and other.poll() is None)
@@ -198,9 +199,8 @@ def main():
         test.stop(program)
 
         program = test.install()
-        other = test.start(program, "idle")
-        test.wait("1.0.0 start")
-        time.sleep(1)
+        other = test.start(program, "idle", UPDATING_SLOW="1")
+        test.wait("1.0.0 made its updater")
         test.start(program)
         test.wait("1.0.0 Failed")
         check("only the first copy installs", test.version(program) == "1.0.0" and other.poll() is None)
