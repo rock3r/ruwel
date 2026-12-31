@@ -71,7 +71,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
     let open: fn(&mut State) = |s| { s.menu_open = true; opened(s, "sp_menu") };
     let edit = button(s, &t, "sp_open", "Edit", ButtonKind::Outlined, true, open);
-    let area = col().w_full().h(60.0).items_start().child(col().padding(8.0).child(text("Right-click here").font(t.body()).rounded_lines().trim_lines().color(t.content_color)));
+    let area = col().w_full().h(60.0).items_start().child(col().padding(8.0).child(text("Right-click here").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)));
     let open_ctx = |s: &mut State, at: (f32, f32)| { s.ctx_at = Some(at); s.ctx_menu = MenuState::default(); opened(s, "sp_ctx_menu") };
     // A keyed box around `Modifier.fillMaxSize().verticalScroll(state)`, at its end.
     let list = |key: &'static str, content: El| col().key(key).w(160.0).h(160.0)

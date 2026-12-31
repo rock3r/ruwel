@@ -186,7 +186,7 @@ impl MarkdownPage {
 
 /// The page, for an app state `S` that holds it where `page` finds it.
 pub fn page<S: HasTextMenu + HasScrolls>(s: &S, cx: &Cx<S>, state: &MarkdownPage, t: &Theme, page: impl Fn(&mut S) -> &mut MarkdownPage + Copy + 'static) -> El {
-    let caption = |words: String| text(words).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info);
+    let caption = |words: String| text(words).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info);
     let open = move |s: &mut S, url: &str| page(s).opened = Some(url.to_owned());
     let bar = &t.scrollbar.system_style(cx);
     let scale = cx.env().scale;

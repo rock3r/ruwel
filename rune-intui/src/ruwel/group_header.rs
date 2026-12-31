@@ -18,7 +18,7 @@ pub fn group_header(t: &Theme, label: impl Into<super::Label>, enabled: bool, st
         DividerLook { color: Some(color), thickness: Some(style.metrics.divider_thickness), start_indent: Some(0.0) }).grow(1.0);
     let mut r = row().w_full().gap(style.metrics.indent).center_y();
     if let Some(s) = start { r = r.child(row().size(16.0, 16.0).child(s)); }
-    r = r.child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color)).child(line);
+    r = r.child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)).child(line);
     if let Some(e) = end { r = r.child(row().h(16.0).center_y().child(e)); }
     r
 }

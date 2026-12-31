@@ -13,5 +13,5 @@ impl ProfilerPage {
 pub fn frames<S>(app: App<S>) -> App<S> { app }
 
 pub fn page<S>(_: &S, t: &Theme, _: &ProfilerPage, _: impl Fn(&mut S) -> &mut ProfilerPage) -> El {
-    text("The profiler is only in the desktop showcase. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
+    text("The profiler is only in the desktop showcase. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info)
 }

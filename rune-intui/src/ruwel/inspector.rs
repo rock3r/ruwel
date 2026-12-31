@@ -2554,14 +2554,14 @@ fn render_viewport_overlay<S>(
         .shadow(tm.shadow_size / 2.0, blur, tc.shadow)
         .center_y()
         .inert()
-        .child(text(tag_node.display_title()).font(t.body()).rounded_lines().trim_lines().single_line().color(tc.content));
+        .child(text(tag_node.display_title()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(tc.content));
 
     if let Some(k) = &tag_node.info.key {
         tag_row = tag_row.child(
-            text(format!("#{k}")).font(t.body()).rounded_lines().trim_lines().single_line().color(muted_key),
+            text(format!("#{k}")).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(muted_key),
         );
     }
-    tag_row = tag_row.child(text(dims).font(t.body()).rounded_lines().trim_lines().single_line().color(tc.content));
+    tag_row = tag_row.child(text(dims).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(tc.content));
 
     layer.child(tag_row)
 }
@@ -2685,7 +2685,7 @@ fn render_header<S: HasInspector>(s: &S, t: &Theme, snap: &InspectorSnapshot, sc
         .pr(6.0)
         .gap(2.0)
         .center_y()
-        .child(text("Inspector").font(t.body()).rounded_lines().trim_lines().single_line().color(t.content_color))
+        .child(text("Inspector").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(t.content_color))
         .child(spacer());
 
     // IntelliJ inspection status widget: highest severity first ("! 1  ⚠ 1"), hidden completely at 0.
@@ -2716,7 +2716,7 @@ fn render_header<S: HasInspector>(s: &S, t: &Theme, snap: &InspectorSnapshot, sc
                     .child(
                         text(err_count.to_string())
                             .font(t.body())
-                            .rounded_lines().trim_lines()
+                            .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                             .single_line()
                             .color(t.global_colors.text.info),
                     ),
@@ -2736,7 +2736,7 @@ fn render_header<S: HasInspector>(s: &S, t: &Theme, snap: &InspectorSnapshot, sc
                     .child(
                         text(warn_count.to_string())
                             .font(t.body())
-                            .rounded_lines().trim_lines()
+                            .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                             .single_line()
                             .color(t.global_colors.text.info),
                     ),
@@ -3024,9 +3024,9 @@ fn more_menu_item<S: HasInspector>(
             row()
                 .w(12.0)
                 .center()
-                .child(text(if checked { "✓" } else { "" }).font(t.body()).rounded_lines().trim_lines().color(fg)),
+                .child(text(if checked { "✓" } else { "" }).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(fg)),
         )
-        .child(text(label).font(t.body()).rounded_lines().trim_lines().single_line().color(fg));
+        .child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(fg));
 
     let item = row()
         .key(key)
@@ -3242,7 +3242,7 @@ fn render_visible_branch<S: HasInspector>(
     inner = inner.child(
         text(node.display_title())
             .font(t.body())
-            .rounded_lines().trim_lines()
+            .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
             .single_line()
             .color(content_fg),
     );
@@ -3251,7 +3251,7 @@ fn render_visible_branch<S: HasInspector>(
         inner = inner.child(
             text(format!("#{k}"))
                 .font(t.body())
-                .rounded_lines().trim_lines()
+                .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                 .single_line()
                 .truncate()
                 .shrink()
@@ -3393,7 +3393,7 @@ fn render_tree_pane<S: HasInspector>(
             row().w_full().px(12.0).py(8.0).child(
                 text("No matching components")
                     .font(t.body())
-                    .rounded_lines().trim_lines()
+                    .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                     .color(t.global_colors.text.info),
             ),
         );
@@ -3504,7 +3504,7 @@ fn render_breadcrumbs<S: HasInspector>(
         return bar.child(
             text("Ctrl+Alt+Click an element to inspect")
                 .font(t.body())
-                .rounded_lines().trim_lines()
+                .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                 .single_line()
                 .truncate()
                 .shrink()
@@ -3580,7 +3580,7 @@ fn render_breadcrumbs<S: HasInspector>(
             bar = bar.child(
                 text("›")
                     .font(t.body())
-                    .rounded_lines().trim_lines()
+                    .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                     .single_line()
                     .color(t.global_colors.text.info),
             );
@@ -3590,7 +3590,7 @@ fn render_breadcrumbs<S: HasInspector>(
                 bar = bar.child(
                     text("…")
                         .font(t.body())
-                        .rounded_lines().trim_lines()
+                        .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                         .single_line()
                         .color(t.global_colors.text.info),
                 );
@@ -3622,14 +3622,14 @@ fn render_breadcrumbs<S: HasInspector>(
                                 .child(
                                     text(title)
                                         .font(t.body())
-                                        .rounded_lines().trim_lines()
+                                        .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                         .single_line()
                                         .color(title_col),
                                 )
                                 .child(
                                     text(format!("#{k}"))
                                         .font(t.body())
-                                        .rounded_lines().trim_lines()
+                                        .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                         .single_line()
                                         .truncate()
                                         .shrink()
@@ -3639,7 +3639,7 @@ fn render_breadcrumbs<S: HasInspector>(
                             item = item.child(
                                 text(title)
                                     .font(t.body())
-                                    .rounded_lines().trim_lines()
+                                    .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                     .single_line()
                                     .truncate()
                                     .shrink()
@@ -3650,7 +3650,7 @@ fn render_breadcrumbs<S: HasInspector>(
                         item = item.child(
                             text(title)
                                 .font(t.body())
-                                .rounded_lines().trim_lines()
+                                .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                 .single_line()
                                 .truncate()
                                 .shrink()
@@ -3661,7 +3661,7 @@ fn render_breadcrumbs<S: HasInspector>(
                     item = item.child(
                         text(title)
                             .font(t.body())
-                            .rounded_lines().trim_lines()
+                            .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                             .single_line()
                             .color(title_col),
                     );
@@ -3671,7 +3671,7 @@ fn render_breadcrumbs<S: HasInspector>(
                         item = item.child(
                             text(format!("#{k}"))
                                 .font(t.body())
-                                .rounded_lines().trim_lines()
+                                .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                 .single_line()
                                 .color(t.global_colors.text.info),
                         );
@@ -3710,7 +3710,7 @@ fn render_property_sheet<S: HasInspector>(
             .child(
                 text("No element selected")
                     .font(t.body())
-                    .rounded_lines().trim_lines()
+                    .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                     .color(t.global_colors.text.info),
             );
     };
@@ -3852,9 +3852,9 @@ fn render_box_model_diagram(t: &Theme, node: &NodeRecord) -> El {
             row()
                 .w_full()
                 .center_y()
-                .child(text("bounds").font(t.body()).rounded_lines().trim_lines().color(muted))
+                .child(text("bounds").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(muted))
                 .child(spacer())
-                .child(text(outer_summary).font(t.body()).rounded_lines().trim_lines().color(muted)),
+                .child(text(outer_summary).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(muted)),
         )
         .child(
             col()
@@ -3868,9 +3868,9 @@ fn render_box_model_diagram(t: &Theme, node: &NodeRecord) -> El {
                     row()
                         .w_full()
                         .center_y()
-                        .child(text("inset").font(t.body()).rounded_lines().trim_lines().color(muted))
+                        .child(text("inset").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(muted))
                         .child(spacer())
-                        .child(text(fmt_num(top)).font(t.body()).rounded_lines().trim_lines().color(muted))
+                        .child(text(fmt_num(top)).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(muted))
                         .child(spacer()),
                 )
                 .child(
@@ -3882,7 +3882,7 @@ fn render_box_model_diagram(t: &Theme, node: &NodeRecord) -> El {
                             row()
                                 .min_w(20.0)
                                 .center()
-                                .child(text(fmt_num(l)).font(t.body()).rounded_lines().trim_lines().color(muted)),
+                                .child(text(fmt_num(l)).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(muted)),
                         )
                         .child(
                             row()
@@ -3894,7 +3894,7 @@ fn render_box_model_diagram(t: &Theme, node: &NodeRecord) -> El {
                                 .child(
                                     text(content_summary)
                                         .font(t.body())
-                                        .rounded_lines().trim_lines()
+                                        .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                         .single_line()
                                         .color(t.content_color),
                                 ),
@@ -3903,14 +3903,14 @@ fn render_box_model_diagram(t: &Theme, node: &NodeRecord) -> El {
                             row()
                                 .min_w(20.0)
                                 .center()
-                                .child(text(fmt_num(r)).font(t.body()).rounded_lines().trim_lines().color(muted)),
+                                .child(text(fmt_num(r)).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(muted)),
                         ),
                 )
                 .child(
                     row()
                         .w_full()
                         .center()
-                        .child(text(fmt_num(b)).font(t.body()).rounded_lines().trim_lines().color(muted)),
+                        .child(text(fmt_num(b)).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(muted)),
                 ),
         )
 }
@@ -3938,7 +3938,7 @@ fn build_lint_rows(_insp: &Inspector, t: &Theme, node: &NodeRecord, scale: f32) 
                         .child(
                             text(msg)
                                 .font(t.body())
-                                .rounded_lines().trim_lines()
+                                .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                 .color(t.content_color)
                                 .wrap()
                                 .w_full(),
@@ -3946,7 +3946,7 @@ fn build_lint_rows(_insp: &Inspector, t: &Theme, node: &NodeRecord, scale: f32) 
                         .child(
                             text(v.rule.clone())
                                 .font(code_font(t))
-                                .rounded_lines().trim_lines()
+                                .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                 .single_line()
                                 .color(t.global_colors.text.info),
                         ),
@@ -4011,7 +4011,7 @@ fn label_cell(t: &Theme, k: &str) -> El {
     row().w(LABEL_COL_W).child(
         text(k.to_owned())
             .font(t.body())
-            .rounded_lines().trim_lines()
+            .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
             .single_line()
             .truncate()
             .color(t.global_colors.text.info),
@@ -4020,7 +4020,7 @@ fn label_cell(t: &Theme, k: &str) -> El {
 
 /// Draws one row of the property sheet.
 fn detail_row<S: HasInspector>(insp: &Inspector, t: &Theme, detail: &Detail) -> El {
-    let value = |text_el: El| text_el.rounded_lines().trim_lines().color(t.content_color).grow(1.0).min_w(0.0);
+    let value = |text_el: El| text_el.rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color).grow(1.0).min_w(0.0);
     let code = |shown: String| value(text(shown).font(code_font(t)).single_line().truncate());
     let line = row().w_full().gap(10.0);
     let label = label_cell(t, &detail.name);
@@ -4057,7 +4057,7 @@ fn detail_row<S: HasInspector>(insp: &Inspector, t: &Theme, detail: &Detail) -> 
         // 12-pt swatch with 1-px border followed by `#RRGGBB` (`#RRGGBBAA` only when alpha < 1).
         DetailValue::Color(c) => {
             let swatch = el().size(12.0, 12.0).radius(2.0).fill(*c).border(1.0, t.global_colors.borders.normal);
-            let hex = text(format_color(*c)).font(code_font(t)).rounded_lines().trim_lines().single_line().color(t.content_color);
+            let hex = text(format_color(*c)).font(code_font(t)).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(t.content_color);
             line.center_y().child(label).child(row().gap(6.0).center_y().grow(1.0).min_w(0.0).child(swatch).child(hex))
         }
     }
@@ -4070,11 +4070,11 @@ fn state_flag_line(t: &Theme, items: &[(&'static str, bool)]) -> El {
     for (i, &(name, on)) in items.iter().enumerate() {
         if i > 0 {
             r = r.child(
-                text("·").font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.disabled),
+                text("·").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.disabled),
             );
         }
         let fg = if on { t.content_color } else { t.global_colors.text.disabled };
-        r = r.child(text(name).font(t.body()).rounded_lines().trim_lines().single_line().color(fg));
+        r = r.child(text(name).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(fg));
     }
     r
 }
@@ -4208,7 +4208,7 @@ mod tests {
             .radius(4.0)
             .fill(bg)
             .center_y()
-            .child(text(p.label).font(p.t.body()).rounded_lines().trim_lines().color(p.t.content_color))
+            .child(text(p.label).font(p.t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(p.t.content_color))
     }
 
     fn raw_demo(s: &Demo, cx: &mut Cx<Demo>) -> El {
@@ -4305,7 +4305,7 @@ mod tests {
                             text("OverflowingLabelPastItsNarrowContainer")
                                 .key("bad_label")
                                 .font(t.body())
-                                .rounded_lines().trim_lines()
+                                .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                 .color(t.content_color),
                         ),
                     )
@@ -5980,7 +5980,7 @@ mod tests {
                                 .role("tab")
                                 .label(format!("Nav {i}"))
                                 .h(24.0)
-                                .child(text(format!("Nav {i}")).font(t.body()).rounded_lines().trim_lines()),
+                                .child(text(format!("Nav {i}")).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both)),
                         );
                     }
                     let mut content = col().key("content").gap(6.0);

@@ -257,7 +257,7 @@ impl ImagesState {
     }
 }
 
-fn caption(t: &Theme, s: &str) -> El { text(s.to_owned()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info) }
+fn caption(t: &Theme, s: &str) -> El { text(s.to_owned()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info) }
 
 /// The box that stands in for an image.
 fn stand_in(t: &Theme) -> El {
@@ -295,7 +295,7 @@ pub fn page<S: HasIx>(s: &S, state: &ImagesState, t: &Theme, icons: &Icons, scal
     for keys in PAGES[state.page].chunks(4) {
         grid = grid.child(row().gap(8.0).children(keys.iter().map(|key| tile(t, state, key, "A gradient"))));
     }
-    let labelled = |key, name: &'static str| col().w(TILE + 32.0).gap(8.0).items_start().child(tile(t, state, key, name)).child(text(name).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
+    let labelled = |key, name: &'static str| col().w(TILE + 32.0).gap(8.0).items_start().child(tile(t, state, key, name)).child(text(name).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color));
     let button = |key: &'static str, label: &'static str, image: &'static str| {
         let loads = matches!(state.state(image), ImageState::Loading { .. });
         button_tx(s, t, key, label, ButtonKind::Outlined, !loads, move |s: &mut S, tx| {

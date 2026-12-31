@@ -92,7 +92,7 @@ pub struct ComposeLines {
 impl TextStyle {
     /// The Rune text style for this style, with the theme's line height. Compose trims the leading
     /// above a text's first line and below its last one (its default `LineHeightStyle` uses
-    /// `Trim.Both`), so every Ruwel text asks Rune for the same trim (`El::trim_lines`,
+    /// `Trim.Both`), so every Ruwel text asks Rune for the same trim (`El::text_box_trim`,
     /// rune-line-trim.patch) and for whole device pixels (`El::rounded_lines`): one line of Inter
     /// 13 then takes Inter's ascent and descent, 15.73 dp, which Rune's layout rounds to 31 px at 2x
     /// as Skia does.
@@ -268,11 +268,11 @@ mod tests {
 
     const SCALES: [f32; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
-    /// One line of `style` as Rune lays it out with Ruwel's trim (`El::trim_lines`) at `scale`, in
+    /// One line of `style` as Rune lays it out with Ruwel's trim (`El::text_box_trim`) at `scale`, in
     /// device pixels.
     fn rune_line(style: &TextStyle, scale: f32) -> f32 {
         fn view(font: &rune::TextStyle, _: &mut rune::Cx<rune::TextStyle>) -> rune::El {
-            rune::col().child(rune::text("Settings").key("label").font(*font).rounded_lines().trim_lines())
+            rune::col().child(rune::text("Settings").key("label").font(*font).rounded_lines().text_box_trim(rune::TextBoxTrim::Both))
         }
         let mut rt = crate::ruwel::fonts::runtime(style.to_rune(), view, (200.0, 100.0), rune::Env::new(false, scale));
         rt.frame(0.0);

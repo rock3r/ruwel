@@ -66,7 +66,7 @@ fn dialog<S: HasSettingsPage>(s: &S) -> &Settings<S> { &s.settings_page().dialog
 fn dialog_mut<S: HasSettingsPage>(s: &mut S) -> &mut Settings<S> { &mut s.settings_page_mut().dialog }
 
 pub fn page<S: HasSettingsPage>(s: &S, t: &Theme) -> El {
-    let caption = |label: String| text(label).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap();
+    let caption = |label: String| text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap();
     let on = |on| if on { "on" } else { "off" };
     let (page, flags) = (s.settings_page(), &dialog(s).flags);
     let used = format!(

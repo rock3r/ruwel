@@ -68,7 +68,7 @@ mod tests {
     /// the unmerged Text measured 45 px from the top and 31 px tall (22.5 and 15.5 dp). At 1x the
     /// oracle does not run, so the values are Compose's rounding of the same layout: the 15.73 dp
     /// line rounded to 16 px, centred in the 28 dp button at 16 dp, so 22 px from the top.
-    /// Rune trims the label's line as Compose does (`El::trim_lines`), and centres it on whole device
+    /// Rune trims the label's line as Compose does (`El::text_box_trim`), and centres it on whole device
     /// pixels as Compose does, so the label lands on Jewel's pixels at both scales.
     #[test]
     fn the_ok_label_has_jewels_top_and_height_in_device_pixels() {
@@ -88,7 +88,7 @@ mod tests {
     /// descender, so the last solid row is the baseline's. In device pixels from the window's top,
     /// Jewel's are rows 32 to 43 for both buttons. They were measured on the headless oracle with
     /// its `SCALE` set to 1.25 (jewel-oracle `Main.kt`, buttons fixture, `normal.png`), with the
-    /// same rule. Ruwel before the trim (`El::trim_lines`), with Inter's natural height as its line
+    /// same rule. Ruwel before the trim (`El::text_box_trim`), with Inter's natural height as its line
     /// height, drew both labels one row higher, on rows 31 to 42, although its line was as tall.
     #[test]
     fn the_labels_glyphs_sit_on_jewels_rows_at_a_fractional_scale() {

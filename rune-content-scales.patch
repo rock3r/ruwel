@@ -55,43 +55,6 @@ index 7b68e92f176af072cd61dbe3b277b5fc65da6b4f..f66fcc5ca01a10b08e749e9b483f453a
      }
  }
  
-diff --git a/crates/rune-image/src/decode_tests.rs b/crates/rune-image/src/decode_tests.rs
-index b9d77910bcd7dd2ced9c2cac5ec72dd923a4ec92..ba500835a2c7601be5c673d105156c1535605cda 100644
---- a/crates/rune-image/src/decode_tests.rs
-+++ b/crates/rune-image/src/decode_tests.rs
-@@ -24,7 +24,7 @@ impl Drop for DropSignal {
- /// Occupies every decoder worker slot deterministically so subsequent jobs sit in `DECODING`.
- /// Retries if another parallel test temporarily holds a worker waiting on the queue.
- #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
--struct BlockedDecoders {
-+pub(crate) struct BlockedDecoders {
-     _serial: std::sync::MutexGuard<'static, ()>,
-     _handles: Vec<Image>,
-     releases: Vec<mpsc::Sender<()>>,
-@@ -32,7 +32,7 @@ struct BlockedDecoders {
- 
- #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
- impl BlockedDecoders {
--    fn acquire() -> Self {
-+    pub(crate) fn acquire() -> Self {
-         let serial = WORKER_BARRIER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-         let most = DECODERS.min(std::thread::available_parallelism().map_or(1, |n| n.get()));
-         let cache = ImageCache::new(Arc::new(|| {}));
-@@ -82,7 +82,13 @@ impl BlockedDecoders {
-         panic!("could not occupy all {most} decoder workers");
-     }
- 
--    fn release(mut self) {
-+    /// Hands over the senders that free the decoders, for a thread that frees them later; the
-+    /// decoders stay blocked until it sends.
-+    pub(crate) fn take_releases(&mut self) -> Vec<mpsc::Sender<()>> {
-+        std::mem::take(&mut self.releases)
-+    }
-+
-+    pub(crate) fn release(mut self) {
-         for tx in self.releases.drain(..) {
-             tx.send(()).ok();
-         }
 diff --git a/crates/rune-image/src/mips.rs b/crates/rune-image/src/mips.rs
 index 1c369d34987fc0367427cb9eaaf9f2803d00bda8..789113634628e679d4db3f86d33e2473658ca2fa 100644
 --- a/crates/rune-image/src/mips.rs

@@ -37,7 +37,7 @@ takes one line, since that toolkit rounds one line on its own.
 
 1. `El::items_baseline()` and `El::self_baseline()`, which set `align-items` and `align-self` to
    `baseline`, and a text leaf that reports its first baseline to Taffy: its top padding and border,
-   then its first line's baseline less the leading `El::trim_lines` takes off, on the nearest whole
+   then its first line's baseline less the leading that `El::text_box_trim` takes off, on the nearest whole
    device pixel. One trimmed line on whole pixels (`El::rounded_lines`) has its baseline at its
    rounded height less its descent, as Skia puts it.
 2. A flex row whose first baseline is the highest of its in-flow children's that have one, from

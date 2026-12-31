@@ -167,4 +167,4 @@ fn bar(t: &Theme, task: &Running, width: f32, scale: f32) -> El {
     match fraction { Some(fraction) => bar.range_value((f64::from(fraction) * 100.0).round(), 0.0, 100.0), None => bar }
 }
 
-fn line(t: &Theme, content: impl Into<String>) -> El { text(content.into()).font(t.body()).rounded_lines().trim_lines().single_line() }
+fn line(t: &Theme, content: impl Into<String>) -> El { text(content.into()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line() }

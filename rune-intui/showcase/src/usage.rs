@@ -34,7 +34,7 @@ fn work() {
 }
 
 pub fn page<S: HasIx>(s: &S, t: &Theme, get: impl Fn(&S) -> &UsagePage, get_mut: impl Fn(&mut S) -> &mut UsagePage + Copy + 'static) -> El {
-    let body = |content: &str| text(content.to_owned()).font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info);
+    let body = |content: &str| text(content.to_owned()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info);
     let page = get(s);
     let Some(indicator) = usage_indicator(t, &page.indicator, move |s: &mut S| &mut get_mut(s).indicator) else {
         return body("A browser doesn't say how much memory and CPU a page uses, so there is no indicator. Run the desktop showcase with cargo run --bin showcase.");

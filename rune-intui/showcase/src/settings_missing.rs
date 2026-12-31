@@ -16,7 +16,7 @@ pub trait HasSettingsPage: Sized {
 pub fn sample<S: HasSettingsPage>(_: &mut S) {}
 
 pub fn page<S: HasSettingsPage>(_: &S, t: &Theme) -> El {
-    text("The settings dialog is only in the desktop showcase. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
+    text("The settings dialog is only in the desktop showcase. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info)
 }
 
 pub fn popup<S: HasSettingsPage>(_: &S, _: &Cx<S>, _: &Theme, _: &Icons) -> Vec<El> { Vec::new() }

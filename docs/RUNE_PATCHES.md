@@ -11,7 +11,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
-| `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
+| `rune-line-trim.patch` | A text trimmed with Rune's `El::text_box_trim` is as tall as in Compose: rounded to the nearest device pixel, and never shorter than its font (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
 | `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498). It asks for the keyboard after a press on a popup of a window that doesn't have it (#927) |
@@ -53,11 +53,12 @@ not in tree order. A patch that needs tree order walks the nodes with `TreeState
 
 Which patches share files, in the order they go on:
 
-- `rune-line-trim.patch`, `rune-line-boxes.patch` and `rune-compose-caret.patch` change the same
-  text fields and the same places that draw, hit or report a text's lines (see their sections).
-  `rune-text-baselines.patch` adds fields to the same record (`TextLineTuning`, below).
-- `rune-popup-api.patch` changes `rune-runtime/src/runtime.rs`, which `rune-line-trim.patch` changes
-  too, to declare its modules. Every popup patch changes
+- `rune-line-boxes.patch` and `rune-compose-caret.patch` change the same text fields and the same places
+  that draw or report a text's lines (see their sections). `rune-text-baselines.patch` adds fields to the
+  same record (`TextLineTuning`, below).
+- `rune-line-trim.patch`, `rune-compose-caret.patch` and `rune-whole-pixel-widths.patch` change
+  `rune-text/src/layout/line_metrics.rs`, each in functions of its own.
+- `rune-popup-api.patch` changes `rune-runtime/src/runtime.rs`, to declare its modules. Every popup patch changes
   `rune-host/src/window/native_popup.rs` in lines of its own, and `rune-popup-probe.patch` changes
   `rune-host/src/lib.rs` and `crates/rune/src/lib.rs`, to declare the probe. The popup hosts own their
   platform files ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3).
@@ -73,7 +74,6 @@ A text's record, `TextSpec`, keeps only the fields most texts set. The rest wait
 112 bytes and `TextCold` at most 96 bytes on 64-bit targets (`rune-el/src/el/text_spec.rs`). The
 patches keep to that, and the assertions are unchanged:
 
-- `trim_lines` (`rune-line-trim.patch`) is a `bool` of `TextCold`.
 - `compose_caret` (`rune-compose-caret.patch`) is a plain `f32` of `TextCold`, in points. 0.0 means
   unset: an `Option<f32>` would take 4 bytes more than `TextCold` has.
 - `line_boxes` (`rune-line-boxes.patch`), `first_baselines` and `one_line_height`
@@ -229,67 +229,41 @@ accessibility tree.
 
 ## rune-line-trim.patch
 
-This patch adds `El::trim_lines`, which takes the leading off above a text's first line and below
-its last line, as Compose's default `LineHeightStyle` (`Trim.Both`) does. One line is then as tall
-as the font's ascent and descent, `n` lines at line height `h` are `(n - 1) * h + ascent + descent`,
-and the first baseline sits one ascent below the text's top. Before it, Ruwel gave Rune a shorter
-line height for each style instead (`LINE_TRIM_SHIM`, anomalyco/rune#107).
+This patch makes Rune's own `El::text_box_trim(TextBoxTrim::Both)` give Compose's height. The trim takes
+the leading off above a text's first line and below its last line, as Compose's default `LineHeightStyle`
+(`Trim.Both`) does (anomalyco/rune#107). One line is then as tall as the font's ascent and descent, `n`
+lines at line height `h` are `(n - 1) * h + ascent + descent`, and the first baseline sits one ascent
+below the text's top. Rune does the trim in the text's layout, so the paint, the presses, the caret, the
+selection, the links and the accessibility tree all follow it.
 
-Parley still lays the text out with whole line boxes. The patch reads the trim from the first and
-last lines (`line_trim` in `crates/rune-text/src/layout/line_metrics.rs`): the space between a line
-box and its content, which is the fonts' ascent and descent, or an inline box that is taller. It
-takes the ascent and descent from the shaped runs, unrounded, because Parley's own content box
-rounds each to whole pixels, and Skia rounds only their sum. The text's height loses both parts.
-Every place that turns a text's top into the top of its lines moves up by the top part. A caret, a
-selection and a link stay inside the trimmed lines (`text::trim_box`), as in Compose, whose trimmed
-lines bound them:
+The patch changes two functions in `crates/rune-text/src/layout/line_metrics.rs`, adds two there, and changes
+one line of `rune-runtime/src/runtime/commit/text_layout.rs`, for `El::max_lines`:
 
-| File (under `crates/`) | What it places |
-| --- | --- |
-| `rune-runtime/src/runtime/commit/text_layout.rs`, `text_layout/leaf_measure.rs`, `commit/inline.rs` | `text_extent`, for flights and inline boxes, and the measured height |
-| `rune-runtime-paint/src/runtime/paint/content/text/{mod,field}.rs`, `content/clip.rs`, `paint/build/snapshot/text.rs` and `text/field.rs`, `runtime/text_fill.rs` | The glyphs, and which spec the selection highlights use |
-| `rune-runtime-paint/src/runtime/paint/helpers.rs` | A field's caret and IME area as painted |
-| `rune-runtime/src/runtime/selection/selectable/runs.rs`, `selection/rects.rs` | Selection highlights, in fields and in selectable text |
-| `rune-runtime/src/runtime/selection/caret.rs`, `caret/reflow.rs`, `caret_browse/mod.rs`, `field_lines.rs` | A field's caret for scrolling |
-| `rune-runtime/src/runtime/selection/links.rs` | Link boxes, and the boxes of a selection that the view reads |
-| `rune-runtime/src/runtime/elements.rs` | The text size on `ElementInfo` |
-| `rune-runtime/src/runtime/motion/live_latch/cold.rs`, `selection/stub/runtime.rs` | The same top, for a live latch and for builds without selection |
+| What | Rune | With the patch |
+| --- | --- | --- |
+| The height of a trimmed text with `El::rounded_lines` | Rounded up to a device pixel | Rounded to the nearest device pixel, as Skia rounds a line |
+| A font that reaches past its line box | The trim stops at zero, and the text keeps the line's height | The text grows to the font's ascent and descent |
+| Where the last line's box ends | Its bottom, which can be on a whole pixel past the lines' height | The lines' height |
+| A line with a larger run, a taller fallback font or a tall inline box | The trim cuts to the text's main font | The trim keeps the tallest of them inside the text |
+| The last line that `El::max_lines` shows | Not trimmed | Trimmed as the last line of a text |
+| An empty text | A made-up ascent and descent | The font's box of the empty line |
 
-The helpers `trim_box`, `top_trim`, `text_height` and `height_to_line` are in
-`crates/rune-runtime/src/line_trim.rs` and take a `TextFlow`. They read `TextSpec` and so cannot
-live in `rune-text`. The setting is `TextCold::trim_lines` (`rune-el/src/el/text_spec/storage.rs`),
-compared in `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs` and
-`rune-el/src/memo/verify/diff.rs`. Without the trim a text lays out exactly as before.
+Without the patch, one line of Inter 13 on 17 is 23 pixels tall at 1.5x, where Compose's is 24, and an
+empty text field is 13 points tall, where Jewel's is 15.5 at 2x. A line of Inter 13 with a 30 point icon in it
+is 16 pixels tall at 1x, where it is 33 with the patch.
 
-Since Rune 58ba90da (its #12810), Rune has `El::text_box_trim`, which trims the same leading. The patch
-stays, because the heights differ. For Rune's default font in 8 pairs of size and line height at 1x, 1.25x, 1.5x and 2x, one line
-differs in 13 of 32 cases, by up to 0.94 device pixels, and a wrapped text by up to 1.44. With
-`El::rounded_lines`, 9 of 32 cases differ, each by 1 pixel or less.
+`crates/rune/src/runtime/text_box_trim_tests.rs` checks the heights of one line, of several lines and of
+an empty text, at five scales and four line heights. It also checks a larger run, an inline box and `El::max_lines`. Ruwel's
+`line_trim_matches_compose_at_every_common_scale` (`theme/global.rs`) checks one line against Compose's
+height. See also [THEME.md](THEME.md).
 
-With `El::rounded_lines`, a trimmed height rounds to the nearest device pixel, as Skia rounds a
-line, and not up. One line of Inter then has Compose's height at every common scale (see
-[THEME.md](THEME.md)).
+Until 2026-12-31 the patch added a trim of its own, `El::trim_lines`, and moved every place that draws,
+hits or reports a text's lines. It was 1,291 lines long. Rune got `El::text_box_trim` in 58ba90da (its
+#12810). An app that used `trim_lines()` now writes `text_box_trim(rune::TextBoxTrim::Both)`.
 
-`crates/rune/src/runtime/line_trim_tests.rs` (and `crates/rune/src/runtime/text_fill.rs`) checks one line's height against the font's ascent and
-descent, the height of several lines, the rounding, the first baseline as the layout and the
-painting origin place it, the accessibility tree's first line, a link's box, a field's caret, and
-that a press on a field's second line lands on that line. That test fails when presses are mapped
-from the untrimmed top. A text cut by `El::max_lines` takes its last shown line's bottom from the
-unrounded descent too, as `text::line_trim` does, so it is as tall as the same lines uncut.
-`a_clamped_text_is_as_tall_as_the_same_lines_uncut` checks this at 1x to 2x; with Parley's rounded
-descent, one line of Inter 13 at 1.75x was a device pixel short.
-
-Since Rune 745f98ec a field whose text has a line break lays out by paragraph, one Parley layout per
-paragraph (`TextLayout::Paragraphs`). The trim then takes the leading above the first paragraph's
-first line and below the last paragraph's last line (`flow_trim`), and the field's measured height
-is trimmed too. `a_field_laid_out_by_paragraph_is_trimmed_too` checks the first baseline and the
-height of such a field; without that support the field kept its leading.
-
-The parts of this patch that read a layout alone (`line_trim`, `flow_trim`, and from
-`rune-compose-caret.patch` `caret_line`, `content_top` and `content_bottom`) are in
-`crates/rune-text/src/layout/line_metrics.rs`, exported hidden from docs, with a mirror in
-`rune-text/src/lite_api/hash.rs` for builds without `text-full`. Rune places a text in its box with
-`text_y` (vertical alignment); the patch takes the trimmed leading off that place.
+**What Rune lacks:** a choice of how a trimmed text rounds its height (up, or to the nearest pixel), a
+trim that also grows a text whose font is taller than its line, a trim edge for the tallest content of a line, and
+a trim of the last line that `El::max_lines` shows.
 
 ## rune-popup-surface.patch
 
@@ -473,14 +447,13 @@ px, and one line takes a minimum height of 31 px less 3 px of margins; measured 
 `a_one_line_area_s_caret_is_compose_s_single_line_at_1_75x` and Rune's
 `line_boxes_keep_to_a_minimum_height` fail without the minimum height.
 
-The patch adds an argument for the scale to `trim_box` (`crates/rune-runtime/src/line_trim.rs`) and so
-changes its callers: `rune-runtime-paint/src/runtime/paint/helpers.rs` and
+`line_box` (`crates/rune-runtime/src/line_boxes.rs`) moves one box, and the patch calls it wherever Rune
+reads a line's box: `rune-runtime-paint/src/runtime/paint/helpers.rs` and
 `build/snapshot/text/field.rs`, `rune-runtime/src/runtime/selection/{caret/reflow,field_lines,links,rects}.rs`
 and `selection/selectable/runs.rs`. The setting lives in `TextLineTuning::line_boxes`
 (`rune-el/src/el/text_spec/storage.rs`), set by `El::line_boxes` in `rune-el/src/el/text.rs` and
 compared in `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs`; Rune's test is in
-`crates/rune/src/runtime/line_trim_tests.rs`. `rune-line-trim.patch` changes all of these files too,
-so this patch goes on after it.
+`crates/rune/src/runtime/line_boxes_tests.rs`.
 
 ## rune-compose-caret.patch
 
@@ -508,9 +481,8 @@ caret's line, its baseline and its font, also in a field laid out by paragraph (
 line break): there the text's first line is the first paragraph's first line, its last line the
 last paragraph's last one, and an empty paragraph takes the field's base font. The Rune test also
 checks such a field's first line and its new empty last line. The patch changes `rune-el/src/el/text.rs`, `text_spec/storage.rs`,
-`rune/src/runtime/line_trim_tests.rs`, `rune-runtime-paint/src/runtime/paint/helpers.rs` (`compose_caret_span`),
-`rune-text/src/layout/line_metrics.rs` and `lite_api/hash.rs`, which `rune-line-trim.patch`
-changes too, and `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs`; it goes on after
+`rune/src/runtime/line_boxes_tests.rs`, `rune-runtime-paint/src/runtime/paint/helpers.rs` (`compose_caret_span`),
+`rune-text/src/layout/line_metrics.rs`, `lite_api/hash.rs` and `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs`; it goes on after
 the line patches.
 
 ## rune-whole-pixel-widths.patch
@@ -555,7 +527,7 @@ bottom edges.
 `El::items_baseline` and `El::self_baseline` set `align-items` and `align-self` to `baseline`.
 The text leaf measure (`crates/rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs`,
 `compose_first_baseline`) gives a text leaf its first baseline: its top
-padding and border, then its first line's baseline less the leading `El::trim_lines` takes off.
+padding and border, then its first line's baseline, from which Rune has already taken the trimmed leading.
 Compose reports a text's `FirstBaseline` in whole pixels, and from Skia's line, whose height Skia
 rounds to whole pixels with what the rounding adds or takes above the baseline. So for one trimmed
 line on whole pixels (`El::rounded_lines`), the baseline is the line's rounded height less its
@@ -634,6 +606,18 @@ above change `text_layout` too), `rune-el/src/el/text.rs` and `text_spec/storage
 changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), `rune/src/runtime.rs`,
 to declare its test, and `rune-layout`'s `flex/*.rs` and `scratch/mod.rs`, which no other patch
 changes; it goes on after those.
+
+**Why it stays** (tried on 2026-12-31). Rune lacks three things:
+
+- A first baseline that an app gives a text, one for a single line and one for several. The number of lines
+  is known only in layout, so Ruwel can't choose before it.
+- A height that an app gives a text for a single line. `El::text_box_trim` doesn't replace it: a trimmed
+  text of several lines is a device pixel off Compose's in some styles, as Skia rounds each line.
+- A flex row that takes its baseline from the children that have one. Rune takes the first child's, or its
+  bottom edge. Without this part, the text beside a checkbox in the `baseline_row` fixture sits about 7
+  points too low, at every scale. No other image of the fixtures or the showcase changes. `El::self_baseline` on
+  the label also picks it for the row, but moves the label to the row's top. So each checkbox and radio
+  button would need one more element, and so would each row of an app that starts with an icon.
 
 ## Updating Rune
 
@@ -1133,6 +1117,14 @@ the first frame drew them as `Fit`. This patch is the prototype of
   when the image shows whole at the element's size and `cover` when it is cropped.
 - `fit_in_places_compose_content_scales_on_whole_pixels` in `place_tests.rs` fails without the
   patch. Its DOM export test is in `crates/rune/src/runtime/web/export/tests.rs`.
+
+**Why it stays** (tried on 2026-12-31). Rune lacks two things:
+
+- A fit that layout chooses from the sizes of the element and the image, for `FillWidth`, `FillHeight` and
+  `Inside`. Ruwel knows the element's size only after the first frame, so that frame would be wrong.
+- Whole device pixels for the place of an image with `SurfaceFit::Fill` or `El::surface_unscaled`. With
+  Rune's own placement there, both states of the `async_image_scale` fixture change at every scale: 359 to
+  1,790 pixels of each image, by up to 198 of 255. They are the edges and the texels of the cropped images.
 
 
 ## rune-popup-images.patch

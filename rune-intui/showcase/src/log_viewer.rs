@@ -51,7 +51,7 @@ impl LogPage {
 
 pub fn page<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32,
                                              get: impl Fn(&S) -> &LogPage + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut LogPage + Copy + 'static) -> El {
-    let caption = |label: &str| text(label.to_owned()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap();
+    let caption = |label: &str| text(label.to_owned()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap();
     let level = |key: &'static str, label: &'static str, level: Level| button(s, t, key, label, ButtonKind::Outlined, true, move |s: &mut S| get(s).log(level));
     col().w_full().gap(12.0)
         .child(caption("The view stays at the newest record until you scroll up. Select records to copy them, or to read a long one."))

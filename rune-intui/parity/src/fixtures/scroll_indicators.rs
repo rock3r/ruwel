@@ -21,7 +21,7 @@ impl HasScrolls for State { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 
 /// A keyed cell named by its text, as the oracle tags the text's own node, which has no role.
 fn cell(t: &Theme, key: String, label: String) -> El {
-    row().key(key).label(label.clone()).h(24.0).pl(8.0).items_start().child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+    row().key(key).label(label.clone()).h(24.0).pl(8.0).items_start().child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
 }
 
 pub fn keys(key: &str) -> ScrollKeys {

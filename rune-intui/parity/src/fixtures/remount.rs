@@ -20,7 +20,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let t = &Theme::light();
     // The toggle takes no focus, as the oracle's tap-only text: a press on it keeps the focus where it is.
     // It lands at once, as Compose does: Rune would fade the button in over an animated commit.
-    let toggle = el().key("rm_toggle").child(text("Toggle").font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+    let toggle = el().key("rm_toggle").child(text("Toggle").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
         .on_press(|s: &mut State, tx: &mut rune::Tx| { tx.instant(); s.shown = !s.shown }).preserve_focus_on_press(true);
     let mut c = col().w_full().h_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).items_start()
         .role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true)

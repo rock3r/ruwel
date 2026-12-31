@@ -72,7 +72,7 @@ fn dots(t: &Theme, page: &ProfilerPage) -> El {
 }
 
 pub fn page<S: HasIx>(s: &S, t: &Theme, page: &ProfilerPage, get_mut: impl Fn(&mut S) -> &mut ProfilerPage + Copy + 'static) -> El {
-    let body = |content: String| text(content).font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info);
+    let body = |content: String| text(content).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info);
     let work = button(s, t, "pf_work", "Move the Dots", ButtonKind::Outlined, page.ends.is_none(), move |s: &mut S| get_mut(s).ends = Some(0.0));
     col().w_full().gap(12.0)
         .child(body("Shows how long the frames of this program take, and why. Start a recording, and move the dots or use another page. Then stop \
