@@ -227,11 +227,14 @@ pub enum ContentScale {
 /// `image` in `e`, at `scale`. Layout picks the size, so the first frame is right.
 fn draw_scaled(e: El, image: &Image, scale: ContentScale, (h, v): (Align, Align)) -> El {
     let fitted = |e: El, fit| e.pixels_fit(image.pixels(), fit).surface_anchor(h, v);
-    // Rune has no fit to one axis. For those, a child has the element's side and the image's shape, so the
-    // image fills it. The element cuts off what overflows.
+    // Rune has no fit to one axis. For those, a child fits the image to the element's side, and is very
+    // long on the other axis, so that side never limits it. The element cuts off what overflows.
     // It has no pixels of its own then, so it takes the image's shape for a side that the app does not set.
     let (width, height) = image.pixels().size();
     let shape = if width > 0 && height > 0 { width as f32 / height as f32 } else { 1.0 };
+    // A longer child than 64 to 1 gives would lose whole pixels in an `f32`. An image of such a shape
+    // gives the child its exact size instead, which `El::pixels_fit` takes for a side that is not set.
+    let long = |ratio: f32| (ratio <= 64.0).then(|| 4096.0 * ratio.ceil().max(2.0));
     let cut = |e: El, room: El| e.aspect_ratio(shape).clip_rounded(0.0).child(room.absolute(0.0, 0.0).w_full().h_full());
     match scale {
         ContentScale::Fit => fitted(e, SurfaceFit::Fit),
@@ -240,7 +243,8 @@ fn draw_scaled(e: El, image: &Image, scale: ContentScale, (h, v): (Align, Align)
         ContentScale::Inside => fitted(e, SurfaceFit::ScaleDown),
         ContentScale::None => fitted(e, SurfaceFit::Fit).surface_unscaled(true),
         ContentScale::FillWidth => {
-            let room = col().child(el().pixels(image.pixels()).w_full().aspect_ratio(shape).a11y_hidden());
+            let child = fitted(el(), SurfaceFit::Fit).w_full().a11y_hidden();
+            let room = col().child(match long(1.0 / shape) { Some(h) => child.h(h), None => child });
             cut(e, match v {
                 Align::Start => room.justify_start(),
                 Align::End => room.justify_end(),
@@ -249,7 +253,8 @@ fn draw_scaled(e: El, image: &Image, scale: ContentScale, (h, v): (Align, Align)
         }
         ContentScale::FillHeight => {
             // The alignment is left and right, also in a right-to-left layout.
-            let room = row().dir(rune::Direction::Ltr).child(el().pixels(image.pixels()).h_full().aspect_ratio(shape).a11y_hidden());
+            let child = fitted(el(), SurfaceFit::Fit).h_full().a11y_hidden();
+            let room = row().dir(rune::Direction::Ltr).child(match long(shape) { Some(w) => child.w(w), None => child });
             cut(e, match h {
                 Align::Start => room.justify_start(),
                 Align::End => room.justify_end(),
