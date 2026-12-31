@@ -134,7 +134,7 @@ use ruwel_app::registry::{Registry, registry, registry_popup};
 // In the state of the app, which reads its flags there too, with WRAP.get(&s.registry.flags):
 registry: Registry::new(flags),
 // In the poll of the app. It says whether to draw again:
-s.registry.poll(tx)
+s.registry.poll(tx, &t.texts.app)
 // The page:
 registry(s, cx, &t, &icons, |s| &s.registry, |s| &mut s.registry)
 // At the root of the window, after everything else:
@@ -156,6 +156,14 @@ line that says what it must be. "Reset All…" asks first.
 | Delete, Backspace | Resets the flag |
 
 In a text field, Escape brings the old value back.
+
+The texts of the page are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). `poll` takes the same texts,
+because a screen reader says it when a change is not saved. The titles, the descriptions and the groups are those of the app. What is wrong
+with a value in a file, a variable or an argument stays in English, as in the log.
+
+![The registry in Italian](img/registry-texts.png)
+
+![The registry in Italian in the dark theme](img/registry-texts-dark.png)
 
 IntelliJ IDEA's Registry is the reference. These parts are different:
 

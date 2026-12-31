@@ -196,6 +196,7 @@ The next examples use the names of [components.md](components.md#components-by-t
 ```rust
 use log::LevelFilter;
 use ruwel::menu::{MenuButton, MenuButtonState, MenuEntry};
+use ruwel::theme::AppTexts;
 use ruwel::{ButtonKind, button};
 use ruwel_app::about::{self, About, ICON, about_dialog, system_info};
 use ruwel_app::bug_report::{self, BugReport, bug_report_dialog, caught, crash_banner, error_page, notify_error};
@@ -298,7 +299,7 @@ fn setup(s: &mut App, waker: Waker) {
     s.viewer.set_waker(move || waker());
     s.report.set_waker(move || other());
 }
-fn poll(s: &mut App, _: f64, tx: &mut Tx) -> bool { s.viewer.poll(tx) | s.report.poll(tx) | s.settings.poll(tx) }
+fn poll(s: &mut App, _: f64, tx: &mut Tx) -> bool { s.viewer.poll(tx) | s.report.poll(tx) | s.settings.poll(tx, &AppTexts::ENGLISH) }
 ```
 
 ## About

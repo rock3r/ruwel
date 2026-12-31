@@ -1,6 +1,6 @@
 //! The settings of an app in a dialog, as in IntelliJ IDEA: a tree of pages with a search, and one page at the right. What
 //! the user changes waits for OK or Apply. See `docs/settings.md`.
-use std::collections::{HashMap, HashSet};
+use std::{borrow::Cow, collections::{HashMap, HashSet}, rc::Rc};
 
 use rune::{Cx, El, Key, KeyEvent, LiveRegion, Mods, TextEdit, Tx, col, el, row, text};
 use ruwel::{
@@ -16,7 +16,7 @@ use ruwel::{
     list_selection::{self, Bindings, ListKey, ListSelection, SelectionMode},
     scrollable_container::scrollbar_content_safe_padding,
     text_field::{Outline, TextField},
-    theme::TextStyle,
+    theme::{AppTexts, TextStyle},
     tree::{self, Click, ClickHolder, TreeKeyName, TreeRow},
     vertically_scrollable_container,
     wrapping::wrapping_text,
@@ -26,7 +26,7 @@ use ruwel_app_core::{
     settings::{Draft, Found, Page, Pages},
 };
 
-use crate::registry;
+use crate::{registry, texts::{fill, fill_count}};
 
 /// The key of the dialog. The other parts have keys that start with it.
 pub const SETTINGS: &str = "settings";
@@ -68,7 +68,7 @@ fn mark_key(option: &str) -> String { format!("settings.mark.{option}") }
 /// the right, without scrolling it.
 pub struct OwnPage<S> {
     pub is_changed: fn(&S) -> bool,
-    /// Saves the changes, or says why not. After an error, the page must still have them.
+    /// Saves the changes, or says why not, in the language of the app. After an error, the page must still have them.
     pub apply: fn(&mut S) -> Result<(), String>,
     /// Takes back the changes. It also runs when the dialog opens.
     pub reset: fn(&mut S),
@@ -101,8 +101,26 @@ pub struct Settings<S> {
     /// How much of the width the tree has.
     split: f32,
     /// Why the last OK or Apply didn't work.
-    problem: Option<String>,
+    problem: Option<Problem>,
     hide_warning: bool,
+}
+
+enum Problem {
+    /// A setting can't have its value. The last text is the reason of [`Kind::parse`].
+    Wrong(&'static str, Kind, String),
+    NotSaved(String),
+    /// The title of a page of the app, and why it refuses.
+    Page(String, String),
+}
+impl Problem {
+    fn text(&self, app: &AppTexts) -> String {
+        let texts = &app.settings;
+        match self {
+            Self::Wrong(setting, kind, reason) => registry::must_be(app, &texts.setting_must_be, setting, kind, reason),
+            Self::NotSaved(why) => fill(&texts.not_saved, &[("why", why)]),
+            Self::Page(page, why) => fill(&texts.page_not_saved, &[("page", page), ("why", why)]),
+        }
+    }
 }
 
 type Get<S> = fn(&S) -> &Settings<S>;
@@ -232,17 +250,17 @@ impl<S> Settings<S> {
         found.pages().iter().find(|page| **page == self.page).or(found.pages().first()).unwrap_or(&self.page).clone()
     }
 
-    fn find(&mut self, tx: &mut Tx) {
+    fn find(&mut self, app: &AppTexts, tx: &mut Tx) {
         let page = self.look();
         if let Some(found) = &self.found {
-            tx.announce(match found.pages().len() { 0 => "No settings found".to_owned(), 1 => "1 page found".to_owned(), count => format!("{count} pages found") }, LiveRegion::Polite);
+            tx.announce(match found.pages().len() { 0 => app.settings.no_settings.to_string(), count => fill_count(app, &app.settings.pages_found, count as u64, &[]) }, LiveRegion::Polite);
         }
         self.show(&page, tx);
     }
 
-    fn end_search(&mut self, tx: &mut Tx) {
+    fn end_search(&mut self, app: &AppTexts, tx: &mut Tx) {
         self.search.replace_text("");
-        self.find(tx);
+        self.find(app, tx);
     }
 
     /// Moves in the tree.
@@ -264,16 +282,16 @@ impl<S> Settings<S> {
         true
     }
 
-    fn fail(&mut self, problem: String, tx: &mut Tx) {
-        tx.announce(problem.clone(), LiveRegion::Assertive);
+    fn fail(&mut self, problem: Problem, app: &AppTexts, tx: &mut Tx) {
+        tx.announce(problem.text(app), LiveRegion::Assertive);
         self.problem = Some(problem);
     }
 
     /// Goes to the page with a problem, also when the search doesn't show it.
-    fn go_to_problem(&mut self, page: &str, problem: String, tx: &mut Tx) {
-        if self.found.as_ref().is_some_and(|found| !found.shows(page)) { self.end_search(tx) }
+    fn go_to_problem(&mut self, page: &str, problem: Problem, app: &AppTexts, tx: &mut Tx) {
+        if self.found.as_ref().is_some_and(|found| !found.shows(page)) { self.end_search(app, tx) }
         self.choose(page, tx);
-        self.fail(problem, tx);
+        self.fail(problem, app, tx);
     }
 }
 
@@ -307,21 +325,21 @@ fn close<S: HasIx>(s: &mut S, get_mut: GetMut<S>, tx: &mut Tx) {
 }
 
 /// Saves the changes of all pages. Returns whether there is nothing left to save.
-fn apply<S>(s: &mut S, get_mut: GetMut<S>, tx: &mut Tx) -> bool {
+fn apply<S>(s: &mut S, get_mut: GetMut<S>, app: &AppTexts, tx: &mut Tx) -> bool {
     let settings = get_mut(s);
     settings.problem = None;
     let mut draft = settings.draft();
     let wrong = settings.pages.iter().find_map(|page| {
         let (state, reason) = settings.states(page).find_map(|state| Some((state, draft.value(state).err()?)))?;
-        Some((page.id().to_owned(), state.info().id, format!("{} must be {reason}.", state.info().title)))
+        Some((page.id().to_owned(), state.info().id, Problem::Wrong(state.info().title, state.info().kind, reason)))
     });
     if let Some((page, option, problem)) = wrong {
-        settings.go_to_problem(&page, problem, tx);
+        settings.go_to_problem(&page, problem, app, tx);
         tx.focus_when_shown(option_key(option), true);
         return false;
     }
     if let Err(error) = draft.apply(&mut settings.flags) {
-        settings.fail(format!("The settings are not saved: {error}."), tx);
+        settings.fail(Problem::NotSaved(error.to_string()), app, tx);
         return false;
     }
     settings.fill(draft);
@@ -329,7 +347,7 @@ fn apply<S>(s: &mut S, get_mut: GetMut<S>, tx: &mut Tx) -> bool {
     for (id, title, page) in own {
         if !(page.is_changed)(s) { continue }
         if let Err(error) = (page.apply)(s) {
-            get_mut(s).go_to_problem(&id, format!("{title}: {error}"), tx);
+            get_mut(s).go_to_problem(&id, Problem::Page(title, error), app, tx);
             return false;
         }
     }
@@ -349,7 +367,7 @@ pub fn settings_dialog<S: HasIx + HasScrolls + 'static>(
     // With the space around the options and the scrollbar.
     let page_width = (width * (1.0 - settings.split)).max(MIN_PANES.1);
     let stacked = page_width < LABELS + 8.0 + FIELD + 48.0;
-    let ui = PageUi { s, t, icons, scale: cx.env().scale, get, get_mut, draft: settings.draft(), stacked };
+    let ui = PageUi { s, t, icons, scale: cx.env().scale, get, get_mut, draft: settings.draft(), stacked, app: Rc::new(t.texts.app.clone()) };
     let changed = ui.changed_pages();
     let can_apply = !changed.is_empty();
     // A text field with the focus gives this key only to a preview.
@@ -358,28 +376,31 @@ pub fn settings_dialog<S: HasIx + HasScrolls + 'static>(
         if search { tx.focus(SEARCH, true) }
         search
     });
+    let texts = &t.texts.app.settings;
+    let app = ui.app.clone();
     let leave = move |s: &mut S, tx: &mut Tx| {
         let settings = get_mut(s);
-        if settings.search.text.is_empty() { close(s, get_mut, tx) } else { settings.end_search(tx) }
+        if settings.search.text.is_empty() { close(s, get_mut, tx) } else { settings.end_search(&app, tx) }
     };
+    let (for_apply, for_ok) = (ui.app.clone(), ui.app.clone());
     let buttons = || vec![
-        button_tx(s, t, CANCEL, "Cancel", ButtonKind::Outlined, true, move |s: &mut S, tx: &mut Tx| close(s, get_mut, tx)),
-        button_tx(s, t, APPLY, "Apply", ButtonKind::Outlined, can_apply, move |s: &mut S, tx: &mut Tx| {
+        button_tx(s, t, CANCEL, texts.cancel.clone(), ButtonKind::Outlined, true, move |s: &mut S, tx: &mut Tx| close(s, get_mut, tx)),
+        button_tx(s, t, APPLY, texts.apply.clone(), ButtonKind::Outlined, can_apply, move |s: &mut S, tx: &mut Tx| {
             // The button is disabled now.
-            if apply(s, get_mut, tx) { tx.focus(OK, tx.by_keys()) }
+            if apply(s, get_mut, &for_apply, tx) { tx.focus(OK, tx.by_keys()) }
         }),
-        button_tx(s, t, OK, "OK", ButtonKind::Default, true, move |s: &mut S, tx: &mut Tx| if apply(s, get_mut, tx) { close(s, get_mut, tx) }).default_button(),
+        button_tx(s, t, OK, texts.ok.clone(), ButtonKind::Default, true, move |s: &mut S, tx: &mut Tx| if apply(s, get_mut, &for_ok, tx) { close(s, get_mut, tx) }).default_button(),
     ];
     let body = || {
         let panes = Panes { first: tree_side(&ui, cx, &changed), second: page_side(&ui, cx, &changed, page), first_min: Some(MIN_PANES.0), second_min: Some(MIN_PANES.1) };
-        let keys = SplitKeys { container: "settings.split", handle: "settings.split.handle", label: "Resize the list of pages" };
+        let keys = SplitKeys { container: "settings.split", handle: "settings.split.handle", label: texts.resize_pages.clone() };
         let split = horizontal_split_layout(cx, t, ui.scale, keys, settings.split, move |s: &mut S, split| get_mut(s).split = split, panes);
         col().w_full().h(height).gap(8.0)
             .child(split.w_full().grow(1.0).border(1.0, t.global_colors.borders.normal))
             .children(ui.warning())
             .children(ui.problem())
     };
-    Some(dialog(cx, t, DialogSpec::new(SETTINGS, "Settings", width).around(keys), leave, body, buttons))
+    Some(dialog(cx, t, DialogSpec::new(SETTINGS, texts.title.clone(), width).around(keys), leave, body, buttons))
 }
 
 /// The open lists of the dialog, for the root of the window after the dialog, or `None` while the dialog is closed. `own`
@@ -410,22 +431,23 @@ fn bold(t: &Theme) -> TextStyle { TextStyle { font_weight: 700.0, ..t.default_te
 /// The search and the tree.
 fn tree_side<S: HasIx + HasScrolls + 'static>(ui: &PageUi<S>, cx: &Cx<S>, changed: &HashSet<&str>) -> El {
     let &PageUi { s, t, icons, scale, get, get_mut, .. } = ui;
-    let settings = get(s);
+    let (settings, texts) = (get(s), &t.texts.app.settings);
     let rows = settings.rows();
+    let (for_search, for_typed) = (ui.app.clone(), ui.app.clone());
     let keys = SearchKeys { field: SEARCH, clear: "settings.search.clear", history: "settings.search.search_history" };
-    let mut search = SearchTextField::new(keys).label("Search settings").placeholder("Search").decorated(true).error(settings.found.as_ref().is_some_and(|found| found.pages().is_empty()))
+    let mut search = SearchTextField::new(keys).label(texts.search.clone()).placeholder(texts.placeholder.clone()).decorated(true).error(settings.found.as_ref().is_some_and(|found| found.pages().is_empty()))
         .on_edit(move |s: &mut S| &mut get_mut(s).search)
-        .on_change(move |s: &mut S, _, tx| get_mut(s).find(tx))
+        .on_change(move |s: &mut S, _, tx| get_mut(s).find(&for_search, tx))
         .on_fallback_key(move |s: &mut S, k, tx| matches!(k.key, Key::Up | Key::Down) && get_mut(s).tree_key(k, tx));
     let current = rows.iter().any(|row| row.key == settings.page).then(|| row_key(&settings.page));
     if let Some(key) = &current { search = search.active_descendant(key.clone()) }
     let content = if rows.is_empty() {
-        row().w_full().justify_center().pt(12.0).child(text("No settings found").font(t.body()).color(t.global_colors.text.info))
+        row().w_full().justify_center().pt(12.0).child(text(texts.no_settings.clone()).font(t.body()).color(t.global_colors.text.info))
     } else {
         col().w_full().children(rows.iter().map(|row| tree_row(ui, row, changed.contains(row.key))))
     };
     let bars = ScrollKeys { container: "settings.tree.view".into(), content: "settings.tree.content".into(), scrollbar: "settings.tree.scrollbar".into() };
-    let mut tree = col().key(TREE).role("tree").label("Pages").w_full().grow(1.0).min_h(0.0).focusable(true).no_focus_ring()
+    let mut tree = col().key(TREE).role("tree").label(texts.pages.clone()).w_full().grow(1.0).min_h(0.0).focusable(true).no_focus_ring()
         .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); get_mut(s).tree_focused = focused; })
         .on_key(move |s: &mut S, k, tx| {
             // What the user types goes to the search, as in IntelliJ IDEA.
@@ -433,7 +455,7 @@ fn tree_side<S: HasIx + HasScrolls + 'static>(ui: &PageUi<S>, cx: &Cx<S>, change
             if typed.trim().is_empty() { return false }
             let settings = get_mut(s);
             settings.search.insert(typed);
-            settings.find(tx);
+            settings.find(&for_typed, tx);
             tx.focus(SEARCH, true);
             true
         })
@@ -487,18 +509,19 @@ fn tree_row<S: HasIx + HasScrolls + 'static>(ui: &PageUi<S>, page: &TreeRow, cha
         })
         .child(line);
     if page.node { whole = whole.expanded(page.open) }
-    if wrong { whole = whole.description("has a mistake") } else if changed { whole = whole.description("changed") }
+    let texts = &t.texts.app.settings;
+    if wrong { whole = whole.description(texts.wrong.clone()) } else if changed { whole = whole.description(texts.changed.clone()) }
     whole
 }
 
 /// The title of the page, and the page.
 fn page_side<S: HasIx + HasScrolls + 'static>(ui: &PageUi<S>, cx: &Cx<S>, changed: &HashSet<&str>, page: impl FnOnce(&PageUi<S>, &str) -> El) -> El {
     let &PageUi { s, t, scale, get, get_mut, .. } = ui;
-    let settings = get(s);
+    let (settings, texts) = (get(s), &t.texts.app.settings);
     let Some(now) = settings.pages.get(&settings.page) else { return el() };
     let title = settings.pages.above(now.id()).chain([now]).map(Page::title).collect::<Vec<_>>().join(" › ");
     let id = now.id().to_owned();
-    let reset = changed.contains(now.id()).then(|| link_with_style(s, t, &t.link, scale, RESET, "Reset", true, move |s: &mut S, tx: &mut Tx| {
+    let reset = changed.contains(now.id()).then(|| link_with_style(s, t, &t.link, scale, RESET, texts.reset.clone(), true, move |s: &mut S, tx: &mut Tx| {
         let settings = get_mut(s);
         settings.problem = None;
         settings.reset(&id);
@@ -506,7 +529,7 @@ fn page_side<S: HasIx + HasScrolls + 'static>(ui: &PageUi<S>, cx: &Cx<S>, change
         if let Some(own) = own { (own.reset)(s) }
         // The link is gone now.
         tx.focus(TREE, false);
-    }).label("Reset the changes on this page"));
+    }).label(texts.reset_page.clone()));
     let title = row().w_full().gap(12.0).items_start().justify_between().pl(16.0).pr(16.0).pt(11.0).pb(10.0)
         .child(wrapping_text(&bold(t), scale, title).key("settings.title").role("heading").color(t.content_color).grow(1.0).min_w(0.0))
         .children(reset);
@@ -532,6 +555,8 @@ pub struct PageUi<'a, S: 'static> {
     draft: Draft,
     /// Whether the page is so narrow that a label is above its control.
     stacked: bool,
+    /// For what a screen reader says after a key or a press.
+    app: Rc<Cow<'static, AppTexts>>,
 }
 
 impl<S: HasIx + 'static> PageUi<'_, S> {
@@ -559,7 +584,7 @@ impl<S: HasIx + 'static> PageUi<'_, S> {
     /// The control for a flag, by its type: a checkbox, a text field, or a combo box, with the title and the description of
     /// the flag.
     pub fn option(&self, id: &str) -> El {
-        let &Self { s, t, icons, scale, get, get_mut, ref draft, stacked } = self;
+        let &Self { s, t, icons, scale, get, get_mut, ref draft, stacked, ref app } = self;
         let settings = get(s);
         let body = |label: String| wrapping_text(&t.default_text_style, scale, label);
         let Some(state) = settings.flags.state(id) else { return body(format!("There is no setting `{id}`.")).color(t.global_colors.text.error) };
@@ -569,7 +594,7 @@ impl<S: HasIx + 'static> PageUi<'_, S> {
             .on_change(move |s: &mut S, text, _| { let settings = get_mut(s); settings.typed.set(&settings.flags, id, text) })
             .view(s, t, &settings.fields[id]).w(width).shrink();
         let labelled = |control: El| {
-            let label = body(format!("{}:", info.title)).color(t.content_color).a11y_hidden();
+            let label = body(fill(&app.settings.label, &[("setting", info.title)])).color(t.content_color).a11y_hidden();
             if stacked { col().w_full().gap(4.0).child(label).child(row().w_full().child(control)) } else { row().w_full().gap(8.0).center_y().child(label.shrink().min_w(LABELS)).child(control) }
         };
         let control = match info.kind {
@@ -586,9 +611,9 @@ impl<S: HasIx + 'static> PageUi<'_, S> {
         // Under the label of a checkbox, or under the field.
         let start = if matches!(info.kind, Kind::Bool(_)) { t.checkbox.metrics.checkbox_size.width + t.checkbox.metrics.icon_content_gap } else if stacked { 0.0 } else { LABELS + 8.0 };
         let below = |label: String, color| row().w_full().pl(start).child(body(label).color(color).grow(1.0).min_w(0.0));
-        if let Err(error) = &value { all = all.child(below(format!("It must be {error}."), t.global_colors.text.error).key(format!("settings.error.{id}"))) }
+        if let Err(error) = &value { all = all.child(below(registry::must_be(app, &app.flags.must_be, "", &info.kind, error), t.global_colors.text.error).key(format!("settings.error.{id}"))) }
         if !info.description.is_empty() { all = all.child(below(info.description.to_owned(), t.global_colors.text.info)) }
-        for (i, note) in registry::value_notes(state).into_iter().enumerate() { all = all.child(below(note, t.global_colors.text.info).key(format!("settings.note.{id}.{i}"))) }
+        for (i, note) in registry::value_notes(app, state).into_iter().enumerate() { all = all.child(below(note, t.global_colors.text.info).key(format!("settings.note.{id}.{i}"))) }
         self.mark(id, all)
     }
 
@@ -604,14 +629,14 @@ impl<S: HasIx + 'static> PageUi<'_, S> {
     fn warning(&self) -> Option<El> {
         let &Self { s, t, icons, scale, get, get_mut, .. } = self;
         let settings = get(s);
-        let problems = registry::problem_text(&settings.flags).filter(|_| !settings.hide_warning)?;
-        let close = [BannerIcon::new_tx("settings.warning.close", "Close the message", AllIconsKeys::General::Close, move |s: &mut S, tx: &mut Tx| { get_mut(s).hide_warning = true; tx.focus(TREE, false) })];
+        let problems = registry::problem_text(&t.texts.app, &settings.flags).filter(|_| !settings.hide_warning)?;
+        let close = [BannerIcon::new_tx("settings.warning.close", t.texts.app.flags.close_ignored.clone(), AllIconsKeys::General::Close, move |s: &mut S, tx: &mut Tx| { get_mut(s).hide_warning = true; tx.focus(TREE, false) })];
         Some(inline_banner(s, t, icons, scale, BannerKind::Warning, None, problems, &[], None, &close).key("settings.warning").w_full())
     }
 
     /// Why the last OK or Apply didn't work.
     fn problem(&self) -> Option<El> {
-        let problem = (self.get)(self.s).problem.clone()?;
+        let problem = (self.get)(self.s).problem.as_ref()?.text(&self.app);
         Some(inline_banner::<S>(self.s, self.t, self.icons, self.scale, BannerKind::Error, None, problem, &[], None, &[]).key(PROBLEM).w_full())
     }
 }

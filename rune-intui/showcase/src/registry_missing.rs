@@ -1,6 +1,6 @@
 //! The Registry page where the registry can't be, for the reasons in `log_viewer_missing.rs`.
 use rune::{Cx, El, Tx, text};
-use crate::ruwel::{Icons, Theme};
+use crate::ruwel::{Icons, Theme, theme::AppTexts};
 
 #[derive(Default)]
 pub struct RegistryPage;
@@ -9,7 +9,7 @@ impl RegistryPage {
     pub fn sample() -> Self { Self }
     pub fn safe_sample() -> Self { Self }
     pub fn shown(&self) {}
-    pub fn poll(&mut self, _: &mut Tx) -> bool { false }
+    pub fn poll(&mut self, _: &mut Tx, _: &AppTexts) -> bool { false }
 }
 
 pub fn read_flags() {}

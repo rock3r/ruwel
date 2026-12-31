@@ -65,6 +65,13 @@ A window can have one settings dialog. The open lists of its combo boxes are nat
 
 The label is before a field or a combo box. In a narrow dialog it is above.
 
+The texts of the dialog are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). The names of the pages and of
+the settings are those of the app, and so is the reason when a page of the app refuses to save.
+
+![The settings in Italian](img/settings-texts.png)
+
+![The settings in Italian in the dark theme](img/settings-texts-dark.png)
+
 ## Draw a page yourself
 
 The last closure of `settings_dialog` gets the id of the page and returns what is on it. Use any Ruwel component there:

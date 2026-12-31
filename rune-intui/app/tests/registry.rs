@@ -1,6 +1,6 @@
 //! The page with the flags of an app, driven without a window.
 use rune::{Color, Cx, El, Env, Key, KeyEvent, LiveRegion, Mods, PaintCommand, Runtime, col};
-use ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded, popup::headless_host};
+use ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded, popup::headless_host, theme::{AppTexts, FlagTexts, Plural, RegistryTexts, Texts}};
 use ruwel_app::registry::{EDITOR, LIST, RESET, RESET_ALL, RESET_ALL_NOW, Registry, registry, registry_popup, row_key, toggle_key};
 use ruwel_app_core::flags::{Flag, Flags, Info, Sources, Value};
 use serde_json::Value as Json;
@@ -13,7 +13,7 @@ const SERVER: Flag<str> = Flag::text("sync.server", "a.example").title("Server")
 const RENDERER: Flag<str> = Flag::choice("ui.renderer", "auto", &["auto", "gpu", "cpu"]).title("Renderer").group("Window").needs_restart();
 const FLAGS: &[Info] = &[LOGS.info(), WRAP.info(), TAB.info(), SERVER.info(), RENDERER.info()];
 
-struct State { ix: Ix, scrolls: Scrolls, icons: Icons, page: Registry, dark: bool }
+struct State { ix: Ix, scrolls: Scrolls, icons: Icons, page: Registry, dark: bool, texts: AppTexts }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -24,17 +24,17 @@ type Rt = Runtime<State>;
 fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() } }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = theme(s.dark);
+    let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     col().w_full().h_full().child(registry(s, cx, &t, &s.icons, |s| &s.page, |s| &mut s.page)).children(registry_popup(s, cx, &t, |s| &s.page, |s| &mut s.page))
 }
 
 fn open_with(list: &'static [Info], sources: Sources) -> Rt {
     let state = State {
         ix: Ix::default(), scrolls: Scrolls::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(),
-        page: Registry::new(Flags::load(list, sources).0), dark: false,
+        page: Registry::new(Flags::load(list, sources).0), dark: false, texts: AppTexts::default(),
     };
     let mut rt = ruwel::fonts::runtime(state, view, (700.0, 500.0), Env::new(false, 2.0));
-    rt.poll = Some(|s, _, tx| s.page.poll(tx));
+    rt.poll = Some(|s, _, tx| s.page.poll(tx, &s.texts));
     headless_host(&mut rt);
     settle(&mut rt);
     rt
@@ -399,4 +399,75 @@ fn in_safe_mode_the_details_say_what_acts_after_a_restart() {
         click(&mut rt, &row_key(id));
         assert!(texts(&rt).iter().any(|text| text.contains(note)), "{id}: {:?}", texts(&rt));
     }
+}
+
+fn german() -> AppTexts {
+    let plural = |one: &'static str, other: &'static str| Plural { one: Some(one.into()), ..Plural::new(other) };
+    AppTexts {
+        language: "de".into(),
+        flags: FlagTexts {
+            must_be: "Erlaubt ist {what}.".into(), whole_number: "eine ganze Zahl".into(), whole_number_between: "eine ganze Zahl von {min} bis {max}".into(), one_line: "eine Zeile".into(),
+            on: "an".into(), off: "aus".into(), quoted: "„{text}“".into(),
+            command_line: "Die Befehlszeile setzt {value}.".into(), command_line_after_restart: "Nach dem Neustart setzt die Befehlszeile {next}, bis dahin {value}.".into(),
+            environment: "Die Umgebung setzt {value}.".into(), environment_after_restart: "Nach dem Neustart setzt die Umgebung {next}, bis dahin {value}.".into(),
+            overrides_file: "Aus der Datei der App.".into(), waits_for_restart: "Neu starten, bis dahin {value}.".into(), needs_restart: "Braucht einen Neustart.".into(),
+            ignored: "Ignoriert: {problem}.".into(), more_ignored: plural("{count} weiterer Wert.", "{count} weitere Werte."), close_ignored: "Meldung schließen".into(),
+        },
+        registry: RegistryTexts {
+            search: "Suchen".into(), settings: "Einstellungen".into(), no_settings: "Nichts gefunden.".into(), reset_all: "Alle zurücksetzen…".into(), question: "Alle zurücksetzen?".into(),
+            changes_lost: plural("{count} Änderung geht verloren.", "{count} Änderungen gehen verloren."), cancel: "Abbrechen".into(), reset_all_now: "Alle zurücksetzen".into(), reset: "Zurücksetzen".into(),
+            enabled: "Aktiv".into(), setting_enabled: "Aktiv: {setting}".into(), command_line: "Befehlszeile".into(), environment: "Umgebung".into(), overrides_file: "Datei der App".into(),
+            source: "{value} ({source})".into(), restart_needed: "Neustart nötig".into(), restart: plural("Neustart für {count} Änderung.", "Neustart für {count} Änderungen."),
+            without_change: "Ohne Änderung: {value}.".into(), not_saved: "Nicht gespeichert: {why}.".into(),
+        },
+        ..AppTexts::default()
+    }
+}
+
+#[test]
+fn the_app_translates_the_page() {
+    let arguments = ["--flag=editor.wrap=0", "--flag=a=1", "--flag=b=1", "--flag=c=1"].map(Into::into).to_vec();
+    let mut rt = open_with(FLAGS, Sources { arguments, ..Sources::default() });
+    rt.update(|s, _| s.texts = german());
+    settle(&mut rt);
+    let label = |rt: &Rt, key: &str| element(rt, key).and_then(|e| e.label);
+    assert!(shows(&rt, "Ignoriert: the argument \"--flag=a=1\": there is no flag `a`.\nIgnoriert: the argument \"--flag=b=1\": there is no flag `b`.\n1 weiterer Wert."), "{:?}", texts(&rt));
+    assert_eq!((label(&rt, "registry.problems.close").as_deref(), label(&rt, LIST).as_deref()), (Some("Meldung schließen"), Some("Einstellungen")));
+    assert_eq!(nodes(&rt, "text-input")[0].0, "Suchen");
+    assert_eq!(label(&rt, EDITOR).as_deref(), Some("Aktiv: Long logs"));
+    assert!(shows(&rt, "Aktiv") && shows(&rt, "Suchen") && shows(&rt, "Zurücksetzen"));
+    assert_eq!(rows(&rt)[2], ["editor.wrap", "aus (Befehlszeile)"]);
+    click(&mut rt, &row_key("editor.wrap"));
+    assert!(shows(&rt, "Die Befehlszeile setzt aus."));
+    click(&mut rt, &row_key("editor.tab-size"));
+    replace(&mut rt, EDITOR, "99");
+    assert!(shows(&rt, "Erlaubt ist eine ganze Zahl von 1 bis 16."));
+    key(&mut rt, Key::Escape);
+    click(&mut rt, &row_key("ui.renderer"));
+    assert!(shows(&rt, "Braucht einen Neustart."));
+    click(&mut rt, EDITOR);
+    click(&mut rt, "registry.choices_1");
+    for text in ["Neu starten, bis dahin „auto“.", "Ohne Änderung: „auto“.", "Neustart für 1 Änderung.", "Neustart nötig"] { assert!(shows(&rt, text), "{text}: {:?}", texts(&rt)) }
+    click(&mut rt, RESET_ALL);
+    for text in ["Alle zurücksetzen…", "Alle zurücksetzen?", "1 Änderung geht verloren.", "Abbrechen", "Alle zurücksetzen"] { assert!(shows(&rt, text), "{text}: {:?}", texts(&rt)) }
+    click(&mut rt, "registry.question.cancel");
+    click(&mut rt, "registry.search");
+    write(&mut rt, "zzz");
+    assert!(shows(&rt, "Nichts gefunden."));
+}
+
+/// The announcement is not from the view, so the poll gets the texts too.
+#[test]
+fn the_app_translates_a_failed_save() {
+    let folder = Folder(std::env::temp_dir().join(format!("ruwel-registry-german-{}", process::id())));
+    let _ = fs::remove_dir_all(&folder.0);
+    fs::create_dir_all(&folder.0).unwrap();
+    fs::write(folder.0.join("app"), "").unwrap();
+    let mut rt = open_with(FLAGS, Sources { saved: Some(folder.0.join("app/flags")), ..Sources::default() });
+    rt.update(|s, _| s.texts = german());
+    settle(&mut rt);
+    rt.take_announcements();
+    click(&mut rt, &toggle_key("editor.wrap"));
+    let said = rt.take_announcements();
+    assert!(matches!(&said[..], [(text, LiveRegion::Assertive)] if text.starts_with("Nicht gespeichert: ") && shows(&rt, text)), "{said:?}");
 }

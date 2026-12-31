@@ -508,7 +508,7 @@ While the divider has focus, the arrows along the split move it 8 points: Left a
 horizontal split, Up and Down in a vertical one. The arrows across the split do nothing. Page Up and
 Page Down move it 80 points, and Home and End move it to the first and the second pane's minimum.
 
-For assistive technology the divider is a separator named by `SplitKeys::label`. Its value is the
+For assistive technology the divider is a separator named by `SplitKeys::label`, which can also be a translated `String`. Its value is the
 first pane's share of the space in percent, between the shares that the minimums allow, and its
 increment and decrement actions move it one step of 8 points.
 

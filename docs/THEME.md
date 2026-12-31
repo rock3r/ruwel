@@ -202,6 +202,9 @@ let texts = Texts { app: AppTexts { language: "it".into(), about, tasks, notific
 | `log_viewer` | the filters, the button and the hints of the [log viewer](logs.md#the-log-viewer). A record shows as it is in the file |
 | `profiler` | the buttons, the sentences and the names in the panel of the [profiler](profiler.md) |
 | `usage` | the text and the tooltip of [memory and CPU](usage.md) in the status bar, and the units |
+| `settings` | the buttons, the search and the messages of the [settings dialog](settings.md) |
+| `registry` | the same for the page with all flags, the [registry](feature-flags.md#the-registry) |
+| `flags` | what both say about a value: what it must be, and when a change acts |
 
 Two things about shortcuts stay in English:
 
