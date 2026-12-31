@@ -22,7 +22,7 @@ pub trait HasActionsPage: Sized {
 }
 
 pub fn page<S>(_: &S, _: &Cx<S>, t: &Theme, _: &Icons) -> El {
-    text("The Actions page and the Keymap page aren't in hot reload. Run them with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
+    text("The Actions page and the Keymap page aren't in hot reload. Run them with cargo run --bin showcase.").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info)
 }
 
 pub fn keymap<S>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> (El, Vec<El>) { (page(s, cx, t, icons), Vec::new()) }

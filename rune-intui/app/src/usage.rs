@@ -69,7 +69,7 @@ impl UsageIndicator {
 /// browser. It reads only while it is on screen, and a click on it does nothing.
 pub fn usage_indicator<S: HasIx>(t: &Theme, usage: &UsageIndicator, usage_mut: impl Fn(&mut S) -> &mut UsageIndicator + Copy + 'static) -> Option<El> {
     let (shown, lines) = usage.texts()?;
-    let content = text(shown).font(t.body()).rounded_lines().trim_lines().single_line().color(t.content_color)
+    let content = text(shown).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(t.content_color)
         .key(INDICATOR).label(lines.join(". "))
         .on_visible(move |s: &mut S, on_screen, tx| {
             usage_mut(s).on_screen = on_screen;

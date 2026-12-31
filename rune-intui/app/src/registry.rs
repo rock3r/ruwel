@@ -346,10 +346,10 @@ fn flag_row<S: HasIx + 'static>(t: &Theme, boxes: &[El; 2], page: &Registry, sta
     // As in IntelliJ IDEA: a changed setting is bold, and blue when it is not selected.
     let style = if state.is_changed() { bold(t) } else { t.default_text_style.clone() }.to_rune();
     let name = if state.is_changed() && !selected { t.link.colors.content } else { normal };
-    let part = |label: String, color| text(label).font(style).rounded_lines().trim_lines().single_line().truncate().color(color);
+    let part = |label: String, color| text(label).font(style).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(color);
     let is_bool = matches!(state.info().kind, Kind::Bool(_));
     let value = if is_bool { el() } else { part(state.setting().to_string(), name) };
-    let source = text(source_text(state)).font(t.body()).rounded_lines().trim_lines().single_line().truncate().color(if selected { normal } else { t.global_colors.text.info });
+    let source = text(source_text(state)).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(if selected { normal } else { t.global_colors.text.info });
     let mut line = row().w_full().h_full().center_y().gap(GAP).pl(metrics.inner_padding.start).pr(metrics.inner_padding.end)
         .child(part(id.to_owned(), name).grow(1.0).min_w(0.0))
         .child(row().w(VALUE).child(value))

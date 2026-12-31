@@ -31,7 +31,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     let bar = title_bar(t, "ts_title_bar", s.ix.window_active, None, |tb| {
         row().w_full().h_full().center()
-            .child(row().key("ts_title").label("Ruwel").child(text("Ruwel").font(t.body()).rounded_lines().trim_lines().color(tb.content)))
+            .child(row().key("ts_title").label("Ruwel").child(text("Ruwel").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(tb.content)))
     });
     // As in the buttons fixture: a press on empty space keeps the focus.
     let root = col().w_full().h_full().fill(t.global_colors.panel_background).role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);

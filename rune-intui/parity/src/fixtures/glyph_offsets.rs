@@ -37,7 +37,7 @@ pub fn view(_s: &State, _cx: &mut Cx<State>) -> El {
     for &(key, label) in TEXTS {
         rows = rows.child(row().h(20.0).items_start()
             .child(row().key(key).label(label)
-                .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color))));
+                .child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))));
     }
     rows
 }

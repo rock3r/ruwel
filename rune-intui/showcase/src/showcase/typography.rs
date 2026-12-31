@@ -16,7 +16,7 @@ pub const LONG_TEXT: &str = "Lorem ipsum dolor sit amet, consectetur adipiscing 
 /// `alignByBaseline()` puts them; the sample's box takes its text's baseline.
 fn text_showcase(t: &Theme, key: &str, name: &'static str, blurb: &'static str, sample: El) -> El {
     let label = row().key(format!("{key}_name")).label(name).w(64.0)
-        .child(text(name).font(t.body()).rounded_lines().trim_lines().align(Align::End).w_full().color(t.global_colors.text.info));
+        .child(text(name).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).align(Align::End).w_full().color(t.global_colors.text.info));
     // The sample is keyed and named as Jewel's Text is: as wide as its text, or, when the text is
     // wider than the rest of the row, as wide as the row and wrapped. A row item that starts at its
     // text's width and shrinks to fit does that; its box takes the rest of the row.

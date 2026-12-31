@@ -56,7 +56,7 @@ index 99e7824462a00a83a10b02e407589377b0215bce..915a26b0f6ecfa55e88fb9edd2b6ca22
      #[doc(hidden)] pub fn pick(&self, active: bool) -> (Color, Option<Color>) {
          if active { (self.active, self.active_ink) } else { (self.inactive, self.inactive_ink) }
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
-index ae87a3f896c99d083b136f00daa6acd1571128e6..5f80a1041902b69330a5c628cfb3c36bbac55eed 100644
+index 015f788271904eb474411d905f246b9c20a016e3..319e24253ed7554efdfbde2758e4895633b21125 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
 @@ -210,7 +210,7 @@ fn push_snapshot_selection_box(
@@ -69,7 +69,7 @@ index ae87a3f896c99d083b136f00daa6acd1571128e6..5f80a1041902b69330a5c628cfb3c36b
      override_bytes: Option<std::ops::Range<usize>>,
  ) {
 @@ -219,7 +219,7 @@ fn emit_snapshot_selection_boxes(
-         let bb = crate::text::trim_box(flow, spec, bb, s);
+         let bb = crate::text::line_box(flow, spec, bb, s);
          let rect = selection::text_marks::pixel_rect(origin, bb, tk);
          let text_bytes = override_bytes.clone().unwrap_or_else(|| flow_box_text_bytes(flow, &boxes, bi, a, b));
 -        push_snapshot_selection_box(rec, rect, [2.0 * s * tk; 4], inv_s, clip, element_index, key, "selection", hl_color, line_idx, text_bytes);
@@ -166,7 +166,7 @@ index 074de221167158b5099ba33b8215e128b647b668..867d4033a0212ad159e15e7b930db020
              pt.for_each_range_box(a, end, |r| {
                  let mut pr = tf.pixel_rect(r);
 diff --git a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
-index 256825d0e47c3ad1a3b27294e633805387ec3426..ccde11ef6d6b8c488cc6baf01d831cb11f3e24ee 100644
+index 63dfaafff40c441936186d30f679a604c63f3685..d52baf8dc033100350dd29ff2024c9d7dfe79763 100644
 --- a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
 +++ b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
 @@ -63,7 +63,7 @@ fn clamp_vertical_overlap_excluding(

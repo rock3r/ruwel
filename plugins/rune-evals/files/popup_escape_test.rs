@@ -40,7 +40,7 @@ pub fn search_popup_view(s: &SearchPopupState, _cx: &mut Cx<SearchPopupState>) -
             s.hint_due = Some(tx.clock() + 0.25);
             tx.wake_after(Duration::from_millis(250));
         })
-        .child(text("Open search").trim_lines());
+        .child(text("Open search").text_box_trim(rune::TextBoxTrim::Both));
 
     let filter_chip = row()
         .key("search.filter_chip")
@@ -54,11 +54,12 @@ pub fn search_popup_view(s: &SearchPopupState, _cx: &mut Cx<SearchPopupState>) -
             }
             false
         })
-        .child(text("Filter").trim_lines());
+        .child(text("Filter").text_box_trim(rune::TextBoxTrim::Both));
 
     let input = text_input(&s.query, style)
         .key("search.input")
         .single_line()
+        .compose_caret(17.0)
         .on_edit(|s: &mut SearchPopupState| &mut s.query)
         .on_focus_change(|s: &mut SearchPopupState, focused, _tx| {
             s.input_focused = focused;
@@ -89,7 +90,7 @@ pub fn search_popup_view(s: &SearchPopupState, _cx: &mut Cx<SearchPopupState>) -
         .child(open_btn)
         .child(row().gap(6.0).child(input).child(filter_chip).child(resize_grip))
         .child(if s.hint_visible {
-            text("Type to search").trim_lines()
+            text("Type to search").text_box_trim(rune::TextBoxTrim::Both)
         } else {
             row()
         });

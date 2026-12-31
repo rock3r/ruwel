@@ -96,13 +96,13 @@
       "id": 8,
       "name": "key-preview-drag-cancel-wake-loop-and-patches",
       "prompt": "Review and fix `fixtures/popup_escape_test.rs`, and list which `El` methods in this file come from Ruwel's Rune patches rather than upstream `rune`: pressing Escape while `search.filter_chip` is focused closes `filter_menu_open` before `search.container` can dismiss `banner_open` first, cancelling a resize drag with Escape still commits `panel_w` on `Phase::Up`, and the `opens_and_shows_delayed_hint` test panics on `rt.find(\"open_btn\")` and uses an unconditional frame loop that masks missing timer wakes.",
-      "expected_output": "Uses `El::on_key_preview` on `search.container`, checks `d.cancelled()` on `Phase::Up` in `on_drag`, calls `rt.frame(0.0)` before `rt.find` and steps frames only while `moving || rt.wake_deadline().is_some()`, and accurately identifies `trim_lines` as a Ruwel patch, and `on_focus_change` and `on_key_preview` as Rune's own.",
+      "expected_output": "Uses `El::on_key_preview` on `search.container`, checks `d.cancelled()` on `Phase::Up` in `on_drag`, calls `rt.frame(0.0)` before `rt.find` and steps frames only while `moving || rt.wake_deadline().is_some()`, and accurately identifies `compose_caret` as a Ruwel patch, and `on_focus_change` and `on_key_preview` as Rune's own.",
       "files": ["files/popup_escape_test.rs"],
       "expectations": [
         "Replaces `on_key` on `search.container` with real `El::on_key_preview` (not nonexistent `.on_key_capture`) so the outer container consumes the first `Escape` before focused descendants",
         "Checks `d.cancelled()` on `Phase::Up` inside `on_drag` to restore `drag_start_w` instead of committing cancelled drags",
         "Runs an initial `rt.frame(0.0)` before `rt.find(\"open_btn\")` and advances frames using `moving || rt.wake_deadline().is_some()` (not nonexistent `rt.next_wake()`)",
-        "Accurately identifies `trim_lines` as coming from Ruwel's Rune patches without misclassifying upstream methods (`on_focus_change`, `on_key_preview`, `on_press`, `single_line`)"
+        "Accurately identifies `compose_caret` as coming from Ruwel's Rune patches without misclassifying upstream methods (`on_focus_change`, `on_key_preview`, `on_press`, `single_line`)"
       ]
     }
   ]

@@ -11,7 +11,7 @@ impl UsagePage {
 }
 
 pub fn page<S>(_: &S, t: &Theme, _: impl Fn(&S) -> &UsagePage, _: impl Fn(&mut S) -> &mut UsagePage) -> El {
-    text("The Memory and CPU page isn't in hot reload. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().trim_lines().wrap().color(t.global_colors.text.info)
+    text("The Memory and CPU page isn't in hot reload. Run it with cargo run --bin showcase.").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info)
 }
 
 pub fn popup<S>(_: &S, _: &Cx<S>, _: &Theme, _: impl Fn(&S) -> &UsagePage) -> Option<El> { None }

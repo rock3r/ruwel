@@ -4,7 +4,7 @@
 //! `Trim.Both`), and Skia rounds every line to whole device pixels from metrics that aren't the
 //! style's line height alone: Inter 13 on a 17 sp line is 32 px, then 35 px a line, then 34 px for
 //! the last line at 2x, not 34 a line (`TextStyle::compose_lines` has the rule). Rune can trim a
-//! text's first and last lines (`El::trim_lines`), but it spaces every line by one line height and
+//! text's first and last lines (`El::text_box_trim`), but it spaces every line by one line height and
 //! can't round each line on its own, so [`wrapping_text`] doesn't trim: it lays the text out with
 //! Compose's middle line as its line height, and takes the difference off outside it: negative top and bottom margins pull its
 //! neighbours in, while the glyphs draw where they are, unclipped. One line then takes Compose's
@@ -41,7 +41,7 @@ pub fn wrapping_text(style: &TextStyle, scale: f32, label: impl Into<String>) ->
 pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
     let (Some(c), Some(extents)) = (style.compose_lines(scale), style.font_extents(scale)) else {
         // A family whose metrics Ruwel does not know: the style's line height, trimmed by Rune.
-        return el.font(style.to_rune()).rounded_lines().trim_lines().wrap_anywhere();
+        return el.font(style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap_anywhere();
     };
     let (top, bottom, single) = margins(&c, extents);
     // The caret and the selection keep to a single line raised above a middle one.
@@ -172,7 +172,7 @@ pub struct BottomBoxes { top: f32, bottom: f32, pub baselines: Vec<f32>, pub shi
 /// ascent below the line's top, which can be the next pixel. Rune's lines without a box are all a middle line apart, so
 /// each line with one takes the ascent that puts its text on Skia's row, or the next line's if it shows
 /// none. Rune trims the leading above the first line's content and below the last line's
-/// (`El::trim_lines`), so the text's box stays in its paragraph's.
+/// (`El::text_box_trim`), so the text's box stays in its paragraph's.
 pub fn bottom_boxes(style: &TextStyle, scale: f32, lines: &[LineText], boxes: &[(usize, f32)]) -> Option<BottomBoxes> {
     let c = style.compose_lines(scale)?;
     let (ascent, descent) = style.font_extents(scale)?;
@@ -234,7 +234,7 @@ pub fn bottom_boxes(style: &TextStyle, scale: f32, lines: &[LineText], boxes: &[
 /// [`wrapping`] for a text with [`BottomBoxes`].
 pub fn wrapping_on_bottom(style: &TextStyle, scale: f32, el: El, boxes: &BottomBoxes) -> El {
     let line_height = style.compose_lines(scale).map_or(style.line_height, |c| c.middle / scale);
-    el.font(rune::TextStyle { line_height, ..style.to_rune() }).rounded_lines().trim_lines().wrap_anywhere().mt(boxes.top).mb(boxes.bottom)
+    el.font(rune::TextStyle { line_height, ..style.to_rune() }).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap_anywhere().mt(boxes.top).mb(boxes.bottom)
 }
 
 /// A text with boxes in its lines as Compose lays it out, in device pixels: its middle line, what
@@ -433,7 +433,7 @@ mod tests {
             let style = styles(&t)[s.style].clone();
             let words = if s.long { "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do" } else { "Lorem" };
             rune::row().items_baseline().gap(8.0)
-                .child(rune::row().key("label").child(rune::text("H").font(t.body()).rounded_lines().trim_lines()))
+                .child(rune::row().key("label").child(rune::text("H").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both)))
                 .child(rune::col().key("sample").w(160.0).child(wrapping_text(&style, cx.env().scale, words)))
         }
         // From the oracle's typography fixture: H0, H1, H2, H3, H4, Label, Medium and Small, one

@@ -41,7 +41,7 @@ impl SkeletonPage {
 }
 
 pub fn page<S: HasIx + 'static>(s: &S, cx: &Cx<S>, t: &Theme, page: &SkeletonPage, page_mut: impl Fn(&mut S) -> &mut SkeletonPage + Copy + 'static) -> El {
-    let words = |words: &'static str, info: bool| text(words).font(t.body()).rounded_lines().trim_lines().color(if info { t.global_colors.text.info } else { t.content_color });
+    let words = |words: &'static str, info: bool| text(words).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(if info { t.global_colors.text.info } else { t.content_color });
     let person = |&(name, what): &(&'static str, &'static str)| row().w_full().gap(8.0).py(4.0).center_y()
         .child(el().size(32.0, 32.0).radius(16.0).fill(t.palette.blue(4)))
         .child(col().grow(1.0).min_w(0.0).gap(4.0).items_start().child(words(name, false)).child(words(what, true)));

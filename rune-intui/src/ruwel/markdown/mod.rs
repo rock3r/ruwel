@@ -774,6 +774,20 @@ mod tests {
         assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("some"), "without the image outside the selection");
     }
 
+    /// The highlight of selected text with an image in it stays inside the paragraph, as Compose's does: Rune's lines
+    /// reach past it by the leading that Compose trims (`BottomBoxes`).
+    #[test]
+    fn a_selection_with_an_image_stays_inside_its_paragraph() {
+        for source in ["some ![b](8x8) words", "![b](30x40) and words that go on for long enough to take a second line of the page", "words that go on for long enough to take a second line of the page ![b](30x40)"] {
+            let (rt, _) = drag_and_copy(source, "doc_0", "doc_0");
+            let [_, y, _, h] = rt.elements().iter().find(|e| e.key.as_deref() == Some("docs/doc_0")).unwrap().rect;
+            // The highlight is the only rectangle that is see-through.
+            let lit: Vec<_> = rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_RECT && i.fill[3] > 0.0 && i.fill[3] < 1.0).map(|i| (i.rect[1] / 2.0, (i.rect[1] + i.rect[3]) / 2.0)).collect();
+            assert!(!lit.is_empty(), "{source}: nothing is lit");
+            for (top, bottom) in lit { assert!(top >= y && bottom <= y + h, "{source}: {top}..{bottom} outside {y}..{}", y + h) }
+        }
+    }
+
     #[test]
     fn a_link_in_text_that_can_be_selected_opens_with_a_press_and_not_with_a_drag() {
         let source = "[first](one)\n\n[second](two)";

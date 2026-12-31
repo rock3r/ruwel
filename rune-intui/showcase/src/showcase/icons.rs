@@ -19,15 +19,15 @@ fn cell(icons: Option<&Icons>, t: &Theme, w: f32, a: Ask) -> El {
     if let Some(k) = a.key { image = image.key(k).a11y_hidden(); }
     col().w(w).gap(2.0)
         .child(row().h(24.0).center_y().child(image))
-        .child(text(a.label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal))
-        .child(text(file).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info))
+        .child(text(a.label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.normal))
+        .child(text(file).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info))
 }
 
 /// The file name without its folders.
 fn short(path: &str) -> String { path.rsplit('/').next().unwrap_or(path).to_string() }
 
 fn heading(t: &Theme, s: &str) -> El {
-    text(s.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap()
+    text(s.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap()
 }
 
 fn sizes(icons: Option<&Icons>, t: &Theme, path: &str, scale: f32) -> El {
@@ -59,8 +59,8 @@ fn chosen(icons: Option<&Icons>, t: &Theme, scale: f32) -> [El; 3] {
         let image = match icons { Some(i) => i.icon_laid_out(SETTINGS, t.is_dark, &layout, None, scale), None => el().size(points, points) };
         col().w(w).gap(2.0)
             .child(row().h(24.0).center_y().child(image))
-            .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal))
-            .child(text(file.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info))
+            .child(text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.normal))
+            .child(text(file.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info))
     };
     let plain = IconLayout::new;
     let (own, large, other) = if t.is_dark { ("settings_dark.svg", "settings@20x20_dark.svg", ("Forced light", "settings.svg", plain().force_light_variant())) }
@@ -78,8 +78,8 @@ fn patched(icons: Option<&Icons>, t: &Theme, label: &str, code: &str, patcher: &
     row().gap(12.0).center_y()
         .child(row().size(24.0, 24.0).center().child(image))
         .child(col().gap(2.0)
-            .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal))
-            .child(text(code.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info)))
+            .child(text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.normal))
+            .child(text(code.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info)))
 }
 
 const SETTINGS: &str = "expui/general/settings.svg";
@@ -124,7 +124,7 @@ fn themed(icons: Option<&Icons>, t: &Theme, folder: &str, scale: f32) -> El {
         let path = format!("com/intellij/ide/ui/laf/icons/{folder}/{file}.svg");
         let image = match icons { Some(i) => i.icon_themed(&path, &hints, 24.0, scale), None => el().size(24.0, 24.0) };
         col().w(150.0).gap(2.0).child(row().h(24.0).center_y().child(image))
-            .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info))
+            .child(text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info))
     };
     col().gap(8.0)
         .child(row().gap(8.0)
@@ -149,8 +149,8 @@ pub fn layout_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         row().gap(12.0).center_y()
             .child(row().size(40.0, 40.0).center().child(el().border(1.0, t.global_colors.borders.normal).child(image)))
             .child(col().gap(2.0)
-                .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal))
-                .child(text(code.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info)))
+                .child(text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.normal))
+                .child(text(code.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info)))
     };
     col().gap(10.0)
         .child(heading(t, "One layout modifier per row. The frame shows the space the icon takes."))
@@ -174,7 +174,7 @@ pub fn paint_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             None => el().size(24.0, 24.0),
         };
         col().w(96.0).gap(4.0).child(row().h(28.0).center_y().child(image))
-            .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info))
+            .child(text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info))
     };
     let red = |mode| IconLayout::new().tint(Tint::hex("#DB3B4B", mode).expect("valid hex"));
     col().gap(12.0)
@@ -213,8 +213,8 @@ pub fn layers_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         row().gap(12.0).center_y()
             .child(row().size(48.0, 40.0).center().child(el().border(1.0, t.global_colors.borders.normal).child(image)))
             .child(col().gap(2.0)
-                .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal))
-                .child(text(code.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info)))
+                .child(text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.normal))
+                .child(text(code.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info)))
     };
     col().gap(8.0)
         .child(heading(t, "Layered icons at 1.5x. The frame shows the space each icon takes."))
@@ -248,8 +248,8 @@ pub fn shapes_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         row().gap(12.0).center_y()
             .child(row().size(48.0, 40.0).center().child(image))
             .child(col().gap(2.0)
-                .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal))
-                .child(text(code.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info)))
+                .child(text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.normal))
+                .child(text(code.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info)))
     };
     col().gap(8.0)
         .child(heading(t, "Shapes and badges at 1.5x. A cutout clears the icon under the badge."))
@@ -278,7 +278,7 @@ pub fn stroke_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         row().gap(12.0).center_y()
             .child(row().size(40.0, 32.0).center().child(draw(IconLayout::new())))
             .child(row().size(40.0, 32.0).center().child(draw(IconLayout::new().stroke(ink))))
-            .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal))
+            .child(text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.normal))
     };
     col().gap(8.0)
         .child(heading(t, "Each icon as it is, then with stroke(color) in the theme's text colour, at 1.5x."))
@@ -331,7 +331,7 @@ impl CustomLayer for Progress {
 
 /// Typed keys, app icons, a custom loader and a custom layer (#34).
 pub fn keys_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
-    let label = |s: String, info: bool| text(s).font(t.body()).rounded_lines().trim_lines()
+    let label = |s: String, info: bool| text(s).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
         .color(if info { t.global_colors.text.info } else { t.global_colors.text.normal });
     let key_cell = |name: &str, key: IconKey| {
         let image = match icons { Some(i) => i.icon_key(key, t.is_dark, 16.0, scale), None => el().size(16.0, 16.0) };
@@ -394,8 +394,8 @@ pub fn animation_page(icons: Option<&Icons>, deferred: &DeferredIcon, t: &Theme,
         row().gap(12.0).center_y()
             .child(row().size(48.0, 40.0).center().child(image))
             .child(col().grow(1.0).min_w(0.0).gap(2.0)
-                .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal).wrap())
-                .child(text(code.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap()))
+                .child(text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.normal).wrap())
+                .child(text(code.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap()))
     };
     let run = |l: IconLayout| IconLayer::image("expui/run/run.svg", l);
     let stop = |l: IconLayout| IconLayer::image("expui/run/stop.svg", l);

@@ -658,7 +658,7 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
             GotItIconOrStep::Icon(build) => col().key(key.as_str()).child(build()),
             GotItIconOrStep::Step(n) => {
                 let digits = format!("{n:02}");
-                label(key, digits.clone()).child(text(digits).font(t.editor_text_style.to_rune()).rounded_lines().trim_lines().color(c.step_foreground))
+                label(key, digits.clone()).child(text(digits).font(t.editor_text_style.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(c.step_foreground))
             }
         };
         top = top.child(lead).child(el().w(m.icon_padding));

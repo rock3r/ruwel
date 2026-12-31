@@ -834,7 +834,7 @@ struct Ui<'a, S: 'static, G, M> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, icons: 
 impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     fn info(&self, label: &str) -> El { wrapping_text(&self.t.default_text_style, self.scale, label).color(self.t.global_colors.text.info) }
 
-    fn line(&self, label: &str) -> El { text(label.to_owned()).font(self.t.body()).rounded_lines().trim_lines().single_line().color(self.t.content_color) }
+    fn line(&self, label: &str) -> El { text(label.to_owned()).font(self.t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(self.t.content_color) }
 
     fn scroll(&self, key: &str, content: El) -> El {
         let keys = ScrollKeys { container: UiKey::from(format!("{key}.view")), content: UiKey::from(content_key(key)), scrollbar: UiKey::from(format!("{key}.scrollbar")) };
@@ -1121,7 +1121,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
             .virtual_rows_key_with(starts.len(), height, |_: &S, i, key| key(&i.to_string()), move |s: &S, i| {
                 let Step::Check(preview) = &get(s).step else { return el() };
                 let line = preview.report.entries().get(selected).map(|entry| row_text(entry.bytes(), &starts, i));
-                row().w_full().h(height).center_y().child(text(line.unwrap_or_default()).font(style).rounded_lines().trim_lines().single_line().color(color))
+                row().w_full().h(height).center_y().child(text(line.unwrap_or_default()).font(style).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(color))
             })
             .virtual_rows_version((preview.id, selected, columns)).virtual_overscan(0.5, 0.25);
         col().w_full().padding(SPACE).child(lines)

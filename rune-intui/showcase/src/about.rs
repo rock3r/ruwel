@@ -16,7 +16,7 @@ pub fn open<S: HasIx>(s: &mut S, get_mut: impl Fn(&mut S) -> &mut AboutPage) {
 pub fn page<S: HasIx>(s: &S, t: &Theme, get_mut: impl Fn(&mut S) -> &mut AboutPage + Copy + 'static) -> El {
     let caption = "What a bug report needs to know about this app and this computer. The dialog shows all that it copies.";
     col().w_full().gap(12.0)
-        .child(text(caption).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
+        .child(text(caption).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap())
         .child(row().child(button(s, t, "ab_open", "About Ruwel showcase", ButtonKind::Outlined, true, move |s: &mut S| open(s, get_mut))))
 }
 

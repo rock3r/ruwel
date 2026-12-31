@@ -27,7 +27,7 @@ fn grid(s: &State, cx: &Cx<State>, t: &Theme, key: String, style: &ScrollbarStyl
             // A keyed cell named by its text, as the oracle tags the text's own node, which has no role.
             let label = format!("{r}, {c}");
             row().key(format!("{key}_{r}_{c}")).label(label.clone()).w(cells.1).h(24.0).pl(8.0).items_start()
-                .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+                .child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
         })));
     }
     let part = |name: &str| UiKey::from(format!("{key}_{name}"));

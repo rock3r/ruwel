@@ -412,7 +412,7 @@ pub(super) fn ghost<S>(cx: &Cx<S>, t: &Theme, insp: &Inspector) -> Option<El> {
         .child(el().key(GHOST_KEY).absolute(x, y).size(w.max(1.0), h.max(1.0)).fill(line.alpha(0.10)).border(1.0, line).inert()))
 }
 
-fn line(t: &Theme, content: impl Into<String>) -> El { text(content.into()).font(t.body()).rounded_lines().trim_lines().single_line().color(t.content_color) }
+fn line(t: &Theme, content: impl Into<String>) -> El { text(content.into()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(t.content_color) }
 
 /// Lets the app draw again after a change in the inspector's own window.
 fn changed<S: HasInspector>(s: &mut S, tx: &mut Tx) {
@@ -467,7 +467,7 @@ pub(super) fn panel<S: HasInspector>(s: &S, cx: &Cx<S>, t: &Theme, width: f32) -
     let top = col().w_full().padding(12.0).gap(10.0)
         .child(row().gap(8.0).center_y().child(record).child(play))
         .child(row().gap(8.0).center_y().child(line(t, "Speed")).child(speeds))
-        .child(text(status).key("__insp_anim_status").font(t.body()).rounded_lines().trim_lines().wrap().color(gray));
+        .child(text(status).key("__insp_anim_status").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(gray));
     // The time moves without a handler that could say `instant`.
     let panel = || col().w_full().grow(1.0).min_h(0.0).motion(rune::Spring::NONE);
     let Some(shown) = shown else { return panel().child(top) };

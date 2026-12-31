@@ -189,8 +189,8 @@ pub fn view<S: HasKeymapPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> Ke
     KeymapPageView { page: view, popups: pressed.menu.into_iter().chain(menu).chain(page.tooltip(s, cx, t)).collect() }
 }
 
-fn plain(t: &Theme, s: impl Into<String>, color: Color) -> El { text(s.into()).font(t.body()).rounded_lines().trim_lines().single_line().color(color) }
-fn wrapped(t: &Theme, s: impl Into<String>, color: Color) -> El { text(s.into()).font(t.body()).rounded_lines().trim_lines().wrap().color(color) }
+fn plain(t: &Theme, s: impl Into<String>, color: Color) -> El { text(s.into()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(color) }
+fn wrapped(t: &Theme, s: impl Into<String>, color: Color) -> El { text(s.into()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(color) }
 
 fn list<S: HasKeymapPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> El {
     let page = s.keymap_page();

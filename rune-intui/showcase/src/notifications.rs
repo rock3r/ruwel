@@ -54,7 +54,7 @@ impl<S: 'static> NotificationsPage<S> {
 pub fn poll<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut NotificationsPage<S>) -> bool { notifications::poll(s, tx, |s| &mut get_mut(s).balloons) }
 
 pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &NotificationsPage<S> + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut NotificationsPage<S> + Copy + 'static) -> El {
-    let body = |content: String| text(content).font(t.body()).rounded_lines().trim_lines();
+    let body = |content: String| text(content).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both);
     let info = t.global_colors.text.info;
     let caption = "Balloons show at the bottom right of the window. Build balloons go after 10 seconds, except while the pointer or the focus is on them. \
                    Sync balloons stay until you close them. Indexing notifications are only in the history. Two balloons show at the same time. \

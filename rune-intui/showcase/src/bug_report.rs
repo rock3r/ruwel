@@ -138,20 +138,20 @@ pub fn page<S: HasIx>(s: &S, t: &Theme, get: impl Fn(&S) -> &BugReportPage, get_
     let caption = "Write what is wrong, and attach files or a screenshot, on which you can draw. Then check each file of the report, with the data of this app, and save \
                    exactly that in a zip, or send it. Here it goes to a small server inside the showcase, on this computer, which forgets it. What does the server do?";
     col().w_full().gap(12.0)
-        .child(text(caption).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
+        .child(text(caption).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap())
         .child(row().child(segmented_control(s, t, "br_server", &ANSWERS, get(s).2.load(Relaxed), true, move |s: &mut S, answer| get_mut(s).2.store(answer, Relaxed))))
         .child(row().child(button(s, t, "br_open", "Report a Bug…", ButtonKind::Outlined, true, move |s: &mut S| open(s, get_mut))))
         .child(text("An error in a button doesn't end the showcase. It shows a notification, which opens the dialog with a report of the error. When a page can't be drawn, \
                      another page takes its place until you reload the window.")
-            .font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
+            .font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap())
         .child(row().gap(8.0).child(button(s, t, "br_error", "Cause an Error", ButtonKind::Outlined, true, |_: &mut S| panic!("The button \"Cause an Error\" was pressed")))
             // The first time, the showcase tries again by itself.
             .child(button(s, t, "br_break", "Break This Page", ButtonKind::Outlined, true, move |s: &mut S| get_mut(s).3.set(2))))
         .child(text("A crash leaves a report on this computer. When you start the showcase again after a crash, it offers to open the dialog with that report.")
-            .font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
+            .font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap())
         .child(row().child(button(s, t, "br_crash", "Crash the Showcase", ButtonKind::Outlined, true, |_: &mut S| panic!("{CRASH}"))))
         .child(text("If the showcase doesn't respond for five seconds, that leaves a report too. End the showcase in that time, and it offers the report when you start it again.")
-            .font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info).wrap())
+            .font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info).wrap())
         .child(row().child(button(s, t, "br_freeze", "Freeze the Showcase for 15 Seconds", ButtonKind::Outlined, true, |_: &mut S| thread::sleep(Duration::from_secs(15)))))
 }
 

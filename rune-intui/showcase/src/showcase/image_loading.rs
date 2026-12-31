@@ -699,7 +699,7 @@ fn sources_table(t: &Theme) -> El {
     let resources = ResourceFetcherFactory::new().add(RESOURCE, &b""[..]);
     let default = DefaultImageSourceResolver::new(DefaultImageSourceResolver::default_capabilities(), false).with_resources(&resources);
     let rooted = DefaultImageSourceResolver::with_root("/docs/guide", false).with_resources(&resources);
-    let line = |s: String, colour| text(s).font(t.body()).rounded_lines().trim_lines().color(colour);
+    let line = |s: String, colour| text(s).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(colour);
     let mut table = col().key("sc_img_sources").gap(12.0).items_start();
     for source in SOURCES {
         table = table.child(col().gap(2.0).items_start()
@@ -710,7 +710,7 @@ fn sources_table(t: &Theme) -> El {
     table
 }
 
-fn caption(t: &Theme, s: impl Into<String>) -> El { text(s.into()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info) }
+fn caption(t: &Theme, s: impl Into<String>) -> El { text(s.into()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info) }
 
 /// One image's tile: the image, a spinner while it loads, or the word for its state.
 fn tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option<&crate::ruwel::image::SlotSnapshot>, queued: bool) -> El {
@@ -736,7 +736,7 @@ fn tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option<&crat
     }
     col().w(96.0).gap(4.0)
         .child(preview)
-        .child(text(name).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+        .child(text(name).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
         .child(caption(t, status))
 }
 
@@ -764,7 +764,7 @@ fn size_tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option<
         _ => lines.push("Loading".into()),
     }
     let preview = preview.label(format!("{name}: {}", lines.join(", ")));
-    let mut tile = col().w(128.0).gap(4.0).child(preview).child(text(name).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
+    let mut tile = col().w(128.0).gap(4.0).child(preview).child(text(name).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color));
     for line in lines {
         tile = tile.child(caption(t, line));
     }
@@ -790,7 +790,7 @@ fn local_tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option
         _ => lines.push("Loading".into()),
     }
     let preview = preview.label(format!("{name}: {}", lines.join(", ")));
-    let mut tile = col().w(128.0).gap(4.0).child(preview).child(text(name).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
+    let mut tile = col().w(128.0).gap(4.0).child(preview).child(text(name).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color));
     for line in lines {
         tile = tile.child(caption(t, line).wrap());
     }
@@ -810,7 +810,7 @@ fn disk_panel<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mu
     col().gap(8.0).items_start()
         .child(caption(t, "HTTP cache policy: Default always uses a stored response, Cache-Control follows the server's headers.").wrap().w(420.0))
         .child(picker)
-        .child(text(line).key("sc_img_disk").font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+        .child(text(line).key("sc_img_disk").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
         .child(row().gap(8.0)
             .child(button_tx(s, t, "sc_img_preload_disk", "Preload to disk", ButtonKind::Outlined, true, move |s: &mut S, tx| {
                 tx.instant();
@@ -879,7 +879,7 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
             None if i == 0 => "Nothing in flight".into(),
             None => " ".into(),
         };
-        flights = flights.child(text(line).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
+        flights = flights.child(text(line).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color));
     }
     let web = cfg!(target_arch = "wasm32");
     let network = if web { "Network: off on the web. gstatic.com and rust-lang.org do not let other sites read their images (no CORS headers), so the browser would refuse them." } else { "Network: the button loads a WebP, an SVG behind a redirect, and an image that is missing, from gstatic.com and rust-lang.org." };
@@ -900,14 +900,14 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         log = log.child(caption(t, "Press Load. The loader's events show here."));
     }
     for line in lines {
-        log = log.child(text(line).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
+        log = log.child(text(line).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color));
     }
     let stats = state.cache.stats();
     let cache = col().gap(8.0).items_start()
         .child(text(format!(
             "Memory cache: {} entries, {} bytes of {} MiB, {} hits, {} misses",
             stats.strong_entries + stats.weak_entries, stats.bytes, stats.max_bytes >> 20, stats.hits, stats.misses
-        )).key("sc_img_cache").font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+        )).key("sc_img_cache").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
         .child(button_tx(s, t, "sc_img_clear", "Clear cache", ButtonKind::Outlined, stats.strong_entries + stats.weak_entries > 0, move |s: &mut S, tx| {
             tx.instant();
             get(s).clear_cache();

@@ -32,7 +32,7 @@ pub fn page<S: HasIx + 'static>(
     sections: impl Fn(&mut S) -> &mut AnimatedSections + Copy + 'static,
     state: &AnimatedSections,
 ) -> El {
-    let caption = |words: &str| text(words.to_owned()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info);
+    let caption = |words: &str| text(words.to_owned()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info);
     let height = |key: &str| cx.layout_size(key).map_or(0.0, |[_, h]| h);
     let advanced = col().key("as_page_advanced_content").pl(24.0)
         .child(row().child(checkbox(s, t, icons, scale, "as_page_logs", "Write verbose logs", state.logs, true,

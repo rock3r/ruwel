@@ -355,7 +355,7 @@ fn selectable_slot_button(s: &App, t: &Theme, icons: &Icons, scale: f32, key: &'
 
 fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "time" } else { "times" }) }
 
-fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info) }
+fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.info) }
 
 /// The notes text area's keys: the area, its scrollable content and its scrollbar.
 const NOTES_KEYS: ScrollKeys = ScrollKeys { container: crate::ruwel::UiKey::lit("tf_notes"), content: crate::ruwel::UiKey::lit("tf_notes_content"), scrollbar: crate::ruwel::UiKey::lit("tf_notes_scrollbar") };
@@ -462,7 +462,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, s
                 |s: &mut App| s.styled_check = !s.styled_check,
                 |c| {
                     let bold = crate::ruwel::theme::TextStyle { font_weight: 700.0, ..c.theme.default_text_style.clone() }.to_rune();
-                    row().gap(4.0).child(c.text("Notify me about")).child(text("beta builds").font(bold).rounded_lines().trim_lines().color(c.color))
+                    row().gap(4.0).child(c.text("Notify me about")).child(text("beta builds").font(bold).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(c.color))
                 }))
             .child(row().gap(8.0).center_y()
                 .child(crate::ruwel::on_off_button(s, t, icons, scale, "sw_wifi", s.switched, true, |s: &mut App, v| s.switched = v).label("Wi-Fi"))
@@ -658,7 +658,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
         let dark = tb.dark;
         let d = tb.dropdown_style;
         row().w_full().h_full().center_y().px(8.0).gap(4.0)
-            .child(text("Project").font(t.body()).rounded_lines().trim_lines().color(d.colors.content))
+            .child(text("Project").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(d.colors.content))
             .child(row().size(d.metrics.arrow_min_size.width, d.metrics.arrow_min_size.height).center()
                 .child(icons.icon(d.icons.chevron_down.new_ui_path, dark, 16.0, scale)))
             .child(el().grow(1.0))
@@ -693,7 +693,7 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
     let bg = if selected { Some(if t.is_dark { p.blue(2) } else { p.blue(11) }) }
         else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
-        .child(text(SECTIONS[i]).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+        .child(text(SECTIONS[i]).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
         .on_press(move |s: &mut App, tx: &mut rune::Tx| {
             tx.instant();
             go_to(s, i);
@@ -764,7 +764,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32, menu_bar: Option<El>) -> El {
     let dropdown = interactive::<App>(row().key("tb_view").role("button").label("Components").focusable(true).no_focus_ring()
         .h(d.metrics.min_size.height).pl(d.metrics.content_padding.start).radius(d.metrics.corner_size).gap(4.0).center_y()
         .child(icon(s, "expui/toolwindows/palette.svg", dark_icons, 20.0, scale))
-        .child(text("Components").font(t.body()).rounded_lines().trim_lines().color(d.colors.content))
+        .child(text("Components").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(d.colors.content))
         .child(row().size(d.metrics.arrow_min_size.width, d.metrics.arrow_min_size.height).center()
             .child(icon(s, d.icons.chevron_down.new_ui_path, dark_icons, 16.0, scale))), "tb_view", true);
     let dropdown = if drop_f.pressed { dropdown.fill(d.colors.background_pressed) }
@@ -787,7 +787,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32, menu_bar: Option<El>) -> El {
     title_bar_with_style(tb, "title_bar", s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
         // The centred title sits behind the controls and takes no input.
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
-            .child(text(crate::ruwel::automation::title("Ruwel showcase")).font(t.body()).rounded_lines().trim_lines().color(scope.content)))
+            .child(text(crate::ruwel::automation::title("Ruwel showcase")).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(scope.content)))
         .child(dropdown)
         .children(menu_bar)
         .child(el().grow(1.0))
@@ -866,7 +866,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     // Tall sections (Layout, Scrolling, Lists, Speed search) outgrow a 420 pt window too.
     let content = col().key("content").grow(1.0).min_w(0.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(24.0).gap(24.0)
-            .child(text(SECTIONS[s.section]).font(H1).rounded_lines().trim_lines().color(t.content_color))
+            .child(text(SECTIONS[s.section]).font(H1).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
             .child(keymap.unwrap_or_else(|| demo(s, cx, t, cx.env().scale, edit_button, sample_bar))));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).role("none").on_press(|_: &mut App| {}).preserve_focus_on_press(true);
@@ -965,14 +965,14 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
     let style = |v| t.scrollbar.style(ScrollbarPlatform::host(), v, TrackClickBehavior::JumpToSpot);
     let rows = || {
         let mut c = col().w_full();
-        for n in 1..=30 { c = c.child(text(format!("Row {n}")).font(t.body()).rounded_lines().trim_lines().color(t.content_color).w_full().h(24.0).pl(8.0)); }
+        for n in 1..=30 { c = c.child(text(format!("Row {n}")).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color).w_full().h(24.0).pl(8.0)); }
         c
     };
     let mut columns = row().h_full();
-    for n in 1..=12 { columns = columns.child(text(format!("Column {n}")).font(t.body()).rounded_lines().trim_lines().color(t.content_color).w(96.0).h_full().pl(8.0).pt(8.0)); }
+    for n in 1..=12 { columns = columns.child(text(format!("Column {n}")).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color).w(96.0).h_full().pl(8.0).pt(8.0)); }
     let mut cells = col();
     for r in 1..=20 {
-        cells = cells.child(row().children((1..=8).map(|c| text(format!("{r}, {c}")).font(t.body()).rounded_lines().trim_lines().color(t.content_color).w(72.0).h(24.0).pl(8.0))));
+        cells = cells.child(row().children((1..=8).map(|c| text(format!("{r}, {c}")).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color).w(72.0).h(24.0).pl(8.0))));
     }
     let framed = |e: El| frame(t, e);
     let column = |keys: ScrollKeys, style: &crate::ruwel::theme::ScrollbarStyle, label: &str| col().gap(8.0).items_start()
@@ -981,7 +981,7 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
     let indicator = |keys: ScrollKeys, kind, label: &str| {
         let (row_theme, slot) = (t.clone(), keys.container.as_str().to_owned());
         let rows = col().growth(rune::GrowthSpec::default()).virtual_rows(1000, 24.0, move |_: &App, i| format!("{slot}_row_{i}").into(),
-            move |_: &App, i| text(format!("Row {}", i + 1)).font(row_theme.body()).rounded_lines().trim_lines().color(row_theme.content_color).w_full().h(24.0).pl(8.0));
+            move |_: &App, i| text(format!("Row {}", i + 1)).font(row_theme.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(row_theme.content_color).w_full().h(24.0).pl(8.0));
         let viewport = col().scroll(rune::ScrollSpec::default());
         col().gap(8.0).items_start()
             .child(framed(crate::ruwel::scroll_indicator(s, cx, scale, keys, &style(kind), crate::ruwel::IndicatorOptions::default(), viewport, rows).w(160.0).h(120.0)))
@@ -1139,7 +1139,7 @@ fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> 
     let (bg, fg) = if t.is_dark { (t.palette.yellow(5), rune::color::hex("#000000").expect("valid hex")) } else { (t.palette.yellow(7), rune::color::hex("#323232").expect("valid hex")) };
     let mut matched = 0;
     let rows: Vec<El> = SEARCH_NAMES.iter().map(|name| {
-        let label = text(*name).font(t.body()).rounded_lines().trim_lines();
+        let label = text(*name).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both);
         match matcher.matches(name) {
             MatchResult::Match(ranges) => {
                 matched += 1;
@@ -1407,7 +1407,7 @@ fn ctx_entries() -> Vec<crate::ruwel::menu::MenuEntry<App>> {
 fn context_menus_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
     let picked = s.ctx_picked.unwrap_or("nothing yet");
     let area = col().w(320.0).h(160.0).radius(4.0).border(1.0, t.global_colors.borders.normal).padding(12.0).items_start()
-        .child(text("Right-click anywhere in this box").font(t.body()).rounded_lines().trim_lines().color(t.content_color));
+        .child(text("Right-click anywhere in this box").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color));
     let open = |s: &mut App, at: (f32, f32)| { s.ctx_at = Some(at); s.ctx_menu = Default::default(); popup::opened(s, "sc_ctx_menu") };
     body
         .child(caption(t, "Near the window's edge it opens on the pointer's other side".into()))
@@ -1654,7 +1654,7 @@ fn hour_label(hour: usize) -> String { format!("{hour:02}:00") }
 fn hour_rows(s: &App, t: &Theme) -> El {
     col().pt(8.0).pb(8.0).w_full().children((0..24).map(|i| {
         let mut r = row().key(format!("sc_hour_{i}")).label(hour_label(i)).w_full().h(24.0).pl(8.0).pr(8.0).center_y()
-            .child(text(hour_label(i)).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+            .child(text(hour_label(i)).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
             .on_press(move |s: &mut App, tx: &mut rune::Tx| { tx.instant(); s.hour = i; s.hour_open = false });
         if let Some(bg) = t.simple_list_item.colors.background_for(i == s.hour, true) { r = r.fill(bg) }
         r
@@ -1669,7 +1669,7 @@ const FRUIT: ListComboBoxProps<App> = ListComboBoxProps::new("sc_fruit", "sc_fru
 fn weekday_rows(s: &App, t: &Theme) -> El {
     col().pt(8.0).pb(8.0).w_full().children(WEEKDAYS.iter().enumerate().map(|(i, &(key, label))| {
         let mut r = row().key(key).label(label).w_full().h(24.0).pl(8.0).pr(8.0).center_y()
-            .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+            .child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color))
             .on_press(move |s: &mut App, tx: &mut rune::Tx| { tx.instant(); s.combo_choice = i; s.combo_open = false });
         if let Some(bg) = t.simple_list_item.colors.background_for(i == s.combo_choice, true) { r = r.fill(bg) }
         r
@@ -4193,7 +4193,7 @@ mod tests {
                             .child(
                                 text("Project Settings")
                                     .font(H1)
-                                    .rounded_lines().trim_lines()
+                                    .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                     .color(t.content_color),
                             )
                             .child(
@@ -4243,7 +4243,7 @@ mod tests {
                                                         text("Indexing workspace dependencies...")
                                                             .key("overflow_label")
                                                             .font(t.body())
-                                                            .rounded_lines().trim_lines()
+                                                            .rounded_lines().text_box_trim(rune::TextBoxTrim::Both)
                                                             .single_line()
                                                             .color(t.content_color),
                                                     ),

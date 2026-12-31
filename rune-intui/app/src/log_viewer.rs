@@ -252,7 +252,7 @@ fn record_row<S: HasIx + 'static>(t: &Theme, viewer: &LogViewer, record: &Record
     let normal = colors.content_for(selected, viewer.focused).unwrap_or(t.content_color);
     // Gray is hard to read on the fill of a selected row.
     let (gray, style) = (if selected { normal } else { t.global_colors.text.info }, t.editor_text_style.to_rune());
-    let part = |label: String, color| text(label).font(style).rounded_lines().trim_lines().single_line().color(color);
+    let part = |label: String, color| text(label).font(style).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(color);
     // JetBrains Mono, like most fonts for code, has characters 0.6 em wide.
     let chars = |count: f32| (count * style.size * 0.6).ceil();
     let level = match record.level {
