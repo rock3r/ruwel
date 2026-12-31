@@ -272,7 +272,7 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &UiKey, popup_key: &Ui
                 .child(content()))
             .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(border.0, border.1).inert().a11y_hidden())
     };
-    popup::popup_layer(cx, popup_key.clone(), properties(), handlers(ops),
+    popup::shared_layer(cx, popup_key.clone(), properties(), handlers(ops),
         PopupPlacement::Provider { anchor: key.clone(), provider: Rc::new(provider) }, container)
 }
 
