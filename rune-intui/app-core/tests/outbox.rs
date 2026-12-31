@@ -1,5 +1,5 @@
 //! The outbox with a real server on this computer and real folders.
-use ruwel_app_core::{outbox::{AddError, Config, Item, Outbox, State}, upload::{UploadError, UploadId, Uploader}};
+use ruwel_app_core::{outbox::{AddError, Config, Item, Outbox, State}, upload::{Delay, UploadError, UploadId, Uploader}};
 use std::{fs, path::PathBuf, process::{self, Command}, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::SeqCst}}, thread, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use upload_server::{Does, start};
 
@@ -79,7 +79,7 @@ fn a_file_that_fails_is_queued_with_the_reason_and_goes_later() {
     wait("receipt", || is_sent(outbox.lock().unwrap().as_ref().unwrap().item(&id)));
     wait("third change", || seen.lock().unwrap().len() >= 3);
     let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen[0], State::Queued(Some("the server answered with status 503".to_owned())), "{seen:?}");
+    assert_eq!(seen[0], State::Queued(Some(Delay::Status(503))), "{seen:?}");
     assert!(matches!(&seen[1], State::Queued(Some(_))) && matches!(&seen[2], State::Sent(_)) && seen.len() == 3, "{seen:?}");
     let got = server.seen.lock().unwrap();
     assert_eq!((got.requests.len(), got.files.len()), (3, 1), "the answer of the second try was lost, and the third one makes no second report");
@@ -92,7 +92,7 @@ fn a_restart_sends_what_is_left() {
     let folder = Folder::new("restart");
     let first = Outbox::open(folder.config(&start([LATER]).address).waits(LONG, LONG), || {}).unwrap();
     let id = first.add(b"a report").unwrap();
-    wait("first try", || first.item(&id).unwrap().state == State::Queued(Some("the server answered with status 503".to_owned())));
+    wait("first try", || first.item(&id).unwrap().state == State::Queued(Some(Delay::Status(503))));
     let before = first.item(&id).unwrap();
     drop(first);
     assert_eq!(folder.names(), ["queued"]);

@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use crate::ruwel::theme::{AboutTexts, AppTexts, FlagTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, RegistryTexts, SafeModeTexts, SettingsTexts, ShortcutFieldTexts, TaskTexts, UpdateErrorTexts, UpdateTexts, Texts, UsageTexts};
+use crate::ruwel::theme::{AboutTexts, AppTexts, BugReportErrorTexts, BugReportTexts, FlagTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, RegistryTexts, SafeModeTexts, SettingsTexts, ShortcutFieldTexts, TaskTexts, UpdateErrorTexts, UpdateTexts, Texts, UsageTexts};
 use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
@@ -985,6 +985,109 @@ fn italian() -> Texts {
                 not_restarted: "{why}. Chiudi l'app e riaprila prima di riprovare".into(),
                 page_not_opened: "La pagina {url} non si può aprire: {why}.".into(),
                 not_https: "è sicuro solo un link che inizia con https".into(),
+            },
+            bug_report: BugReportTexts {
+                title: "Segnala un errore in {app}".into(),
+                title_collecting: "Raccolta dei file".into(),
+                title_check: "Controlla la segnalazione".into(),
+                title_sending: "Invio della segnalazione".into(),
+                title_sent: "Segnalazione inviata".into(),
+                title_waits: "Segnalazione non ancora inviata".into(),
+                title_discard: "Eliminare la segnalazione?".into(),
+                discard_question: "La descrizione e gli allegati non sono salvati. Se elimini la segnalazione, li perdi.".into(),
+                discard: "Elimina".into(),
+                keep_editing: "Continua a scrivere".into(),
+                cancel: "Annulla".into(),
+                close: "Chiudi".into(),
+                next: "Avanti".into(),
+                back: "Indietro".into(),
+                save: "Salva…".into(),
+                save_report: "Salva la segnalazione…".into(),
+                saving: "Salvataggio…".into(),
+                send: "Invia".into(),
+                try_now: "Prova ora".into(),
+                do_not_send: "Non inviare".into(),
+                description: "Descrizione".into(),
+                placeholder: "Che cosa hai fatto? Che cosa ti aspettavi, e che cosa è successo?".into(),
+                attach_files: "Allega file…".into(),
+                attach_title: "Allega file".into(),
+                paste_hint: "Puoi anche incollare file o un'immagine.".into(),
+                drop: "Rilascia i file per allegarli".into(),
+                attachments: "Allegati".into(),
+                remove: "Rimuovi {file}".into(),
+                attached: "Allegato: {file}.".into(),
+                attached_more: plural("1 file allegato.", "{count} file allegati."),
+                removed: "Rimosso: {file}.".into(),
+                app_data: "Aggiungi i dati di {app}".into(),
+                app_data_files: "I file sono {files}. Puoi leggerli tutti nel passo successivo.".into(),
+                nothing_is_sent: "Non viene inviato nulla. Salvi la segnalazione come file zip su questo computer.".into(),
+                nothing_is_sent_yet: "Non viene inviato nulla prima che tu abbia visto tutto nel passo successivo.".into(),
+                close_problem: "Chiudi il messaggio".into(),
+                reading: "Lettura dei file della segnalazione. Può volerci un momento.".into(),
+                collecting: "Raccolta dei file della segnalazione.".into(),
+                cancelled: "Annullato.".into(),
+                ready: "La segnalazione è pronta. Controllala prima di salvarla.".into(),
+                files: "File della segnalazione".into(),
+                contents: "Contenuto di {file}".into(),
+                reading_image: "Lettura dell'immagine…".into(),
+                not_shown: "Questo file non è un testo, né un'immagine che si può mostrare qui. Dimensione: {size}.".into(),
+                goes_in_zip: "Questi file vanno nella segnalazione. Non viene inviato nulla. Salvi la segnalazione come file zip su questo computer.".into(),
+                goes_to: "Questi file vanno nella segnalazione. Invia li manda a {host}. Salva crea un file zip su questo computer.".into(),
+                stopped: "Hai fermato la segnalazione. Il server potrebbe averla ricevuta lo stesso.".into(),
+                save_title: "Salva la segnalazione".into(),
+                file_name: "Segnalazione di {app}".into(),
+                zip_file: "File zip".into(),
+                saved: "La segnalazione è salvata.".into(),
+                saved_in: "La segnalazione è salvata in {path}".into(),
+                show_in_finder: "Mostra nel Finder".into(),
+                show_in_explorer: "Mostra in Esplora file".into(),
+                show_in_folder: "Mostra nella cartella".into(),
+                sending: "Invio della segnalazione.".into(),
+                sending_files: plural("Invio di 1 file della segnalazione a {host}.", "Invio di {count} file della segnalazione a {host}."),
+                progress: "Invio della segnalazione a {host}: {done} di {total}.".into(),
+                confirming: "In attesa che {host} confermi la segnalazione.".into(),
+                goes_on: "Puoi chiudere questa finestra. L'app continua con la segnalazione, anche dopo un riavvio.".into(),
+                waits: "{why}. L'app riproverà da sola.".into(),
+                waits_said: "La segnalazione non è ancora inviata. L'app riproverà.".into(),
+                sent: "La segnalazione è inviata.".into(),
+                sent_to: "La segnalazione è stata inviata a {host}.".into(),
+                sent_reference: "La segnalazione è stata inviata a {host}. Il suo riferimento è {reference}.".into(),
+                copy_reference: "Copia il riferimento".into(),
+                bytes: plural("1 byte", "{count} byte"),
+                kilobytes: "{size} KB".into(),
+                megabytes: "{size} MB".into(),
+                banner_crashed: "{app} si è chiuso in modo imprevisto l'ultima volta.".into(),
+                banner_froze: "{app} non rispondeva più l'ultima volta.".into(),
+                banner_details: "Vedi i dettagli e segnala".into(),
+                dismiss: "Chiudi il messaggio".into(),
+                banner_unsent: "Non è stato possibile inviare una segnalazione.".into(),
+                banner_unsent_why: "Non è stato possibile inviare una segnalazione. {why}.".into(),
+                delete: "Elimina la segnalazione".into(),
+            },
+            bug_report_errors: BugReportErrorTexts {
+                too_large: "{file} è troppo grande. Un file può avere al massimo {size}.".into(),
+                no_room: "Non c'è posto per {file}. Tutti i file insieme possono avere al massimo {size}.".into(),
+                not_read: "{file} non si può leggere: {why}.".into(),
+                folder: "{file} è una cartella. Creane uno zip e allega quello.".into(),
+                not_a_file: "{file} non è un file.".into(),
+                more: plural("Un altro file non si può allegare.", "Altri {count} file non si possono allegare."),
+                not_chosen: "Non si possono scegliere i file: {why}. Puoi incollarli.".into(),
+                not_made: "Non è stato possibile creare la segnalazione: {why}.".into(),
+                image_not_shown: "Questa immagine non si può mostrare: {why}.".into(),
+                not_saved: "La segnalazione non è salvata: {why}.".into(),
+                name_taken: "c'è già un file con il nome {file}".into(),
+                file_not_shown: "Il file non si può mostrare: {why}.".into(),
+                not_sent: "La segnalazione non è inviata: {why}. Puoi salvarla.".into(),
+                too_much_waits: "troppe segnalazioni aspettano di essere inviate".into(),
+                not_kept: "non è stato possibile conservare il file: {why}".into(),
+                gone: "non è più tra le segnalazioni da inviare".into(),
+                too_old: "ha aspettato troppo a lungo".into(),
+                upload_cancelled: "l'invio è stato annullato".into(),
+                upload_failed: "l'invio non è riuscito: {why}".into(),
+                refused: "il server ha rifiutato la segnalazione, con lo stato {status}".into(),
+                not_confirmed: "il server non ha confermato la segnalazione, con lo stato {status}".into(),
+                too_large_to_send: "il file supera {size}".into(),
+                busy: "il server ha risposto con lo stato {status}".into(),
             },
         }.into(),
     }
@@ -2191,7 +2294,7 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     if reveal || animated { tx.instant() }
     let skeleton = s.skeleton.poll(clock, s.section == SKELETON, tx);
     // On each page, because the crash banner is.
-    let icons = s.bug_report.poll(tx) || icons || reveal || animated || skeleton;
+    let icons = s.bug_report.poll(tx, &texts(s.italian).app) || icons || reveal || animated || skeleton;
     s.registry_page.shown();
     // On each page too, because the tasks go on.
     let icons = background_tasks::poll(s, tx, |s| &mut s.tasks_page) || icons;
@@ -2360,7 +2463,7 @@ fn recover(app: rune::App<App>) -> rune::App<App> {
         let panel = t.global_colors.panel_background;
         track_window_activation::<App>(col().w_full().h_full().fill(panel)).child(title_bar(s, &t, cx.env().scale, None)).child(page(&t))
     };
-    bug_report::recover(app, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report, frame, |s: &mut App| &mut s.notifications_page)
+    bug_report::recover(app, |s: &App| &s.bug_report, |s: &mut App| &mut s.bug_report, frame, |s: &mut App| &mut s.notifications_page, |s: &App| texts(s.italian).app)
 }
 
 pub fn run() {
@@ -3315,6 +3418,11 @@ mod tests {
         rt.update(|s, _| { s.section = UPDATES; updates::open(s, |s| &mut s.updates_page) });
         settle(&mut rt);
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Aggiornamenti")), "the dialog about a new version");
+        rt.key(rune::Key::Escape.into());
+        settle(&mut rt);
+        rt.update(|s, _| { s.section = BUG_REPORT; bug_report::open(s, |s| &mut s.bug_report) });
+        settle(&mut rt);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Segnala un errore in Ruwel showcase")), "the bug report dialog");
         rt.key(rune::Key::Escape.into());
         settle(&mut rt);
         // What a screen reader says comes from the poll and not from the view.

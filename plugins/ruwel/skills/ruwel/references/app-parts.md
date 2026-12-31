@@ -275,7 +275,7 @@ handler left it. A second panic within 5 seconds shows the error page. Put the w
 fn recover(app: rune::App<App>) -> rune::App<App> {
     app.recover_panics_with(|s, panic, cx| error_page(s, panic, cx, &Theme::light(), |s: &App| &s.report, |s: &mut App| &mut s.report))
         .on_panic(|s, panic, tx| if caught(s, panic, tx, |s: &mut App| &mut s.report) {
-            notify_error(&mut s.balloons.notifications, "errors", tx, |s: &mut App| &mut s.report);
+            notify_error(&mut s.balloons.notifications, "errors", tx, &AppTexts::ENGLISH, |s: &mut App| &mut s.report);
         })
 }
 ```
@@ -299,7 +299,7 @@ fn setup(s: &mut App, waker: Waker) {
     s.viewer.set_waker(move || waker());
     s.report.set_waker(move || other());
 }
-fn poll(s: &mut App, _: f64, tx: &mut Tx) -> bool { s.viewer.poll(tx) | s.report.poll(tx) | s.settings.poll(tx, &AppTexts::ENGLISH) }
+fn poll(s: &mut App, _: f64, tx: &mut Tx) -> bool { s.viewer.poll(tx) | s.report.poll(tx, &AppTexts::ENGLISH) | s.settings.poll(tx, &AppTexts::ENGLISH) }
 ```
 
 ## About

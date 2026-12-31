@@ -15,8 +15,9 @@
 - **An app in another language** gives the components' own texts, such as Cut or "Close tab", to every theme that it makes:
   `Theme::dark().with_texts(texts)`, with a `ruwel::theme::Texts`. A theme without it is in English.
   The texts of `about`, `tasks`, `notifications`, `command_palette`, `keymap_page`, `shortcut_field`, `log_viewer`, `profiler`,
-  `usage`, `settings`, `registry`, `safe_mode` and `updates` in `ruwel_app` are in its field `app`. `notifications::poll`, `Registry::poll`,
-  `Updates::poll` and `updates::check` take the same ones, for a screen reader. The other parts of `ruwel-app` are only in English.
+  `usage`, `settings`, `registry`, `safe_mode`, `updates` and `bug_report` in `ruwel_app` are in its field `app`. `notifications::poll`,
+  `Registry::poll`, `Updates::poll`, `updates::check`, `BugReport::poll` and `notify_error` take the same ones, for a screen reader. The texts
+  about the screenshot and the internal error in `ruwel-app` are only in English.
 
 ## Layout
 

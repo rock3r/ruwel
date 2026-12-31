@@ -6,7 +6,7 @@
 //!
 //! A frame ends with its list of what to draw. The GPU isn't in it. Each number is the median and the 99th percentile.
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
-use ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded};
+use ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded, theme::AppTexts};
 use ruwel_app::bug_report::{self, BugReport, bug_report_dialog};
 use ruwel_app_core::report::Source;
 use std::{sync::Arc, time::Instant};
@@ -36,7 +36,7 @@ fn main() {
         let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
         let state = App { ix: Ix::default(), scrolls: Scrolls::default(), icons, report: BugReport::new("Notes", move || { let log = log.clone(); vec![Source::new("app.log", move || Ok(log))] }) };
         let mut rt = ruwel::fonts::runtime(state, view, (1000.0, 700.0), Env::new(false, 2.0));
-        rt.poll = Some(|s, _, tx| s.report.poll(tx));
+        rt.poll = Some(|s, _, tx| s.report.poll(tx, &AppTexts::ENGLISH));
         bug_report::open(&mut rt.state, |s| &mut s.report);
         for _ in 0..30 { rt.frame(1.0 / 60.0); }
         rt.paste("It stops.");

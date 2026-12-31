@@ -81,7 +81,7 @@ pub enum UploadError {
     Cancelled,
     /// The network or the server fails now. Another try with the same id can work.
     TryLater {
-        why: String,
+        why: Delay,
         /// The least time to wait, if the server says one. At most a day.
         after: Option<Duration>,
     },
@@ -104,6 +104,24 @@ impl fmt::Display for UploadError {
     }
 }
 impl Error for UploadError {}
+
+/// Why the server doesn't have the file yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Delay {
+    /// The server answered with this HTTP status, which can be another one later.
+    Status(u16),
+    /// The network, the system or the client failed. In English, or in the words of the system.
+    Other(String),
+}
+impl fmt::Display for Delay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Status(status) => write!(f, "the server answered with status {status}"),
+            Self::Other(why) => f.write_str(why),
+        }
+    }
+}
 
 /// Sends files to one address. A clone is cheap.
 #[derive(Clone, Debug)]
@@ -150,7 +168,7 @@ impl Uploader {
         let file = Bytes::from(file.into());
         if file.len() as u64 > self.max_bytes { return Err(UploadError::TooLarge { max: self.max_bytes }) }
         if !go_on(0) { return Err(UploadError::Cancelled) }
-        let later = |why: String| UploadError::TryLater { why, after: None };
+        let later = |why: String| UploadError::TryLater { why: Delay::Other(why), after: None };
         let client = self.client.get_or_init(|| client(&self.address)).clone().map_err(later)?;
         let mut address = self.address.clone();
         address.path_segments_mut().expect("http has a path").pop_if_empty().push(id.as_str());
@@ -220,7 +238,7 @@ async fn read(mut response: Response, id: &UploadId, confirmed: &AtomicBool) -> 
     let late = |status: StatusCode| status == StatusCode::REQUEST_TIMEOUT || status == StatusCode::TOO_EARLY || status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
     if late(status) {
         let after = response.headers().get(header::RETRY_AFTER).and_then(|value| value.to_str().ok()?.trim().parse().ok());
-        return Err(UploadError::TryLater { why: format!("the server answered with status {}", status.as_u16()), after: after.map(|s| Duration::from_secs(s).min(MOST_WAIT)) })
+        return Err(UploadError::TryLater { why: Delay::Status(status.as_u16()), after: after.map(|s| Duration::from_secs(s).min(MOST_WAIT)) })
     }
     if !status.is_success() { return Err(UploadError::Refused(status.as_u16())) }
     // A server for something else can say 200 to all.

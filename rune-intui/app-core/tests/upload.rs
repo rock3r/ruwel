@@ -1,5 +1,5 @@
 //! Uploads to a real server on this computer, which does what `docs/uploads.md` says or does it wrong.
-use ruwel_app_core::upload::{Receipt, UploadError, UploadId, Uploader};
+use ruwel_app_core::upload::{Delay, Receipt, UploadError, UploadId, Uploader};
 use std::{net::TcpListener, time::{Duration, Instant}};
 use upload_server::{Does, PAUSE, start};
 
@@ -68,7 +68,7 @@ fn a_server_that_stalls_fails_after_the_patience_of_the_app() {
     let start_time = Instant::now();
     let uploader = uploader(&start([Does::StallAfter(10)]).address).patience(Duration::from_millis(500));
     let result = uploader.send(&UploadId::random().unwrap(), ZIP, file(10), |_| true);
-    assert_eq!(result, Err(UploadError::TryLater { why: "nothing happened for 500ms".to_owned(), after: None }));
+    assert_eq!(result, Err(UploadError::TryLater { why: Delay::Other("nothing happened for 500ms".to_owned()), after: None }));
     assert!(start_time.elapsed() >= Duration::from_millis(500));
 }
 
@@ -115,13 +115,13 @@ fn no_connection_stays_open_after_an_upload() {
 fn no_server_means_later_and_the_reason_has_no_address() {
     let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
     let id = UploadId::random().unwrap();
-    let Err(UploadError::TryLater { why, after: None }) = uploader(&format!("http://127.0.0.1:{port}/private")).send(&id, ZIP, file(10), |_| true) else { panic!("no server") };
+    let Err(UploadError::TryLater { why: Delay::Other(why), after: None }) = uploader(&format!("http://127.0.0.1:{port}/private")).send(&id, ZIP, file(10), |_| true) else { panic!("no server") };
     assert!(!why.contains("private") && !why.contains(id.as_str()), "{why}");
 }
 
 #[test]
 fn each_answer_has_its_result() {
-    let later = |status, after: Option<u64>| Err(UploadError::TryLater { why: format!("the server answered with status {status}"), after: after.map(Duration::from_secs) });
+    let later = |status, after: Option<u64>| Err(UploadError::TryLater { why: Delay::Status(status), after: after.map(Duration::from_secs) });
     let kept = |reference: Option<&str>| Ok(Receipt { reference: reference.map(str::to_owned) });
     for (say, result) in [
         ("HTTP/1.1 503 Busy\r\nRetry-After: 120\r\nContent-Length: 0\r\n\r\n", later(503, Some(120))),
@@ -181,4 +181,12 @@ fn a_file_for_this_computer_does_not_go_through_a_proxy() {
     for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] { child.env(name, proxy.address.trim_end_matches("/reports")); }
     assert!(child.status().unwrap().success());
     assert_eq!((server.seen.lock().unwrap().files.len(), proxy.seen.lock().unwrap().requests.len()), (1, 0));
+}
+
+/// The log and an app without translations show these sentences.
+#[test]
+fn an_error_says_why_in_english() {
+    let later = |why| UploadError::TryLater { why, after: None }.to_string();
+    assert_eq!(later(Delay::Status(503)), "the upload failed: the server answered with status 503");
+    assert_eq!(later(Delay::Other("nothing happened for 1s".to_owned())), "the upload failed: nothing happened for 1s");
 }

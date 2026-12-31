@@ -2,10 +2,10 @@
 use std::sync::Arc;
 
 use rune::{CaptureError, Color, Cursor, Drag, El, FramePixels, LineCap, LiveRegion, Phase, Pixels, Shape, Tx, canvas_with, col, el, row, task::{Reply, spawn_reply}};
-use ruwel::{ButtonKind, HasIx, HasScrolls, button::button_tx, interaction, segmented_control};
+use ruwel::{ButtonKind, HasIx, HasScrolls, button::button_tx, interaction, segmented_control, theme::{AppTexts, SharedAppTexts}};
 use ruwel_app_core::markup::{Area, BLOCK, LINE, Mark, Markup, Picture, head};
 
-use super::{BugReport, Data, Get, GetMut, SPACE, Step, Ui, with};
+use super::{BugReport, Data, Get, GetMut, Problem, SPACE, Step, Ui, with};
 
 pub(super) const SCREENSHOT: &str = "bug_report.screenshot";
 pub(super) const TOOLS: &str = "bug_report.tools";
@@ -84,7 +84,7 @@ fn name(mark: Mark) -> &'static str { match mark { Mark::Box(_) => "The box", Ma
 
 impl BugReport {
     /// Only the last capture counts, and only while the dialog waits for it.
-    pub(super) fn captured(&mut self, id: u64, result: Result<FramePixels, CaptureError>, tx: &mut Tx) {
+    pub(super) fn captured(&mut self, id: u64, result: Result<FramePixels, CaptureError>, tx: &mut Tx, app: &AppTexts) {
         if self.capturing != Some(id) { return }
         self.capturing = None;
         if self.asking || !matches!(self.step, Step::Write) { return }
@@ -97,7 +97,7 @@ impl BugReport {
                 tx.focus_when_shown(TOOLS, tx.by_keys());
             }
             Err(error) => {
-                self.fail(format!("The screenshot can't be taken: {error}."), tx);
+                self.fail(Problem::Screenshot(format!("The screenshot can't be taken: {error}.")), tx, app);
                 tx.focus_when_shown(SCREENSHOT, tx.by_keys());
             }
         }
@@ -122,7 +122,7 @@ impl BugReport {
         if shot.markup.is_empty() && tx.focus_within(UNDO) { tx.focus_when_shown(TOOLS, tx.by_keys()) }
     }
 
-    pub(super) fn add_shot(&mut self, tx: &mut Tx) {
+    pub(super) fn add_shot(&mut self, tx: &mut Tx, app: &AppTexts) {
         let wake = self.setup.wake.clone();
         let Some(shot) = self.shot().filter(|shot| shot.free()) else { return };
         (shot.drag, self.problem) = (None, Vec::new());
@@ -130,23 +130,23 @@ impl BugReport {
         let picture = shot.picture.clone();
         match spawn_reply("make the screenshot", Some(wake), move || picture.png()) {
             Ok(reply) => shot.adding = Some(reply),
-            Err(error) => self.fail(format!("The screenshot is not added: {error}."), tx),
+            Err(error) => self.fail(Problem::Screenshot(format!("The screenshot is not added: {error}.")), tx, app),
         }
     }
 
     /// Takes the PNG when it is ready.
-    pub(super) fn poll_shot(&mut self, tx: &mut Tx) -> bool {
+    pub(super) fn poll_shot(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
         let Some(done) = self.shot().and_then(|shot| shot.adding.as_mut()).and_then(Reply::take) else { return false };
         if let Some(shot) = self.shot() { shot.adding = None }
         let before = self.attachments.len();
         let added = match done {
-            Ok(Some(png)) => self.attach(self.shot_name(), png.len() as u64, Data::Png(png.into())).map_err(|error| format!("{error} You can crop the screenshot.")),
+            Ok(Some(png)) => self.attach(self.shot_name(), png.len() as u64, Data::Png(png.into())).map_err(|error| format!("{} You can crop the screenshot.", error.text(app))),
             Ok(None) => Err("The screenshot is not added: it can't be made a PNG.".to_owned()),
             Err(error) => Err(format!("The screenshot is not added: {error}.")),
         };
         match added {
-            Ok(()) => { self.drop_shot(tx); self.attached(before, Vec::new(), tx) }
-            Err(error) => { self.fail(error, tx); tx.focus_when_shown(TOOLS, tx.by_keys()) }
+            Ok(()) => { self.drop_shot(tx); self.attached(before, Vec::new(), tx, app) }
+            Err(error) => { self.fail(Problem::Screenshot(error), tx, app); tx.focus_when_shown(TOOLS, tx.by_keys()) }
         }
         true
     }
@@ -160,21 +160,21 @@ impl BugReport {
 
 /// Asks for a picture of the window. The dialog is a window of its own, so it is not in there. But where Rune draws without a GPU, it
 /// is. So the dialog is transparent in that frame. It keeps its focus and its input.
-fn capture<S: 'static>(s: &mut S, tx: &mut Tx, get_mut: impl GetMut<S>) {
+fn capture<S: 'static>(s: &mut S, tx: &mut Tx, app: SharedAppTexts, get_mut: impl GetMut<S>) {
     let report = get_mut(s);
     let id = report.new_id();
     report.capturing = Some(id);
     tx.instant();
-    tx.capture_frame(move |s: &mut S, result, tx| with(s, get_mut, |report| report.captured(id, result, tx)));
+    tx.capture_frame(move |s: &mut S, result, tx| with(s, get_mut, |report| report.captured(id, result, tx, &app)));
 }
 
 impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     pub(super) fn screenshot_button(&self) -> El {
-        let get_mut = self.get_mut;
+        let (get_mut, app) = (self.get_mut, self.app.clone());
         button_tx(self.s, self.t, SCREENSHOT, "Add Screenshot".to_owned(), ButtonKind::Outlined, true, move |s: &mut S, tx: &mut Tx| {
             // A screen reader presses the button without the focus. If the description still has it, it takes it again after this step.
             tx.focus(SCREENSHOT, tx.by_keys());
-            capture(s, tx, get_mut);
+            capture(s, tx, app.clone(), get_mut);
         })
     }
 

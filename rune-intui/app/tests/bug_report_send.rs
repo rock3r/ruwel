@@ -1,7 +1,7 @@
 //! Sends bug reports from the dialog to a server on this computer. The dialog, the outbox, the uploader and the server are the real
 //! ones. The server holds an upload until the test lets it go on, so the test can look at each state for as long as it needs.
 use rune::{CloseResponse, Cx, El, FileDialogKind, LiveRegion, col, el};
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, icons::Embedded};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, icons::Embedded, theme::{AppTexts, BugReportErrorTexts, BugReportTexts, Texts}};
 use ruwel_app::bug_report::{self, BugReport, bug_report_dialog, may_close, unsent_banner};
 use ruwel_app_core::{outbox::{Config, Item, Outbox, State}, redact::Redactor, report::Source, upload::{UploadId, Uploader}};
 use ruwel_test::{TestWindow, Ui};
@@ -23,7 +23,7 @@ const REFUSED: &str = "The report is not sent: the server refused the upload, wi
 const WAITS: &str = "The server answered with status 503. The app will try again by itself.";
 const CONFIRMS: &str = "Waiting for 127.0.0.1 to confirm the report.";
 
-struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, clicks: u32 }
+struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, clicks: u32, texts: AppTexts }
 impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -32,7 +32,7 @@ impl HasIx for App {
 
 /// The banner comes above a part of the app that takes clicks everywhere.
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = Theme::light();
+    let t = Theme::light().with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     col().w_full().h_full()
         .children(unsent_banner(s, &t, &s.icons, cx.env().scale, |s| &s.report, |s| &mut s.report))
         .child(el().key("notes").role("button").label("Notes").w_full().grow(1.0).on_press(|s: &mut App| s.clicks += 1))
@@ -72,8 +72,8 @@ impl Folder {
         report.set_waker(ring);
         report.set_outbox(outbox.clone());
         let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
-        let mut ui = TestWindow::new(size.0, size.1).open_with(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), report, clicks: 0 }, view, |mut rt| {
-            rt.poll = Some(|s, _, tx| s.report.poll(tx));
+        let mut ui = TestWindow::new(size.0, size.1).open_with(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), report, clicks: 0, texts: AppTexts::ENGLISH }, view, |mut rt| {
+            rt.poll = Some(|s, _, tx| s.report.poll(tx, &s.texts));
             rt
         });
         // The bar of an upload.
@@ -409,4 +409,40 @@ fn all_steps_fit_in_a_small_window() {
     app.ui.click("bug_report.try");
     app.wait_for("The report is sent to 127.0.0.1.");
     fits(&app, &["bug_report.outcome", "bug_report.copy", "bug_report.cancel"]);
+}
+
+#[test]
+fn what_happens_to_a_report_is_in_the_language_of_the_app() {
+    let (folder, server) = (Folder::new("german"), start([Does::Say(LATER), Does::Say(NO), Does::Say(NO)]));
+    let mut app = folder.run(&server);
+    app.ui.rt.state.texts = AppTexts {
+        language: "de".into(),
+        bug_report: BugReportTexts {
+            waits: "{why}. Die App versucht es wieder.".into(),
+            waits_said: "Noch nicht gesendet.".into(),
+            banner_unsent: "Ein Bericht ging nicht hinaus.".into(),
+            banner_unsent_why: "Ein Bericht ging nicht hinaus. {why}.".into(),
+            ..Default::default()
+        },
+        bug_report_errors: BugReportErrorTexts {
+            not_sent: "Nicht gesendet: {why}.".into(),
+            busy: "der Server sagt {status}".into(),
+            refused: "der Server will ihn nicht ({status})".into(),
+            ..Default::default()
+        },
+        ..AppTexts::ENGLISH
+    };
+    app.write();
+    app.send();
+    app.wait_for("Der Server sagt 503. Die App versucht es wieder.");
+    app.heard("Noch nicht gesendet.", LiveRegion::Polite);
+    app.ui.click("bug_report.try");
+    app.wait_for("Nicht gesendet: der Server will ihn nicht (403).");
+    app.heard("Nicht gesendet: der Server will ihn nicht (403).", LiveRegion::Assertive);
+    app.ui.press("escape");
+    app.ui.click("bug_report.discard");
+    app.outbox.add(b"a report").unwrap();
+    app.wait("banner", Run::has_banner);
+    assert!(app.says("Ein Bericht ging nicht hinaus. Der Server will ihn nicht (403)."), "{:?}", app.texts());
+    app.heard("Ein Bericht ging nicht hinaus.", LiveRegion::Polite);
 }

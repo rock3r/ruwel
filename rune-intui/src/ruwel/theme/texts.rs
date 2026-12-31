@@ -2,7 +2,7 @@
 use crate::ruwel::Label;
 
 mod app;
-pub use app::{AboutTexts, AppTexts, FlagTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, RegistryTexts, SafeModeTexts, SettingsTexts, SharedAppTexts, ShortcutFieldTexts, TaskTexts, UpdateErrorTexts, UpdateTexts, UsageTexts};
+pub use app::{AboutTexts, AppTexts, BugReportErrorTexts, BugReportTexts, FlagTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, RegistryTexts, SafeModeTexts, SettingsTexts, SharedAppTexts, ShortcutFieldTexts, TaskTexts, UpdateErrorTexts, UpdateTexts, UsageTexts};
 
 /// The texts that the components show or give a screen reader and that an app doesn't pass itself, in English by default.
 /// They are in [`Theme::texts`](super::Theme::texts); see [`Theme::with_texts`](super::Theme::with_texts).

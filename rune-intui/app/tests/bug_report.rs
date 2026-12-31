@@ -3,7 +3,10 @@
 use rune::{
     ClipboardContent, ClipboardImage, CloseResponse, Cx, El, Env, FileDialogKind, Key, KeyEvent, LiveRegion, Mods, PathAction, Runtime, clipboard::MemoryClipboard, col,
 };
-use ruwel::{AccessibilityValue, ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, icons::Embedded};
+use ruwel::{
+    AccessibilityValue, ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, icons::Embedded,
+    theme::{AppTexts, BugReportErrorTexts, BugReportTexts, Plural, Texts},
+};
 use ruwel_app::bug_report::{self, BugReport, MAX_ATTACHMENT, bug_report_dialog, crash_banner};
 use ruwel_app_core::{crash::{Config, CrashReport, Crashes}, redact::Redactor, report::Source};
 use std::{
@@ -28,8 +31,8 @@ const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
 const LARGE: (f32, f32) = (900.0, 700.0);
 const SMALL: (f32, f32) = (420.0, 480.0);
 
-fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = Theme::light();
+fn view(s: &App, cx: &mut Cx<App>) -> El { view_in(Theme::light(), s, cx) }
+fn view_in(t: Theme, s: &App, cx: &mut Cx<App>) -> El {
     let open = |s: &mut App| bug_report::open(s, |s| &mut s.report);
     col().w_full().h_full()
         .children(crash_banner(s, &t, &s.icons, cx.env().scale, |s| &s.report, |s| &mut s.report))
@@ -42,7 +45,7 @@ fn two_sources() -> Vec<Source> { vec![Source::new("system.txt", || Ok("OS: Test
 fn runtime(size: (f32, f32), report: BugReport, view: fn(&App, &mut Cx<App>) -> El) -> Rt {
     let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
     let mut rt = ruwel::fonts::runtime(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), report: report.redactor(Redactor::none()) }, view, size, Env::new(false, 2.0));
-    rt.poll = Some(|s, _, tx| s.report.poll(tx));
+    rt.poll = Some(|s, _, tx| s.report.poll(tx, &AppTexts::ENGLISH));
     rt
 }
 
@@ -876,4 +879,75 @@ fn a_crash_report_that_did_not_get_into_the_zip_is_still_offered() {
     assert!(unzip(&zip).iter().all(|(file, _)| !file.starts_with("crash-")));
     click(&mut rt, "bug_report.cancel");
     assert!(!rt.state.report.is_open() && says(&rt, CRASHED));
+}
+
+fn german() -> AppTexts {
+    AppTexts {
+        language: "de".into(),
+        bug_report: BugReportTexts {
+            title: "Fehler in {app} melden".into(),
+            title_check: "Bericht prüfen".into(),
+            attached: "{file} ist angehängt.".into(),
+            removed: "{file} ist entfernt.".into(),
+            app_data_files: "Das sind {files}.".into(),
+            ready: "Der Bericht ist fertig.".into(),
+            save_report: "Bericht sichern…".into(),
+            file_name: "Fehlerbericht: {app}".into(),
+            bytes: Plural { one: Some("1 Byte".into()), ..Plural::new("{count} Bytes") },
+            megabytes: "{size} MByte".into(),
+            banner_crashed: "{app} wurde unerwartet beendet.".into(),
+            ..Default::default()
+        },
+        bug_report_errors: BugReportErrorTexts {
+            too_large: "{file} ist zu groß, mehr als {size}.".into(),
+            folder: "{file} ist ein Ordner.".into(),
+            more: Plural { one: Some("1 weitere fehlt.".into()), ..Plural::new("{count} weitere fehlen.") },
+            not_saved: "Nicht gesichert: {why}.".into(),
+            name_taken: "{file} gibt es schon".into(),
+            ..Default::default()
+        },
+        ..AppTexts::ENGLISH
+    }
+}
+
+/// What the window shows and what a screen reader says. The report itself stays in English.
+#[test]
+fn the_dialog_is_in_the_language_of_the_app() {
+    let folder = Folder::new("german");
+    crash(&folder);
+    let mut rt = start_with_view(&folder, |s, cx| view_in(Theme::light().with_texts(Texts { app: german().into(), ..Texts::default() }), s, cx));
+    rt.poll = Some(|s, _, tx| s.report.poll(tx, &german()));
+    settle(&mut rt);
+    assert!(says(&rt, "Notes wurde unerwartet beendet."), "{:?}", texts(&rt));
+    assert!(said(&mut rt).iter().any(|(text, _)| text == "Notes wurde unerwartet beendet."));
+    click(&mut rt, "bug_report.crash.dismiss");
+    click(&mut rt, "open");
+    assert!(says(&rt, "Fehler in Notes melden") && says(&rt, "Das sind system.txt und app.log."), "{:?}", texts(&rt));
+
+    let drop = |rt: &mut Rt, files: Vec<PathBuf>| { rt.drop_files(files, middle(rt)); settle(rt) };
+    drop(&mut rt, vec![folder.huge("big.mov", MAX_ATTACHMENT + 1), folder.huge("half.bin", 1_500_000)]);
+    assert_eq!(attachments(&rt), ["half.bin, 1,5 MByte"]);
+    assert!(says(&rt, "big.mov ist zu groß, mehr als 10 MByte."), "{:?}", texts(&rt));
+    let heard = said(&mut rt);
+    for text in ["half.bin ist angehängt.", "big.mov ist zu groß, mehr als 10 MByte."] { assert!(heard.iter().any(|(said, _)| said == text), "no {text:?} in {heard:?}") }
+    let dirs = ["a", "b", "c", "d"].map(|name| { let dir = folder.0.join(name); fs::create_dir(&dir).unwrap(); dir });
+    drop(&mut rt, dirs.to_vec());
+    assert!(says(&rt, "c ist ein Ordner.\n1 weitere fehlt."), "{:?}", texts(&rt));
+    let first = remove(&rt, 0);
+    click(&mut rt, &first);
+    assert!(said(&mut rt).iter().any(|(text, _)| text == "half.bin ist entfernt."));
+
+    click(&mut rt, "bug_report.description");
+    write(&mut rt, "Es hält an.");
+    next(&mut rt);
+    assert!(says(&rt, "Bericht prüfen") && says(&rt, "Bericht sichern…"), "{:?}", texts(&rt));
+    assert!(said(&mut rt).iter().any(|(text, _)| text == "Der Bericht ist fertig."));
+    assert!(files(&rt).contains(&"description.txt, 12 Bytes".to_owned()), "{:?}", files(&rt));
+    click(&mut rt, "bug_report.save");
+    assert_eq!(rt.file_dialog().and_then(|(_, options)| options.file_name.clone()).as_deref(), Some("Fehlerbericht_ Notes.zip"));
+    folder.file("mine.zip", b"of the user");
+    // The dialog of the system did not ask about `mine.zip`.
+    rt.resolve_file_dialog(Some(folder.0.join("mine"))).unwrap();
+    wait(&mut rt, "bug_report.problem");
+    assert!(says(&rt, "Nicht gesichert: mine.zip gibt es schon."), "{:?}", texts(&rt));
 }

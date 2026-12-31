@@ -1,6 +1,6 @@
 //! What the user sees after a panic in a handler or a view that Rune caught. See `docs/internal-errors.md`.
 use rune::{Cx, El, LiveRegion, PanicReport, ScrollSpec, Tx, col, row, text};
-use ruwel::{ButtonKind, HasIx, Theme, button::button_tx, wrapping::wrapping_text};
+use ruwel::{ButtonKind, HasIx, Theme, button::button_tx, theme::AppTexts, wrapping::wrapping_text};
 use ruwel_app_core::notifications::{Kind, Notification, Notifications};
 
 use super::{BugReport, open};
@@ -30,10 +30,12 @@ pub fn caught<S>(s: &mut S, panic: &PanicReport, tx: &mut Tx, get_mut: impl Fn(&
 }
 
 /// Says that something went wrong, with an action that opens the bug report dialog with the reports of all panics attached. `group` is
-/// the id of a group of `notes` for these errors only: the new balloon takes the place of the one before.
-pub fn notify_error<S: HasIx + 'static>(notes: &mut Notifications<S>, group: &str, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut BugReport + Copy + 'static) {
+/// the id of a group of `notes` for these errors only: the new balloon takes the place of the one before. `app` are the texts of
+/// the theme.
+pub fn notify_error<S: HasIx + 'static>(notes: &mut Notifications<S>, group: &str, tx: &mut Tx, app: &AppTexts, get_mut: impl Fn(&mut S) -> &mut BugReport + Copy + 'static) {
     let before: Vec<_> = notes.balloons().filter(|entry| entry.group() == group).map(|entry| entry.id()).collect();
     for id in before { notes.close(id) }
+    let app = app.clone();
     let note = Notification::new(group, Kind::Error, "What you did last may not be finished.").title("Something went wrong")
         .closing_action("See Details and Report", move |s: &mut S, tx| {
             if get_mut(s).open { return }
@@ -41,7 +43,7 @@ pub fn notify_error<S: HasIx + 'static>(notes: &mut Notifications<S>, group: &st
             let report = get_mut(s);
             // The folder keeps only the newest reports.
             report.crashes.errors.retain(|error| error.path().exists());
-            report.attach_reports(report.crashes.errors.clone(), tx);
+            report.attach_reports(report.crashes.errors.clone(), tx, &app);
         });
     notes.notify(note, tx);
 }

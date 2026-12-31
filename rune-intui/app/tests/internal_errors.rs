@@ -70,11 +70,11 @@ impl Hook {
             notes: Balloons::new(Notifications::new([Group::new("errors", "Internal errors", Show::Sticky)], Muted::default()), |_, _| {}),
             field: TextEdit::default(), saved: 0, clicks: 0, breaks: Cell::new(0), lines: 1, dark: false,
         };
-        let poll = |s: &mut App, _, tx: &mut Tx| notifications::poll(s, tx, &AppTexts::ENGLISH, |s| &mut s.notes) | s.report.poll(tx);
+        let poll = |s: &mut App, _, tx: &mut Tx| notifications::poll(s, tx, &AppTexts::ENGLISH, |s| &mut s.notes) | s.report.poll(tx, &AppTexts::ENGLISH);
         let app = ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("Notes", (900.0, 700.0), state, view) })
             .recover_panics_with(|s, panic, cx| error_page(s, panic, cx, &theme(s), |s| &s.report, |s| &mut s.report))
             .on_panic(|s, panic, tx| if caught(s, panic, tx, |s| &mut s.report) {
-                notify_error(&mut s.notes.notifications, "errors", tx, |s: &mut App| &mut s.report);
+                notify_error(&mut s.notes.notifications, "errors", tx, &AppTexts::ENGLISH, |s: &mut App| &mut s.report);
             });
         let mut rt = app.headless_runtime((900.0, 700.0), Env::new(dark, 2.0));
         rt.state.report = BugReport::new("Notes", Vec::new).redactor(Redactor::none()).crashes(&self.crashes);

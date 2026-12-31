@@ -2,7 +2,7 @@
 use super::*;
 use crate::bug_report::{ATTACH, BUG_REPORT, CANCEL, DESCRIPTION, bug_report_dialog, may_close, open};
 use rune::{CloseResponse, Cx, Env, Key, KeyEvent, Mods, Runtime};
-use ruwel::{AccessibilityValue, Icons, Ix, Scrolls, Theme, button, icons::Embedded};
+use ruwel::{AccessibilityValue, Icons, Ix, Scrolls, Theme, button, icons::Embedded, theme::AppTexts};
 use ruwel_app_core::{redact::Redactor, report::Source};
 use std::{sync::Mutex, thread::sleep, time::Duration};
 
@@ -32,7 +32,7 @@ fn app() -> App {
 }
 fn start(size: (f32, f32), scale: f32) -> Rt {
     let mut rt = ruwel::fonts::runtime(app(), view, size, Env::new(false, scale));
-    rt.poll = Some(|s, _, tx| s.report.poll(tx));
+    rt.poll = Some(|s, _, tx| s.report.poll(tx, &AppTexts::ENGLISH));
     settle(&mut rt);
     click(&mut rt, "open");
     rt.paste("It stops.");
@@ -69,7 +69,7 @@ fn take(rt: &mut Rt, result: Result<FramePixels, CaptureError>) {
     assert!(rt.core().has_pending_frame_captures(), "the window must give its picture");
     assert_eq!(focused(rt), SCREENSHOT);
     let id = rt.state.report.capturing.unwrap();
-    rt.update(move |s: &mut App, tx| s.report.captured(id, result, tx));
+    rt.update(move |s: &mut App, tx| s.report.captured(id, result, tx, &AppTexts::ENGLISH));
     settle(rt);
 }
 /// Draws from one place in the window of the picture to another, in points, with the tool at this place.
@@ -109,7 +109,7 @@ fn a_screenshot_without_marks_is_added_by_keyboard() {
     assert_eq!(focused(&rt), SCREENSHOT);
     key(&mut rt, Key::Enter, Mods::NONE);
     let id = rt.state.report.capturing.unwrap();
-    rt.update(move |s: &mut App, tx| s.report.captured(id, Ok(window(2)), tx));
+    rt.update(move |s: &mut App, tx| s.report.captured(id, Ok(window(2)), tx, &AppTexts::ENGLISH));
     settle(&mut rt);
     for stop in [TOOLS, CANCEL, ADD, TOOLS, CANCEL, ADD] { assert_eq!(focused(&rt), stop); key(&mut rt, Key::Tab, Mods::NONE) }
     // Enter from the tools presses Add, the default button.
@@ -217,7 +217,7 @@ fn cancel_and_escape_go_back_without_the_picture() {
 #[test]
 fn a_late_picture_is_not_shown() {
     let mut rt = start(LARGE, 1.0);
-    let send = |rt: &mut Rt, id| { rt.update(move |s: &mut App, tx| with(s, |s: &mut App| &mut s.report, |report| report.captured(id, Ok(window(1)), tx))); settle(rt) };
+    let send = |rt: &mut Rt, id| { rt.update(move |s: &mut App, tx| with(s, |s: &mut App| &mut s.report, |report| report.captured(id, Ok(window(1)), tx, &AppTexts::ENGLISH))); settle(rt) };
     click(&mut rt, SCREENSHOT);
     let first = rt.state.report.capturing.unwrap();
     // The dialog can't be seen now, so only the keyboard works.
@@ -285,7 +285,7 @@ fn everything_fits_in_a_small_window() {
             for (tool, ..) in TOOL { click(&mut rt, tool); laid_out(&rt, size, &parts) }
             let [.., w, h] = rect(&rt, CANVAS);
             assert!((w / h - width as f32 / height as f32).abs() < 0.1 * w / h, "it keeps its shape: {w} × {h}");
-            rt.update(|s: &mut App, tx| s.report.fail("screenshot.png is too large. A file can have at most 10 MB. You can crop the screenshot.".to_owned(), tx));
+            rt.update(|s: &mut App, tx| s.report.fail(Problem::Screenshot("screenshot.png is too large. A file can have at most 10 MB. You can crop the screenshot.".to_owned()), tx, &AppTexts::ENGLISH));
             settle(&mut rt);
             laid_out(&rt, size, &[&parts[..], &["bug_report.problem"]].concat());
         }
@@ -333,12 +333,12 @@ fn a_real_picture_has_the_window_without_the_dialog() {
         let spec = rune::AppSpec {
             poll: Some(|s: &mut App, _, tx| {
                 if let Step::Mark(shot) = &s.report.step { *s.taken.lock().unwrap() = Some((*shot.picture).clone()) }
-                s.report.poll(tx)
+                s.report.poll(tx, &AppTexts::ENGLISH)
             }),
             ..rune::AppSpec::new("Notes", (400.0, 300.0), app, |s: &App, cx: &mut Cx<App>| view(s, cx).fill(BEHIND))
         };
         let app = ruwel::fonts::app(spec).cpu_first(rune::CpuFirst::Only);
-        app.handle().update(move |s, tx| { s.taken = out; open(s, |s: &mut App| &mut s.report); capture(s, tx, |s: &mut App| &mut s.report) });
+        app.handle().update(move |s, tx| { s.taken = out; open(s, |s: &mut App| &mut s.report); capture(s, tx, ruwel::theme::SharedAppTexts::default(), |s: &mut App| &mut s.report) });
         app.args(["--frames", "30", "--fps", "60", "--scale", scale, "--tree", tree.to_str().unwrap()].map(String::from)).try_run().unwrap();
         std::fs::remove_file(tree).unwrap();
         let picture = taken.lock().unwrap().take().expect("a picture");
@@ -357,7 +357,7 @@ fn a_press_without_the_focus_leaves_it_on_the_button() {
     assert_eq!(focused(&rt), DESCRIPTION);
     press(&mut rt, SCREENSHOT);
     let id = rt.state.report.capturing.unwrap();
-    rt.update(move |s: &mut App, tx| s.report.captured(id, Ok(window(1)), tx));
+    rt.update(move |s: &mut App, tx| s.report.captured(id, Ok(window(1)), tx, &AppTexts::ENGLISH));
     settle(&mut rt);
     assert_eq!(focused(&rt), TOOLS);
     press(&mut rt, ADD);

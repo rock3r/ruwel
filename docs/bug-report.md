@@ -28,7 +28,7 @@ report: BugReport::new("Notes", move || vec![
 ]),
 // In `AppSpec::setup`, and in `AppSpec::poll`:
 s.report.set_waker(move || waker());
-s.report.poll(tx)
+s.report.poll(tx, &t.texts.app)
 // In the handler of a menu item or a button:
 bug_report::open(s, |s| &mut s.report);
 // In the view, at the root of the window:
@@ -37,6 +37,21 @@ bug_report_dialog(s, cx, &t, &icons, |s| &s.report, |s| &mut s.report)
 
 **Without `poll`, the second step never opens.** `poll` returns true when the view must be built again. Without
 `set_waker`, the dialog waits until something else wakes the app.
+
+## Use another language
+
+The dialog and its banners are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). `poll` takes the same
+texts as the theme, for what a screen reader says.
+
+- **What goes into the report stays in English**, for the developer who reads it: `report.txt`, and names such as `description.txt`.
+- **The name of the zip is translated**, because the user sees it in the save dialog.
+- **An error from the system or the network stays as it is**, in a translated sentence. When the server is busy, that sentence is
+  translated too.
+- **The texts about the screenshot** can't be translated yet.
+
+![The first step in Italian](img/bug-report-texts.png)
+
+![The first step in Italian in the dark theme](img/bug-report-texts-dark.png)
 
 ## Add the data of the app
 
