@@ -201,8 +201,8 @@ and the caret stays in view as it moves, as the text changes and when the area t
 Rune keeps it in view after Return and Tab, which the area types itself, and the area asks Rune to
 bring it into view when it takes the focus (`El::reveal_caret_on_focus`).
 
-A disabled area scrolls with the wheel too, on purpose, so that a long text in it can be read. Jewel's
-does not, although it lets a screen reader scroll it (#1043).
+A disabled area scrolls too, so that a long text in it can be read: for a screen reader, as Jewel's
+does, and on purpose also with the wheel, which Jewel's does not (#1043).
 
 The `text_areas` fixture (`rune-intui/parity/src/fixtures/text_areas.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/TextAreasFixture.kt`) has an area with two lines, an empty

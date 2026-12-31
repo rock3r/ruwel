@@ -2,7 +2,7 @@
 use rune::{Cx, El, TextEdit, col, text_input};
 use ruwel::search_text_field::{SearchKeys, SearchTextField};
 use ruwel::scrollable_container::{HasScrolls, ScrollKeys, vertically_scrollable_container};
-use ruwel::{HasIx, Icons, Ix, Scrolls, TextField, Theme, UiKey, text_field::TextArea};
+use ruwel::{AccessibilityValue, HasIx, Icons, Ix, Scrolls, TextField, Theme, UiKey, text_field::TextArea};
 use ruwel_test::{TestWindow, Ui, role};
 
 struct App { ix: Ix, icons: Icons, name: TextEdit, city: TextEdit, query: TextEdit, off: TextEdit, first: TextEdit, second: TextEdit, notes: TextEdit, scrolls: Scrolls }
@@ -86,7 +86,7 @@ fn a_text_area_is_one_element_in_what_scrolls_it() {
     assert_eq!(ui.tree().lines().skip(1).collect::<Vec<_>>(), [
         "  scroll-view",
         r#"    multiline-text-input "Notes" key="long" value="1\n2\n3\n4\n5\n6""#,
-        "  scroll-view [disabled]",
+        "  scroll-view",
         r#"    multiline-text-input "Old notes" key="off" value="1\n2\n3\n4\n5\n6" [disabled, read-only]"#,
     ]);
     let (long, off) = (ui.get("long"), ui.get("off"));
@@ -96,11 +96,38 @@ fn a_text_area_is_one_element_in_what_scrolls_it() {
     ui.type_text("!");
     assert_eq!((ui.focused().as_deref(), ui.get("long").value.contains('!')), (Some("long"), true));
 
-    // A disabled area scrolls with the wheel, so that a long text in it can be read. Jewel's does not (#1043).
+    // A long text in a disabled area can be read: a screen reader scrolls it as in Jewel, and the wheel does, which Jewel's doesn't (#1043).
+    let tree = ui.rt.accessibility_value();
+    let scrolls: Vec<_> = tree["children"].as_array().unwrap().iter().filter(|n| n["role"] == "scroll-view").map(|n| n["actions"].to_string()).collect();
+    assert_eq!(scrolls, [r#"["scroll-up","scroll-down","set-scroll-offset"]"#; 2]);
     let top = |ui: &Ui<App>| ui.get("off.content").bounds[1];
     let start = top(&ui);
     ui.wheel("off", 0.0, 20.0);
     assert!(top(&ui) < start, "{} is not above {start}", top(&ui));
+}
+
+/// Neither Tab nor a click gives the focus to a disabled field or area. A button in the field is not disabled with it.
+#[test]
+fn a_disabled_field_takes_no_focus_and_its_button_does() {
+    fn view(s: &App, cx: &mut Cx<App>) -> El {
+        let t = Theme::light();
+        let keys = SearchKeys { field: "off", history: "history", clear: "off.clear" };
+        col().w_full().h_full().padding(8.0).gap(8.0)
+            .child(TextField::new("name").on_edit(|s: &mut App| &mut s.name).view(s, &t, &s.name).w(200.0))
+            .child(SearchTextField::new(keys).enabled(false).on_edit(|s: &mut App| &mut s.off).view(s, &t, &s.icons, 2.0, &s.off).w(200.0))
+            .child(TextArea::new(LONG).enabled(false).on_edit(|s: &mut App| &mut s.notes).view(s, cx, &t, &s.notes).w(200.0).h(64.0))
+            .child(TextField::new("city").on_edit(|s: &mut App| &mut s.city).view(s, &t, &s.city).w(200.0))
+    }
+    let mut ui = open(view);
+    assert_eq!(["off", "long", "off.clear"].map(|key| ui.get(key).is("disabled")), [true, true, false]);
+    for key in ["off", "long"] {
+        ui.click(key);
+        assert_eq!(ui.focused(), None, "after a click on {key}");
+    }
+    let stops = [(); 4].map(|()| { ui.press("tab"); ui.focused().unwrap_or_default() });
+    assert_eq!(stops, ["name", "off.clear", "city", "name"]);
+    ui.click("off.clear");
+    assert_eq!(ui.get("off").value, "");
 }
 
 /// The key of a panel around something that scrolls is not the key of the input in it: the container has a key of its own.

@@ -70,8 +70,9 @@ impl Element {
     pub fn is(&self, state: &str) -> bool {
         assert!(STATES.contains(&state), "there is no state {state:?}, only {}", STATES.join(", "));
         match state {
-            "enabled" => !self.info.disabled,
-            "disabled" => self.info.disabled,
+            "enabled" => !self.is("disabled"),
+            // A text field's input says it, and `info` is the box around it.
+            "disabled" => self.info.disabled || self.states.iter().any(|s| s == state),
             "focused" => self.info.focused,
             _ => self.states.iter().any(|s| s == state),
         }
