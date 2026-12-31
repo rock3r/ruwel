@@ -97,7 +97,7 @@ pub fn page<S: HasIx>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, get: 
     let caption = "A small server on this computer has the list of versions. The showcase believes it only with the right signature. \
         If the user asks, a dialog opens. If the app checks on its own, a banner tells about a new version, and nothing about an error. \
         The installation is not a real one: the showcase stays as it is.";
-    let texts = std::rc::Rc::new(t.texts.app.clone());
+    let texts = t.texts.app.clone();
     let choice = |label: &'static str, control| row().gap(8.0).items_center().child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)).child(control);
     col().w_full().gap(12.0)
         .children(icons.and_then(|icons| updates_banner(s, t, icons, scale, |s| &get(s).updates, move |s: &mut S| &mut get_mut(s).updates)))

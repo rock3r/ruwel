@@ -1,6 +1,6 @@
 //! The fixed texts of the parts in `ruwel-app`, which an app can translate.
 use super::Label;
-use std::borrow::Cow;
+use std::{ops::Deref, sync::Arc};
 
 /// The texts that the parts of `ruwel-app` show or give a screen reader, in English by default. They are in [`Texts::app`](super::Texts::app).
 ///
@@ -761,10 +761,29 @@ impl AppTexts {
 impl Default for AppTexts {
     fn default() -> Self { AppTexts::ENGLISH }
 }
-/// For the field [`Texts::app`](super::Texts::app).
-impl From<AppTexts> for Cow<'static, AppTexts> {
-    fn from(texts: AppTexts) -> Self { Cow::Owned(texts) }
+
+/// The [`AppTexts`] of a theme. Make it with `.into()`. It is a pointer, and a clone is cheap: a function can have many copies of a theme
+/// on the stack, and there are hundreds of texts.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SharedAppTexts(Source);
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Source { Fixed(&'static AppTexts), Shared(Arc<AppTexts>) }
+
+impl SharedAppTexts {
+    /// The default texts.
+    pub const ENGLISH: SharedAppTexts = SharedAppTexts(Source::Fixed(&AppTexts::ENGLISH));
 }
+impl Default for SharedAppTexts {
+    fn default() -> Self { SharedAppTexts::ENGLISH }
+}
+impl From<AppTexts> for SharedAppTexts {
+    fn from(texts: AppTexts) -> Self { SharedAppTexts(Source::Shared(Arc::new(texts))) }
+}
+impl Deref for SharedAppTexts {
+    type Target = AppTexts;
+    fn deref(&self) -> &AppTexts { match &self.0 { Source::Fixed(texts) => texts, Source::Shared(texts) => texts } }
+}
+
 impl Default for AboutTexts {
     fn default() -> Self { AppTexts::ENGLISH.about }
 }
@@ -809,4 +828,21 @@ impl Default for UpdateTexts {
 }
 impl Default for UpdateErrorTexts {
     fn default() -> Self { AppTexts::ENGLISH.update_errors }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::Theme;
+
+    /// Copies of a theme on the stack made a test thread of 2 MB overflow, when a theme had all these texts in it.
+    #[test]
+    fn a_theme_only_points_to_the_texts_of_the_app() {
+        assert_eq!(size_of::<SharedAppTexts>(), 2 * size_of::<usize>());
+        let mut theme = Theme::light();
+        theme.texts.app = AppTexts { language: "it".into(), ..AppTexts::ENGLISH }.into();
+        let copy = theme.clone();
+        assert!(std::ptr::eq(&*theme.texts.app, &*copy.texts.app), "a clone has the same texts, and no copy of them");
+        assert_eq!(copy.texts.app.language, "it");
+    }
 }

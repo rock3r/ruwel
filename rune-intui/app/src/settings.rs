@@ -1,6 +1,6 @@
 //! The settings of an app in a dialog, as in IntelliJ IDEA: a tree of pages with a search, and one page at the right. What
 //! the user changes waits for OK or Apply. See `docs/settings.md`.
-use std::{borrow::Cow, collections::{HashMap, HashSet}, rc::Rc};
+use std::collections::{HashMap, HashSet};
 
 use rune::{Cx, El, Key, KeyEvent, LiveRegion, Mods, TextEdit, Tx, col, el, row, text};
 use ruwel::{
@@ -16,7 +16,7 @@ use ruwel::{
     list_selection::{self, Bindings, ListKey, ListSelection, SelectionMode},
     scrollable_container::scrollbar_content_safe_padding,
     text_field::{Outline, TextField},
-    theme::{AppTexts, TextStyle},
+    theme::{AppTexts, SharedAppTexts, TextStyle},
     tree::{self, Click, ClickHolder, TreeKeyName, TreeRow},
     vertically_scrollable_container,
     wrapping::wrapping_text,
@@ -367,7 +367,7 @@ pub fn settings_dialog<S: HasIx + HasScrolls + 'static>(
     // With the space around the options and the scrollbar.
     let page_width = (width * (1.0 - settings.split)).max(MIN_PANES.1);
     let stacked = page_width < LABELS + 8.0 + FIELD + 48.0;
-    let ui = PageUi { s, t, icons, scale: cx.env().scale, get, get_mut, draft: settings.draft(), stacked, app: Rc::new(t.texts.app.clone()) };
+    let ui = PageUi { s, t, icons, scale: cx.env().scale, get, get_mut, draft: settings.draft(), stacked, app: t.texts.app.clone() };
     let changed = ui.changed_pages();
     let can_apply = !changed.is_empty();
     // A text field with the focus gives this key only to a preview.
@@ -556,7 +556,7 @@ pub struct PageUi<'a, S: 'static> {
     /// Whether the page is so narrow that a label is above its control.
     stacked: bool,
     /// For what a screen reader says after a key or a press.
-    app: Rc<Cow<'static, AppTexts>>,
+    app: SharedAppTexts,
 }
 
 impl<S: HasIx + 'static> PageUi<'_, S> {

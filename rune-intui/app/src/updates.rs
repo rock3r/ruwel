@@ -19,7 +19,7 @@ use ruwel::{
 };
 use crate::texts::{fill, number};
 use ruwel_update::{CheckError, Checker, FeedError, Release, Version};
-use std::{borrow::Cow, rc::Rc, sync::Arc, time::{Duration, Instant}};
+use std::{sync::Arc, time::{Duration, Instant}};
 
 /// The key of the dialog. The other parts have keys that start with it.
 pub const UPDATES: &str = "updates";
@@ -451,7 +451,7 @@ pub fn updates_banner<S: HasIx + 'static>(
     // The dialog says the same.
     if matches!(updates.view, Some(View::Installing)) { return None }
     let text = updates.news(&t.texts.app)?;
-    let (texts, app) = (&t.texts.app.updates, Rc::new(t.texts.app.clone()));
+    let (texts, app) = (&t.texts.app.updates, t.texts.app.clone());
     let step = updates.step();
     let of_step = matches!(step, Step::Ready | Step::Failed(_) | Step::Reverted(_)) && updates.seen.as_ref() != Some(&step);
     let (kind, links) = match &step {
@@ -486,7 +486,7 @@ pub fn updates_dialog<S: HasIx + HasScrolls + 'static>(
     let view = updates.view.as_ref()?;
     let scale = cx.env().scale;
     let texts = &t.texts.app.updates;
-    let app: Rc<Cow<'static, AppTexts>> = Rc::new(t.texts.app.clone());
+    let app = t.texts.app.clone();
     let line = |text: String, color| wrapping_text(&t.default_text_style, scale, text).color(color);
     // Escape is as the button that changes nothing.
     let leave = move |s: &mut S, tx: &mut Tx| {
