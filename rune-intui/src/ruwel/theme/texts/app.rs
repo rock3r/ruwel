@@ -29,6 +29,8 @@ pub struct AppTexts {
     pub update_errors: UpdateErrorTexts,
     pub bug_report: BugReportTexts,
     pub bug_report_errors: BugReportErrorTexts,
+    pub screenshot: ScreenshotTexts,
+    pub internal_error: InternalErrorTexts,
 }
 
 /// The About dialog. The text that it copies stays in English, for the developer who reads a report.
@@ -668,6 +670,64 @@ pub struct BugReportErrorTexts {
     pub busy: Label,
 }
 
+/// The step of the bug report dialog in which the user draws on a screenshot. Its other texts are in [`BugReportTexts`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ScreenshotTexts {
+    /// The button that takes the picture of the window.
+    pub open: Label,
+    pub title: Label,
+    pub add: Label,
+    pub undo: Label,
+    /// The picture, for a screen reader.
+    pub picture: Label,
+    pub box_tool: Label,
+    /// What to do with the tool, below the picture. The same for the others.
+    pub box_hint: Label,
+    pub arrow_tool: Label,
+    pub arrow_hint: Label,
+    pub crop_tool: Label,
+    pub crop_hint: Label,
+    pub hide_tool: Label,
+    pub hide_hint: Label,
+    /// For a screen reader, as the next eight.
+    pub taken: Label,
+    pub box_drawn: Label,
+    pub arrow_drawn: Label,
+    pub crop_drawn: Label,
+    pub block_drawn: Label,
+    pub box_removed: Label,
+    pub arrow_removed: Label,
+    pub crop_removed: Label,
+    pub block_removed: Label,
+    /// `{why}` is from the system, in English, or `empty`.
+    pub not_taken: Label,
+    /// The `{why}` of a picture without pixels.
+    pub empty: Label,
+    /// `{why}` is from the system, in English, or `no_png`.
+    pub not_added: Label,
+    pub no_png: Label,
+    /// A picture that is too large. `{problem}` is a sentence of [`BugReportErrorTexts`].
+    pub can_crop: Label,
+}
+
+/// The notification and the page after an error in the app itself. The error is in English. `{app}` is the name of the app.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct InternalErrorTexts {
+    /// The notification after an error that the app goes on after.
+    pub title: Label,
+    /// Below that title.
+    pub message: Label,
+    /// The action of the notification that opens the bug report dialog.
+    pub details: Label,
+    /// The page in place of the app. `{app}`
+    pub page_title: Label,
+    pub page_message: Label,
+    /// Below the message of the error, if the app keeps crash reports. `{app}`
+    pub page_offer: Label,
+    pub reload: Label,
+    pub copy_details: Label,
+}
+
 /// A text with a count in it, in the forms that its language needs. The names are CLDR's, which has the
 /// [rules of each language](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html): English uses `one` and
 /// `other`, and Polish also `few` and `many`. For a form that is left out, `other` shows.
@@ -1046,6 +1106,45 @@ impl AppTexts {
             too_large_to_send: Label::Borrowed("the file has more than {size}"),
             busy: Label::Borrowed("the server answered with status {status}"),
         },
+        screenshot: ScreenshotTexts {
+            open: Label::Borrowed("Add Screenshot"),
+            title: Label::Borrowed("Mark the Screenshot"),
+            add: Label::Borrowed("Add"),
+            undo: Label::Borrowed("Undo"),
+            picture: Label::Borrowed("Screenshot"),
+            box_tool: Label::Borrowed("Box"),
+            box_hint: Label::Borrowed("Drag over the part that you want to show."),
+            arrow_tool: Label::Borrowed("Arrow"),
+            arrow_hint: Label::Borrowed("Drag to where the arrow must point."),
+            crop_tool: Label::Borrowed("Crop"),
+            crop_hint: Label::Borrowed("Drag over the part that you want to keep. The rest goes away."),
+            hide_tool: Label::Borrowed("Hide"),
+            hide_hint: Label::Borrowed("Drag over private data. The picture then has only a block there."),
+            taken: Label::Borrowed("The screenshot is taken. You can draw on it before you add it."),
+            box_drawn: Label::Borrowed("The box is in the picture."),
+            arrow_drawn: Label::Borrowed("The arrow is in the picture."),
+            crop_drawn: Label::Borrowed("The crop is in the picture."),
+            block_drawn: Label::Borrowed("The block is in the picture."),
+            box_removed: Label::Borrowed("The box is removed."),
+            arrow_removed: Label::Borrowed("The arrow is removed."),
+            crop_removed: Label::Borrowed("The crop is removed."),
+            block_removed: Label::Borrowed("The block is removed."),
+            not_taken: Label::Borrowed("The screenshot can't be taken: {why}."),
+            empty: Label::Borrowed("the picture is empty"),
+            not_added: Label::Borrowed("The screenshot is not added: {why}."),
+            no_png: Label::Borrowed("it can't be made a PNG"),
+            can_crop: Label::Borrowed("{problem} You can crop the screenshot."),
+        },
+        internal_error: InternalErrorTexts {
+            title: Label::Borrowed("Something went wrong"),
+            message: Label::Borrowed("What you did last may not be finished."),
+            details: Label::Borrowed("See Details and Report"),
+            page_title: Label::Borrowed("Something keeps going wrong in {app}"),
+            page_message: Label::Borrowed("What you did last may not be finished. Reload the window to go on."),
+            page_offer: Label::Borrowed("If you close {app} now, it offers to report this when you start it again."),
+            reload: Label::Borrowed("Reload"),
+            copy_details: Label::Borrowed("Copy Details"),
+        },
     };
 }
 
@@ -1133,6 +1232,12 @@ impl Default for BugReportTexts {
 }
 impl Default for BugReportErrorTexts {
     fn default() -> Self { AppTexts::ENGLISH.bug_report_errors }
+}
+impl Default for ScreenshotTexts {
+    fn default() -> Self { AppTexts::ENGLISH.screenshot }
+}
+impl Default for InternalErrorTexts {
+    fn default() -> Self { AppTexts::ENGLISH.internal_error }
 }
 
 #[cfg(test)]

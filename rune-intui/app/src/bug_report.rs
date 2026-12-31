@@ -765,7 +765,7 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
     let title = match &report.step {
         _ if report.asking => texts.title_discard.to_string(),
         Step::Write => fill(&texts.title, &[("app", &report.setup.app)]),
-        Step::Mark(_) => "Mark the Screenshot".to_owned(),
+        Step::Mark(_) => t.texts.app.screenshot.title.to_string(),
         Step::Collect(_) => texts.title_collecting.to_string(),
         Step::Check(_) => texts.title_check.to_string(),
         Step::Send(_, Sending::Kept(Item { state: State::Sent(_), .. })) => texts.title_sent.to_string(),
@@ -776,13 +776,13 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
     let takes_files = !report.asking && matches!(report.step, Step::Write);
     let marks = !report.asking && matches!(report.step, Step::Mark(_));
     let hidden = report.capturing.is_some();
-    let (dropped, pasted) = (app.clone(), app.clone());
+    let (dropped, pasted, undone) = (app.clone(), app.clone(), app.clone());
     let around = move |content: El| {
         let content = if hidden { content.opacity(UNSEEN) } else { content };
         if marks {
             return content.on_key(move |s: &mut S, k, tx| {
                 let undoes = k.is_command('z') && !k.mods.shift;
-                if undoes { with(s, get_mut, |report| report.undo(tx)) }
+                if undoes { with(s, get_mut, |report| report.undo(tx, &undone)) }
                 undoes
             })
         }
@@ -896,7 +896,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
         match &report.step {
             _ if report.asking => vec![button_tx(s, t, "bug_report.discard", texts.discard.to_string(), normal, true, move |s: &mut S, tx: &mut Tx| close(s, tx, get_mut)), stop(KEEP, &texts.keep_editing, main).autofocus().default_button()],
             Step::Write => vec![stop(CANCEL, &texts.cancel, normal), button(NEXT, &texts.next, main, report.has_input(), BugReport::collect).default_button()],
-            Step::Mark(shot) => vec![stop(CANCEL, &texts.cancel, normal), button(ADD, "Add", main, shot.free(), BugReport::add_shot).default_button()],
+            Step::Mark(shot) => vec![stop(CANCEL, &texts.cancel, normal), button(ADD, &self.app.screenshot.add, main, shot.free(), BugReport::add_shot).default_button()],
             Step::Collect(_) => vec![stop(CANCEL, &texts.cancel, normal)],
             Step::Send(_, Sending::Keeping(_)) => vec![stop(CANCEL, &texts.close, main).default_button()],
             Step::Send(_, Sending::Kept(item)) => {

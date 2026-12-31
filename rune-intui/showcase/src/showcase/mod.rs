@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use crate::ruwel::theme::{AboutTexts, AppTexts, BugReportErrorTexts, BugReportTexts, FlagTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, RegistryTexts, SafeModeTexts, SettingsTexts, ShortcutFieldTexts, TaskTexts, UpdateErrorTexts, UpdateTexts, Texts, UsageTexts};
+use crate::ruwel::theme::{AboutTexts, AppTexts, BugReportErrorTexts, BugReportTexts, FlagTexts, InternalErrorTexts, KeymapTexts, LogViewerTexts, NotificationTexts, PaletteTexts, Plural, ProfilerTexts, RegistryTexts, SafeModeTexts, ScreenshotTexts, SettingsTexts, ShortcutFieldTexts, TaskTexts, UpdateErrorTexts, UpdateTexts, Texts, UsageTexts};
 use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
@@ -1088,6 +1088,45 @@ fn italian() -> Texts {
                 not_confirmed: "il server non ha confermato la segnalazione, con lo stato {status}".into(),
                 too_large_to_send: "il file supera {size}".into(),
                 busy: "il server ha risposto con lo stato {status}".into(),
+            },
+            screenshot: ScreenshotTexts {
+                open: "Aggiungi schermata".into(),
+                title: "Modifica la schermata".into(),
+                add: "Aggiungi".into(),
+                undo: "Annulla modifica".into(),
+                picture: "Schermata".into(),
+                box_tool: "Riquadro".into(),
+                box_hint: "Trascina sulla parte che vuoi mostrare.".into(),
+                arrow_tool: "Freccia".into(),
+                arrow_hint: "Trascina fino al punto che la freccia deve indicare.".into(),
+                crop_tool: "Ritaglia".into(),
+                crop_hint: "Trascina sulla parte che vuoi tenere. Il resto viene eliminato.".into(),
+                hide_tool: "Nascondi".into(),
+                hide_hint: "Trascina sui dati privati. Nell'immagine resta solo un blocco.".into(),
+                taken: "La schermata è pronta. Puoi disegnarci sopra prima di aggiungerla.".into(),
+                box_drawn: "Il riquadro è nell'immagine.".into(),
+                arrow_drawn: "La freccia è nell'immagine.".into(),
+                crop_drawn: "Il ritaglio è nell'immagine.".into(),
+                block_drawn: "Il blocco è nell'immagine.".into(),
+                box_removed: "Il riquadro è stato tolto.".into(),
+                arrow_removed: "La freccia è stata tolta.".into(),
+                crop_removed: "Il ritaglio è stato tolto.".into(),
+                block_removed: "Il blocco è stato tolto.".into(),
+                not_taken: "Non è stato possibile catturare la schermata: {why}.".into(),
+                empty: "l'immagine è vuota".into(),
+                not_added: "La schermata non è stata aggiunta: {why}.".into(),
+                no_png: "non si può convertire in PNG".into(),
+                can_crop: "{problem} Puoi ritagliare la schermata.".into(),
+            },
+            internal_error: InternalErrorTexts {
+                title: "Qualcosa è andato storto".into(),
+                message: "L'ultima cosa che hai fatto potrebbe non essere completa.".into(),
+                details: "Vedi i dettagli e segnala".into(),
+                page_title: "Qualcosa continua ad andare storto in {app}".into(),
+                page_message: "L'ultima cosa che hai fatto potrebbe non essere completa. Ricarica la finestra per continuare.".into(),
+                page_offer: "Se chiudi {app} adesso, al prossimo avvio ti propone di segnalare l'errore.".into(),
+                reload: "Ricarica".into(),
+                copy_details: "Copia i dettagli".into(),
             },
         }.into(),
     }
@@ -2459,7 +2498,7 @@ fn showcase_spec() -> AppSpec<App> {
 /// The app goes on after a panic, on any page (#406).
 fn recover(app: rune::App<App>) -> rune::App<App> {
     let frame = |s: &App, cx: &Cx<App>, page: &dyn Fn(&Theme) -> El| {
-        let t = theme(s.mode);
+        let t = theme(s.mode).with_texts(texts(s.italian));
         let panel = t.global_colors.panel_background;
         track_window_activation::<App>(col().w_full().h_full().fill(panel)).child(title_bar(s, &t, cx.env().scale, None)).child(page(&t))
     };
@@ -2763,6 +2802,10 @@ mod tests {
         assert!(says(&rt, "Something keeps going wrong in Ruwel showcase") && rt.find("br_error").is_none() && rt.find("title_bar").is_some());
         click(&mut rt, "error_page.reload");
         assert!(rt.find("br_error").is_some());
+        rt.state.italian = true;
+        rt.frame(6.0);
+        click(&mut rt, "br_break");
+        assert!(says(&rt, "Qualcosa continua ad andare storto in Ruwel showcase"), "the page has the texts of the app too");
     }
 
     /// The Bug report page (#403): the dialog collects the data of the page's app, shows it, and saves that in a zip.
@@ -3423,6 +3466,7 @@ mod tests {
         rt.update(|s, _| { s.section = BUG_REPORT; bug_report::open(s, |s| &mut s.bug_report) });
         settle(&mut rt);
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Segnala un errore in Ruwel showcase")), "the bug report dialog");
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Aggiungi schermata")), "the button of the screenshot");
         rt.key(rune::Key::Escape.into());
         settle(&mut rt);
         // What a screen reader says comes from the poll and not from the view.

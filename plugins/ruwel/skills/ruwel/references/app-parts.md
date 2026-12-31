@@ -274,7 +274,7 @@ handler left it. A second panic within 5 seconds shows the error page. Put the w
 ```rust
 fn recover(app: rune::App<App>) -> rune::App<App> {
     app.recover_panics_with(|s, panic, cx| error_page(s, panic, cx, &Theme::light(), |s: &App| &s.report, |s: &mut App| &mut s.report))
-        .on_panic(|s, panic, tx| if caught(s, panic, tx, |s: &mut App| &mut s.report) {
+        .on_panic(|s, panic, tx| if caught(s, panic, tx, &AppTexts::ENGLISH, |s: &mut App| &mut s.report) {
             notify_error(&mut s.balloons.notifications, "errors", tx, &AppTexts::ENGLISH, |s: &mut App| &mut s.report);
         })
 }

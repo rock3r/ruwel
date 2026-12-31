@@ -50,8 +50,8 @@ pub fn recover<S: HasIx + 'static>(app: rune::App<S>, get: impl Fn(&S) -> &BugRe
         .on_panic(move |s, panic: &PanicReport, tx| {
             // As an app that doesn't recover.
             if panic.message() == CRASH { std::process::exit(101) }
-            if bug_report::caught(s, panic, tx, |s| &mut get_mut(s).0) {
-                let texts = texts(s);
+            let texts = texts(s);
+            if bug_report::caught(s, panic, tx, &texts, |s| &mut get_mut(s).0) {
                 notify_error(notes(s).notes(), "errors", tx, &texts, move |s: &mut S| &mut get_mut(s).0)
             }
         })

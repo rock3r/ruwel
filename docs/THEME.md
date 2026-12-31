@@ -210,6 +210,8 @@ let texts = Texts { app: AppTexts { language: "it".into(), about, tasks, notific
 | `update_errors` | why a check or an installation failed |
 | `bug_report` | the [bug report dialog](bug-report.md), and the banners about a crash and a report that was not sent |
 | `bug_report_errors` | why a file was not attached, or a report not made, saved or sent |
+| `screenshot` | the step of that dialog that [draws on a screenshot](bug-report.md#add-a-screenshot) |
+| `internal_error` | the notification and the page after an [internal error](internal-errors.md) |
 
 Two things about shortcuts stay in English:
 
@@ -219,9 +221,6 @@ Two things about shortcuts stay in English:
   `unreadable_line`.
 
 The titles and the groups of the actions come from the app.
-
-In the bug report dialog, the texts about the screenshot are in English. So are the notification and the page about an
-[internal error](internal-errors.md). An app can't translate them yet ([#1024](https://github.com/rock3r/ruwel/issues/1024)).
 
 ## How Ruwel's tokens are checked against Jewel
 

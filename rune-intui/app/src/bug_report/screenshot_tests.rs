@@ -2,11 +2,11 @@
 use super::*;
 use crate::bug_report::{ATTACH, BUG_REPORT, CANCEL, DESCRIPTION, bug_report_dialog, may_close, open};
 use rune::{CloseResponse, Cx, Env, Key, KeyEvent, Mods, Runtime};
-use ruwel::{AccessibilityValue, Icons, Ix, Scrolls, Theme, button, icons::Embedded, theme::AppTexts};
+use ruwel::{AccessibilityValue, Icons, Ix, Scrolls, Theme, button, icons::Embedded, theme::{AppTexts, BugReportErrorTexts, ScreenshotTexts}};
 use ruwel_app_core::{redact::Redactor, report::Source};
 use std::{sync::Mutex, thread::sleep, time::Duration};
 
-struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, taken: Arc<Mutex<Option<Picture>>> }
+struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, taken: Arc<Mutex<Option<Picture>>>, texts: AppTexts }
 impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -21,18 +21,18 @@ const SECRET: [u8; 4] = [12, 200, 34, 255];
 const PAPER: [u8; 4] = [250, 250, 250, 255];
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = Theme::light();
+    let t = Theme::light().with_texts(ruwel::theme::Texts { app: s.texts.clone().into(), ..Default::default() });
     col().w_full().h_full().child(button(s, &t, "open", "Report a Bug", ButtonKind::Outlined, true, |s: &mut App| open(s, |s| &mut s.report)))
         .children(bug_report_dialog(s, cx, &t, &s.icons, |s| &s.report, |s| &mut s.report))
 }
 fn app() -> App {
     let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
     let report = BugReport::new("Notes", || vec![Source::new("app.log", || Ok("one"))]).redactor(Redactor::none());
-    App { ix: Ix::default(), icons, scrolls: Scrolls::default(), report, taken: Arc::default() }
+    App { ix: Ix::default(), icons, scrolls: Scrolls::default(), report, taken: Arc::default(), texts: AppTexts::ENGLISH }
 }
 fn start(size: (f32, f32), scale: f32) -> Rt {
     let mut rt = ruwel::fonts::runtime(app(), view, size, Env::new(false, scale));
-    rt.poll = Some(|s, _, tx| s.report.poll(tx, &AppTexts::ENGLISH));
+    rt.poll = Some(|s, _, tx| s.report.poll(tx, &s.texts));
     settle(&mut rt);
     click(&mut rt, "open");
     rt.paste("It stops.");
@@ -69,12 +69,12 @@ fn take(rt: &mut Rt, result: Result<FramePixels, CaptureError>) {
     assert!(rt.core().has_pending_frame_captures(), "the window must give its picture");
     assert_eq!(focused(rt), SCREENSHOT);
     let id = rt.state.report.capturing.unwrap();
-    rt.update(move |s: &mut App, tx| s.report.captured(id, result, tx, &AppTexts::ENGLISH));
+    rt.update(move |s: &mut App, tx| s.report.captured(id, result, tx, &s.texts));
     settle(rt);
 }
 /// Draws from one place in the window of the picture to another, in points, with the tool at this place.
 fn draw(rt: &mut Rt, tool: usize, from: [f32; 2], to: [f32; 2]) {
-    click(rt, TOOL[tool].0);
+    click(rt, TOOL[tool]);
     let (at, seen, scale) = (rect(rt, CANVAS), shot(rt).markup.seen(), shot(rt).scale);
     let zoom = at[2] / seen.width() as f32;
     let [from, to] = [from, to].map(|[x, y]| [at[0] + (x * scale - seen.left as f32) * zoom, at[1] + (y * scale - seen.top as f32) * zoom]);
@@ -282,10 +282,10 @@ fn everything_fits_in_a_small_window() {
             laid_out(&rt, size, &first);
             take(&mut rt, Ok(FramePixels { width, height, scale: 1.0, rgba: vec![200; (width * height * 4) as usize].into() }));
             let parts = [TOOLS, UNDO, CANVAS, "bug_report.hint", CANCEL, ADD];
-            for (tool, ..) in TOOL { click(&mut rt, tool); laid_out(&rt, size, &parts) }
+            for tool in TOOL { click(&mut rt, tool); laid_out(&rt, size, &parts) }
             let [.., w, h] = rect(&rt, CANVAS);
             assert!((w / h - width as f32 / height as f32).abs() < 0.1 * w / h, "it keeps its shape: {w} × {h}");
-            rt.update(|s: &mut App, tx| s.report.fail(Problem::Screenshot("screenshot.png is too large. A file can have at most 10 MB. You can crop the screenshot.".to_owned()), tx, &AppTexts::ENGLISH));
+            rt.update(|s: &mut App, tx| s.report.fail(Problem::CanCrop(Box::new(Problem::TooLarge("screenshot.png".to_owned()))), tx, &AppTexts::ENGLISH));
             settle(&mut rt);
             laid_out(&rt, size, &[&parts[..], &["bug_report.problem"]].concat());
         }
@@ -363,4 +363,41 @@ fn a_press_without_the_focus_leaves_it_on_the_button() {
     press(&mut rt, ADD);
     added(&mut rt);
     assert_eq!(focused(&rt), SCREENSHOT);
+}
+
+#[test]
+fn the_step_is_in_the_language_of_the_app() {
+    let mut rt = start(LARGE, 1.0);
+    let screenshot = ScreenshotTexts {
+        open: "Bildschirmfoto".into(),
+        title: "Bild bearbeiten".into(),
+        arrow_tool: "Pfeil".into(),
+        arrow_hint: "Zieh zum Ziel.".into(),
+        taken: "Das Bild ist da.".into(),
+        arrow_drawn: "Der Pfeil ist im Bild.".into(),
+        arrow_removed: "Der Pfeil ist weg.".into(),
+        not_taken: "Kein Bild: {why}.".into(),
+        empty: "es ist leer".into(),
+        can_crop: "{problem} Schneide es zu.".into(),
+        ..Default::default()
+    };
+    let bug_report_errors = BugReportErrorTexts { too_large: "{file} hat mehr als {size}.".into(), ..Default::default() };
+    rt.update(move |s, _| s.texts = AppTexts { screenshot, bug_report_errors, ..AppTexts::ENGLISH });
+    settle(&mut rt);
+    assert!(says(&rt, "Bildschirmfoto"));
+    take(&mut rt, Ok(FramePixels { width: 0, height: 0, scale: 1.0, rgba: vec![].into() }));
+    assert!(says(&rt, "Kein Bild: es ist leer."));
+    let heard = |rt: &mut Rt, text: &str| { let said = rt.take_announcements(); assert!(said.iter().any(|(said, _)| said == text), "no {text:?} in {said:?}") };
+    let mut n = 1u32;
+    let mut noise = || { n ^= n << 13; n ^= n >> 17; n ^= n << 5; n };
+    let rgba = (0..2400 * 1600).flat_map(|_| { let [r, g, b, _] = noise().to_le_bytes(); [r, g, b, 255] }).collect();
+    take(&mut rt, Ok(FramePixels { width: 2400, height: 1600, scale: 1.0, rgba }));
+    heard(&mut rt, "Das Bild ist da.");
+    draw(&mut rt, 1, [100.0, 100.0], [700.0, 500.0]);
+    for text in ["Bild bearbeiten", "Pfeil", "Zieh zum Ziel."] { assert!(says(&rt, text), "{text}") }
+    heard(&mut rt, "Der Pfeil ist im Bild.");
+    undo(&mut rt);
+    heard(&mut rt, "Der Pfeil ist weg.");
+    add(&mut rt);
+    assert!(says(&rt, "screenshot.png hat mehr als 10 MB. Schneide es zu."));
 }

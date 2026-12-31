@@ -18,12 +18,22 @@ use ruwel_app::bug_report::{caught, error_page, notify_error};
 
 ruwel::fonts::app(spec)
     .recover_panics_with(|s, panic, cx| error_page(s, panic, cx, &theme(s), |s| &s.report, |s| &mut s.report))
-    .on_panic(|s, panic, tx| if caught(s, panic, tx, |s| &mut s.report) {
-        notify_error(&mut s.balloons.notifications, "errors", tx, &theme(s).texts.app, |s| &mut s.report);
+    .on_panic(|s, panic, tx| {
+        let t = theme(s);
+        if caught(s, panic, tx, &t.texts.app, |s| &mut s.report) {
+            notify_error(&mut s.balloons.notifications, "errors", tx, &t.texts.app, |s| &mut s.report);
+        }
     })
 ```
 
 If the app draws its own title bar, put it above the `error_page`. Without it, the user can't move or close the window.
+
+The texts are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). `caught` and `notify_error` take the texts of the
+theme, because they run outside of a view. The message of the panic stays in English, for the developer.
+
+![The page after an internal error, in Italian](img/internal-error-texts.png)
+
+![The page after an internal error, in Italian in the dark theme](img/internal-error-texts-dark.png)
 
 ## What the user sees
 
