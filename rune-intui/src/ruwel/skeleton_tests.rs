@@ -223,7 +223,7 @@ fn the_shimmer_lightens_the_blocks_and_not_the_gaps() {
 #[test]
 fn a_text_with_wide_lines_gives_a_block_in_the_middle_of_each_line() {
     fn both(s: &App, trim: bool, words: &'static str) -> El {
-        let page = || { let t = text(words).font(rune::TextStyle { line_height: 40.0, ..s.theme.body() }).wrap(); if trim { t.text_box_trim(rune::TextBoxTrim::Both) } else { t } };
+        let page = || { let t = text(words).font(rune::TextStyle { line_height: 40.0, ..s.theme.body() }).wrap(); if trim { t.text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content) } else { t } };
         col().w_full().child(page().key("words")).child(skeleton_like(&s.theme, page()))
     }
     const ONE: &str = "One line";

@@ -478,7 +478,7 @@ jobs:
           echo "Linux native build and unit tests (informational): exit $s" >> "$GITHUB_STEP_SUMMARY"
           exit $s
 
-      # The tests of rune-linux-video.patch live in rune-media-av, which Ruwel's own tests do not run.
+      # The tests of Rune's Linux video live in rune-media-av, which Ruwel's own tests do not run.
       - name: Linux video patch tests
         if: always()
         working-directory: vendor/rune

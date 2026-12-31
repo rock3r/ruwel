@@ -112,7 +112,7 @@ pub fn simple_list_item_matched(t: &Theme, label: &str, selected: bool, active: 
     let (c, m) = (&t.simple_list_item.colors, &t.simple_list_item.metrics);
     let content = c.content_for(selected, active).unwrap_or(t.content_color);
     let label = if matches.is_empty() {
-        text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(content)
+        text(label.to_string()).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).single_line().truncate().color(content)
     } else { matched_label(t, label, content, matches, MatchLine::ListRow) };
     let mut inner = row().w_full().h_full().center_y().gap(m.icon_text_gap)
         .pl(m.inner_padding.start).pr(m.inner_padding.end).pt(m.inner_padding.top).pb(m.inner_padding.bottom)
@@ -212,7 +212,7 @@ pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matche
         };
         stack = stack.child(fill.pin(Some(x0), Some(-mm.padding.top - above), None, Some(-mm.padding.bottom - below)).w(x1 - x0).radius(radius));
     }
-    stack.child(text(label.to_string()).spans(spans).font(style).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(content))
+    stack.child(text(label.to_string()).spans(spans).font(style).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).single_line().truncate().color(content))
 }
 
 /// Jewel's `SelectableLazyColumn`: the list keyed `key`, its state at `access`, its rows drawn as

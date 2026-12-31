@@ -36,10 +36,10 @@ index 8f620b9353130033d03e94a7764766524741779e..be84828cca61ab5f021c6ee0bf1639f1
              no_drag_selection: *no_drag_selection,
              lang: *lang,
 diff --git a/crates/rune-el/src/el/text.rs b/crates/rune-el/src/el/text.rs
-index 29a5aaccc8123a311b12b4a647f4d500a9c898f6..4e58eaece449224ad3b663d30c5dfb7c798c2218 100644
+index 8c2433d3bb6253b6ff839e602658d30b73aa9a2e..293f2b165d6bd8430a5536b90e410bc2d5632feb 100644
 --- a/crates/rune-el/src/el/text.rs
 +++ b/crates/rune-el/src/el/text.rs
-@@ -616,7 +616,7 @@ impl El {
+@@ -628,7 +628,7 @@ impl El {
          /// pulled into place with margins, whose line boxes sit higher on its glyphs than Rune's
          /// centred leading puts them: Compose's proportional leading puts more of it above the
          /// baseline.
@@ -48,7 +48,7 @@ index 29a5aaccc8123a311b12b4a647f4d500a9c898f6..4e58eaece449224ad3b663d30c5dfb7c
          /// Draws this field's caret as Compose draws a text field's cursor (`SkiaParagraph
          /// .getCursorRect`): from its line's baseline up by the font's ascent and down by its descent,
          /// each scaled by `line_height` over the font's height as Skia scales a line, except the
-@@ -626,6 +626,18 @@ impl El {
+@@ -638,6 +638,18 @@ impl El {
          /// width is odd. Without it the caret takes the middle 80% of its line box, 1.5 points wide.
          /// `line_height` is in points, the style's own, not the pitch the text is laid out at.
          [text(t)] compose_caret(line_height: f32) => t.cold.compose_caret = line_height;
@@ -404,13 +404,13 @@ index 0000000000000000000000000000000000000000..5f9c8294976451dfd7c23e36ab3b2cf4
 +    }
 +}
 diff --git a/crates/rune/tests/runtime_misc.rs b/crates/rune/tests/runtime_misc.rs
-index a922ff79b7653616f4cddeaf034bedd1c8be50c8..b4e607fb794617ea1edc9335b60f99b8902780e3 100644
+index 481197efe1eef31341c40fc93d06e33726e6ade3..96eebbe7cc8a0b262cd543663aae3f3dcdde1c3b 100644
 --- a/crates/rune/tests/runtime_misc.rs
 +++ b/crates/rune/tests/runtime_misc.rs
-@@ -32,6 +32,7 @@ pub mod runtime {
+@@ -31,6 +31,7 @@ pub mod runtime {
+     mod anchored_grow_tests;
      mod line_boxes_tests;
      mod any_handlers_tests;
-     mod text_box_trim_tests;
 +    mod baseline_tests;
      mod aspect_fit_tests;
      mod aspect_ratio_tests;

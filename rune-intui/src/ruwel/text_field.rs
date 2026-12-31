@@ -287,7 +287,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     let input = if area {
         super::wrapping::wrapping(&t.default_text_style, scale, text_input(edit, t.body())).grow(1.0)
     } else {
-        text_input(edit, t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line()
+        text_input(edit, t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).single_line()
     };
     // A field that gains the focus brings its caret into view, as Compose's text field does: Tab
     // into a scrolled area shows where the caret is (`El::reveal_caret_on_focus`, Rune's own since
@@ -433,7 +433,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
         let wrap = if area { col().w_full().grow(1.0) } else { el().w_full() };
         wrap.child(input).children(shown_placeholder.map(|p| {
             let shown = if area { super::wrapping::wrapping(&t.default_text_style, scale, text(p)) }
-                        else { text(p).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both) };
+                        else { text(p).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content) };
             shown.color(c.placeholder).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden()
         }))
     };
@@ -463,7 +463,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     let text_slot = |slot: Slot, leading: bool| match slot {
         Slot::El(content) => content,
         Slot::Text(label, gap) => {
-            let t = text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.global_colors.text.normal).a11y_hidden();
+            let t = text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).color(t.global_colors.text.normal).a11y_hidden();
             if leading { t.pr(gap) } else { t.pl(gap) }
         }
     };

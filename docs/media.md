@@ -62,8 +62,8 @@ Use `ThumbnailPrecision::NearestKeyframe` for fast scrub previews and
 
 ## Linux architecture
 
-`rune-linux-video.patch` (see [RUNE_PATCHES.md](RUNE_PATCHES.md)) adds the Linux backend to
-`rune-media-av` without build-time headers, `pkg-config` calls or extra crates:
+Rune has a Linux backend in its
+`rune-media-av` crate, without build-time headers, `pkg-config` calls or extra crates:
 
 ```mermaid
 flowchart LR
@@ -87,9 +87,9 @@ flowchart LR
   `libgstapp-1.0.so.0`, `libgstvideo-1.0.so.0`, `libgobject-2.0.so.0` and `libglib-2.0.so.0` on
   first use via `libc::dlopen`, with compile-time layout assertions for `GstMapInfo` and
   `GstVideoInfo`.
-- **Auto-rotation (`videoflip`):** both live playback and still extraction attach `videoflip` with
-  `video-direction = 8` (`GST_VIDEO_ORIENTATION_AUTO`) so rotated streams (such as portrait MP4
-  recordings) decode upright.
+- **Rotation (`videoflip`):** thumbnails use `videoflip`, so a clip filmed upright on a phone gives upright
+  thumbnails. The player ignores the rotation, so it plays such a clip on its side
+  ([anomalyco/rune#13859](https://github.com/anomalyco/rune/issues/13859)).
 - **NV12 frames:** even-dimensioned frames pass directly as two-plane NV12 (`1.5 bytes/pixel`,
   62.5% smaller than BGRA) into Rune's `video.wgsl` shader. Odd-dimensioned frames fall back to
   BGRA so chroma subsampling never clips edge pixels.
@@ -188,5 +188,5 @@ Open the **Media** page natively (`cargo run --bin showcase`, or `--snap media` 
 media-dark`) or in a browser via `./web.sh` (append `#media` or `#media-dark`).
 `rune-intui/showcase/tests/media_showcase.rs` checks the showcase page in both themes across platforms,
 `rune-intui/showcase/tests/linux_video.rs` verifies Linux GStreamer RGBW playback, overlay painter order,
-single-frame stepping, auto-rotation, thumbnails and audio probing. `rune-intui/tests/web/media.mjs` checks
+single-frame stepping, upright thumbnails and audio probing. `rune-intui/tests/web/media.mjs` checks
 in headless Chromium that paused clips show their first frame; run it by hand after `./web.sh`.

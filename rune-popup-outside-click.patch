@@ -63,7 +63,7 @@ index 7d92194209070478f1e85f3bd7f83b2e11569ea0..176b82562096636070d748ad09a7e41d
      /// and Down call `f` with -1, Right and Up with +1, Page Down with -10 and Page Up with +10,
      /// repeating while held. On a text field, Left and Right stay with the caret while Up, Down,
 diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index 8422d25fe63aeb6ab5c8a2734925c34b342ac25b..9b57a7bd848f97935a6f96aee695dddad2f30901 100644
+index 0c2009630e32412d21efb5cdb3b7d1bbb8044666..54d3b8c6fc459ddaf660a90b7d4476d1c3b6368e 100644
 --- a/crates/rune-el/src/memo/verify/diff/handlers.rs
 +++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
 @@ -10,6 +10,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
@@ -96,7 +96,7 @@ index 471ec95a564d5775b2dbec200c9fb5ff7c984ec5..85c9d53c72841125b9dae24dd4c0c61c
                  let source = match event {
                      crate::PhysicalInput::Key { key, .. } => Some(InputSource::Key(key)),
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 4f9ebbb4df0b7932bc530cd73ed4975fdc5050b8..08ae42a7509dfc906556ad063a86673371c53509 100644
+index a485b0c1486caf24d648a6dc1097daedc9c280be..235240241a76d4579a2a6bf66c9cdb79e693b645 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -426,6 +426,11 @@ runtime_core_fields! {
@@ -112,7 +112,7 @@ index 4f9ebbb4df0b7932bc530cd73ed4975fdc5050b8..08ae42a7509dfc906556ad063a866733
      #[doc(hidden)] pub popup_runs: popup_surface::Split,
      /// What the view asked of its popups and what is still to report (`popup_api`).
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index 15d5f8c2cc8c0a46c7d5c00dd3f5ce4958baa231..5a52204d8a586f660e9f28c50c76ce2db6b2fc03 100644
+index 465c0a634410933e57fad60ada361fa016a6dd95..858ac46fdd90b1d7667a5f14ba620d85782dc3cf 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 @@ -12,6 +12,7 @@ use super::*;
@@ -132,7 +132,7 @@ index 15d5f8c2cc8c0a46c7d5c00dd3f5ce4958baa231..5a52204d8a586f660e9f28c50c76ce2d
          && a.opt_out == *opt_out
          && a.disabled == *disabled
 diff --git a/crates/rune-runtime/src/runtime/frame/step.rs b/crates/rune-runtime/src/runtime/frame/step.rs
-index e38a7302d52f5e45e9655e2a55b02a204d36aebf..153aeb2a55a39454c08c459ef35a5906893f416c 100644
+index 11aec68936a7f355ce1bf0dd8fc0c50fd3691f26..c80ecc76a9e678fecdc53c65696bf47e79ca1b5d 100644
 --- a/crates/rune-runtime/src/runtime/frame/step.rs
 +++ b/crates/rune-runtime/src/runtime/frame/step.rs
 @@ -294,6 +294,8 @@ impl RuntimeCore {
@@ -192,7 +192,7 @@ index d86e604b63604b8932426f7593648695ccac562d..5b9ee82301c5f45b06f5a8c5cde9066a
      #[doc(hidden)] pub fn note_button_up(&mut self, button: PointerButton) {
          if let PointerButton::Other(id) = button {
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index 1af829ce7389f80018c8005c688f1469ff662cf9..4f686d6ac6948d7e57ec6e42652c175fbc76d07a 100644
+index bd6f284460541acd2a64a299a59ac052f412a037..afe1103734fc08d9de7594a57c50dd35b9791f12 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
 @@ -780,6 +780,7 @@ impl RuntimeCore {
@@ -204,10 +204,10 @@ index 1af829ce7389f80018c8005c688f1469ff662cf9..4f686d6ac6948d7e57ec6e42652c175f
          self.pointer.release_tint(button);
          if button == PointerButton::Middle { self.frame.queue.note_middle_button_up(x, y); }
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-index 9fcf94cf8d7fa4b39f90fe905b9b21a9d2d5a5bb..b7c9b6e86eceaa84e8ad9374a154666773fbdabc 100644
+index d4951492803894650c14484ad23da44c49ced0a2..297506098655970397ca8dc7e2aa5016cbf58c67 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
 +++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-@@ -533,6 +533,7 @@ impl RuntimeCore {
+@@ -529,6 +529,7 @@ impl RuntimeCore {
              return;
          }
          let (x, y) = self.locked_point(x, y);
@@ -267,7 +267,7 @@ index 0000000000000000000000000000000000000000..6562f0d0b9a3ee4ea6599bc3b8b71820
 +    }
 +}
 diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
-index 38e66fe6c0dd384289bbc0f7eaab5d718225c220..041d4ff87a362453627334f013ae95daa5ddc138 100644
+index b8c0ddbab4a38b46daeb1031f4731c035ab74f02..70797189e6542c95db85828fa38b919385ac4ce2 100644
 --- a/crates/rune-runtime/src/runtime/input/secondary.rs
 +++ b/crates/rune-runtime/src/runtime/input/secondary.rs
 @@ -529,6 +529,7 @@ impl RuntimeCore {

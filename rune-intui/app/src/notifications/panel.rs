@@ -68,7 +68,7 @@ pub fn history<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icon
 
     let clear = link_with_style(s, t, &t.link, scale, CLEAR, t.texts.app.notifications.clear_all.clone(), true, move |s: &mut S, _| get_mut(s).notifications.clear());
     let header = row().w_full().justify_between().pl(18.0).pr(20.0)
-        .child(text(t.texts.app.notifications.title.clone()).font(small(t).to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(info).a11y_hidden()).child(clear);
+        .child(text(t.texts.app.notifications.title.clone()).font(small(t).to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).color(info).a11y_hidden()).child(clear);
     let bar = t.scrollbar.system_style(cx);
     let list = col().role("list").label(t.texts.app.notifications.title.clone()).w_full().gap(10.0).pl(8.0).pr(scrollbar_content_safe_padding(&bar).max(10.0)).pb(8.0)
         .children(entries.iter().rev().enumerate().map(|(i, one)| entry(s, cx, t, icons, (i, now, &formats), one, get, get_mut)));
@@ -116,7 +116,7 @@ fn entry<S: HasIx + HasScrolls>(
     let head = row().w_full().gap(10.0)
         .child(row().grow(1.0).min_w(0.0).children(first))
         .child(more)
-        .child(text(time.clone()).font(small(t).to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(t.global_colors.text.info));
+        .child(text(time.clone()).font(small(t).to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).single_line().color(t.global_colors.text.info));
     let actions = (!entry.actions().is_empty()).then(|| row().w_full().flex_wrap().gap(ACTION_GAP).children(entry.actions().iter().enumerate().map(|(i, action)| {
         link_with_style(s, t, &t.link, scale, entry_action_key(id, i), action.label().to_owned(), true, move |s: &mut S, tx| {
             // Its links go. Before the action, which can move the focus itself.

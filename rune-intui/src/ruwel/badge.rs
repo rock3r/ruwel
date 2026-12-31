@@ -41,7 +41,7 @@ fn badge_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, lab
     // radius to half the shorter side, so 100% is a pill.
     let [w, h] = cx.layout_size(&key).unwrap_or([m.min_height, m.min_height]);
     b = b.radius(m.corner_size.resolve(w, h)).fill(c.background_for(st))
-        .child(text(label.clone()).font(t.typography.small.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(c.content_for(st)));
+        .child(text(label.clone()).font(t.typography.small.to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).color(c.content_for(st)));
     let Some(on_click) = on_click else { return b.no_focus_ring() };
     b = b.label(label).role("button").focusable(enabled).disabled(!enabled);
     // Jewel's `focusOutline`: the global outline width, outside the shape, in the focused outline

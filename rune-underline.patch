@@ -47,10 +47,10 @@ index 799d371e860d8a4424abab2e917016c2b8d0f3d4..2bbd51c91d7204295fb73dafb0abfa72
          self.underline_skip_ink = Some(skip);
          self
 diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index a4a2aa3fa20b2f031f729b260f19f96f163b17e2..576f2dcf0947c3412b4cd47f1a89a014e2b4edb3 100644
+index c2baaae9804be39a5403844357421c064355562b..b8a251efb98e4c524d98f7bb1f5ca5d7ce1d1178 100644
 --- a/crates/rune-text/src/exports.rs
 +++ b/crates/rune-text/src/exports.rs
-@@ -364,6 +364,8 @@ pub use crate::layout::underline::underline_edges_with_end;
+@@ -366,6 +366,8 @@ pub use crate::layout::underline::underline_edges_with_end;
  pub use crate::layout::underline::underline_metrics;
  #[doc(hidden)]
  pub use crate::measure::ContentWidthsBatch;
@@ -60,19 +60,19 @@ index a4a2aa3fa20b2f031f729b260f19f96f163b17e2..576f2dcf0947c3412b4cd47f1a89a014
  pub use crate::measure::FontsGuard;
  pub use crate::measure::MeasuredGlyph;
 diff --git a/crates/rune-text/src/layout/decorations.rs b/crates/rune-text/src/layout/decorations.rs
-index 9052c2a36c97ee40dc80e514bcb9ce6cb13ea128..e4db12ceba6faf75571fe5e0715961c19a35acee 100644
+index 25fd48f75ccfdfa5eeb1750a5c8ba8ba441c1f22..4e99d3a9f684f99793d87c19a909d7a5642a311f 100644
 --- a/crates/rune-text/src/layout/decorations.rs
 +++ b/crates/rune-text/src/layout/decorations.rs
-@@ -303,14 +303,11 @@ impl TextSystem {
+@@ -304,14 +304,11 @@ impl TextSystem {
                          }
                      }
                      if let Some(uc) = s.underline.filter(|c| c.a > 0.0) {
-+                        let (y, thickness) = super::underline::underline_band(&gr.metrics(), gr.font_size(), origin[1] + run_base);
++                        let (y, thickness) = super::underline::underline_band(&gr.metrics(), gr.font_size(), line_origin[1] + run_base);
                          let bounds = *ul_bounds.get_or_insert_with(|| super::underline::underline_bounds(&line));
                          let Some((l, r)) = bounds.edges(origin[0], sub_off, sub_off + w) else { return };
 -                        let (off, h) = super::underline::underline_metrics(gr.font_size(), scale, None, None);
--                        let y = (origin[1] + run_base + off).round();
--                        skip_ink::for_each_skip_ink_segment(&line, origin, l, r, y, h, h, scale, |sx0, sx1| {
+-                        let y = (line_origin[1] + run_base + off).round();
+-                        skip_ink::for_each_skip_ink_segment(&line, line_origin, l, r, y, h, h, scale, |sx0, sx1| {
 -                            let deco = Deco { rect: [sx0, y, sx1 - sx0, h], color: uc, radius: 0.0 };
 -                            match &mut out { DecoSink::Plain(v) => v.push(deco), DecoSink::Painted(v) => v.push(PaintedDeco::new_line_on_line(deco, byte, start, end, li as u32)) }
 -                        });
@@ -81,7 +81,7 @@ index 9052c2a36c97ee40dc80e514bcb9ce6cb13ea128..e4db12ceba6faf75571fe5e0715961c1
                      }
                  };
                  if window.len() == 1 && window[0].0 <= gr_s && gr_e <= window[0].1 {
-@@ -1031,25 +1028,26 @@ mod deco_index_tests {
+@@ -1033,25 +1030,26 @@ mod deco_index_tests {
          let c2 = Color { r: 0.2, g: 0.6, b: 0.9, a: 1.0 };
          let mut out = Vec::new();
  
@@ -289,7 +289,7 @@ index bad32227122b24058685a97783964413cf3c45f5..1e45a7f460e0d49a00987973b2d98986
  pub fn underline_edges_with_end(end: f32, origin_x: f32, a: f32, b: f32) -> (f32, f32) {
      let lo = a.min(end);
 diff --git a/crates/rune-text/src/lite_api/mod.rs b/crates/rune-text/src/lite_api/mod.rs
-index ad2ebdd4f8650077b7c0d1a0a2123b6b074c0540..db63a89185f55583bc1085586eebd6fc386c3311 100644
+index ab32b654b41d133408c8213395525babb1b68160..8b0fb5ef79c4a5227ec9267b364fdcc6adcf2537 100644
 --- a/crates/rune-text/src/lite_api/mod.rs
 +++ b/crates/rune-text/src/lite_api/mod.rs
 @@ -152,7 +152,7 @@ pub use deco::{

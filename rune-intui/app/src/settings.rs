@@ -492,7 +492,7 @@ fn tree_row<S: HasIx + HasScrolls + 'static>(ui: &PageUi<S>, page: &TreeRow, cha
     let mut line = row().w_full().h_full().center_y().gap(metrics.chevron_content_gap)
         .pl(item.inner_padding.start + page.depth as f32 * metrics.indent_size).pr(item.inner_padding.end)
         .child(arrow)
-        .child(text(page.label.to_owned()).font(font).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().truncate().color(color).min_w(0.0));
+        .child(text(page.label.to_owned()).font(font).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).single_line().truncate().color(color).min_w(0.0));
     if let Some(fill) = style.colors.background_for(selected, settings.tree_focused) {
         let inner = metrics.element_min_height - item.outer_padding.top - item.outer_padding.bottom;
         line = line.fill(fill).radius(item.selection_background_corner_size.resolve(inner, inner));

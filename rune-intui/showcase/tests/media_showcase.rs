@@ -130,7 +130,7 @@ fn showcase_media_page_renders_and_controls_work_in_both_themes() {
         assert_rgb_close(gif_px, [255, 0, 0], 12, &format!("showcase GIF dark={dark}"));
 
         // On platforms where native video playback is enabled (macOS, Windows, or Linux with
-        // rune-linux-video.patch), verify the seeked video frame draws exact Blue.
+        // GStreamer), verify the seeked video frame draws exact Blue.
         let player_state = rt.state.media.as_ref().unwrap().player.state();
         if !matches!(player_state, PlayerState::Failed(_)) {
             let vid_px = avg_rgb_rect(

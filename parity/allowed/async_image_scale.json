@@ -1,0 +1,34 @@
+{
+  "$comment": "Known differences from Jewel in the async_image_scale fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "async-image-scale-none-odd-normal",
+      "check": "pixels",
+      "target": {
+        "component": "as_none_odd",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 4.0
+      },
+      "reason": "Compose draws an unscaled image that overflows its box by an odd number of pixels (79 by 15 at 2x) from half a pixel, and rounds that half the other way than Rune: it hides 39 columns on the left, and Rune hides 40. So the image is one device pixel off. Rune's own rounding is kept since rune-content-scales.patch was removed (docs/RUNE_PATCHES.md, 'Removed patches'). Measured headless: 3.77.",
+      "owner": "#804"
+    },
+    {
+      "id": "async-image-scale-none-odd-as-shown",
+      "check": "pixels",
+      "target": {
+        "component": "as_none_odd",
+        "scene": "as_shown",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 4.0
+      },
+      "reason": "Compose draws an unscaled image that overflows its box by an odd number of pixels (79 by 15 at 2x) from half a pixel, and rounds that half the other way than Rune: it hides 39 columns on the left, and Rune hides 40. So the image is one device pixel off. Rune's own rounding is kept since rune-content-scales.patch was removed (docs/RUNE_PATCHES.md, 'Removed patches'). Measured headless: 3.77.",
+      "owner": "#804"
+    }
+  ]
+}

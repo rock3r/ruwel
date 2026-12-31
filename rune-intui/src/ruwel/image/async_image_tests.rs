@@ -532,22 +532,28 @@ fn restart_loads_again_and_an_old_result_goes_nowhere() {
     assert_eq!(shown.id(), image("https://example.com/another.png".len() as u8).id());
 }
 
-/// Fetches an image 80 by 40 pixels, with no decode.
+/// Fetches an image 80 by 40 pixels, or 4096 by 4, with no decode.
 struct WideFactory;
-struct WideFetcher;
+struct WideFetcher(u32, u32);
 impl FetcherFactory for WideFactory {
     fn create(&self, data: &ImageData, _: &Options, _: &ImageLoader) -> Option<Box<dyn Fetcher>> {
-        matches!(data, ImageData::Url(url) if url == "wide://").then(|| Box::new(WideFetcher) as Box<dyn Fetcher>)
+        let ImageData::Url(url) = data else { return None };
+        match url.as_str() {
+            "wide://" => Some(Box::new(WideFetcher(80, 40))),
+            "very-wide://" => Some(Box::new(WideFetcher(4096, 4))),
+            _ => None,
+        }
     }
 }
 impl Fetcher for WideFetcher {
     fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
-        let image = ImageCache::new(Arc::new(|| {})).rgba(80, 40, vec![90; 80 * 40 * 4]);
+        let image = ImageCache::new(Arc::new(|| {})).rgba(self.0, self.1, vec![90; (self.0 * self.1 * 4) as usize]);
         Ok(Some(FetchResult::Image { image, is_sampled: false, data_source: DataSource::Memory }))
     }
 }
 
 struct Scaled {
+    url: &'static str,
     loader: ImageLoader,
     image: ImagePresentation,
     scale: ContentScale,
@@ -557,15 +563,20 @@ struct Scaled {
 
 /// The image's rectangle as Rune draws it, cut to its clip, in points, and the part of the image
 /// it shows, in image pixels.
-fn scaled(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> ([f32; 4], [f32; 4]) {
+fn scaled(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> ([f32; 4], [f32; 4]) { scaled_of("wide://", scale, align, size) }
+
+fn scaled_of(url: &'static str, scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> ([f32; 4], [f32; 4]) {
     let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(WideFactory)).build();
     let window = waker(&loader);
     let image = ImageSlot::new().presentation(&window);
     let view = |s: &Scaled, _: &mut Cx<Scaled>| {
-        let request = ImageRequest::new("wide://").size(SizeSpec::Original);
-        col().child(async_image(&s.loader, &s.image, &request).content_scale(s.scale).alignment(s.align.0, s.align.1).build().size(s.size.0, s.size.1))
+        let request = ImageRequest::new(s.url).size(SizeSpec::Original);
+        let image = async_image(&s.loader, &s.image, &request).content_scale(s.scale).alignment(s.align.0, s.align.1).build();
+        // A side of 0 is not set.
+        let image = if s.size.0 > 0.0 { image.w(s.size.0) } else { image };
+        col().items_start().child(if s.size.1 > 0.0 { image.h(s.size.1) } else { image })
     };
-    let mut rt = crate::ruwel::fonts::runtime(Scaled { loader, image, scale, align, size }, view, (200.0, 200.0), Env::new(false, 1.0));
+    let mut rt = crate::ruwel::fonts::runtime(Scaled { url, loader, image, scale, align, size }, view, (200.0, 200.0), Env::new(false, 1.0));
     // The image loads on a worker; the window runs until it draws it, and then lays it out again.
     let image = |rt: &Runtime<Scaled>| rt.instances.iter().any(|i| i.kind() == Some(rune::render::Kind::Image));
     for _ in 0..400 {
@@ -582,7 +593,10 @@ fn scaled(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f3
     let (r, c) = (i.rect, i.clip);
     let (x0, y0) = (r[0].max(c[0]), r[1].max(c[1]));
     let (x1, y1) = ((r[0] + r[2]).min(c[2]), (r[1] + r[3]).min(c[3]));
-    ([x0, y0, x1 - x0, y1 - y0], i.uv)
+    // The clip can cut the image too: the part of the image that is left.
+    let (kx, ky) = (i.uv[2] / r[2], i.uv[3] / r[3]);
+    let shown = [i.uv[0] + (x0 - r[0]) * kx, i.uv[1] + (y0 - r[1]) * ky, (x1 - x0) * kx, (y1 - y0) * ky];
+    ([x0, y0, x1 - x0, y1 - y0], shown)
 }
 
 fn scaled_rect(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> [f32; 4] { scaled(scale, align, size).0 }
@@ -625,6 +639,30 @@ fn the_alignment_places_a_cropped_or_a_small_image() {
     assert_eq!([20.0, 20.0, 80.0, 40.0], scaled_rect(ContentScale::None, (End, End), (100.0, 60.0)));
     // Fit in 40 × 40 leaves room above and below, which the vertical alignment shares.
     assert_eq!([0.0, 20.0, 40.0, 20.0], scaled_rect(ContentScale::Fit, (Center, End), (40.0, 40.0)));
+}
+
+/// `FillWidth` and `FillHeight` draw the image in a child that the element cuts. The alignment picks the
+/// part that shows, and an element with one side set takes the other from the image's shape.
+#[test]
+fn a_fit_to_one_axis_follows_the_alignment_and_the_shape_of_the_image() {
+    use rune::Align::{Center, End, Start};
+    // FillHeight in 40 × 40: the image is 80 × 40, and half of it shows.
+    for (h, x) in [(Start, 0.0), (Center, 20.0), (End, 40.0)] {
+        assert_eq!(([0.0, 0.0, 40.0, 40.0], [x, 0.0, 40.0, 40.0]), scaled(ContentScale::FillHeight, (h, Center), (40.0, 40.0)), "{h:?}");
+    }
+    // FillWidth in 80 × 20: the image is 80 × 40.
+    for (v, y) in [(Start, 0.0), (Center, 10.0), (End, 20.0)] {
+        assert_eq!(([0.0, 0.0, 80.0, 20.0], [0.0, y, 80.0, 20.0]), scaled(ContentScale::FillWidth, (Center, v), (80.0, 20.0)), "{v:?}");
+    }
+    // A very wide image still has the element's height.
+    assert_eq!([0.0, 0.0, 100.0, 180.0], scaled_of("very-wide://", ContentScale::FillHeight, (Center, Center), (100.0, 180.0)).0);
+    // Room below or beside the image.
+    assert_eq!([0.0, 40.0, 40.0, 20.0], scaled_rect(ContentScale::FillWidth, (Center, End), (40.0, 60.0)));
+    assert_eq!([60.0, 0.0, 40.0, 20.0], scaled_rect(ContentScale::FillHeight, (End, Center), (100.0, 20.0)));
+    for scale in [ContentScale::Fit, ContentScale::FillWidth, ContentScale::FillHeight] {
+        assert_eq!([0.0, 0.0, 40.0, 20.0], scaled_rect(scale, (Center, Center), (40.0, 0.0)), "{scale:?}, a width");
+        assert_eq!([0.0, 0.0, 40.0, 20.0], scaled_rect(scale, (Center, Center), (0.0, 20.0)), "{scale:?}, a height");
+    }
 }
 
 fn resize(rt: &mut Runtime<St>, side: f32) {

@@ -11,10 +11,10 @@ index 6b12e81e20251e4e31e24922cadf9ff5859a8209..6f6424100f144abfd758186fb4c94dde
                  Some(FlagId::Playground) => {
                      let name = match inline {
 diff --git a/crates/rune-devtools/src/tooling/events.rs b/crates/rune-devtools/src/tooling/events.rs
-index 677308d6db8348afcb222dc6abf619538d5cb963..7e9abf43692ea21377bbdfd3eae2418797fd6071 100644
+index 47c5ff6e48819bd7d62ec271bb7e9b982f7ef0b6..26058ebb3ad1fbc19e52ccff5f170ff2ae187cad 100644
 --- a/crates/rune-devtools/src/tooling/events.rs
 +++ b/crates/rune-devtools/src/tooling/events.rs
-@@ -138,7 +138,11 @@ impl Kind {
+@@ -212,7 +212,11 @@ impl Kind {
  
  fn point_outside_viewport(rt: &crate::runtime::RuntimeCore, (x, y): (f32, f32)) -> bool {
      let (vw, vh) = rt.viewport;
@@ -26,8 +26,8 @@ index 677308d6db8348afcb222dc6abf619538d5cb963..7e9abf43692ea21377bbdfd3eae24187
 +    vw > 0.0 && vh > 0.0 && !(x >= 0.0 && y >= 0.0 && x < vw && y < vh) && !over_popup()
  }
  
- /// Shared script input translation for both headless (`headless.rs`) and virtual-desktop
-@@ -169,7 +173,17 @@ fn point_outside_viewport(rt: &crate::runtime::RuntimeCore, (x, y): (f32, f32))
+ fn dispatch_pointer_step(
+@@ -269,7 +273,17 @@ fn dispatch_pointer_step(
  ) -> bool {
      let seed_time = if core.wall_start.is_none() { t.filter(|s| s.is_finite()) } else { None };
      match kind {
@@ -44,9 +44,9 @@ index 677308d6db8348afcb222dc6abf619538d5cb963..7e9abf43692ea21377bbdfd3eae24187
 +            }
 +        }
          Kind::FocusKey { key, ring } => core.script_focus_key(key.clone(), *ring),
-         Kind::Move => if point_outside_viewport(core, (x, y)) && !core.pointer_captured() && !crate::app_drag::is_globally_active() {
-             core.pointer_leave();
-@@ -225,7 +239,14 @@ fn point_outside_viewport(rt: &crate::runtime::RuntimeCore, (x, y): (f32, f32))
+         Kind::Move => dispatch_pointer_step(core, app, PointerStep::Move, (x, y)),
+         Kind::PointerWith { step, telemetry } => {
+@@ -326,7 +340,14 @@ fn dispatch_pointer_step(
      Ok(match &e.pos {
          // A script's points are the window's; the view's are over its zoom.
          Pos::Xy(x, y) => (*x / rt.zoom(), *y / rt.zoom()),
@@ -139,10 +139,10 @@ index 6d7d8c6c89fc11ed712e6f4d4c67de9206257c76..384604363fd561269d735f5f25f7d084
              let at_snap = self.k == s.snap_frame;
              let has_extra = s.tree_frames.iter().any(|&(f, _)| f == self.k);
 diff --git a/crates/rune-devtools/src/tooling/headless/windows.rs b/crates/rune-devtools/src/tooling/headless/windows.rs
-index 3c221d421b9af9deb6b4610dc0925d58ab599d56..f6137b1c38854b89c48a4e895bab7cdf08a75dd8 100644
+index f8cebddffbe03a12b4e015463df9ad5fbd70f9f8..af1d8f6df7c0dba21f5195871554dbe467a25850 100644
 --- a/crates/rune-devtools/src/tooling/headless/windows.rs
 +++ b/crates/rune-devtools/src/tooling/headless/windows.rs
-@@ -164,6 +164,9 @@ impl HostedWindow {
+@@ -165,6 +165,9 @@ impl HostedWindow {
          };
          rt.core_mut().set_window_key(Some(&key));
          own.apply_accessibility_preferences_with(args, rt.core_mut());
@@ -209,21 +209,21 @@ index b214ed2a58c512986cf32e28f7eee09bb63e4b92..c2f486397e44ef619972d81a450dfe54
          name: "--scene",
          value: FlagValue::Required("NAME"),
 diff --git a/crates/rune-runtime/src/runtime/driver.rs b/crates/rune-runtime/src/runtime/driver.rs
-index 98b70cedafe4e343687b0cf1ea8de2c65632687b..9cc4f05406c0e41c880ffadc690c450b9099750e 100644
+index b96f0a8363742a35fcce1fdf64118fc8d9dc9e8c..d81ac8df00de4dd6663d05405885a76ff0087097 100644
 --- a/crates/rune-runtime/src/runtime/driver.rs
 +++ b/crates/rune-runtime/src/runtime/driver.rs
-@@ -181,6 +181,9 @@ use crate::states::{States, StatesRef};
-     fn on_field_menu(&mut self, req: crate::FieldMenuRequest, tx: &mut Tx);
-     fn has_on_popup_menu(&self) -> bool;
+@@ -183,6 +183,9 @@ use crate::states::{States, StatesRef};
      fn on_popup_menu(&mut self, req: crate::PopupMenuRequest, tx: &mut Tx);
+     #[cfg(not(target_arch = "wasm32"))] fn has_shared_popup_sync(&self) -> bool { false }
+     #[cfg(not(target_arch = "wasm32"))] fn shared_popup_op(&mut self, _op: super::api::shared_popup::SharedPopupOp, _tx: &mut Tx) -> super::api::shared_popup::SharedPopupOutcome { Default::default() }
 +    /// Runs a native popup's `on_event` (`on_event` holds the app's `OnPopup<S>`): false when it
 +    /// is not one for this app's state type.
 +    fn on_popup_event(&mut self, on_event: &dyn Any, name: &str, event: crate::runtime::popup_api::PopupEvent, tx: &mut Tx) -> bool;
      #[cfg(feature = "hot")]
      fn has_hot_setup(&self) -> bool;
      #[cfg(feature = "hot")]
-@@ -661,6 +664,12 @@ impl<S: 'static> AppDriver for AppRefMut<'_, S> {
-         }
+@@ -656,6 +659,12 @@ impl<S: 'static> AppDriver for AppRefMut<'_, S> {
+         f(self.state, op, tx)
      }
  
 +    fn on_popup_event(&mut self, on_event: &dyn Any, name: &str, event: crate::runtime::popup_api::PopupEvent, tx: &mut Tx) -> bool {

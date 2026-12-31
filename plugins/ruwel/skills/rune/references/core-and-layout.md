@@ -58,6 +58,8 @@ Patched text/element builders (**Ruwel patch**, see [ruwel-patches.md](ruwel-pat
 
 - `El::text_box_trim(rune::TextBoxTrim::Both)`: Rune's own trim of the leading above the first line and below the last
   line. A Ruwel patch makes its height Compose's (`LineHeightStyle.Trim.Both`). Pair it with `El::rounded_lines()`.
+- `El::text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content)`: with `text_box_trim`, keeps an inline image,
+  a larger run or a taller fallback font inside the text's box. Without it, they reach past the box.
 - `El::read_only(bool)`: on a `text_input`, keeps focus, caret, selection, and Copy while blocking edits.
 - `El::inline(at, w, h, align, child)` **(Ruwel patch)**: embeds a child `El` inline before byte `at`
   (`rune::InlineAlign` **(Ruwel patch)**).

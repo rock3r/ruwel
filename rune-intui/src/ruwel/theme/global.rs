@@ -272,7 +272,7 @@ mod tests {
     /// device pixels.
     fn rune_line(style: &TextStyle, scale: f32) -> f32 {
         fn view(font: &rune::TextStyle, _: &mut rune::Cx<rune::TextStyle>) -> rune::El {
-            rune::col().child(rune::text("Settings").key("label").font(*font).rounded_lines().text_box_trim(rune::TextBoxTrim::Both))
+            rune::col().child(rune::text("Settings").key("label").font(*font).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content))
         }
         let mut rt = crate::ruwel::fonts::runtime(style.to_rune(), view, (200.0, 100.0), rune::Env::new(false, scale));
         rt.frame(0.0);

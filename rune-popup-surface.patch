@@ -52,7 +52,7 @@ index 2d689755db84071bb38668021464e46ee7658999..0fbf7a295e774d9043b7a426006e604b
          &mut self,
          page: usize,
 diff --git a/crates/rune-render-core/src/upload/pages.rs b/crates/rune-render-core/src/upload/pages.rs
-index 4cba2ecc439d8deacf4d2b6ef73aeb3c2b6b8518..bbe451383e1cb595c6b33c2ccf7fef5bed84fb52 100644
+index c09ef554517d045d32a920b5c33c147ee37630ce..9a717ae83be097b6c91a64d67ec56ba1274f4182 100644
 --- a/crates/rune-render-core/src/upload/pages.rs
 +++ b/crates/rune-render-core/src/upload/pages.rs
 @@ -399,7 +399,8 @@ impl Renderer {
@@ -63,8 +63,8 @@ index 4cba2ecc439d8deacf4d2b6ef73aeb3c2b6b8518..bbe451383e1cb595c6b33c2ccf7fef5b
 +        // A popup surface copies from the CPU copies, so they stay while it can exist.
 +        let retain_cpu = retain_cpu || self.uploads.retain_cpu_for_handover || atlas.retains_cpu();
          // The pinned pipelines (`variant::start_pinned`): asked for at the first prepare, taken once their thread has them.
-         if self.pinned.is_none() && !self.pinned_building.is_building() {
-             self.start_pinned(device);
+         #[cfg(any(target_os = "android", target_os = "linux"))]
+         {
 diff --git a/crates/rune-runtime-paint/src/runtime/paint.rs b/crates/rune-runtime-paint/src/runtime/paint.rs
 index d40f9732fc7a3e6629db7ff32018b387b19a5862..bdf4d49a12a782c0a8b627cb59ebed37664e64c3 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint.rs
@@ -124,7 +124,7 @@ index a134b49632c7f785082696537febdc775b354b47..b7125d9d54c0fbb6881c65d4aaa2f2b1
              if parent_cold != 0 && self.paint.inh_cold_of(&pinh).first_fade < 1.0 {
                  self.apply_sticky_first_fade_cold(i, node_parent, &mut pinh, &mut pcold_buf);
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/finish/frame.rs b/crates/rune-runtime-paint/src/runtime/paint/build/finish/frame.rs
-index 4e38494980e22208841301a30f99a86bce823739..e776393c604841a6a014eaca37020d33bd26f057 100644
+index 38a4b4f8935858016962b38622227212813af1ee..13fd0b80be4bf5f6e79a082a89d6e8dfb6942d1c 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/finish/frame.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/finish/frame.rs
 @@ -21,10 +21,18 @@ impl PaintBuildFinishFrameCoreExt for RuntimeCore {
@@ -146,7 +146,7 @@ index 4e38494980e22208841301a30f99a86bce823739..e776393c604841a6a014eaca37020d33
              if !retry {
                  // Quads a text hasn't drawn with for a while go, with the layouts they hold.
                  if let Some(text_quads) = self.paint.text_quads.get_mut() {
-@@ -230,6 +238,7 @@ impl PaintBuildFinishFrameCoreExt for RuntimeCore {
+@@ -238,6 +246,7 @@ impl PaintBuildFinishFrameCoreExt for RuntimeCore {
              self.warn_material_fallback_cold();
          }
          self.close_layers(None, &mut layers, &mut active_cache, &mut glyph_count);
@@ -167,10 +167,10 @@ index 2e25ca676c25353025a46593d160a900eed8a394..875e2f61d8392a3ef26fc09a7d3885d7
              && is_ca_caret_eligible_cold(self, &CaCaretCheck {
                  i, pinh, pcold_buf, sc, o, fade,
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs b/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs
-index 7cad45a0f7616f8a5f448afcea45852eadaec78f..6bb57f75f55430e81fa41ce802beb42aa357f510 100644
+index 3918506f9d95e6854e746c98affa111e086b55ee..c127ff82bf89b548f7129c118b9972e8f1f625b8 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/spatial_scope.rs
-@@ -74,6 +74,7 @@ impl PaintBuildSpatialScopeCoreExt for RuntimeCore {
+@@ -108,6 +108,7 @@ impl PaintBuildSpatialScopeCoreExt for RuntimeCore {
          let allow = !self.paint.is_snapshot()
              && self.paint.paint_rank.is_none()
              && !self.paint.has_lifted_anchors()
@@ -287,7 +287,7 @@ index 066d5d86094ef3bddf12795c156f2a4c8e478474..23f245db3f8c9f86d6972fc5fc379bb6
          let clip_edges = super::super::reclip::changed_edges(plan.old_outer_clip, plan.outer_clip, plan.old_outer_paint_clip, plan.outer_paint_clip);
          let (old_group_rect, old_fade_origin, old_paint_fade_origin, old_growth_bottom) = match k.inh.get(k.old[parent] as usize) {
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 2ae3c9fc51c3ad1dca2b19a7e79d1e9f324ac0af..cf0c596e2499420189a8f1aebdde8cc3228098f8 100644
+index 0cfadc4f954da7ceecebb8a8bb58727e3c60ebfd..46a6ad8254089434f5aac2d9f24edddff43d0b98 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -121,6 +121,8 @@ pub use paint::ScaledPaint;

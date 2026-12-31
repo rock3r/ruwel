@@ -20,7 +20,7 @@ IGNORED = [
     ".github/ISSUE_TEMPLATE/*", ".github/workflows/gate.yml", "ci/setup-mac-runner.sh", "ci/test_*.py",
     "web.sh",
     # Rune's hosts for the other systems.
-    "rune-popup-windows.patch", "rune-popup-x11.patch", "rune-popup-wayland.patch", "rune-linux-video.patch",
+    "rune-popup-windows.patch", "rune-popup-x11.patch", "rune-popup-wayland.patch",
 ]
 
 

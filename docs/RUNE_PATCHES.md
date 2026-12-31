@@ -10,7 +10,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | --- | --- |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
-| `rune-line-trim.patch` | A text trimmed with Rune's `El::text_box_trim` is as tall as in Compose: rounded to the nearest device pixel, and never shorter than its font (anomalyco/rune#107) |
+| `rune-line-trim.patch` | A text trimmed with Rune's `El::text_box_trim` has Compose's height: rounded to the nearest device pixel, and not up (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
 | `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498). It asks for the keyboard after a press on a popup of a window that doesn't have it (#927) |
@@ -19,12 +19,10 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
-| `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
-| `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
-| `rune-input-requests.patch` | `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292); `El::on_any_press` hears the press that ends a middle-click autoscroll |
+| `rune-input-requests.patch` | `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -190,41 +188,25 @@ patch also updates Rune's `crates/rune/src/runtime/tests/row_baseline.rs` for th
 
 ## rune-line-trim.patch
 
-This patch makes Rune's own `El::text_box_trim(TextBoxTrim::Both)` give Compose's height. The trim takes
-the leading off above a text's first line and below its last line, as Compose's default `LineHeightStyle`
-(`Trim.Both`) does (anomalyco/rune#107). One line is then as tall as the font's ascent and descent, `n`
-lines at line height `h` are `(n - 1) * h + ascent + descent`, and the first baseline sits one ascent
-below the text's top. Rune does the trim in the text's layout, so the paint, the presses, the caret, the
-selection, the links and the accessibility tree all follow it.
-
-The patch changes two functions in `crates/rune-text/src/layout/line_metrics.rs`, adds two there, and changes
-one line of `rune-runtime/src/runtime/commit/text_layout.rs`, for `El::max_lines`:
+Rune's `El::text_box_trim(TextBoxTrim::Both)` takes the leading off above a text's first line and below its last
+line, as Compose's default `LineHeightStyle` (`Trim.Both`) does (anomalyco/rune#107). This patch changes how Rune
+rounds the height of such a text. It changes only `crates/rune-text/src/layout/line_metrics.rs`:
 
 | What | Rune | With the patch |
 | --- | --- | --- |
-| The height of a trimmed text with `El::rounded_lines` | Rounded up to a device pixel | Rounded to the nearest device pixel, as Skia rounds a line |
-| A font that reaches past its line box | The trim stops at zero, and the text keeps the line's height | The text grows to the font's ascent and descent |
-| Where the last line's box ends | Its bottom, which can be on a whole pixel past the lines' height | The lines' height |
-| A line with a larger run, a taller fallback font or a tall inline box | The trim cuts to the text's main font | The trim keeps the tallest of them inside the text |
-| The last line that `El::max_lines` shows | Not trimmed | Trimmed as the last line of a text |
-| An empty text | A made-up ascent and descent | The font's box of the empty line |
+| The height of a trimmed text with `El::rounded_lines`, also one that `El::max_lines` cuts | Rounded up to a device pixel | Rounded to the nearest device pixel, as Skia rounds a line |
+| Where the trim of the last line starts | The bottom of the line's box, which can be on a whole pixel past the lines' height | The lines' height |
 
-Without the patch, one line of Inter 13 on 17 is 23 pixels tall at 1.5x, where Compose's is 24, and an
-empty text field is 13 points tall, where Jewel's is 15.5 at 2x. A line of Inter 13 with a 30 point icon in it
-is 16 pixels tall at 1x, where it is 33 with the patch.
+**Why it stays** (tried on 2026-12-31). Without the patch, one line of Inter 13 at 2x is 32 pixels tall, where Compose's is
+31. Controls grow with their text: the chip in `chip.rs`'s test is 40 points tall and not 39.5, and the segmented control 30
+and not 29.5. The second row matters only with the first: without it, a line of Inter 13 at 1.5x is 23 pixels tall and not 24.
 
-`crates/rune/src/runtime/text_box_trim_tests.rs` checks the heights of one line, of several lines and of
-an empty text, at five scales and four line heights. It also checks a larger run, an inline box and `El::max_lines`. Ruwel's
-`line_trim_matches_compose_at_every_common_scale` (`theme/global.rs`) checks one line against Compose's
-height. See also [THEME.md](THEME.md).
+Ruwel's `line_trim_matches_compose_at_every_common_scale` (`theme/global.rs`) checks one line against Compose's height at seven
+scales, and fails without either part. See also [THEME.md](THEME.md).
 
-Until 2026-12-31 the patch added a trim of its own, `El::trim_lines`, and moved every place that draws,
-hits or reports a text's lines. It was 1,291 lines long. Rune got `El::text_box_trim` in 58ba90da (its
-#12810). An app that used `trim_lines()` now writes `text_box_trim(rune::TextBoxTrim::Both)`.
+The rest of the patch went on 2026-12-31 (see "Removed patches").
 
-**What Rune lacks:** a choice of how a trimmed text rounds its height (up, or to the nearest pixel), a
-trim that also grows a text whose font is taller than its line, a trim edge for the tallest content of a line, and
-a trim of the last line that `El::max_lines` shows.
+**What Rune lacks:** a choice of how a trimmed text rounds its height, up or to the nearest pixel.
 
 ## rune-popup-surface.patch
 
@@ -697,6 +679,39 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
+- `rune-content-scales.patch`: removed on 2026-12-31. It added Compose's `FillWidth`, `FillHeight` and `Inside` to Rune's
+  `SurfaceFit` (#647). `async_image` now draws them with Rune's own API (`draw_scaled` in `image/async_image.rs`):
+  - `Inside` is `SurfaceFit::ScaleDown`, which Rune has since c4c9ad0b (its #13809, for anomalyco/rune#13805).
+  - `FillWidth` and `FillHeight` are `SurfaceFit::Fit` in a child that is very long on the other axis. The element cuts off
+    what overflows. An image longer than 64 to 1 gives the child its exact size instead. The first frame is right,
+    as with the patch.
+
+  `each_content_scale_places_the_image_as_compose_does` and
+  `a_fit_to_one_axis_follows_the_alignment_and_the_shape_of_the_image` in `async_image_tests.rs` check them.
+
+  What is different now: the patch put every image on whole device pixels as Compose does. Measured headless at 2x with the
+  `async_image_scale` fixture (mean colour difference from Coil's `AsyncImage`, with a budget of 1.0):
+  - Scaled images that are cropped are up to 0.71, and were 0.01.
+  - An unscaled image that overflows by an odd number of pixels is one device pixel off (3.77, and was 0). Compose hides 39
+    columns on the left and Rune hides 40. `parity/allowed/async_image_scale.json` records it.
+- Most of `rune-line-trim.patch`, on 2026-12-31. Rune now has these parts itself:
+  - A text grows to its font when the font is taller than the line, and `El::max_lines` trims the last line that shows
+    (9b0ee9a1, its #13818, for anomalyco/rune#13803).
+  - An empty text has the height of its font (ffe9ffaf, its #13813, for anomalyco/rune#13804).
+  - A larger run, a taller fallback font or an inline box stays inside the text (df8cb8bb, its #13829, for
+    anomalyco/rune#13806). A text must ask for this with
+    `text_box_edge(TextBoxOver::Content, TextBoxUnder::Content)`, and every text of Ruwel does.
+
+  **An app's own trimmed text needs `text_box_edge` too**, when it has an image, a larger run or a script that the font lacks.
+  Without it, the text is as tall as its main font, and the rest reaches past its box.
+- `rune-linux-video.patch`: removed on 2026-12-31. Its last part was thumbnails on Linux. Rune has them since cfcd7341 (its #13799, for
+  anomalyco/rune#13794), and they are upright for a phone's portrait clip. The patch also turned the player's picture in a headless
+  run. Rune's player ignores the rotation, in a window too, as it did with the patch (anomalyco/rune#13859).
+- `rune-selection-radius.patch`: removed on 2026-12-31. Rune has the same `SelectionStyle::radius` since 7300e6c9 (its #13798, for
+  anomalyco/rune#13795), with the same default of 2 points. Ruwel's calls did not change.
+- The part of `rune-input-requests.patch` for the press that ends a middle-click autoscroll, on 2026-12-31. Rune's `El::on_any_press`
+  hears that press itself since 13951cc0 (its #13796, for anomalyco/rune#13792).
+  `a_press_that_ends_an_autoscroll_opens_the_menu` in `context_menu.rs` checks it.
 - `rune-scroll-a11y.patch`: removed on 2026-12-31. It kept the children of a scroll viewport that are out of view in the tree
   that screen readers get (#255). Rune's filter drops them, all but the first. Rune's `El::a11y_clip` on the scroll viewport
   itself keeps them, and adds no group. The try of 2026-12-30 had it on the content, which added one. Each scroll area of
@@ -976,64 +991,6 @@ changes files that earlier patches change too, in lines of its own:
 Ruwel's focusable popups ask for `AfterClick` and dismiss themselves with the release observer
 (`popup::outside_clicks`).
 
-## rune-linux-video.patch
-
-Since Rune 8d5f8571, upstream has a GStreamer video `Player` and audio on Linux
-(`crates/rune-media-av/src/video/linux/`, `audio/linux/`). The patch is reduced to what upstream
-lacks: still-frame thumbnails on Linux. Before that, Rune implemented `Player` and `Thumbnails` on
-macOS (AVFoundation), Windows (Media Foundation) and the web, and left Linux on the `unsupported`
-stub, and the patch added video playback, audio playback and thumbnails with a `dlopen`ed GStreamer.
-Of that, the playback code (`Player`, `gst.rs`, `decoder.rs`) and the audio are dropped.
-
-- `video/linux/still.rs` adds `ThumbnailDecoder` and `open_thumbnails`: a `Thumbnails` batch decodes
-  silent still frames with the existing headless `StillDecoder` (`playbin` and `appsink`,
-  `sync=false`). `StillDecoder::decode_nearest_keyframe` does the `NearestKeyframe` precision, and the
-  decoder falls back from the end of the clip to its last frame and then to the start. It turns the
-  NV12 frame into RGBA, scales it with `rune_image::downsample_rgba` and reports it in sRGB.
-- `video/linux/pipeline.rs`: a headless pipeline adds a `videoflip` with `video-direction=auto`, so a
-  still reads the clip's own rotation and a phone's portrait clip gives a portrait thumbnail, as on
-  macOS and Windows.
-- `video/thumbnails.rs` and `video/thumbnails/batch.rs` add Linux to the platforms that start the
-  batch worker, and call `open_thumbnails` there. `video/mod.rs` builds `nv12` on Linux.
-  `thumbnails_tests.rs` adds Linux to its platform lists.
-
-## rune-content-scales.patch
-
-Rune 4918969f fits an image to its element in two ways, `SurfaceFit::Fit` and `SurfaceFit::Fill`,
-and rounds the image's size and offset to whole device pixels only for `Fit`. Compose has seven
-content scales, and three of them depend on the element's size: `FillWidth`, `FillHeight` and
-`Inside`. Ruwel could only pick between `Fit` and `Fill` after `on_layout` reported the size, so
-the first frame drew them as `Fit`. This patch is the prototype of
-[rune-requests/CONTENT_SCALES.md](rune-requests/CONTENT_SCALES.md).
-
-- `crates/rune-image/src/place.rs`: `SurfaceFit` gains `FillWidth`, `FillHeight` and `Inside`, and
-  `SurfaceFit::scale` gives the scale of each from the node's size and the image's.
-  `image_rect` (native surfaces) uses it.
-- `crates/rune-image/src/place.rs`: `fit_in` (also in `place.rs`, with `mips.rs`, `scaled.rs` and
-  `cache/load.rs` carrying the placed size) takes the scale from `SurfaceFit::scale`, then places
-  each axis on its own. An image shorter than the node draws smaller, placed by the anchor; a
-  longer one covers the node and shows the window the anchor picks. An unscaled place is the same
-  at a scale of 1, as Compose's `ContentScale.None`. At unscaled rest, the size and offset are
-  whole device pixels for every fit, and a half pixel rounds up as Kotlin's `roundToInt` does, so
-  an odd overflow of an unscaled image hides 59 texels and not 59.5. An image keeps at least a
-  pixel, as Rune's own sub-pixel test asks, where Compose draws nothing below half a pixel. `Fit`
-  draws as before: the old and the new code give the same rect and crop for 5,940 boxes, image
-  sizes, anchors and snap weights.
-- `crates/rune-runtime-a11y/src/runtime/web/export.rs`: the DOM export writes `object-fit: scale-down` for
-  `Inside`. CSS has no fit to one axis, so for `FillWidth` and `FillHeight` it writes `contain`
-  when the image shows whole at the element's size and `cover` when it is cropped.
-- `fit_in_places_compose_content_scales_on_whole_pixels` in `place_tests.rs` fails without the
-  patch. Its DOM export test is in `crates/rune/src/runtime/web/export/tests.rs`.
-
-**Why it stays** (tried on 2026-12-31). Rune lacks two things:
-
-- A fit that layout chooses from the sizes of the element and the image, for `FillWidth`, `FillHeight` and
-  `Inside`. Ruwel knows the element's size only after the first frame, so that frame would be wrong.
-- Whole device pixels for the place of an image with `SurfaceFit::Fill` or `El::surface_unscaled`. With
-  Rune's own placement there, both states of the `async_image_scale` fixture change at every scale: 359 to
-  1,790 pixels of each image, by up to 198 of 255. They are the edges and the texels of the cropped images.
-
-
 ## rune-popup-images.patch
 
 `rune-popup-surface.patch` draws a popup's run of instances with a renderer of its own, and that
@@ -1112,26 +1069,9 @@ at different fractions of a pixel (see `rune-underline.patch`).
 
 `a_strike_takes_its_place_and_thickness_from_the_font` in `rune-intui/parity/src/tests.rs` fails without the patch.
 
-## rune-selection-radius.patch
-
-Compose draws the highlight of selected text with square corners. Rune rounds them by 2 points, in a text
-field and in a text that is only read, and the number was fixed in the code. The patch adds
-`SelectionStyle::radius(points)`. Without it, Rune draws as before.
-
-`SelectionStyle::radius_of` gives the radius to every place that paints a selection: `push_selection` and
-`push_field_selection` (`rune-runtime/src/runtime/selection/selectable/runs.rs`), positioned text
-(`rune-runtime/src/runtime/selection/positioned.rs`) and the snapshots
-(`rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs`).
-
-Ruwel sets 0 for its text fields (#831) and for the text of a Markdown document.
-
-In Rune, `a_selection_style_sets_how_round_the_highlight_is_in_text_and_in_a_field`
-(`crates/rune/src/runtime/selection/overlap_tests.rs`) fails without the patch. The draft of the request is
-in [rune-requests/SELECTION_RADIUS.md](rune-requests/SELECTION_RADIUS.md), not filed.
-
 ## rune-input-requests.patch
 
-The patch has two requests to Rune in one file. It goes on last. Its other parts are gone (see "Removed patches").
+The patch goes on last. It has one request to Rune now. Its other parts are gone (see "Removed patches").
 
 ### El::input_focus_empty_on_release (#292)
 
@@ -1171,18 +1111,3 @@ mouse and the touch, and `the_empty_field_takes_the_focus_when_the_press_comes_u
 **Why it stays** (tried on 2026-12-30). With Rune's `El::on_input_press` a field can take the press, and ask for the focus when the
 press ends. But then a touch does not focus the field and does not open the software keyboard, and the end of the press does not
 say where it was. Rune lacks a choice of when a press focuses a field.
-
-### The press that ends a middle-click autoscroll
-
-On Windows and Linux, a middle click on something that scrolls starts Rune's autoscroll, and the next press ends it. Rune
-takes that press, and tells no element of it. In Ruwel, a right click there closed the autoscroll and opened no context menu.
-
-With the patch, `El::on_any_press` hears that press too, for every button. The press still does nothing else: no click, no
-focus, no `El::on_secondary_press`. The change is one line in each of the three places that take the press:
-`secondary.rs`, `gesture.rs` and `pointer/press.rs`, in `crates/rune-runtime/src/runtime/input/`.
-
-Rune's test is `a_press_that_ends_an_autoscroll_reaches_on_any_press_and_nothing_else`. In Ruwel,
-`a_press_that_ends_an_autoscroll_opens_the_menu` in `context_menu.rs` fails without the patch.
-
-**Why it stays** (tried on 2026-12-31). `El::on_any_press` is the only observer of presses in the window, and Rune returns before
-it calls the observers. Rune lacks an observer that hears this press.

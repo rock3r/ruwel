@@ -19,10 +19,10 @@ index adbbdaaa893164a2198e3fa2bd36a336d40011f8..6c53a351ef727ff5fb7852c024109bd9
              no_drag_selection: *no_drag_selection,
              lang: *lang,
 diff --git a/crates/rune-el/src/el/text.rs b/crates/rune-el/src/el/text.rs
-index 752ac5a7a316e43d2b1e6ac0b5760192801bbeb9..ec3f94ec8faebdbc2f70b608c8224a3447b46eb9 100644
+index 3c4492b48b4c015081e2316c492c9191612d577c..05e954b1e31634832b9c03c2087583843b686e17 100644
 --- a/crates/rune-el/src/el/text.rs
 +++ b/crates/rune-el/src/el/text.rs
-@@ -608,6 +608,15 @@ impl El {
+@@ -620,6 +620,15 @@ impl El {
          /// ([`El::exact_lines`]), as Rune laid out every text before: a box sized by one text keeps
          /// its edges on the pixel grid at any scale.
          [text(t)] rounded_lines() => t.exact_lines = false;
@@ -94,7 +94,7 @@ index 0d6e4f57bc55924f90a60b72f7b74d966e05bd66..0e11747a7ece88443b8b55c981239eb1
  // The CoreText comparison harness (its test, and `--example coretext_compare`) is a development
  // tool: `text-compare` builds it into an app on request, and tests always have it.
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
-index 37951dd8b41ed361cad57cc52fb4083868b41783..015f788271904eb474411d905f246b9c20a016e3 100644
+index 566f0bf4f3b9c8b13d3c0756236d9f355224436f..926d6899c684e1d7a3478108e1671eaa09190a4b 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/build/snapshot/text/field.rs
 @@ -209,13 +209,14 @@ fn push_snapshot_selection_box(
@@ -103,7 +103,7 @@ index 37951dd8b41ed361cad57cc52fb4083868b41783..015f788271904eb474411d905f246b9c
  fn emit_snapshot_selection_boxes(
 -    rec: &mut SnapshotRecorder, flow: crate::text::TextFlow<'_>, a: usize, b: usize,
 +    rec: &mut SnapshotRecorder, flow: crate::text::TextFlow<'_>, spec: &crate::el::TextSpec, a: usize, b: usize,
-     origin: [f32; 2], tk: f32, s: f32, inv_s: f32, clip: [f32; 4],
+     origin: [f32; 2], tk: f32, s: f32, inv_s: f32, radius: f32, clip: [f32; 4],
      element_index: Option<usize>, key: &Option<Arc<str>>, hl_color: Color,
      override_bytes: Option<std::ops::Range<usize>>,
  ) {
@@ -112,54 +112,54 @@ index 37951dd8b41ed361cad57cc52fb4083868b41783..015f788271904eb474411d905f246b9c
 +        let bb = crate::text::line_box(flow, spec, bb, s);
          let rect = selection::text_marks::pixel_rect(origin, bb, tk);
          let text_bytes = override_bytes.clone().unwrap_or_else(|| flow_box_text_bytes(flow, &boxes, bi, a, b));
-         push_snapshot_selection_box(rec, rect, [2.0 * s * tk; 4], inv_s, clip, element_index, key, "selection", hl_color, line_idx, text_bytes);
-@@ -474,7 +475,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
+         push_snapshot_selection_box(rec, rect, [radius * s * tk; 4], inv_s, clip, element_index, key, "selection", hl_color, line_idx, text_bytes);
+@@ -475,7 +476,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
                  if a != b && e.preedit().is_none() {
                      let (da, db) = super::redacted::masked_selection_range(a, b, mask_len);
                      if da < db && hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
--                        emit_snapshot_selection_boxes(rec, flow, da, db, origin, tk, s, inv_s, clip, Some(i), key, hl_color, Some(da..db));
-+                        emit_snapshot_selection_boxes(rec, flow, spec, da, db, origin, tk, s, inv_s, clip, Some(i), key, hl_color, Some(da..db));
+-                        emit_snapshot_selection_boxes(rec, flow, da, db, origin, tk, s, inv_s, sel_radius, clip, Some(i), key, hl_color, Some(da..db));
++                        emit_snapshot_selection_boxes(rec, flow, spec, da, db, origin, tk, s, inv_s, sel_radius, clip, Some(i), key, hl_color, Some(da..db));
                      }
                  }
                  let masked_caret = || SnapshotCaret {
-@@ -493,7 +494,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
+@@ -494,7 +495,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
                          if sa != sf {
                              let (da, db) = super::redacted::masked_selection_range(sa, sf, mask_len);
                              if da < db && hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
--                                emit_snapshot_selection_boxes(rec, flow, da, db, origin, tk, s, inv_s, clip, Some(i), key, hl_color, Some(da..db));
-+                                emit_snapshot_selection_boxes(rec, flow, spec, da, db, origin, tk, s, inv_s, clip, Some(i), key, hl_color, Some(da..db));
+-                                emit_snapshot_selection_boxes(rec, flow, da, db, origin, tk, s, inv_s, sel_radius, clip, Some(i), key, hl_color, Some(da..db));
++                                emit_snapshot_selection_boxes(rec, flow, spec, da, db, origin, tk, s, inv_s, sel_radius, clip, Some(i), key, hl_color, Some(da..db));
                              }
                          } else if e.focused && input_caret.is_some() {
                              carets.secondary.push(masked_caret());
-@@ -523,7 +524,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
+@@ -524,7 +525,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
                  if let Some((shown_a, shown_b)) = shown_bytes {
                      let (sa, sb) = (da.max(shown_a), db.min(shown_b));
                      if sa < sb && hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
--                        emit_snapshot_selection_boxes(rec, flow, sa, sb, origin, tk, s, inv_s, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
-+                        emit_snapshot_selection_boxes(rec, flow, spec, sa, sb, origin, tk, s, inv_s, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
+-                        emit_snapshot_selection_boxes(rec, flow, sa, sb, origin, tk, s, inv_s, sel_radius, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
++                        emit_snapshot_selection_boxes(rec, flow, spec, sa, sb, origin, tk, s, inv_s, sel_radius, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
                      }
                  }
                  if let Some(c) = ink {
-@@ -547,7 +548,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
+@@ -548,7 +549,7 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
                              let (da, db) = e.display_selection_range(sa.min(sf), sa.max(sf));
                              let (ca, cb) = (da.max(shown_a), db.min(shown_b));
                              if ca < cb && hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
--                                emit_snapshot_selection_boxes(rec, flow, ca, cb, origin, tk, s, inv_s, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
-+                                emit_snapshot_selection_boxes(rec, flow, spec, ca, cb, origin, tk, s, inv_s, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
+-                                emit_snapshot_selection_boxes(rec, flow, ca, cb, origin, tk, s, inv_s, sel_radius, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
++                                emit_snapshot_selection_boxes(rec, flow, spec, ca, cb, origin, tk, s, inv_s, sel_radius, clip, Some(i), key, hl_color, secure_sel_bytes.clone());
                              }
                          }
                          if selected_ink.is_none() && let Some(c) = ink {
-@@ -737,7 +738,7 @@ impl SnapshotSelectableTextInner for RuntimeCore {
+@@ -738,7 +739,7 @@ impl SnapshotSelectableTextInner for RuntimeCore {
                  .map_or((spec.cold.selection, None), |st| st.pick(window_focused));
              let hl_color = scale_color_alpha(highlight, o);
              if hl_color.a > 0.0005 && let Some(rec) = self.paint.fast.get_mut().and_then(|fast| fast.snapshot.as_deref_mut()) {
--                emit_snapshot_selection_boxes(rec, flow, a, b, base_origin, tk, s, inv_s, clip, Some(i), key, hl_color, None);
-+                emit_snapshot_selection_boxes(rec, flow, spec, a, b, base_origin, tk, s, inv_s, clip, Some(i), key, hl_color, None);
+-                emit_snapshot_selection_boxes(rec, flow, a, b, base_origin, tk, s, inv_s, crate::SelectionStyle::radius_of(spec.cold.selection_style), clip, Some(i), key, hl_color, None);
++                emit_snapshot_selection_boxes(rec, flow, spec, a, b, base_origin, tk, s, inv_s, crate::SelectionStyle::radius_of(spec.cold.selection_style), clip, Some(i), key, hl_color, None);
              }
              if let Some(c) = ink {
                  *selected_ink = Some((a, b, c));
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
-index e2b4bc64fa5032db14cc9579bdbbd31a352c0b15..98e11605b7346e9c442d63986d41b6ccbae421aa 100644
+index fb66d7ddc16b76299f1911b3c4283b97ad2d114d..4d674712dae1e29a60ffabccadf0e067da8fdc58 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/text/field.rs
 @@ -375,7 +375,7 @@ impl PaintContentTextFieldCoreExt for RuntimeCore {
@@ -171,16 +171,16 @@ index e2b4bc64fa5032db14cc9579bdbbd31a352c0b15..98e11605b7346e9c442d63986d41b6cc
                  return;
              };
              let flow = laid.view();
-@@ -396,7 +396,7 @@ impl PaintContentTextFieldCoreExt for RuntimeCore {
+@@ -397,7 +397,7 @@ impl PaintContentTextFieldCoreExt for RuntimeCore {
                  &mut leaf.caret, extra_carets,
                  |flow, highlight, sa, sb| {
                      selectable::push_field_selection(
--                        instances, sel_rects, flow, sa, sb, origin, tk, premul(highlight, o, srgb), s, clip, fade,
-+                        instances, sel_rects, flow, spec, sa, sb, origin, tk, premul(highlight, o, srgb), s, clip, fade,
+-                        instances, sel_rects, flow, sa, sb, origin, tk, premul(highlight, o, srgb), s, sel_radius, clip, fade,
++                        instances, sel_rects, flow, spec, sa, sb, origin, tk, premul(highlight, o, srgb), s, sel_radius, clip, fade,
                      );
                  },
              ) {
-@@ -745,6 +745,7 @@ impl PaintSelectableTextInner for RuntimeCore {
+@@ -746,6 +746,7 @@ impl PaintSelectableTextInner for RuntimeCore {
                  &mut self.instances,
                  &mut self.paint.selection_rect_indices,
                  flow,
@@ -316,7 +316,7 @@ index 0922b25f431a8e076b524a59fedf311b49810f0b..f8c4074ddc279f0bf611d2f68f7814a6
              out.push([x0, y0, (bb.x1 - bb.x0) / s, (bb.y1 - bb.y0) / s]);
          }
 diff --git a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
-index b8bfc3f8cc4f6d09f43161f12421017e1a4c0577..63dfaafff40c441936186d30f679a604c63f3685 100644
+index 86c53411456d5e207a52469a62d274107a921b7e..dd5d8d21d0e4b52b6ffa16c069770b8c21824ff0 100644
 --- a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
 +++ b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
 @@ -69,6 +69,7 @@ fn clamp_vertical_overlap_excluding(
@@ -327,20 +327,21 @@ index b8bfc3f8cc4f6d09f43161f12421017e1a4c0577..63dfaafff40c441936186d30f679a604
      a: usize,
      b: usize,
      origin: [f32; 2],
-@@ -81,10 +82,11 @@ fn clamp_vertical_overlap_excluding(
+@@ -82,11 +83,12 @@ fn clamp_vertical_overlap_excluding(
  ) {
      if flow.is_multi_column() {
          // Multi-column line boxes share y bands across gutters; never bridge them with `extend_run`.
--        push_field_selection(out, sel_rects, flow, a, b, origin, k, fill, s, clip, fade);
-+        push_field_selection(out, sel_rects, flow, spec, a, b, origin, k, fill, s, clip, fade);
+-        push_field_selection(out, sel_rects, flow, a, b, origin, k, fill, s, radius, clip, fade);
++        push_field_selection(out, sel_rects, flow, spec, a, b, origin, k, fill, s, radius, clip, fade);
          return;
      }
+     let radius_px = radius * s * k;
      for (bb, _) in flow.range_boxes(a, b, true) {
 +        let bb = crate::text::line_box(flow, spec, bb, s);
          let mut rect = super::super::text_marks::pixel_rect(origin, bb, k);
          if !super::super::visibility::rect_in_clip(rect, clip) { continue; }
          clamp_vertical_overlap(out, sel_rects, &mut rect, fill, clip);
-@@ -100,6 +102,7 @@ fn clamp_vertical_overlap_excluding(
+@@ -101,6 +103,7 @@ fn clamp_vertical_overlap_excluding(
      out: &mut Vec<Instance>,
      sel_rects: &mut Vec<usize>,
      layout: TextFlow<'_>,
@@ -348,26 +349,26 @@ index b8bfc3f8cc4f6d09f43161f12421017e1a4c0577..63dfaafff40c441936186d30f679a604
      a: usize,
      b: usize,
      origin: [f32; 2],
-@@ -110,6 +113,7 @@ fn clamp_vertical_overlap_excluding(
-     fade: [f32; 4],
+@@ -113,6 +116,7 @@ fn clamp_vertical_overlap_excluding(
  ) {
+     let radius_px = radius * s * k;
      for (bb, _) in layout.range_boxes(a, b, true) {
 +        let bb = crate::text::line_box(layout, spec, bb, s);
          let mut rect = super::super::text_marks::pixel_rect(origin, bb, k);
          if !super::super::visibility::rect_in_clip(rect, clip) { continue; }
          clamp_vertical_overlap(out, sel_rects, &mut rect, fill, clip);
 diff --git a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
-index 6f1f7ec4ca80f6a33e8f2b748fce161e681f763a..3af7e1009221093eb7b510cf3b686008b5e57cc5 100644
+index a7745eddeb9cbfa0862aa105d1341e3cc749bcf6..425da5c28c88066ef72ba1041851e5fc5b91d998 100644
 --- a/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
 +++ b/crates/rune-runtime/src/runtime/selection/stub/runtime.rs
 @@ -747,7 +747,7 @@ impl RuntimeCore {
          #[inline] #[doc(hidden)] pub fn range_in(self, i: usize) -> Option<(usize, usize)> { range_in_sorted(self.0, i) }
      }
      stub_voids! {
--        #[doc(hidden)] pub fn push_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _f: TextFlow<'_>, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _c: [f32; 4], _fa: [f32; 4], _j: usize);
--        #[doc(hidden)] pub fn push_field_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _l: TextFlow<'_>, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _c: [f32; 4], _fa: [f32; 4]);
-+        #[doc(hidden)] pub fn push_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _f: TextFlow<'_>, _sp: &crate::el::TextSpec, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _c: [f32; 4], _fa: [f32; 4], _j: usize);
-+        #[doc(hidden)] pub fn push_field_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _l: TextFlow<'_>, _sp: &crate::el::TextSpec, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _c: [f32; 4], _fa: [f32; 4]);
+-        #[doc(hidden)] pub fn push_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _f: TextFlow<'_>, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _r: f32, _c: [f32; 4], _fa: [f32; 4], _j: usize);
+-        #[doc(hidden)] pub fn push_field_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _l: TextFlow<'_>, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _r: f32, _c: [f32; 4], _fa: [f32; 4]);
++        #[doc(hidden)] pub fn push_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _f: TextFlow<'_>, _sp: &crate::el::TextSpec, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _r: f32, _c: [f32; 4], _fa: [f32; 4], _j: usize);
++        #[doc(hidden)] pub fn push_field_selection(_o: &mut Vec<Instance>, _sr: &mut Vec<usize>, _l: TextFlow<'_>, _sp: &crate::el::TextSpec, _a: usize, _b: usize, _or: [f32; 2], _k: f32, _fi: [f32; 4], _s: f32, _r: f32, _c: [f32; 4], _fa: [f32; 4]);
      }
  }
 diff --git a/crates/rune/src/runtime/line_boxes_tests.rs b/crates/rune/src/runtime/line_boxes_tests.rs
@@ -447,7 +448,7 @@ index 0000000000000000000000000000000000000000..b4d9c0a5f62b57493c988d2597f0239d
 +    assert_eq!((caret[1], caret[1] + caret[3]), (r[1] + 1.0, r[1] + 24.0), "{caret:?} in {r:?}");
 +}
 diff --git a/crates/rune/src/runtime/tests/text_wrap_and_trim.rs b/crates/rune/src/runtime/tests/text_wrap_and_trim.rs
-index d80ca7261f5898901d0f0f96213443a1b17dfea7..d98bcb354602678eb48f45048f8e0331cd935640 100644
+index c45a13f3ef5ffad39b4e63b10afa7d066a5b104f..f51bab1b2ceb765c20be4f30abf931a3fa39466f 100644
 --- a/crates/rune/src/runtime/tests/text_wrap_and_trim.rs
 +++ b/crates/rune/src/runtime/tests/text_wrap_and_trim.rs
 @@ -66,7 +66,7 @@ fn hot_struct_sizes_and_default_zero_alloc() {
@@ -460,7 +461,7 @@ index d80ca7261f5898901d0f0f96213443a1b17dfea7..d98bcb354602678eb48f45048f8e0331
  
      let plain_trim = text("hello")
 diff --git a/crates/rune/tests/runtime_misc.rs b/crates/rune/tests/runtime_misc.rs
-index f0f2190ce03a342ec12c7c8b83bc5d576c17cf3a..a922ff79b7653616f4cddeaf034bedd1c8be50c8 100644
+index 2c4504d728178eb8ef44ce8701ba85b6d270e752..481197efe1eef31341c40fc93d06e33726e6ade3 100644
 --- a/crates/rune/tests/runtime_misc.rs
 +++ b/crates/rune/tests/runtime_misc.rs
 @@ -29,6 +29,7 @@ pub mod runtime {
@@ -469,5 +470,5 @@ index f0f2190ce03a342ec12c7c8b83bc5d576c17cf3a..a922ff79b7653616f4cddeaf034bedd1
      mod anchored_grow_tests;
 +    mod line_boxes_tests;
      mod any_handlers_tests;
-     mod text_box_trim_tests;
      mod aspect_fit_tests;
+     mod aspect_ratio_tests;

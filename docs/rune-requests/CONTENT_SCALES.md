@@ -1,8 +1,11 @@
 # Request: Compose's content scales for a fitted image
 
-Draft of a request to Rune, written for Ruwel's `async_image` (#647). It is not filed. The patch
-`rune-content-scales.patch` prototypes it, and [RUNE_PATCHES.md](../RUNE_PATCHES.md) describes the
-patch.
+Not needed any more. Rune c4c9ad0b has `SurfaceFit::ScaleDown`, for
+[anomalyco/rune#13805](https://github.com/anomalyco/rune/issues/13805), and Ruwel draws `FillWidth` and `FillHeight` with a child
+that the element cuts. The prototype, `rune-content-scales.patch`, was removed on 2026-12-31 (see
+[RUNE_PATCHES.md](../RUNE_PATCHES.md)).
+
+The text below is the draft of the request, written for Ruwel's `async_image` (#647). It was not filed as it is.
 
 ## Goal
 

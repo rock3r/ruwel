@@ -800,7 +800,7 @@ async_image(&s.loader, &s.presentation, &request)
   (the default, or `Crop` for a request with `Scale::Fill`), `Crop`, `FillBounds`, `FillWidth`,
   `FillHeight`, `Inside` and `None`. `.alignment(horizontal, vertical)` places an image smaller than
   the element, or picks the part of a larger one that shows; the default is the centre. Rune's
-  layout picks the scale (`rune-content-scales.patch`), so the first frame is right. The
+  layout picks the size, so the first frame is right. The
   `async_image_scale` parity fixture compares each content scale and four alignments with Coil's
   (`rune-intui/parity/src/fixtures/async_image_scale.rs`).
 - **Retry.** `slot.restart()` loads the image again, for example from a button, at the element's

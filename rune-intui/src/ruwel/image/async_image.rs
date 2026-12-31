@@ -15,7 +15,7 @@ use super::loader::ImageLoader;
 use super::request::{Dimension, ImageRequest, Scale, Size, SizeSpec};
 use super::result::{DataSource, LoadError};
 use super::slot::{ImageSlot, ImageState, SlotInner, SlotSnapshot};
-use rune::{Align, AnimExt, Curve, El, Easing, Image, ImageId, LayoutBound, Live, StepPosition, SurfaceFit, Tx, el};
+use rune::{Align, AnimExt, Curve, El, Easing, Image, ImageId, LayoutBound, Live, StepPosition, SurfaceFit, Tx, col, el, row};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -224,16 +224,42 @@ pub enum ContentScale {
     None,
 }
 
-impl ContentScale {
-    /// The Rune fit that draws it; `None` is unscaled, which ignores the fit.
-    fn fit(self) -> Option<SurfaceFit> {
-        match self {
-            ContentScale::Fit | ContentScale::None => Some(SurfaceFit::Fit),
-            ContentScale::Crop => Some(SurfaceFit::Fill),
-            ContentScale::FillBounds => Option::None,
-            ContentScale::FillWidth => Some(SurfaceFit::FillWidth),
-            ContentScale::FillHeight => Some(SurfaceFit::FillHeight),
-            ContentScale::Inside => Some(SurfaceFit::Inside),
+/// `image` in `e`, at `scale`. Layout picks the size, so the first frame is right.
+fn draw_scaled(e: El, image: &Image, scale: ContentScale, (h, v): (Align, Align)) -> El {
+    let fitted = |e: El, fit| e.pixels_fit(image.pixels(), fit).surface_anchor(h, v);
+    // Rune has no fit to one axis. For those, a child fits the image to the element's side, and is very
+    // long on the other axis, so that side never limits it. The element cuts off what overflows.
+    // It has no pixels of its own then, so it takes the image's shape for a side that the app does not set.
+    let (width, height) = image.pixels().size();
+    let shape = if width > 0 && height > 0 { width as f32 / height as f32 } else { 1.0 };
+    // A longer child than 64 to 1 gives would lose whole pixels in an `f32`. An image of such a shape
+    // gives the child its exact size instead, which `El::pixels_fit` takes for a side that is not set.
+    let long = |ratio: f32| (ratio <= 64.0).then(|| 4096.0 * ratio.ceil().max(2.0));
+    let cut = |e: El, room: El| e.aspect_ratio(shape).clip_rounded(0.0).child(room.absolute(0.0, 0.0).w_full().h_full());
+    match scale {
+        ContentScale::Fit => fitted(e, SurfaceFit::Fit),
+        ContentScale::Crop => fitted(e, SurfaceFit::Fill),
+        ContentScale::FillBounds => e.pixels(image.pixels()),
+        ContentScale::Inside => fitted(e, SurfaceFit::ScaleDown),
+        ContentScale::None => fitted(e, SurfaceFit::Fit).surface_unscaled(true),
+        ContentScale::FillWidth => {
+            let child = fitted(el(), SurfaceFit::Fit).w_full().a11y_hidden();
+            let room = col().child(match long(1.0 / shape) { Some(h) => child.h(h), None => child });
+            cut(e, match v {
+                Align::Start => room.justify_start(),
+                Align::End => room.justify_end(),
+                _ => room.justify_center(),
+            })
+        }
+        ContentScale::FillHeight => {
+            // The alignment is left and right, also in a right-to-left layout.
+            let child = fitted(el(), SurfaceFit::Fit).h_full().a11y_hidden();
+            let room = row().dir(rune::Direction::Ltr).child(match long(shape) { Some(w) => child.w(w), None => child });
+            cut(e, match h {
+                Align::Start => room.justify_start(),
+                Align::End => room.justify_end(),
+                _ => room.justify_center(),
+            })
         }
     }
 }
@@ -674,12 +700,8 @@ impl AsyncImage {
             }
             return e.child(draw(&self.state));
         }
-        let (scale, (h, v)) = (self.content_scale, self.alignment);
-        // The layout's size picks the scale (Rune's `fit_in`), so the first frame is right.
-        let draw = move |e: El, image: &Image| match scale.fit() {
-            Some(fit) => e.pixels_fit(image.pixels(), fit).surface_anchor(h, v).surface_unscaled(scale == ContentScale::None),
-            Option::None => e.pixels(image.pixels()),
-        };
+        let (scale, alignment) = (self.content_scale, self.alignment);
+        let draw = move |e: El, image: &Image| draw_scaled(e, image, scale, alignment);
         if let (Some(fade), ImageState::Success { image, .. }) = (&self.fade, &self.state)
             && fade.to.1 == image.id()
         {

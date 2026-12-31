@@ -1,17 +1,3 @@
-diff --git a/crates/rune-el/src/el/handlers/observers.rs b/crates/rune-el/src/el/handlers/observers.rs
-index ab3dc84b43b3cf24469886c24ae1567357da59da..eb8dc0fbac9ff2962ef680680d6e243396238de6 100644
---- a/crates/rune-el/src/el/handlers/observers.rs
-+++ b/crates/rune-el/src/el/handlers/observers.rs
-@@ -283,7 +283,8 @@ impl El {
-     /// another button or pointer capture is held is ignored. Observers run before that press's
-     /// normal target actions in reverse tree order (topmost live, allowed, non-exiting observer
-     /// first), cannot cancel or redirect the press, and are skipped when inert, exiting, or
--    /// behind an open modal (observers inside an active modal still run). Windows with no
-+    /// behind an open modal (observers inside an active modal still run). The press that ends a
-+    /// middle-click autoscroll does nothing else, but it fires them too. Windows with no
-     /// observer pay one cached boolean check per press.
-     ///
-     /// ```
 diff --git a/crates/rune-el/src/el/input.rs b/crates/rune-el/src/el/input.rs
 index 7c69fdb6b40b32c71b11634e190d8b68990b824f..5d3d321c05b6bfd781b35cf9fedde29e80c6c695 100644
 --- a/crates/rune-el/src/el/input.rs
@@ -34,7 +20,7 @@ index 7c69fdb6b40b32c71b11634e190d8b68990b824f..5d3d321c05b6bfd781b35cf9fedde29e
      /// counts them), kept by the field itself as HTML's `maxlength`: typing past it does
      /// nothing, and a paste or an input method's commit is cut to fit, at a grapheme's edge. A
 diff --git a/crates/rune-el/src/el/input/clone.rs b/crates/rune-el/src/el/input/clone.rs
-index 2660696ddd3d5c5eb4f790ed6a65e5da09ad4d55..30653e2ff8aed0feb58d0427ca73a779d3145ed9 100644
+index d69632ae88ad567cc1304d5cf54f7cecd24b644e..80d7c5ad0f65808c37b76fa74e9469d4d133b29a 100644
 --- a/crates/rune-el/src/el/input/clone.rs
 +++ b/crates/rune-el/src/el/input/clone.rs
 @@ -44,6 +44,7 @@ impl InputSpec {
@@ -45,7 +31,7 @@ index 2660696ddd3d5c5eb4f790ed6a65e5da09ad4d55..30653e2ff8aed0feb58d0427ca73a779
              input_budget,
              placeholder_inked,
              caret_inked,
-@@ -133,6 +134,7 @@ impl InputSpec {
+@@ -134,6 +135,7 @@ impl InputSpec {
              caret: *caret,
              selection: *selection,
              single_line: *single_line,
@@ -54,7 +40,7 @@ index 2660696ddd3d5c5eb4f790ed6a65e5da09ad4d55..30653e2ff8aed0feb58d0427ca73a779
              placeholder_inked: *placeholder_inked,
              caret_inked: *caret_inked,
 diff --git a/crates/rune-el/src/el/input/types.rs b/crates/rune-el/src/el/input/types.rs
-index 40cac4824a3015ee3f8d48346c7b9ed5c24e2bdc..ca05bf06d610c07047bc86cdc5f248b3360ad1ff 100644
+index 2abf5bb73502b236962dec0f8c967e8fc77644a3..c5e8913caced37d23132a37a06ffb912f31758b6 100644
 --- a/crates/rune-el/src/el/input/types.rs
 +++ b/crates/rune-el/src/el/input/types.rs
 @@ -324,6 +324,9 @@ impl TextGeometryLine {
@@ -67,7 +53,7 @@ index 40cac4824a3015ee3f8d48346c7b9ed5c24e2bdc..ca05bf06d610c07047bc86cdc5f248b3
      /// Text edits are immediate, but dependent layout (e.g. filtered results) may animate.
      pub animate_layout: bool,
      pub edit: crate::cold::SharedBox<TextEdit>,
-@@ -666,6 +669,7 @@ impl InputSpec {
+@@ -668,6 +671,7 @@ impl InputSpec {
              on_pill_press: None,
              on_pill_secondary: None,
              on_input_press: None,
@@ -114,34 +100,6 @@ index 9466306af1d7cf95f167486dddd66131c3be9959..55882b5b3f4e07bdb5520e0fc3c2aa8b
      #[inline]
      #[doc(hidden)] pub fn input_touch_down(
          &mut self,
-diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index 4f686d6ac6948d7e57ec6e42652c175fbc76d07a..e1846528bb600048ab27891fc33bed9d0e8b8c36 100644
---- a/crates/rune-runtime/src/runtime/input/gesture.rs
-+++ b/crates/rune-runtime/src/runtime/input/gesture.rs
-@@ -701,7 +701,7 @@ impl RuntimeCore {
-         let starts_gesture = !self.pointer.any_button_down() && !self.pointer.captured();
-         self.pointer.note_button_down(button);
-         self.queue_press_finish_ime();
--        if self.pointer.autoscroll_press(button) { let _ = self.disarm_space_for_pointer(None); self.pointer.clear_press_clicks(); self.pointer.pos = Some((x, y)); return; }
-+        if self.pointer.autoscroll_press(button) { if starts_gesture { self.queue_any_press(button, x, y, false, None); } let _ = self.disarm_space_for_pointer(None); self.pointer.clear_press_clicks(); self.pointer.pos = Some((x, y)); return; }
-         if self.pointer.press.is_held() { self.pointer.clear_press_clicks(); return; }
-         let activation = Some(self.classify_mouse_press());
-         let prev_pos = self.pointer.pos;
-diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-index b7c9b6e86eceaa84e8ad9374a154666773fbdabc..bf1f9dbbdd9e799fd0652700bddda5d68ce7f4dc 100644
---- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
-+++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-@@ -164,8 +164,9 @@ impl RuntimeCore {
-         }
-         let starts_gesture = !self.pointer.any_button_down() && !self.pointer.captured();
-         self.pointer.note_primary_down(touch);
--        // A press ends a middle-click autoscroll, and does nothing else.
-+        // A press ends a middle-click autoscroll, and does nothing else but tell its observers.
-         if self.pointer.autoscroll_press(crate::PointerButton::Primary) {
-+            if starts_gesture { self.queue_any_press(crate::PointerButton::Primary, x, y, touch, None); }
-             let _ = self.disarm_space_for_pointer(None);
-             if !touch { self.queue_press_finish_ime(); }
-             self.pointer.clear_press_clicks();
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/release.rs b/crates/rune-runtime/src/runtime/input/pointer/release.rs
 index 29f2251cd1b95101593ec5b8417a55c60cb31a7f..9037fcaa8cfc5bcb6eef3d566d901fd2bd72368e 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/release.rs
@@ -154,19 +112,6 @@ index 29f2251cd1b95101593ec5b8417a55c60cb31a7f..9037fcaa8cfc5bcb6eef3d566d901fd2
              if sync_hover && !left { self.refresh_hover(x, y); }
              return moved;
          }
-diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
-index 041d4ff87a362453627334f013ae95daa5ddc138..b0a3584036a6537ea54492c5281d179f9c287e64 100644
---- a/crates/rune-runtime/src/runtime/input/secondary.rs
-+++ b/crates/rune-runtime/src/runtime/input/secondary.rs
-@@ -314,7 +314,7 @@ impl RuntimeCore {
-         let prev_pos = self.pointer.pos;
-         self.pointer.pos = Some((x, y));
-         self.queue_press_finish_ime();
--        if self.pointer.autoscroll_press(crate::PointerButton::Secondary) { let _ = self.disarm_space_for_pointer(None); self.pointer.clear_press_clicks(); return; }
-+        if self.pointer.autoscroll_press(crate::PointerButton::Secondary) { if starts_gesture { self.queue_any_press(crate::PointerButton::Secondary, x, y, touch, None); } let _ = self.disarm_space_for_pointer(None); self.pointer.clear_press_clicks(); return; }
-         let activation = (!touch).then(|| self.classify_mouse_press());
-         if starts_gesture { self.queue_any_press(crate::PointerButton::Secondary, x, y, touch, activation); }
-         self.release_hover_hold();
 diff --git a/crates/rune-runtime/src/runtime/selection/click.rs b/crates/rune-runtime/src/runtime/selection/click.rs
 index 7c161ceda52c10b443a08daad1cc53bbb2f85777..3123f2e5e6899cceb97a179a3a1cc1df92e4a4cb 100644
 --- a/crates/rune-runtime/src/runtime/selection/click.rs
@@ -235,46 +180,6 @@ index 7c161ceda52c10b443a08daad1cc53bbb2f85777..3123f2e5e6899cceb97a179a3a1cc1df
      /// Touch down on text field `ji`: holds the press for active feedback and link tracking
      /// without moving focus, caret or selection until the finger lifts as a tap.
      #[doc(hidden)] pub fn input_touch_down_impl(&mut self, ji: usize, (x, y): (f32, f32), down_at: f64, second: bool, link: Option<usize>) {
-diff --git a/crates/rune/src/runtime/input/autoscroll_tests.rs b/crates/rune/src/runtime/input/autoscroll_tests.rs
-index 47a594b352f20a59231407e45d3954d4c939544a..900e0272331f001724eac73b0ec70aa0086abdbb 100644
---- a/crates/rune/src/runtime/input/autoscroll_tests.rs
-+++ b/crates/rune/src/runtime/input/autoscroll_tests.rs
-@@ -608,3 +608,35 @@ fn autoscroll_guards_non_finite_coords_dt_speed_and_bounds() {
-     assert!(!rt.core().autoscroll_has_room((Some(id), Some(id)), (-100.0, -100.0)));
-     assert!(rt.core().autoscroll_has_room((Some(id), Some(id)), (100.0, 100.0)));
- }
-+
-+#[test]
-+fn a_press_that_ends_an_autoscroll_reaches_on_any_press_and_nothing_else() {
-+    #[derive(Default)]
-+    struct St { seen: Vec<(PointerButton, [f32; 2])>, pressed: u32 }
-+    fn view(_: &St, _: &mut Cx<St>) -> El {
-+        col()
-+            .key("feed")
-+            .size(200.0, 200.0)
-+            .scroll(ScrollSpec { stick_bottom: false })
-+            .on_any_press(|s: &mut St, button, p, _| s.seen.push((button, [p.window_x, p.window_y])))
-+            .child(el().key("body").w_full().h(600.0)
-+                .on_press(|s: &mut St| s.pressed += 1)
-+                .on_secondary_press(|s: &mut St, _, _| s.pressed += 1))
-+    }
-+    for button in [PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle, PointerButton::Back] {
-+        let mut rt = Runtime::new(St::default(), view, (200.0, 200.0), Env::new(true, 1.0));
-+        rt.core_mut().set_autoscroll_enabled(true);
-+        rt.frame(0.0);
-+        rt.button_down(100.0, 50.0, PointerButton::Middle);
-+        rt.button_up(100.0, 50.0, PointerButton::Middle);
-+        rt.frame(1.0 / 60.0);
-+        assert!(rt.core().autoscroll_active());
-+        rt.state.seen.clear();
-+        rt.button_down(100.0, 60.0, button);
-+        rt.button_up(100.0, 60.0, button);
-+        rt.frame(1.0 / 60.0);
-+        assert!(!rt.core().autoscroll_active(), "{button:?} ends it");
-+        assert_eq!(rt.state.seen, [(button, [100.0, 60.0])], "{button:?}");
-+        assert_eq!(rt.state.pressed, 0, "{button:?} does nothing else");
-+    }
-+}
 diff --git a/crates/rune/src/runtime/input_click_tests.rs b/crates/rune/src/runtime/input_click_tests.rs
 index c65fcc183de690089cc0ccd62c008de962858b2c..151fdacfc316d627afff541d0a605408be71f55d 100644
 --- a/crates/rune/src/runtime/input_click_tests.rs

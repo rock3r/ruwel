@@ -1,41 +1,7 @@
-diff --git a/crates/rune-runtime/src/runtime/commit/text_layout.rs b/crates/rune-runtime/src/runtime/commit/text_layout.rs
-index 824d291dc05c704c628c9b1696ef97d3d0054674..3bfb4f0a27d14ba576f0dfade8c5d411dc96c445 100644
---- a/crates/rune-runtime/src/runtime/commit/text_layout.rs
-+++ b/crates/rune-runtime/src/runtime/commit/text_layout.rs
-@@ -759,7 +759,7 @@ fn measures_placeholder(inp: &crate::el::InputSpec) -> bool {
- fn clamped_style_height(l: &BrokenParagraph, style: crate::TextStyle, spec: &TextSpec, scale: f32) -> f32 {
-     let full = crate::text::spec_height_with_mode(l, style, scale, spec.exact_lines, spec.cold.line_height_mode);
-     match (spec.max_lines as usize).checked_sub(1).and_then(|last| l.lines().nth(last)).filter(|_| l.len() > spec.max_lines as usize) {
--        Some(line) => line.metrics().block_max_coord.ceil().min(full),
-+        Some(line) => crate::text::height_to_line(&line, spec.cold.text_box_trim, spec.cold.text_box_edge, spec.exact_lines).min(full),
-         None => full,
-     }
- }
-diff --git a/crates/rune-text/src/exports.rs b/crates/rune-text/src/exports.rs
-index 576f2dcf0947c3412b4cd47f1a89a014e2b4edb3..12eacf1e5579db384420bbaf3def5e47bb2d456d 100644
---- a/crates/rune-text/src/exports.rs
-+++ b/crates/rune-text/src/exports.rs
-@@ -270,7 +270,7 @@ pub use crate::layout::line_metrics::layout_height_with_mode;
- #[doc(hidden)]
- pub use crate::layout::line_metrics::spec_height;
- #[doc(hidden)]
--pub use crate::layout::line_metrics::spec_height_with_mode;
-+pub use crate::layout::line_metrics::{height_to_line, spec_height_with_mode};
- pub use crate::layout::line_metrics::stream_height_lag;
- #[doc(hidden)]
- pub use crate::layout::line_metrics::text_width;
 diff --git a/crates/rune-text/src/layout/line_metrics.rs b/crates/rune-text/src/layout/line_metrics.rs
-index 207e4d1c3890efd6045f941509d5b294b10f83cc..b2d254f1019c91bc65d98e75f6be0f8ca022b487 100644
+index 65efd9109ae285d4739adadb04252093a98fcc0a..d37eda72c919389921c43b39b060ed5c18e0fb6e 100644
 --- a/crates/rune-text/src/layout/line_metrics.rs
 +++ b/crates/rune-text/src/layout/line_metrics.rs
-@@ -1,6 +1,6 @@
- //! Heights and line fill read from a finished layout.
- 
--use crate::{BrokenParagraph, LineHeightMode, LineMetrics, TextBoxEdge, TextBoxOver, TextBoxTrim, TextBoxUnder};
-+use crate::{BrokenParagraph, LineHeightMode, LineMetrics, LineView, TextBoxEdge, TextBoxOver, TextBoxTrim, TextBoxUnder};
- use rune_core::tok::TextStyle;
- use rune_text_types::engine_types::FontMetrics;
- 
 @@ -34,9 +34,12 @@ pub fn layout_height(l: &BrokenParagraph, style: TextStyle, scale: f32) -> f32 {
  }
  
@@ -51,207 +17,31 @@ index 207e4d1c3890efd6045f941509d5b294b10f83cc..b2d254f1019c91bc65d98e75f6be0f8c
  }
  
  /// [`layout_height`], or with `exact` the lines' own height kept fractional, to 1/64 px as a
-@@ -136,6 +139,34 @@ fn line_primary_metrics(
-     (FontMetrics::fallback(fallback_font_size_px), fallback_font_size_px)
+@@ -282,7 +285,7 @@ pub fn trimmed_height_to_line(
+     let line = l.lines.get(last).filter(|_| trim.trims_end())?;
+     let fm = line_primary_metrics(l, last, font_size_px).0;
+     let h = (line.baseline + under_edge_px(l, last, fm, edge.under)).max(0.0);
+-    Some(if exact { (h * 64.0).round() / 64.0 } else { h.ceil() })
++    Some(if exact { (h * 64.0).round() / 64.0 } else { h.round() })
  }
  
-+/// The top and the bottom of `line`'s content in device px: its fonts' largest ascent and descent, not
-+/// rounded, or an inline box that reaches past them. A line without text has its font's rounded box.
-+fn content_edges(line: &LineView<'_>) -> (f32, f32) {
-+    let m = line.metrics();
-+    let (mut top, mut bottom) = (m.content_block_min_coord, m.content_block_max_coord);
-+    let fonts = line.runs().map(|r| r.font_metrics()).map(|f| (f.ascent, f.descent));
-+    if let Some((ascent, descent)) = fonts.reduce(|a, b| (a.0.max(b.0), a.1.max(b.1))) {
-+        if top >= m.baseline - ascent.round() {
-+            top = m.baseline - ascent;
-+        }
-+        if bottom <= m.baseline + descent.round() {
-+            bottom = m.baseline + descent;
-+        }
-+    }
-+    (top, bottom)
-+}
-+
-+/// The height of a text that shows its lines down to `line`, which is not its last, in device px.
-+/// `El::text_box_trim` trims that line as it trims the last one; `exact` is as in [`spec_height`].
-+pub fn height_to_line(line: &LineView<'_>, trim: TextBoxTrim, edge: TextBoxEdge, exact: bool) -> f32 {
-+    if trim.trims_end() && edge.under == TextBoxUnder::Text {
-+        let bottom = content_edges(line).1;
-+        if exact { (bottom * 64.0).round() / 64.0 } else { bottom.round() }
-+    } else {
-+        line.metrics().block_max_coord.ceil()
-+    }
-+}
-+
- /// Trims space above the first line and/or below the last line of `target` in place according to
- /// `trim` and `edge` (CSS `text-box-trim` / `text-box-edge`).
- ///
-@@ -175,20 +206,34 @@ pub(crate) fn apply_text_box_trim(
-     };
-     let first = target.lines[0];
-     let last = target.lines[n - 1];
-+    // With the default edges, the tallest content of the line counts: a larger run, a fallback font or an
-+    // inline box stays inside the text.
-+    let over_px = if edge.over == TextBoxOver::Text {
-+        target.lines().next().map_or(over_px, |l| l.metrics().baseline - content_edges(&l).0)
-+    } else {
-+        over_px
-+    };
-+    let under_px = if edge.under == TextBoxUnder::Text {
-+        target.lines().next_back().map_or(under_px, |l| content_edges(&l).1 - l.metrics().baseline)
-+    } else {
-+        under_px
-+    };
-+    // Below zero where the font reaches past its line box: the text then grows to its font. The
-+    // last line box can end on a whole pixel past the lines' height, so the height counts.
-     let top_trim = if trim.trims_start() {
--        (first.baseline - over_px - first.top).max(0.0)
-+        first.baseline - over_px - first.top
-     } else {
+ /// Trims (or, for tight lines, expands) space above the first line and/or below the last line of
+@@ -330,7 +333,8 @@ pub(crate) fn apply_text_box_trim(
          0.0
      };
      let bottom_trim = if trim.trims_end() {
--        (last.bottom - (last.baseline + under_px)).max(0.0)
+-        last.bottom - (last.baseline + under_px)
++        // The last line box can end on a whole pixel past the lines' height, so the height counts.
 +        target.height - (last.baseline + under_px)
      } else {
          0.0
      };
--    if top_trim <= 0.0 && bottom_trim <= 0.0 {
-+    if top_trim == 0.0 && bottom_trim == 0.0 {
-         return;
+@@ -351,7 +355,7 @@ pub(crate) fn apply_text_box_trim(
      }
--    if top_trim > 0.0 {
-+    if top_trim != 0.0 {
-         for rec in &mut target.lines {
-             rec.top -= top_trim;
-             rec.baseline -= top_trim;
-@@ -200,9 +245,9 @@ pub(crate) fn apply_text_box_trim(
-             ex.content_bottom -= top_trim;
-         }
-     }
--    if bottom_trim > 0.0 {
-+    if trim.trims_end() {
+     if bottom_trim != 0.0 {
          let last_rec = &mut target.lines[n - 1];
 -        last_rec.bottom = (last_rec.bottom - bottom_trim).max(last_rec.top);
 +        last_rec.bottom = (last_rec.baseline + under_px).max(last_rec.top);
      }
      let total_trim = f64::from(top_trim) + f64::from(bottom_trim);
      target.height_f64 = (target.height_f64 - total_trim).max(0.0);
-diff --git a/crates/rune/src/runtime/text_box_trim_tests.rs b/crates/rune/src/runtime/text_box_trim_tests.rs
-new file mode 100644
-index 0000000000000000000000000000000000000000..24bbf12add8f177fcfeec2d5d822d74dc9a7cf80
---- /dev/null
-+++ b/crates/rune/src/runtime/text_box_trim_tests.rs
-@@ -0,0 +1,100 @@
-+//! `El::text_box_trim`: a trimmed text is as tall as its lines between the first ascent and the last
-+//! descent, at each scale, also where the font reaches past its line box, where a line holds something
-+//! taller than its font, where only the first lines show, and with no text.
-+use super::*;
-+use crate::text::TextBoxTrim;
-+use crate::{Cx, El, Env, InlineBox, Span, TextStyle, col, el, rich, text};
-+
-+struct S(&'static str, TextStyle, bool);
-+
-+fn view(s: &S, _: &mut Cx<S>) -> El {
-+    let t = text(s.0).key("t").font(s.1).wrap().w(120.0).text_box_trim(TextBoxTrim::Both);
-+    col().child(if s.2 { t.rounded_lines() } else { t })
-+}
-+
-+/// The height of `words` in device pixels, how many lines they take, and the ascent and the descent of
-+/// their font.
-+fn lay_out(words: &'static str, style: TextStyle, rounded: bool, scale: f32) -> (f32, usize, f32, f32) {
-+    let mut rt = Runtime::new(S(words, style, rounded), view, (400.0, 400.0), Env::new(true, scale));
-+    rt.frame(0.0);
-+    let height = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t")).unwrap().rect[3] * scale;
-+    let node = rt.tree.iter_nodes().find(|n| n.key.as_deref() == Some("t")).unwrap();
-+    let l = node.text_layout().and_then(|l| l.single()).unwrap();
-+    let m = l.lines().find_map(|l| l.runs().next().map(|r| r.font_metrics()));
-+    (height, l.len(), m.map_or(0.0, |m| m.ascent), m.map_or(0.0, |m| m.descent))
-+}
-+
-+const ONE: &str = "Read the spec";
-+const MANY: &str = "Read the spec before you change the parser, then run every test again";
-+const SCALES: [f32; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
-+/// Line heights above the font's ascent and descent, near them, and below them.
-+const LINES: [f32; 4] = [24.0, 17.0, 15.0, 11.0];
-+
-+#[test]
-+fn a_rounded_trimmed_line_takes_the_nearest_pixel_to_its_font() {
-+    for scale in SCALES {
-+        for lh in LINES {
-+            let (h, n, ascent, descent) = lay_out(ONE, TextStyle::new(13.0, 400.0).lh(lh), true, scale);
-+            assert_eq!(n, 1);
-+            let want = (ascent + descent).round();
-+            assert!((h - want).abs() < 0.01, "13 on {lh} at {scale}x: {h} px against {want}");
-+        }
-+    }
-+}
-+
-+#[test]
-+fn trimmed_lines_keep_the_line_height_between_them() {
-+    for scale in SCALES {
-+        for lh in LINES {
-+            let (h, n, ascent, descent) = lay_out(MANY, TextStyle::new(13.0, 400.0).lh(lh), false, scale);
-+            assert!(n >= 3, "{n} lines");
-+            let want = (n - 1) as f32 * lh * scale + ascent + descent;
-+            // Each line box starts on a whole pixel, so the last baseline is up to a pixel off.
-+            assert!((h - want).abs() <= 1.0, "13 on {lh} at {scale}x, {n} lines: {h} px against {want}");
-+        }
-+    }
-+}
-+
-+#[test]
-+fn an_empty_trimmed_text_is_as_tall_as_its_font() {
-+    for scale in SCALES {
-+        let style = TextStyle::new(13.0, 400.0).lh(24.0);
-+        let (empty, ..) = lay_out("", style, true, scale);
-+        let (one, ..) = lay_out(ONE, style, true, scale);
-+        // The font's box of an empty line is its ascent and descent, each on whole pixels.
-+        assert!((empty - one).abs() <= 1.01, "{scale}x: {empty} px against {one}");
-+    }
-+}
-+
-+/// The height of `t` in device pixels, trimmed on whole pixels.
-+fn height(t: fn() -> El, scale: f32) -> f32 {
-+    fn view(t: &fn() -> El, _: &mut Cx<fn() -> El>) -> El {
-+        col().items_start().child(t().key("t").text_box_trim(TextBoxTrim::Both).rounded_lines())
-+    }
-+    let mut rt = Runtime::new(t, view, (400.0, 400.0), Env::new(true, scale));
-+    rt.frame(0.0);
-+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t")).unwrap().rect[3] * scale
-+}
-+
-+const STYLE: TextStyle = TextStyle::new(13.0, 400.0).lh(17.0);
-+
-+#[test]
-+fn what_is_taller_than_the_font_stays_inside_a_trimmed_text() {
-+    for scale in SCALES {
-+        let word = height(|| text("Big").font(TextStyle { size: 20.0, ..STYLE }), scale);
-+        let run = height(|| rich("Big and small", vec![Span::new(0, 3).size(20.0)]).font(STYLE), scale);
-+        assert!((run - word).abs() <= 1.01, "a larger run at {scale}x: {run} px against {word}");
-+        let boxed = height(|| rich("a  b", vec![]).font(STYLE).inline(2, InlineBox::new(30.0, 30.0), el().size(30.0, 30.0)), scale);
-+        assert!(boxed >= 30.0 * scale - 0.5, "an inline box at {scale}x: {boxed} px");
-+    }
-+}
-+
-+#[test]
-+fn the_last_line_that_shows_is_trimmed() {
-+    for scale in SCALES {
-+        let one = height(|| text(ONE).font(STYLE), scale);
-+        let two = height(|| text(MANY).font(STYLE).wrap().w(120.0).max_lines(2), scale);
-+        let want = 17.0 * scale + one;
-+        assert!((two - want).abs() <= 1.01, "{scale}x: {two} px against {want}");
-+    }
-+}
-diff --git a/crates/rune/tests/runtime_misc.rs b/crates/rune/tests/runtime_misc.rs
-index 2c4504d728178eb8ef44ce8701ba85b6d270e752..f0f2190ce03a342ec12c7c8b83bc5d576c17cf3a 100644
---- a/crates/rune/tests/runtime_misc.rs
-+++ b/crates/rune/tests/runtime_misc.rs
-@@ -30,6 +30,7 @@ pub mod runtime {
-     mod anchor_fit_tests;
-     mod anchored_grow_tests;
-     mod any_handlers_tests;
-+    mod text_box_trim_tests;
-     mod aspect_fit_tests;
-     mod aspect_ratio_tests;
-     mod clip_x_tests;

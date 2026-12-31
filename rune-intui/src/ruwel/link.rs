@@ -113,7 +113,7 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: imp
     // (`InputMode.Keyboard`), so a click focuses it without a halo: Rune's focus ring is the same,
     // drawn only for keyboard focus.
     let mut r = row().key(key.as_str()).role("button").label(label.clone()).focusable(enabled).disabled(!enabled)
-        .radius(m.focus_halo_corner_size).center_y().gap(m.text_icon_gap).child(text(label).font(font).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(color));
+        .radius(m.focus_halo_corner_size).center_y().gap(m.text_icon_gap).child(text(label).font(font).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).color(color));
     // The underline runs under the text only: it is pinned in the row, short of the icon by the
     // icon and the gap, and as far down as the text sits once the row centres it beside the icon.
     // Rune rounds that centring to device pixels, as Compose does (rune-pixel-centring.patch), and
