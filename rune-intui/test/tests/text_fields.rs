@@ -119,3 +119,24 @@ fn a_panel_around_a_scrolled_input_does_not_give_it_its_key() {
         r#"      multiline-text-input "Raw" value="1\n2\n3\n4\n5\n6""#,
     ]);
 }
+
+/// A double-click takes the word under the pointer and no space, also on Windows, as in Compose.
+#[test]
+fn a_double_click_takes_the_word_alone() {
+    fn view(s: &App, cx: &mut Cx<App>) -> El {
+        let t = Theme::light();
+        col().w_full().h_full().padding(8.0).gap(8.0)
+            .child(TextField::new("name").on_edit(|s: &mut App| &mut s.name).view(s, &t, &s.name).w(200.0))
+            .child(TextArea::new(LONG).on_edit(|s: &mut App| &mut s.notes).view(s, cx, &t, &s.notes).w(200.0).h(64.0))
+    }
+    let mut ui = open(view);
+    let text = "word ".repeat(40);
+    (ui.rt.state.name, ui.rt.state.notes) = (TextEdit::new(&text), TextEdit::new(&text));
+    ui.rt.frame(1.0);
+    for key in ["name", "long"] {
+        ui.double_click(key);
+        let edit = if key == "name" { &ui.rt.state.name } else { &ui.rt.state.notes };
+        let (from, to) = edit.range();
+        assert_eq!(&edit.text[from..to], "word", "{key}");
+    }
+}

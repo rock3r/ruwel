@@ -143,3 +143,14 @@ fn a_long_text_scrolls_and_leaves_the_buttons_in_place() {
     ui.click("about.copy");
     assert_eq!(ui.clipboard(), Some(long.to_string()));
 }
+
+/// A double-click takes the word under the pointer and no space, also on Windows, as in Compose.
+#[test]
+fn a_double_click_on_the_lines_takes_a_word_alone() {
+    let mut ui = start_with(system_info("Notes", "1.4").line("Words", "word word word"));
+    let [x, y, _, h] = ui.get("about.info").bounds;
+    // On the first "word" of the last line.
+    ui.double_click((x + 52.0, y + h - 8.0));
+    ui.press("mod+c");
+    assert_eq!(ui.clipboard().as_deref(), Some("word"));
+}

@@ -75,7 +75,7 @@ pub fn about_dialog<S: HasIx + HasScrolls + 'static>(
         let bar = t.scrollbar.system_style(cx);
         let keys = ScrollKeys { container: "about.scroll".into(), content: "about.scroll.content".into(), scrollbar: "about.scroll.bar".into() };
         let lines = col().w_full().pr(scrollbar_content_safe_padding(&bar))
-            .child(wrapping_text(&t.default_text_style, scale, rows.join("\n")).key(format!("{ABOUT}.info")).color(t.content_color).selectable(true));
+            .child(wrapping_text(&t.default_text_style, scale, rows.join("\n")).key(format!("{ABOUT}.info")).color(t.content_color).selectable(true).trailing_space_on_double_click(false));
         let height = cx.layout_size(&keys.content).map_or(TEXT_HEIGHT, |size| size[1].min(TEXT_HEIGHT));
         let report = vertically_scrollable_container(s, cx, t, scale, keys, &bar, lines).w_full().h(height);
         let text = col().grow(1.0).min_w(0.0).gap(10.0).items_start()

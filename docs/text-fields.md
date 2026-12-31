@@ -178,6 +178,9 @@ Jewel, Return and Shift+Return break the line, and Tab types a tab, while Shift+
 on. Rune's own multi-line field would submit on Return, so the area takes Return and Tab itself,
 after the app's key preview.
 
+A double-click selects the word, without the space after it, on every system. Windows apps often select
+the space too, but Compose does not.
+
 Home and End go to the ends of the caret's line, also where the text wraps, and leave a selection from
 its start or its end. On macOS, with ⌘ or Shift they go to the ends of the whole text, and Shift selects
 up to there, and with Ctrl or Alt they do nothing, as in Jewel. Where a line wraps at a space, Ruwel's
