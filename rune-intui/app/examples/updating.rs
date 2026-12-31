@@ -72,7 +72,8 @@ fn main() {
     self_update::setup(&program(), None);
     self_update::start(&program());
     log("start");
-    if option_env!("UPDATING_CRASHES").is_some() { std::process::abort() }
+    // Not an abort: macOS shows the user of the computer a window about each one.
+    if option_env!("UPDATING_CRASHES").is_some() { std::process::exit(134) }
     let init = || {
         let checker = Checker::new("dev.ruwel.updating", VERSION, &argument(1), &[&argument(2)], PathBuf::from(argument(3)).join("updates.json")).expect("a feed");
         State { began: Instant::now(), updates: Updates::new("Updating", checker), last: Step::Idle, asked: tried(), stopped: false, looked: false, refused: false, says_yes: None, quits: None }

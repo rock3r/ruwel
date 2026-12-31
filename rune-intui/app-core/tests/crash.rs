@@ -33,6 +33,8 @@ const CHILDREN: [Child; 13] = [
 fn child() {
     let (Ok(name), Ok(dir)) = (env::var("CHILD"), env::var("CHILD_DIR")) else { return };
     panic::set_hook(Box::new(|info| eprintln!("the hook before: {info}")));
+    #[cfg(target_os = "macos")]
+    end_quietly();
     let run = CHILDREN.iter().find(|(child, _)| *child == name).unwrap().1;
     let logs = Logs::new(logs::Config::default().redactor(Redactor::none()));
     for n in 0..3000 { log(&logs, &format!("line {n} of the log")) }
@@ -42,6 +44,19 @@ fn child() {
         .max_wait(std::time::Duration::from_secs(300)));
     crashes.set_system("OS: Test\nHost: ann-laptop");
     run(crashes);
+}
+
+/// An abort ends the process with the same code as before, but without the window that macOS shows for each crash.
+#[cfg(target_os = "macos")]
+fn end_quietly() {
+    extern "C" fn end(_: i32) { unsafe { _exit(134) } }
+    unsafe extern "C" {
+        fn signal(signal: i32, handler: extern "C" fn(i32)) -> usize;
+        fn _exit(code: i32) -> !;
+    }
+    const SIGABRT: i32 = 6;
+    // SAFETY: `end` calls only `_exit`, which a signal handler may call.
+    unsafe { signal(SIGABRT, end) };
 }
 
 fn private(_: Crashes) {
