@@ -42,8 +42,7 @@ while its list is open, and the content behind the list keeps its hover and its 
 - **A click inside the list** that no row takes closes it, as Jewel's `onClick` on the popup does.
 - **A press outside the list** closes it, with any button, and still reaches what it lands on: a
   secondary or middle press anywhere outside, and a primary press on empty space, which keeps the
-  focus on the field. The popup sees each press without taking it (`El::on_any_press`,
-  rune-input-requests.patch). A press on the field is the field's own, which toggles the list, as
+  focus on the field. The popup sees each press without taking it (`El::on_any_press`). A press on the field is the field's own, which toggles the list, as
   Jewel turns its outside dismissal off while the field is hovered. Jewel reads that hover from the
   frame before, so a press in the same frame as a move off the field leaves its list open; Ruwel
   decides by where the press lands, which is what a person's press after a move does too (#490).

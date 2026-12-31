@@ -1,65 +1,87 @@
+diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
+index fe84b844c581f72ff30d8c8987486c64be24984a..e3a40e44be243979bdffa7ede3cd5e2928af3b74 100644
+--- a/crates/rune-el/src/el.rs
++++ b/crates/rune-el/src/el.rs
+@@ -93,7 +93,7 @@ pub use direction::Direction;
+ pub use drop::{DropDescription, DropDescriptionKind, DropFeedback, DropInfo, DropOffer, DropReadError, DropReadRequest, FileDragId};
+ #[doc(hidden)] pub use drop::{DropHoverFn, DropSpec};
+ pub use focus::{FocusGroupAxis, FocusGroupMove};
+-#[doc(hidden)] pub use focus::{FocusFollows, FocusSpec, ModalSpec, PressFocus};
++#[doc(hidden)] pub use focus::{FocusFollows, FocusSpec, ModalSpec, PressFocus, ReleaseObserver};
+ pub use handler_set::{CustomA11yAction, FarFromBottomBasis, Handlers, HandlersMid, HandlersRare, IntersectionObserver, ModifiedPress};
+ pub use grid::{GridRow, grid};
+ pub use handlers::{
 diff --git a/crates/rune-el/src/el/focus.rs b/crates/rune-el/src/el/focus.rs
-index 09b541ce5ba930a24d35c0f002edb8bf4ae818d6..5eb84385c9475d1ccd23cb28bbbb3a0da8e8fae2 100644
+index 7d92194209070478f1e85f3bd7f83b2e11569ea0..176b82562096636070d748ad09a7e41d985245d6 100644
 --- a/crates/rune-el/src/el/focus.rs
 +++ b/crates/rune-el/src/el/focus.rs
-@@ -49,6 +49,8 @@ use crate::states::downcast;
+@@ -16,6 +16,10 @@ use crate::el::{BoolHandler, El, InputKeyFn, KeyHandler, Outline, PressFn,
+     SetValueFn, StepFn, StepHandler, StepLimitFn, Tx, ValueHandler, WindowFocusFn};
+ use crate::states::downcast;
+ 
++/// An [`crate::El::on_any_release`] handler.
++#[doc(hidden)] pub type ReleaseObserver =
++    Rc<dyn Fn(crate::states::States<'_>, crate::PointerButton, &mut crate::Tx)>;
++
+ /// Per-element pointer-press focus policy (overrides [`crate::Cx::keyboard_focus_only`]).
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ #[doc(hidden)] pub enum PressFocus {
+@@ -43,6 +47,8 @@ use crate::states::downcast;
+     pub physical: Option<crate::input::physical_input::Handler>,
+     /// [`crate::El::on_focus_lost`]: observes `PhysicalInput::FocusLost` without taking it.
      pub focus_lost: Option<crate::input::physical_input::FocusLostFn>,
-     /// [`crate::El::on_any_press_seen`].
-     pub press_observer: Option<PressObserver>,
 +    /// [`crate::El::on_any_release`].
-+    pub release_observer: Option<PressObserver>,
++    pub release_observer: Option<ReleaseObserver>,
      pub enabled: bool,
      /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
      pub opt_out: bool,
-@@ -152,6 +154,7 @@ impl crate::cold::Empty for FocusSpec {
+@@ -143,6 +149,7 @@ impl crate::cold::Empty for FocusSpec {
+     const EMPTY: &'static Self = &FocusSpec {
          physical: None,
          focus_lost: None,
-         press_observer: None,
 +        release_observer: None,
          enabled: false,
          opt_out: false,
          disabled: false,
-@@ -830,6 +833,20 @@ impl El {
-         }));
-         self
+@@ -805,6 +812,18 @@ impl El {
+         self.chain_on_focus_within_change_handler(handler)
      }
+ 
 +    /// Observes each release of a button that went down in the window, of any button, without
-+    /// taking it: `f` gets a [`PressSeen`](crate::el::PressSeen) for the release, with its button
-+    /// and window point. `on_self` and `text_offset` are not computed for a release: they are
-+    /// `false` and `None`. The calls run in the frame after the release, after that frame's input,
-+    /// the topmost observer first: after the click and the focus change it made, as an AWT
-+    /// popup closes in an `invokeLater` once a click outside them has reached what it landed on.
-+    /// An observer in an inert subtree, behind an open modal, on its way out, or gone by then isn't
-+    /// told. One whose unkeyed ancestors moved by then is found by its own key: key it.
-+    pub fn on_any_release<S: 'static>(mut self, f: impl Fn(&mut S, crate::el::PressSeen, &mut crate::Tx) + 'static) -> Self {
-+        self.cold_mut().focus.release_observer = Some(Rc::new(move |state, seen, tx| {
-+            f(downcast::<S>(state), seen, tx)
++    /// taking it: `f` gets the button. The calls run in the frame after the release, after that
++    /// frame's input, the topmost observer first: after the click and the focus change it made, as
++    /// an AWT popup closes in an `invokeLater` once a click outside them has reached what it landed
++    /// on. An observer in an inert subtree, behind an open modal, on its way out, or gone by then
++    /// isn't told. One whose unkeyed ancestors moved by then is found by its own key: key it.
++    pub fn on_any_release<S: 'static>(mut self, f: impl Fn(&mut S, crate::PointerButton, &mut crate::Tx) + 'static) -> Self {
++        self.cold_mut().focus.release_observer = Some(Rc::new(move |state, button, tx| {
++            f(downcast::<S>(state), button, tx)
 +        }));
 +        self
 +    }
-     /// Every key-down of the window, wherever the focus is, before an active key layer, a modal's
-     /// Escape and the focused element's handlers, as AWT's `KeyEventDispatcher` sees a window's
-     /// keys before its focus owner. A tool around the whole view, such as an inspector in pick mode,
+     /// A slider's or spin button's keyboard, as NSSlider's: while this element is focused, Left
+     /// and Down call `f` with -1, Right and Up with +1, Page Down with -10 and Page Up with +10,
+     /// repeating while held. On a text field, Left and Right stay with the caret while Up, Down,
 diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index 0fd90321b5536c830368d30dc680427226a6dff8..44a2d354797335c72396b88323db8c5054d8950e 100644
+index 8422d25fe63aeb6ab5c8a2734925c34b342ac25b..9b57a7bd848f97935a6f96aee695dddad2f30901 100644
 --- a/crates/rune-el/src/memo/verify/diff/handlers.rs
 +++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
-@@ -11,6 +11,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
+@@ -10,6 +10,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
+     let FocusSpec {
          physical,
          focus_lost,
-         press_observer,
 +        release_observer,
-         window,
          enabled,
          opt_out,
-@@ -63,6 +64,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
+         disabled,
+@@ -60,6 +61,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
+     } = b;
      a.physical.is_some() == physical.is_some()
          && a.focus_lost.is_some() == focus_lost.is_some()
-         && a.press_observer.is_some() == press_observer.is_some()
 +        && a.release_observer.is_some() == release_observer.is_some()
-         && a.window.is_some() == window.is_some()
          && a.enabled == *enabled
          && a.opt_out == *opt_out
+         && a.disabled == *disabled
 diff --git a/crates/rune-host/src/window/native_popup.rs b/crates/rune-host/src/window/native_popup.rs
 index 471ec95a564d5775b2dbec200c9fb5ff7c984ec5..85c9d53c72841125b9dae24dd4c0c61c72fdd0aa 100644
 --- a/crates/rune-host/src/window/native_popup.rs
@@ -74,45 +96,46 @@ index 471ec95a564d5775b2dbec200c9fb5ff7c984ec5..85c9d53c72841125b9dae24dd4c0c61c
                  let source = match event {
                      crate::PhysicalInput::Key { key, .. } => Some(InputSource::Key(key)),
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index df3d6f409cf8f837a6cd544cc63b76e8ddaeb090..0693aa9f04bf43313371b65b5c54a784391fa47e 100644
+index 469309249a07423a914a9531c16c19ce3cf5cdd4..49ced9d86e819d4eb60ef4472675a2547d971028 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
-@@ -427,6 +427,10 @@ runtime_core_fields! {
+@@ -425,6 +425,11 @@ runtime_core_fields! {
+     /// AppKit's own tooltips, unless the view sets its own look (`Cx::help_look`), whose delay
+     /// may replace this one.
      pub help_delay: f64,
-     /// The input requests.
-     /// Presses `El::on_any_press_seen` observers are told of, before this frame's other input.
-+    /// Releases `El::on_any_release` observers are told of, noted since the last frame.
-+    #[doc(hidden)] pub observed_releases: Vec<(String, Option<String>, rune_el::el::PressSeen)>,
++    /// Releases `El::on_any_release` observers are told of, noted since the last frame: each
++    /// observer's path and key, and the button.
++    #[doc(hidden)] pub observed_releases: Vec<(String, Option<String>, crate::PointerButton)>,
 +    /// The releases of the frame before, which observers are told of after this frame's input.
-+    #[doc(hidden)] pub due_releases: Vec<(String, Option<String>, rune_el::el::PressSeen)>,
-     #[doc(hidden)] pub observed_presses: Vec<(String, rune_el::el::PressSeen, Option<String>)>,
-     /// Each `El::on_any_press_seen` observer's rect, clipped by its ancestors as a hit target's is,
-     /// and the number of hit targets registered before it, drawn under it: whether a press lands on it.
++    #[doc(hidden)] pub due_releases: Vec<(String, Option<String>, crate::PointerButton)>,
+     /// Where this frame's popups (`El::native_popup`) are in `instances`.
+     #[doc(hidden)] pub popup_runs: popup_surface::Split,
+     /// What the view asked of its popups and what is still to report (`popup_api`).
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index b3fceed4120c9b35b278b9ca380d4b00cc2571d3..10f618d19bfbef1bf0a0eb309a89d205be1f072a 100644
+index 15d5f8c2cc8c0a46c7d5c00dd3f5ce4958baa231..5a52204d8a586f660e9f28c50c76ce2db6b2fc03 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-@@ -13,6 +13,7 @@ use super::*;
+@@ -12,6 +12,7 @@ use super::*;
+     let crate::el::FocusSpec {
          physical,
          focus_lost,
-         press_observer,
 +        release_observer,
-         window,
          enabled,
          opt_out,
-@@ -65,6 +66,7 @@ use super::*;
+         disabled,
+@@ -62,6 +63,7 @@ use super::*;
+     } = &**b;
      a.physical.is_some() == physical.is_some()
          && a.focus_lost.is_some() == focus_lost.is_some()
-         && a.press_observer.is_some() == press_observer.is_some()
 +        && a.release_observer.is_some() == release_observer.is_some()
-         && a.window.is_some() == window.is_some()
          && a.enabled == *enabled
          && a.opt_out == *opt_out
+         && a.disabled == *disabled
 diff --git a/crates/rune-runtime/src/runtime/frame/step.rs b/crates/rune-runtime/src/runtime/frame/step.rs
-index 811a362ab2a4715d04a03984725ac8f0d7a66826..a9bbe09efd3a5ae1878ade46d873930996b95cdd 100644
+index e38a7302d52f5e45e9655e2a55b02a204d36aebf..153aeb2a55a39454c08c459ef35a5906893f416c 100644
 --- a/crates/rune-runtime/src/runtime/frame/step.rs
 +++ b/crates/rune-runtime/src/runtime/frame/step.rs
-@@ -296,6 +296,8 @@ impl RuntimeCore {
+@@ -294,6 +294,8 @@ impl RuntimeCore {
                  &mut ran_other,
              );
          }
@@ -122,7 +145,7 @@ index 811a362ab2a4715d04a03984725ac8f0d7a66826..a9bbe09efd3a5ae1878ade46d8739309
          self.latch_requests(app, &mut tx);
          // A handler asked for a menu: the hover it takes ends in this commit, not a frame later.
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 9eae98b0de3e8a8d7a39f4814fff33e396e2a159..c7cb200840d2a03f26ffee4085360494f8ae3a7b 100644
+index a996fdfdf3409fbdfeee5e068350471a1fb869b4..d0aa5ea70730a011a8ff5d1ae273c6860f856467 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
 @@ -88,6 +88,8 @@ impl RuntimeCore {
@@ -131,9 +154,21 @@ index 9eae98b0de3e8a8d7a39f4814fff33e396e2a159..c7cb200840d2a03f26ffee4085360494
              help_delay: 0.5,
 +            observed_releases: Vec::new(),
 +            due_releases: Vec::new(),
-             observed_presses: Vec::new(),
-             press_observer_hits: Vec::new(),
              popup_runs: Default::default(),
+             native_popups: Default::default(),
+             _core_end: CoreEnd,
+diff --git a/crates/rune-runtime/src/runtime/input.rs b/crates/rune-runtime/src/runtime/input.rs
+index b6469b90888d5913c693a11e10ba140735fc97be..0b264676db358b1148b02d6cef09f66165144672 100644
+--- a/crates/rune-runtime/src/runtime/input.rs
++++ b/crates/rune-runtime/src/runtime/input.rs
+@@ -47,6 +47,7 @@ pub use hit::LargeContentItem;
+ #[doc(hidden)] pub mod press_run;
+ #[cfg(any(target_os = "linux", any(test, feature = "test-helpers")))]
+ #[doc(hidden)] pub mod primary_selection;
++#[doc(hidden)] pub mod release_observer;
+ #[doc(hidden)] pub mod secondary;
+ #[doc(hidden)] pub mod auth_session;
+ #[doc(hidden)] pub mod share;
 diff --git a/crates/rune-runtime/src/runtime/input/capture.rs b/crates/rune-runtime/src/runtime/input/capture.rs
 index d86e604b63604b8932426f7593648695ccac562d..5b9ee82301c5f45b06f5a8c5cde9066a0889ac93 100644
 --- a/crates/rune-runtime/src/runtime/input/capture.rs
@@ -157,54 +192,57 @@ index d86e604b63604b8932426f7593648695ccac562d..5b9ee82301c5f45b06f5a8c5cde9066a
      #[doc(hidden)] pub fn note_button_up(&mut self, button: PointerButton) {
          if let PointerButton::Other(id) = button {
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index 5ab5128aa25cf32c82036a920e74ac910d16dffb..119f6cc8d5ec5bca57394fdd7bab6dcb219353c0 100644
+index de02bbc30a30cbddef0e871e1ecacf1616f5b248..71279a7a574728995564a5d174f6b932476d6183 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
-@@ -783,6 +783,7 @@ impl RuntimeCore {
+@@ -780,6 +780,7 @@ impl RuntimeCore {
              return;
          }
          let (x, y) = self.locked_point(x, y);
-+        self.released_press(button, x, y);
++        self.released_press(button);
          self.pointer.note_button_up(button);
          self.pointer.release_tint(button);
          if button == PointerButton::Middle { self.frame.queue.note_middle_button_up(x, y); }
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-index d9043597ed52df3a2fd5074d794d47b6f89b3466..62c7b6d5ec8493a0bbdca89a013e58643a09404a 100644
+index a06bc74b54c25d51c7007bded19d268eca38b8a0..47fd4baa492c546a831d6139e88754f5311d457a 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
 +++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-@@ -536,6 +536,7 @@ impl RuntimeCore {
+@@ -533,6 +533,7 @@ impl RuntimeCore {
              return;
          }
          let (x, y) = self.locked_point(x, y);
-+        self.released_press(crate::PointerButton::Primary, x, y);
++        self.released_press(crate::PointerButton::Primary);
          self.pointer.note_primary_up(self.pointer.touch.in_touch);
          if self.frame.queue.attach_primary_repost_up((x, y)) {
              self.pointer.pos = Some((x, y));
-diff --git a/crates/rune-runtime/src/runtime/input/press_observer.rs b/crates/rune-runtime/src/runtime/input/press_observer.rs
-index 5ef2d1a8a7484d9a8ab46038ea8979c68279c20a..5f6498204444ad5947ded798438fa23ae37d90da 100644
---- a/crates/rune-runtime/src/runtime/input/press_observer.rs
-+++ b/crates/rune-runtime/src/runtime/input/press_observer.rs
-@@ -59,6 +59,46 @@ impl RuntimeCore {
-         }
-     }
- 
-+    /// `button` came up at (x, y). The observers of releases hear of it once, when it went down
-+    /// in the window. Call it before the pointer notes the button up.
-+    pub(in crate::runtime) fn released_press(&mut self, button: crate::PointerButton, x: f32, y: f32) {
+diff --git a/crates/rune-runtime/src/runtime/input/release_observer.rs b/crates/rune-runtime/src/runtime/input/release_observer.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6562f0d0b9a3ee4ea6599bc3b8b7182037c805c0
+--- /dev/null
++++ b/crates/rune-runtime/src/runtime/input/release_observer.rs
+@@ -0,0 +1,45 @@
++//! `El::on_any_release`: an element observes each release in the window without taking it, so an
++//! app can close its popup once a click outside it has reached what it landed on.
++use super::*;
++
++impl RuntimeCore {
++    /// `button` came up. The observers of releases hear of it once, when it went down in the
++    /// window. Call it before the pointer notes the button up.
++    pub(in crate::runtime) fn released_press(&mut self, button: crate::PointerButton) {
 +        if !self.pointer.is_button_down(button) { return }
 +        if !self.tree.iter_nodes().any(|n| n.focus.get().is_some_and(|f| f.release_observer.is_some())) { return }
-+        let seen = crate::el::PressSeen { button, at: [x, y], on_self: false, text_offset: None };
++        // Later nodes draw over earlier ones: the topmost observer first.
 +        let observers: Vec<(String, Option<String>)> = self.tree.walk_nodes_rev()
 +            .filter(|&(i, n)| n.focus.get().is_some_and(|f| f.release_observer.is_some())
 +                && self.allowed(i) && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
 +            .map(|(_, n)| (n.path.to_string(), n.key.as_deref().map(str::to_owned)))
 +            .collect();
-+        self.observed_releases.extend(observers.into_iter().map(|(path, key)| (path, key, seen)));
++        self.observed_releases.extend(observers.into_iter().map(|(path, key)| (path, key, button)));
 +    }
 +
 +    /// The release observer noted with `key`, found by its key, as the place of an unkeyed
 +    /// ancestor may have changed since; an unkeyed one at its `path`.
-+    fn release_observer_at(&self, path: &str, key: Option<&str>) -> Option<std::rc::Rc<dyn Fn(crate::states::States<'_>, crate::el::PressSeen, &mut crate::Tx)>> {
++    fn release_observer_at(&self, path: &str, key: Option<&str>) -> Option<crate::el::ReleaseObserver> {
 +        let node = match key {
 +            Some(key) => self.tree.walk_nodes().map(|(_, n)| n).find(|n| n.key.as_deref() == Some(key)),
 +            None => self.live_index(path).map(|i| self.tree.node(i)),
@@ -218,28 +256,25 @@ index 5ef2d1a8a7484d9a8ab46038ea8979c68279c20a..5f6498204444ad5947ded798438fa23a
 +        let due = std::mem::replace(&mut self.due_releases, std::mem::take(&mut self.observed_releases));
 +        if !self.due_releases.is_empty() { tx.wake_after(std::time::Duration::ZERO) }
 +        let mut ran = false;
-+        for (path, key, seen) in due {
++        for (path, key, button) in due {
 +            let Some(f) = self.release_observer_at(&path, key.as_deref()) else { continue };
 +            let mut one = self.transaction(app);
-+            f(app.states(), seen, &mut one);
++            f(app.states(), button, &mut one);
 +            super::action::merge(tx, one);
 +            ran = true;
 +        }
 +        ran
 +    }
-+
-     /// Calls the observers of the presses noted since the last frame. True when one ran.
-     pub(in crate::runtime) fn run_press_observers(&mut self, app: &mut dyn AppDriver, tx: &mut Tx) -> bool {
-         let mut ran = false;
++}
 diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
-index b2a69e81ad1d61586448bc8a1ce8956a43d10063..8d9fd70e0d10511e25e78c2fa2ea52cb906d18e7 100644
+index 6a7caa662ac3fea37e9a49884007eb83d7a5476f..0a716930fb44a0dd42ad4817045e467bb9194dc1 100644
 --- a/crates/rune-runtime/src/runtime/input/secondary.rs
 +++ b/crates/rune-runtime/src/runtime/input/secondary.rs
-@@ -532,6 +532,7 @@ impl RuntimeCore {
+@@ -529,6 +529,7 @@ impl RuntimeCore {
              return;
          }
          let (x, y) = self.locked_point(x, y);
-+        self.released_press(crate::PointerButton::Secondary, x, y);
++        self.released_press(crate::PointerButton::Secondary);
          self.pointer.note_button_up(crate::PointerButton::Secondary);
          let mut drag_left = false;
          let had_secondary_drag = self.pointer.press.held().is_some_and(|h| h.button == crate::PointerButton::Secondary);
@@ -358,49 +393,60 @@ index ebfd61701080c742e47419fd5fcafb955232a04e..eb9904bc076e6086af5365a3b50450b6
 +    assert_eq!(rt.popups_open(), ["menu"]);
 +    assert!(rt.popup_dismissed(None, DismissReason::OutsideClick), "a press in another app");
 +}
-diff --git a/crates/rune/src/runtime/input/press_observer_tests.rs b/crates/rune/src/runtime/input/press_observer_tests.rs
-index f7003d6d5c43dfb962d420acd2f2ad6b7cd81ec7..c00047a23cf93a2a859649c7ce2cce7dcec25d74 100644
---- a/crates/rune/src/runtime/input/press_observer_tests.rs
-+++ b/crates/rune/src/runtime/input/press_observer_tests.rs
-@@ -217,3 +217,41 @@ mod text_offset_tests {
-         assert_eq!(rt.state.field.range(), (17, 17), "a secondary press moves no caret by itself");
-     }
- }
+diff --git a/crates/rune/src/runtime/input/release_observer_tests.rs b/crates/rune/src/runtime/input/release_observer_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e74a9269baa12d9872e1b54f32f497e0c638449b
+--- /dev/null
++++ b/crates/rune/src/runtime/input/release_observer_tests.rs
+@@ -0,0 +1,35 @@
++//! `El::on_any_release`.
++use crate::{Cx, El, Env, PointerButton, Runtime, col, el};
 +
-+mod release_tests {
-+    use super::*;
-+    use crate::{Cx, El, Env, Runtime, col, el};
++#[derive(Default)]
++struct St { log: Vec<String> }
 +
-+    #[derive(Default)]
-+    struct St { log: Vec<String> }
-+
-+    /// A button that logs its click, and an observer of presses and releases over it.
-+    fn view(_: &St, _: &mut Cx<St>) -> El {
-+        col().w_full().h_full()
-+            .child(el().key("button").size(40.0, 40.0).on_press(|s: &mut St| s.log.push("button click".into())))
-+            .child(el().key("observer").size(10.0, 10.0)
-+                .on_any_press_seen(|s: &mut St, p: crate::el::PressSeen, _| s.log.push(format!("press {:?}", p.button)))
-+                .on_any_release(|s: &mut St, p: crate::el::PressSeen, _| s.log.push(format!("release {:?} {:.0},{:.0}", p.button, p.at[0], p.at[1]))))
-+    }
-+
-+    /// An observer hears each release once, in the frame after it, so after the click it ends has
-+    /// run, for every button, and the click still reaches the button it lands on.
-+    #[test]
-+    fn an_observer_hears_a_release_after_its_click() {
-+        let mut rt = Runtime::new(St::default(), view, (200.0, 200.0), Env::new(true, 2.0));
-+        rt.frame(0.0);
-+        rt.pointer_move(20.0, 20.0);
-+        rt.pointer_down(20.0, 20.0);
-+        rt.frame(0.016);
-+        rt.pointer_up(22.0, 20.0);
-+        rt.frame(0.032);
-+        assert_eq!(rt.state.log, ["press Primary", "button click"], "the release is told of in the next frame");
-+        rt.frame(0.048);
-+        rt.secondary_down(100.0, 100.0);
-+        rt.frame(0.064);
-+        rt.secondary_up(100.0, 100.0);
-+        rt.frame(0.080);
-+        rt.frame(0.096);
-+        assert_eq!(rt.state.log, ["press Primary", "button click", "release Primary 22,20", "press Secondary", "release Secondary 100,100"]);
-+    }
++/// A button that logs its click, and an observer of presses and releases over it.
++fn view(_: &St, _: &mut Cx<St>) -> El {
++    col().w_full().h_full()
++        .child(el().key("button").size(40.0, 40.0).on_press(|s: &mut St| s.log.push("button click".into())))
++        .child(el().key("observer").size(10.0, 10.0)
++            .on_any_press(|s: &mut St, button: PointerButton, _, _| s.log.push(format!("press {button:?}")))
++            .on_any_release(|s: &mut St, button, _| s.log.push(format!("release {button:?}"))))
 +}
++
++/// An observer hears each release once, in the frame after it, so after the click it ends has
++/// run, for every button, and the click still reaches the button it lands on.
++#[test]
++fn an_observer_hears_a_release_after_its_click() {
++    let mut rt = Runtime::new(St::default(), view, (200.0, 200.0), Env::new(true, 2.0));
++    rt.frame(0.0);
++    rt.pointer_move(20.0, 20.0);
++    rt.pointer_down(20.0, 20.0);
++    rt.frame(0.016);
++    rt.pointer_up(22.0, 20.0);
++    rt.frame(0.032);
++    assert_eq!(rt.state.log, ["press Primary", "button click"], "the release is told of in the next frame");
++    rt.frame(0.048);
++    rt.secondary_down(100.0, 100.0);
++    rt.frame(0.064);
++    rt.secondary_up(100.0, 100.0);
++    rt.frame(0.080);
++    rt.frame(0.096);
++    assert_eq!(rt.state.log, ["press Primary", "button click", "release Primary", "press Secondary", "release Secondary"]);
++}
+diff --git a/crates/rune/tests/runtime_input.rs b/crates/rune/tests/runtime_input.rs
+index d0c714c391e78f7dc48bb23474b54a0550dad2dc..8840ff887dfd32cc02825b9412c238bce4802757 100644
+--- a/crates/rune/tests/runtime_input.rs
++++ b/crates/rune/tests/runtime_input.rs
+@@ -642,6 +642,11 @@ pub mod runtime {
+             #[path = "input/pointer_lock_tests.rs"]
+             mod tests;
+         }
++        #[path = "."]
++        pub mod release_observer {
++            #[path = "input/release_observer_tests.rs"]
++            mod tests;
++        }
+         #[doc(hidden)]
+         #[path = "."]
+         pub mod popup_fallback {

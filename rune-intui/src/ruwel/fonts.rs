@@ -9,7 +9,8 @@
 //! Rune doesn't by default: glyph pens on Skia's quarter pixels, where Rune's CoreText modes floor
 //! them to half pixels at Inter 13 and 2x (#449); text widths in whole device pixels and Unicode's
 //! line breaks ([`compose_text`]); gradients without dithering (`Runtime::set_dither`); and no focus after its
-//! element leaves ([`app_view`](super::app_view)).
+//! element leaves ([`app_view`](super::app_view)). And they give the keys of the window to the elements that ask for them
+//! ([`window_keys`](super::window_keys)).
 //!
 //! Both families are under the SIL Open Font License 1.1: `rune-intui/fonts/Inter-LICENSE.txt` and
 //! `rune-intui/fonts/JetBrainsMono-LICENSE.txt`, which go with any build that embeds them. Rune's text measuring follows the last text system made
@@ -83,8 +84,9 @@ fn with_fonts<S: 'static>(mut spec: rune::AppSpec<S>) -> rune::AppSpec<S> {
 /// `rune::App::new(spec)` with everything Ruwel needs from Rune to draw and behave as Jewel:
 /// Jewel's fonts, when `spec` has none of its own ([`JEWEL_FONTS`], [`FAMILIES`]),
 /// glyph pens on Skia's quarter pixels (`App::skia_pens(true)`), whole-pixel text widths and
-/// Unicode's line breaks ([`compose_text`]), gradients without dithering (`App::dither(false)`) and no focus
-/// after its element leaves ([`app_view`](super::app_view)). While a program can drive the app, the title says so
+/// Unicode's line breaks ([`compose_text`]), gradients without dithering (`App::dither(false)`), no focus
+/// after its element leaves ([`app_view`](super::app_view)) and the keys of the window for the elements that ask for them
+/// ([`window_keys`](super::window_keys), with `App::on_key_capture`). While a program can drive the app, the title says so
 /// ([`automation`](super::automation)).
 /// Start every Ruwel app with it, or do the same on an `App` built another way.
 pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
@@ -92,16 +94,18 @@ pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
     let spec = rune::AppSpec { title: super::automation::title(spec.title), ..spec };
     let mut spec = with_fonts(spec);
     spec.view = super::app_view::with_setup(spec.view);
-    rune::App::new(spec).skia_pens(true).dither(false)
+    rune::App::new(spec).skia_pens(true).dither(false).on_key_capture(super::window_keys::capture::<S>)
 }
 
 /// `Runtime::new` with Jewel's faces instead of Rune's built-in fonts. Focus whose element leaves
-/// goes nowhere, as in Compose and in [`app`]. Gradients have no dithering, as Compose draws them. It stands in for a native popup host, as the parity runs do
+/// goes nowhere, as in Compose, and the keys of the window go to the elements that ask for them, as in [`app`]. Gradients have no dithering, as Compose draws them. It stands in for a native popup host, as the parity runs do
 /// (`popup::headless_host`): Ruwel's popups are always native windows, placed on a virtual screen
 /// around the window.
 pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (f32, f32), env: Env) -> Runtime<S> {
     let mut rt = Runtime::with_text(state, super::app_view::with_setup(view), viewport, env, text_system());
     rt.set_dither(false);
+    // The runtime of an app has it from `App::on_key_capture`. Rune's documentation leaves out this way to set it.
+    rt.hooks.on_key_capture = Some(super::window_keys::capture::<S>);
     super::popup::headless_host(&mut rt);
     rt
 }

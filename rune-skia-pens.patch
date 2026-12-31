@@ -52,10 +52,10 @@ index cd21a894a6126df093dd16c9d14288c81fc57f95..a91664f3fbccfed90013a24f6682dc22
          scene_setup: None,
          recover_panics: false,
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 5934badb93568dd0f0c48a8b9b396073c323aa8e..9eae98b0de3e8a8d7a39f4814fff33e396e2a159 100644
+index b0e0dec5ea9cff22eb463b6dce0cb51569ffb0bc..a996fdfdf3409fbdfeee5e068350471a1fb869b4 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -140,6 +140,7 @@ impl RuntimeCore {
+@@ -138,6 +138,7 @@ impl RuntimeCore {
              key_scroll,
              focus_reveal,
              test_id_attribute,
@@ -63,7 +63,7 @@ index 5934badb93568dd0f0c48a8b9b396073c323aa8e..9eae98b0de3e8a8d7a39f4814fff33e3
              dev_stats,
              scene_setup,
              recover_panics,
-@@ -161,6 +162,7 @@ impl RuntimeCore {
+@@ -159,6 +160,7 @@ impl RuntimeCore {
          self.set_respect_user_font_smoothing(respect_user_font_smoothing);
          self.set_font_smoothing(font_smoothing);
          self.set_text_tuning(text_tuning);

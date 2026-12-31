@@ -224,7 +224,7 @@ impl UseKeys for El {
     fn use_keys<S: 'static>(self, keys: &Keys) -> Self {
         let (keys, pressed) = (keys.clone(), keys.clone());
         // An element has room for one observer, so this one leaves the root's own free.
-        let observer = el().pin(Some(0.0), Some(0.0), None, None).a11y_hidden().on_any_press_seen(move |_: &mut S, _, tx| pressed.end_sequence(tx));
+        let observer = el().pin(Some(0.0), Some(0.0), None, None).a11y_hidden().on_any_press(move |_: &mut S, _, _, tx| pressed.end_sequence(tx));
         let left = keys.clone();
         let end = BoolHandler::new(move |_: &mut S, focused, tx| if !focused { left.end_sequence(tx) });
         // The root may already follow the window's focus. Rune has no `chain_on_window_focus_handler`, but its focus handlers

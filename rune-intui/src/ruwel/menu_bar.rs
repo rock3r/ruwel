@@ -299,7 +299,8 @@ pub fn window_bar<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, key: im
         el.on_press(move |s: &mut S, tx: &mut Tx| click(s, i, tx))
             .chain_on_hover_change(move |s: &mut S, inside, tx| if inside && state(s).open.is_some() { hover(s, i, tx) })
     }).collect();
-    let bar = row().role("menubar").center_y().children(titles).on_window_key(move |s: &mut S, k, tx| {
+    let bar = row().role("menubar").center_y().children(titles);
+    let bar = super::window_keys::on_window_key(cx, bar, move |s: &mut S, k, tx| {
         let bar = state(s);
         let step = match bar.open {
             None if s.ix().popup.is_some() => return false,

@@ -282,6 +282,30 @@ This is not covered yet:
 - Compose hides a focused text field's caret while the window is inactive. Ruwel does not check
   this yet.
 
+## Your own handlers beside Ruwel's
+
+**After a Ruwel function has set up an element, add your handlers with Rune's `chain_on_*` setters.** Rune's `on_*` setters
+replace the handler that is there, and Ruwel's controls need theirs. This is for hover, focus, window focus, pointer
+moves and presses anywhere in the window. A handler that you set before the Ruwel function runs stays, so there `on_*` is fine.
+
+```rust
+use ruwel::ChainHandlers;
+
+let root = ruwel::track_window_activation(root)
+    .chain_on_window_focus(|s: &mut App, active, tx| s.note_window(active, tx));
+```
+
+`ruwel::ChainHandlers` adds the setters that Rune does not have in this form.
+
+**An app that sets its own `App::on_key_capture` calls `ruwel::window_keys::capture` from it.** Rune has one such hook for a
+window, and `ruwel::fonts::app` sets it. Without the call, Escape no longer ends the inspector's pick mode:
+
+```rust
+let app = ruwel::fonts::app(spec()).on_key_capture(|s, key, tx| {
+    ruwel::window_keys::capture(s, key, tx) || my_keys(s, key, tx)
+});
+```
+
 ## Tests
 
 | Test | What it checks |

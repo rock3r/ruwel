@@ -253,7 +253,7 @@ flowchart LR
    [layout_lint](LAYOUT_LINT.md) against the stage viewport, and hashes geometry, state, and
    `InspectMeta` (`props` included) so live frames redraw only when the inspected app changes.
 5. **Escape before the app.** `wrap` gives its outermost element a window key handler
-   (`El::on_window_key`, from `rune-input-requests.patch`). It hears every key-down before an open
+   (`ruwel::window_keys::on_window_key`, which uses Rune's `App::on_key_capture`). It hears every key-down before an open
    popup's key layer, a modal's `Escape` and the focused control, and it takes `Escape` only while
    pick mode or the More menu is on (#560). `AppSpec::on_key` alone is not enough: with a control
    inside a modal focused, Rune dismisses the modal on `Escape` before the window's `on_key` runs.

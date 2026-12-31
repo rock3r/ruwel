@@ -38,11 +38,11 @@ menu's `anchor` is the area, and `focus_anchor_on_close` is false: the area neve
 goes back to the control that had it as the menu opened, or stays nowhere. Jewel closes a context
 menu that has no items at once, so an app with nothing to offer opens no menu.
 
-The area observes the press (`El::on_any_press`, from rune-input-requests.patch) instead of taking
+The area observes the press (`El::on_any_press`, in `landed_press.rs`) instead of taking
 Rune's secondary gesture, which runs only as the button comes up. That opens the menu as the button
 goes down, as Compose's `contextMenuOpenDetector` does, and only for a pointer: like Compose's, no
 key opens it, where Rune's gesture would also answer the Menu key and Shift+F10. The area counts a
-press only when it lands on it by Rune's hit test (`PressSeen::on_self`): not on the part of it a
+press only when it lands on it by Rune's hit test (`Tx::elements_at`): not on the part of it a
 scrolling list hides, nor on something drawn over it.
 
 ## Where it opens
@@ -106,8 +106,8 @@ What the right press does, as the headless oracle measures Jewel's (`text_contex
   selection, and Select all selects the whole text.
 
 The field takes its secondary press itself, so Rune's own field menu, which focuses the field and
-moves its caret, stays shut. The area reads the byte under the press from `PressSeen::text_offset`
-and the word from `rune::text::word_at` (rune-input-requests.patch, [RUNE_PATCHES.md](RUNE_PATCHES.md)).
+moves its caret, stays shut. The area reads the byte under the press from `Tx::text_at_in`
+and the word from Rune's `selectable::unit_at` (`landed_press.rs`).
 
 A Markdown document whose text people can select has the same menu with only Copy
 ([markdown.md](markdown.md#markdown-selection)).

@@ -20,6 +20,7 @@
 //! exist, however large the tree is.
 use std::marker::PhantomData;
 use super::icons::{IconHints, Icons};
+use super::derived_keys::press_layer as press_layer_key;
 use super::list_selection::{self, Bindings, KeySet, ListKey, ListRow, ListSelection, Mods, SelectionMode};
 use super::tree::{self, Click, ClickHolder, TreeItem, TreeKey, TreeKeyName, TreeRow};
 use super::speed_search::{self, SearchAccess, Searched, SearchAccessor};
@@ -326,11 +327,11 @@ fn list_key(k: &Key) -> Option<ListKey> {
 /// is back in the Tab order and takes the focus. A secondary press on it, which Rune reports only on
 /// its release, runs `secondary` when it goes down, as Jewel's row handles the press (0.43), then
 /// focuses the tree, as a primary one does: `secondary` is the row's [`TreeState`] secondary press.
-fn press_layer<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(tree: &'static str, hide: Option<(T, Q)>, down: impl Fn(&mut S, &mut rune::Tx) + 'static,
+fn press_layer<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(key: String, tree: &'static str, hide: Option<(T, Q)>, down: impl Fn(&mut S, &mut rune::Tx) + 'static,
                            up: impl Fn(&mut S, &mut rune::Tx) + 'static, secondary: impl Fn(&mut S) + 'static) -> El {
-    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
-        .on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
-            if !seen.on_self || seen.button != rune::PointerButton::Secondary || super::inspector::is_picking_active() { return }
+    let layer = el().key(key.as_str()).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden();
+    super::landed_press::on_landed_press(layer, key, rune::PointerButton::Secondary, move |s: &mut S, _, tx| {
+            if super::inspector::is_picking_active() { return }
             tx.instant();
             if let Some((t, a)) = hide { speed_search::hide_on_focus_loss(s, Searched::<super::selectable_list::ListAccess<S>, _>::Tree(t), a) }
             secondary(s);
@@ -368,7 +369,7 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
     // way the row becomes the anchor (`lastActiveItemIndex = index`).
     let (k1, k2, k3) = (key.clone(), key.clone(), key.clone());
     let node = r.node;
-    let content_press = press_layer(tree_key, hide,
+    let content_press = press_layer(press_layer_key(&key), tree_key, hide,
         move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)),
         move |s: &mut S, tx| {
             let tr = access.get_mut(s);
@@ -390,7 +391,7 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
         // The chevron's own `clickable` (BasicLazyTree.kt:218-227): it opens or closes the node and
         // reports a double click; the press under it still selects the row and focuses the tree,
         // not the chevron (`keeps_text_selection`), as a click focuses no `clickable` in Compose.
-        let chevron_press = press_layer(tree_key, hide,
+        let chevron_press = press_layer(press_layer_key(&format!("{key}.chevron")), tree_key, hide,
             move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)),
             move |s: &mut S, _| { access.get_mut(s).toggle(&k2); access.on_double_click(s, &k2) },
             move |s: &mut S| access.get_mut(s).secondary_press(&k4))
@@ -425,7 +426,7 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
         background = background.fill(bg).corners([top, top, bottom, bottom]);
     }
     let (k1, k2) = (key.clone(), key);
-    let row_press = press_layer(tree_key, hide, move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)), |_: &mut S, _| {},
+    let row_press = press_layer(press_layer_key(&format!("{k1}.row")), tree_key, hide, move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)), |_: &mut S, _| {},
         move |s: &mut S| access.get_mut(s).secondary_press(&k2));
     let item = el().role("group").min_h(m.element_min_height)
         .pl(lm.outer_padding.start).pr(lm.outer_padding.end).pt(lm.outer_padding.top).pb(lm.outer_padding.bottom)

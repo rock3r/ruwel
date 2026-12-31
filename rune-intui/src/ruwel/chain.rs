@@ -7,7 +7,8 @@
 //!
 //! Rune has some of these setters only for handlers that are made beforehand (`BoolHandler`, `PointerHandler`).
 //! [`ChainHandlers`] gives them the shape of `El::chain_on_focus_change`, which is Rune's own.
-use rune::{BoolHandler, El, PointerEvent, PointerHandler, Tx};
+use rune::{AnyPressHandler, BoolHandler, El, PointerButton, PointerEvent, PointerHandler, Tx};
+use std::rc::Rc;
 
 pub trait ChainHandlers: Sized {
     /// `El::on_hover_change`, after the hover handler the element already has.
@@ -24,6 +25,8 @@ pub trait ChainHandlers: Sized {
     fn chain_on_pointer_move_any(self, f: impl Fn(PointerEvent, &mut Tx) + 'static) -> Self;
     /// `El::on_window_focus`, after the window focus handler the element already has.
     fn chain_on_window_focus<S: 'static>(self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self;
+    /// `El::on_any_press`, after the handler of the presses in the window that the element already has.
+    fn chain_on_any_press<S: 'static>(self, f: impl Fn(&mut S, PointerButton, PointerEvent, &mut Tx) + 'static) -> Self;
 }
 
 impl ChainHandlers for El {
@@ -38,5 +41,11 @@ impl ChainHandlers for El {
         let Some(before) = self.handlers.on_window_focus.clone() else { return self.on_window_focus_handler(f) };
         let both = rune::el().on_focus_change_handler(BoolHandler(before)).chain_on_focus_change_handler(f).handlers.on_focus_change.clone();
         self.on_window_focus_handler(BoolHandler(both.expect("the element has the two handlers")))
+    }
+    fn chain_on_any_press<S: 'static>(self, f: impl Fn(&mut S, PointerButton, PointerEvent, &mut Tx) + 'static) -> Self {
+        let AnyPressHandler(f) = AnyPressHandler::new(f);
+        // Rune has no `chain_on_any_press` either.
+        let Some(before) = self.handlers.on_any_press.clone() else { return self.on_any_press_handler(AnyPressHandler(f)) };
+        self.on_any_press_handler(AnyPressHandler(Rc::new(move |mut s, button, p, tx| { before(s.reborrow(), button, p, tx); f(s, button, p, tx) })))
     }
 }

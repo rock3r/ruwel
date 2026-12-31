@@ -90,6 +90,7 @@ NOT_IN_CATALOGUE = {
     "button_opener": WIRING,
     "interactive": WIRING,
     "menu_opener_with": WIRING,
+    "on_window_key": WIRING,
     "track_hover": WIRING,
     "track_window_activation": WIRING,
     "child_popups": "`dialog_popups` is the one for apps",

@@ -33,7 +33,7 @@ set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=10a7c672
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-pixel-centring rune-scroll-a11y rune-input-requests rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius"
+PATCHES="rune-pixel-centring rune-scroll-a11y rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   # With CRLF conversion (Git for Windows turns it on by default) the checkout would differ from
   # Rune's own files, and tools/apply_rune_patches.sh would refuse it.

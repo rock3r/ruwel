@@ -9,16 +9,15 @@
 //! - **The focus stays where it is.** An unfocused field stays unfocused, and a control that had
 //!   the focus keeps it. The items act on the field all the same.
 //! - **The selection.** A press outside the selection, or with none, selects the word under the
-//!   pointer (`rune::text::word_at`, the word a double-click selects). A press inside the selection
+//!   pointer (`landed_press::word_at`, the word a double-click selects). A press inside the selection
 //!   keeps it, for Cut and Copy.
 //! - **The items.** Cut and Copy are enabled with a selection. Paste is enabled when the clipboard
 //!   holds text, which the menu reads as it opens. Copy leaves the caret at the selection's end; Cut
 //!   removes the selection; Select all selects the whole text.
 //!
 //! The field keeps Rune's own field menu away with an `on_secondary_press` of its own, so Rune
-//! moves neither the focus nor the caret on the press. The area observes the press as it goes down
-//! (`El::on_any_press_seen`), as `context_menu_area` does, and reads the byte under it from
-//! `PressSeen::text_offset` (rune-input-requests.patch).
+//! moves neither the focus nor the caret on the press. The area hears the press as it goes down, with
+//! the byte under it (`landed_press`), as `context_menu_area` does.
 //!
 //! Text that people can select and not edit has the same menu with only Copy
 //! ([`TextMenuTarget::Selection`], `markdown_with_menu`).
@@ -29,6 +28,7 @@
 //! [menus.md]: ../../../docs/menus.md
 use super::context_menu::context_menu;
 use super::icons::AllIconsKeys;
+use super::landed_press::{on_landed_press, word_at};
 use super::menu::{Dismiss, MenuEntry, MenuItem, MenuProps, MenuState};
 use super::menu_position::HorizontalAlignment;
 use super::{HasIx, Icons, Theme, UiKey, popup};
@@ -119,21 +119,22 @@ const KEYS: [&[&str]; 4] = [&["Ctrl", "X"], &["Ctrl", "C"], &["Ctrl", "V"], &["C
 /// press point. `field` must keep Rune's field menu away, as `text_field_with_menu`'s does.
 pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextMenuKeys, enabled: bool, edit: EditAccess<S>) -> El {
     let popup_open = s.ix().popup.is_some();
-    field.on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
-        if seen.button != PointerButton::Secondary || !seen.on_self || popup_open || !enabled { return }
+    let field_key = keys.field.as_str().to_owned();
+    on_landed_press(field, field_key, PointerButton::Secondary, move |s: &mut S, press, tx: &mut Tx| {
+        if popup_open || !enabled { return }
         tx.instant();
-        if let Some(at) = seen.text_offset {
+        if let Some(at) = press.input_offset().filter(|_| edit(s).preedit().is_none()) {
             let e = edit(s);
             let (a, b) = e.range();
             if a == b || at < a || at > b {
-                let w = rune::text::word_at(&e.text, at);
+                let w = word_at(&e.text, at);
                 e.set_selection(w.start, w.end);
             }
         }
         let (a, b) = edit(s).range();
         // The window point: `context_menu` turns it into the field's points with the field as drawn.
         let field_focused = edit(s).focused;
-        let open = OpenTextMenu { keys: keys.clone(), at: (seen.at[0], seen.at[1]), selected: a != b, target: TextMenuTarget::Field { edit: edit.clone(), focused: field_focused } };
+        let open = OpenTextMenu { keys: keys.clone(), at: press.at, selected: a != b, target: TextMenuTarget::Field { edit: edit.clone(), focused: field_focused } };
         *s.text_menu_mut() = TextMenuState { open: Some(open), menu: MenuState::default(), can_paste: false };
         tx.read_clipboard(|s: &mut S, content: &rune::ClipboardContent, _| s.text_menu_mut().can_paste = !content.text().is_empty());
         popup::opened(s, keys.menu.clone());

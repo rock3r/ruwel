@@ -26,8 +26,8 @@ the first with no compiler warning:
 
 - Upstream `rune`: `on_press` / `on_press` (same press slot), `on_secondary_press`, `on_click`, `on_drag`, `on_key`,
   `on_key_up`, `on_layout`, `on_visible`, `on_scroll`
-- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_window_key` **(Ruwel patch)**, `on_key_preview`, `key_layer` /
-  `key_layer_up`, `on_mount`, `on_any_press_seen` **(Ruwel patch)**
+- Also upstream `rune`: `on_key_preview`, `key_layer` / `key_layer_up`, `on_mount`, `on_any_press`
+- **Ruwel patch** ([ruwel-patches.md](ruwel-patches.md)): `on_any_release` **(Ruwel patch)**
 
 For these, combine both actions inside one closure:
 
@@ -136,11 +136,12 @@ when those were held too; `KeyEvent::is_command` also matches Cmd-Space, which a
 
 ## Key Routing Order: `key_layer`, `on_key_preview`, and `on_key`
 
-On each key-down, patched `rune` routes keys in this exact order:
+On each key-down, `rune` routes keys in this exact order:
 
-0. **Window pass — `El::on_window_key` (Ruwel patch):** Runs on every mounted element outside an `inert` subtree, in
-   tree order, wherever the focus is and even behind a modal. Returning `true` consumes the key. The Layout Inspector
-   takes `Escape` with it to cancel pick mode before a modal of the app is dismissed (#560).
+0. **Window hook — `App::on_key_capture`:** Hears every key-down of the window first, wherever the focus is and even
+   behind a modal. Returning `true` consumes the key. `ruwel::fonts::app` sets it to `ruwel::window_keys::capture`,
+   which gives the key to elements made with `ruwel::window_keys::on_window_key` (the Layout Inspector takes `Escape`
+   this way). An app that sets its own hook calls `capture` from it.
 
 1. **Active `El::key_layer`:** The last mounted, non-exiting, reachable `key_layer` in tree order
    intercepts keys while focus stays behind a focusable popup.

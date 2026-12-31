@@ -19,12 +19,7 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 
 | API | Patch | Purpose |
 |---|---|---|
-| `El::on_window_key(f)` | `rune-input-requests.patch` | Every key-down of the window, in tree order, before a key layer, a modal's Escape, previews and the focused element; ignores modal scope but not `inert` (#560) |
-| `El::on_any_press_seen(f)`, `rune::el::PressSeen` | `rune-input-requests.patch` | Observes every pointer button press (`on_self`, `text_offset`) before target routing without consuming it (Rune's own `on_any_press` gives a `PointerEvent` only) |
-| `El::input_press_drags()` | `rune-input-requests.patch` | Lets `text_input` also report primary `Down`/`Up` to `on_drag` |
-| `El::input_focus_empty_on_release()` | `rune-input-requests.patch` | Focuses an empty `text_input` on release inside the box rather than pointer-down |
-| `El::input_selection_unfocused()` | `rune-input-requests.patch` | Keeps `text_input` selection highlights visible while unfocused |
-| `rune::text::word_at(text, offset)` | `rune-input-requests.patch` | Returns the word byte range that double-click selects at `offset` |
+| `El::on_any_release(f)` | `rune-popup-outside-click.patch` | Observes every release of a button that went down in the window, after its click, without taking it |
 
 *(Common upstream `El` methods that are **not** patches: `on_press`, `on_press`, `on_hover_change`, `on_drag`,
 `on_key`, `on_key_up`, `on_edit`, `single_line`, `rounded_lines`, `focusable`, `autofocus`, `modal_tx`,

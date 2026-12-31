@@ -19,9 +19,8 @@
 //!   ([`super::interaction::note_press`]), and takes the presses on content that takes none, as a
 //!   label. While a press of any button is held no wait starts, as Jewel's area starts none while a
 //!   button is down: Rune's pointer event says so (`PointerEvent::pressing`), also when what the
-//!   press began on went away before it ended. Rune's text input takes its presses itself, so Ruwel's text field asks
-//!   Rune to send them to its drag as well (`input_press_drags`, rune-input-requests.patch) and
-//!   notes them there (#285). A press on a control that isn't Ruwel's doesn't hide the tooltip.
+//!   press began on went away before it ended. Rune's text input takes its presses itself, so Ruwel's text field
+//!   notes them in `El::on_pressing_change` (#285). A press on a control that isn't Ruwel's doesn't hide the tooltip.
 //!   After the release, the next move starts the wait again. Jewel 0.43 on Compose 1.13 also starts
 //!   it after a layout change while the pointer rests; Ruwel does not copy that (#482,
 //!   docs/JEWEL_FINDINGS.md).

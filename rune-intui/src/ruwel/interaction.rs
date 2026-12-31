@@ -167,9 +167,9 @@ pub struct Ix {
     /// sees the count change.
     pub presses: u32,
     /// The control the pointer left last, the commit it left in (`rune::commit_generation`), and
-    /// how many times the window had lost its focus by then (`rune::window_blur_generation`).
+    /// the frame of the window it left in (`Tx::frame_id`).
     /// Rune ends hover when the window loses its focus, and reports that leave before the focus
-    /// change; Compose keeps hover in an inactive window. [`track_window_activation`] reads this to
+    /// change, in the same frame; Compose keeps hover in an inactive window. [`track_window_activation`] reads this to
     /// give the hover back to a leave that the same blur caused.
     pub hover_left: Option<(UiKey, u64, u64)>,
     /// Whether `hovered` is a hover kept through the window's loss of focus. Rune hears no more of
@@ -342,7 +342,7 @@ pub fn track_window_activation<S: HasIx>(root: El) -> El {
         let ix = s.ix_mut();
         ix.window_active = active;
         ix.tracks_activation = true;
-        keep_hover_on_blur(ix, active, rune::commit_generation(), rune::window_blur_generation());
+        keep_hover_on_blur(ix, active, rune::commit_generation(), tx.frame_id());
     })
     // A move ends a kept hover: Rune hovers what is under the pointer again from here on.
     .chain_on_pointer_move_local(|s: &mut S, _, tx| {
@@ -352,19 +352,19 @@ pub fn track_window_activation<S: HasIx>(root: El) -> El {
 }
 
 /// Keeps the hover of an inactive window, as Compose does: the window lost its focus (`active`
-/// false) in the commit `now`, as its `blurs`th loss of focus, and Rune ended the hover of the
+/// false) in the commit `now` of its frame `frame`, and Rune ended the hover of the
 /// control under the pointer for that same loss, so that control stays hovered. As the window
 /// becomes active again, a kept hover ends; Rune hovers the control under the pointer again on its
 /// own.
-fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64, blurs: u64) {
+fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64, frame: u64) {
     if active {
         if ix.hover_kept { ix.hover_kept = false; ix.hovered = None }
     // Since Rune 4918969f, the blur ends the hover (`cancel_pointer`) in its own commit, the one
-    // just before the focus change reaches the view; before, both came in one commit. Rune counts
-    // the blur before it ends the hover, so a leave of the pointer a commit before the blur has a
-    // smaller count, and stays a leave.
+    // just before the focus change reaches the view; before, both came in one commit. The two
+    // commits are in one frame, so a leave of the pointer a commit before the blur is in an earlier
+    // frame, and stays a leave.
     } else if let Some((key, _, _)) = ix.hover_left.clone()
-        .filter(|(_, at, b)| (*at == now || *at + 1 == now) && *b == blurs && ix.hovered.is_none() && ix.popup.is_none())
+        .filter(|(_, at, f)| (*at == now || *at + 1 == now) && *f == frame && ix.hovered.is_none() && ix.popup.is_none())
     {
         ix.hovered = Some(key);
         ix.hover_kept = true;
@@ -521,7 +521,7 @@ pub fn track_hover<S: HasIx>(el: El, key: impl Into<UiKey>) -> El {
         let slot = if behind { &mut ix.hover_behind } else { &mut ix.hovered };
         if inside { *slot = Some(key.clone()) } else if slot.as_ref() == Some(&key) {
             *slot = None;
-            if !behind { ix.hover_left = Some((key.clone(), rune::commit_generation(), rune::window_blur_generation())) }
+            if !behind { ix.hover_left = Some((key.clone(), rune::commit_generation(), tx.frame_id())) }
         }
     })
 }

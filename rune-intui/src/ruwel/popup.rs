@@ -29,7 +29,7 @@
 //!   Tab, which moves the focus between the popup's own controls and wraps at the ends (#982).
 //!   Jewel's popup windows never take the OS focus, and an AWT listener passes each key of the
 //!   main window to the topmost focusable popup's content. Keys come through the parent window on
-//!   every platform (docs/POPUP_HOSTS.md, "Input and grabs"), and a focusable popup is a Rune key layer (`El::key_layer`, rune-input-requests.patch,
+//!   every platform (docs/POPUP_HOSTS.md, "Input and grabs"), and a focusable popup is a Rune key layer (`El::key_layer`,
 //!   #225): while the focus is outside it, every key goes to [`outer_keys`] and no further. While
 //!   a control in the popup has the focus, the popup's own `on_key` calls [`inner_keys`]. Escape
 //!   that the popup leaves dismisses it (P:423-436). On a native host Rune itself takes an Escape
@@ -40,7 +40,7 @@
 //!   (Jewel's `PopupOutsidePressTracker`). So the release of the right button that opened a context
 //!   menu leaves it open. A click in a menu outside its submenus closes them. The popup asks Rune to
 //!   leave such a press to the window (`PopupInput::AfterClick`), and an observer in its layer
-//!   dismisses it ([`outside_clicks`], with `El::on_any_press_seen` and `El::on_any_release`,
+//!   dismisses it ([`outside_clicks`], with `El::on_any_press` and `El::on_any_release`,
 //!   rune-popup-outside-click.patch).
 //! - **The content behind keeps its hover** while the pointer is outside the popup, and has none
 //!   while the pointer is on it, as Jewel's main window and popup windows each track the pointer
@@ -229,7 +229,7 @@ pub fn menu_has_focus<S: HasIx>(s: &S) -> bool { menu_open(s) || CLOSED.get().is
 /// Rune's focus back, which a control in the popup may have taken, or asked for in the same frame
 /// (`Ix::focus_requested`): in Compose it never lost it. When nothing had it, nothing has it after:
 /// the control in the popup leaves the tree, and Ruwel's runtimes keep no focus then
-/// (`Runtime::set_focus_fallback`).
+/// (`app_view`).
 pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     let ix = s.ix_mut();
     let closing = ix.popup.clone();
@@ -444,7 +444,7 @@ pub(crate) fn shield<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, 
     // Rune sends a secondary press to the element that opens a menu for it (`on_secondary_press`, on
     // the release), and to a drag only where `pointer_buttons` asks for it. So the shield observes it
     // as it goes down instead
-    // (`El::on_any_press_seen`, rune-input-requests.patch), and a secondary press outside the popup and
+    // (`El::on_any_press`), and a secondary press outside the popup and
     // outside every popup over it dismisses it, as Compose's outside listener does (P:440-452).
     let (secondary_dismiss, panel_rect, covered_by) = (handlers.on_dismiss.clone(), cx.layout(key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
@@ -456,9 +456,9 @@ pub(crate) fn shield<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, 
             // dismisses for it, once.
             if d.phase == rune::Phase::Down && outside && tx.button() != PointerButton::Secondary { dismiss(s, tx) }
         })
-        .on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+        .on_any_press(move |s: &mut S, button: PointerButton, p: rune::PointerEvent, tx| {
             if super::inspector::is_picking_active() { return }
-            let (button, at) = (seen.button, seen.at);
+            let at = [p.window_x, p.window_y];
             if button != PointerButton::Secondary || !outside { return }
             if panel_rect.is_some_and(|r| within(&r, at)) || covered_by.iter().any(|r| within(r, at)) { return }
             super::interaction::note_press(s, rune::Phase::Down);
@@ -601,7 +601,7 @@ fn button_bit(button: PointerButton) -> u8 {
 
 /// What dismisses the focusable native popup keyed `key` on a click outside it, as Jewel's
 /// `JDialogRenderer` does (docs/NATIVE_POPUPS.md): an element that observes each press and release
-/// in the window without taking them (`El::on_any_press_seen`, `El::on_any_release`). A press outside the
+/// in the window without taking them (`El::on_any_press`, `El::on_any_release`). A press outside the
 /// popup and outside the popups over it (`PopupHandlers::covered_by`, such as a menu's submenus)
 /// reaches what it lands on, and the popup notes its button. The release of that button dismisses
 /// the popup in the frame after it (Rune tells the observer then), once the click has reached what
@@ -615,13 +615,14 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     let (press_key, key) = (key.clone(), key.clone());
     Some(el().key(format!("{key}__outside")).a11y_hidden()
-        .on_any_press_seen(move |_: &mut S, seen: rune::el::PressSeen, _| {
+        .on_any_press(move |_: &mut S, button: PointerButton, p: rune::PointerEvent, _| {
             if super::inspector::is_picking_active() { return }
-            if panel_rect.is_some_and(|r| within(&r, seen.at)) || covered_by.iter().any(|r| within(r, seen.at)) { return }
-            PENDING.with(|p| *p.borrow_mut().entry(press_key.clone()).or_default() |= button_bit(seen.button));
+            let at = [p.window_x, p.window_y];
+            if panel_rect.is_some_and(|r| within(&r, at)) || covered_by.iter().any(|r| within(r, at)) { return }
+            PENDING.with(|p| *p.borrow_mut().entry(press_key.clone()).or_default() |= button_bit(button));
         })
-        .on_any_release(move |s: &mut S, seen: rune::el::PressSeen, tx| {
-            let bit = button_bit(seen.button);
+        .on_any_release(move |s: &mut S, button: PointerButton, tx| {
+            let bit = button_bit(button);
             let pending = PENDING.with(|p| p.borrow_mut().get_mut(&key).is_some_and(|b| { let had = *b & bit != 0; *b &= !bit; had }));
             if !pending { return }
             PENDING.with(|p| p.borrow_mut().remove(&key));
@@ -803,7 +804,7 @@ fn outer_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, 
 
 /// [`forward_keys`] with the focus inside the popup: Tab and Shift+Tab that the popup's handlers leave
 /// go on to Rune, which moves the focus to the next or previous control. In a focusable popup it wraps
-/// at the ends (`El::key_layer`, rune-input-requests.patch); from one that isn't, it goes on to the
+/// at the ends (`El::key_layer`); from one that isn't, it goes on to the
 /// window's controls. In a modal popup Enter without modifiers goes on too, so that Rune presses the
 /// popup's `El::default_button`. Rune looks for it only in the popup. Every other key stays in the popup.
 fn inner_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, handlers: &PopupHandlers<S>) -> bool {

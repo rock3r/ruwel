@@ -76,3 +76,20 @@ fn app_handlers_set_before_track_window_activation_run_with_it() { activation_bo
 
 #[test]
 fn app_handlers_set_after_track_window_activation_run_with_it() { activation_both_ways(false) }
+
+/// A pointer that leaves the button one frame before the window loses its focus has left it. Only a leave that the loss
+/// itself causes keeps the hover, and Rune reports that one in the same frame.
+#[test]
+fn a_leave_in_the_frame_before_the_window_goes_inactive_stays_a_leave() {
+    let mut rt = super::fonts::runtime(App { ix: Ix::tracking_activation(), ..Default::default() }, view, (300.0, 150.0), rune::Env::new(false, 2.0));
+    rt.frame(0.0);
+    let (x, y) = rt.find("b").expect("the button");
+    rt.pointer_move(x, y);
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+    assert_eq!(rt.state.ix.hovered.as_deref(), Some("b"));
+    rt.pointer_leave();
+    rt.frame(1.0 / 60.0);
+    rt.window_focus(false);
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+    assert!(!rt.state.ix.hover_kept && rt.state.ix.hovered.is_none());
+}
