@@ -245,7 +245,7 @@ def main():
         test.feed(address, ["2.0.0"], broken=True)
         program = test.install()
         test.start(program)
-        test.wait("1.0.0 Failed(\"the download is damaged")
+        test.wait("1.0.0 Failed(Damaged")
         check("a package with another SHA-256 is refused", test.version(program) == "1.0.0")
         print("        " + test.lines()[-1])
         test.stop(program)

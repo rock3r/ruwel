@@ -1,12 +1,12 @@
 //! The banner and the dialog that tell about a new version, driven without a window, with a real server on this computer.
 use rune::{Cx, El, Tx, Waker, col};
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button::button_tx, icons::Embedded};
-use ruwel_app::updates::{self, BANNER, BANNER_CLOSE, BANNER_RESTART, BANNER_SKIP, CLOSE, DOWNLOAD, INSTALL, Install, LATER, NOTES, RETRY, SKIP, Step, UPDATES, Updates, WHATS_NEW, updates_banner, updates_dialog};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button::button_tx, icons::Embedded, theme::AppTexts};
+use ruwel_app::updates::{self, BANNER, BANNER_CLOSE, BANNER_RESTART, BANNER_SKIP, CLOSE, DOWNLOAD, Failure, INSTALL, Install, LATER, NOTES, RETRY, SKIP, Step, UPDATES, Updates, WHATS_NEW, updates_banner, updates_dialog};
 use ruwel_test::{TestWindow, Ui, text};
 use ruwel_update::{Checker, PrivateKey, Release};
 use std::{cell::Cell, fs, io::{Read, Write}, net::TcpListener, path::PathBuf, sync::{Arc, Mutex}, thread, time::{Duration, Instant}};
 
-struct App { ix: Ix, icons: Icons, scrolls: Scrolls, updates: Updates }
+struct App { ix: Ix, icons: Icons, scrolls: Scrolls, updates: Updates, texts: AppTexts }
 impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -17,7 +17,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     let t = if cx.env().system_dark { Theme::dark() } else { Theme::light() };
     col().w_full().h_full().fill(t.global_colors.panel_background)
         .children(updates_banner(s, &t, &s.icons, cx.env().scale, |s| &s.updates, |s| &mut s.updates))
-        .child(button_tx(s, &t, "open", "Check for Updates…", ButtonKind::Outlined, true, |s: &mut App, tx| updates::check(s, tx, |s| &mut s.updates)))
+        .child(button_tx(s, &t, "open", "Check for Updates…", ButtonKind::Outlined, true, |s: &mut App, tx| { let texts = s.texts.clone(); updates::check(s, tx, &texts, |s| &mut s.updates) }))
         .children(updates_dialog(s, cx, &t, |s| &s.updates, |s| &mut s.updates))
 }
 
@@ -57,7 +57,7 @@ impl Test {
     }
     fn open(&self, updates: Updates) -> Ui<App> {
         let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
-        let mut ui = TestWindow::new(800.0, 640.0).open_with(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), updates }, view, |mut rt| { rt.poll = Some(|s, _, tx| s.updates.poll(tx)); rt });
+        let mut ui = TestWindow::new(800.0, 640.0).open_with(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), updates, texts: AppTexts::default() }, view, |mut rt| { rt.poll = Some(|s, _, tx| s.updates.poll(tx, &s.texts)); rt });
         // The bar of a check moves all the time.
         ui.allow_endless_motion(true);
         ui
@@ -275,7 +275,7 @@ fn a_version_that_the_developer_takes_back_does_not_start() {
     let mut ui = test.open(test.updates().with_installer(Ends::with(Step::Ready)));
     let quiet = |ui: &mut Ui<App>, count| { ui.update(|s, _| s.updates.check_quietly()); wait_for_requests(&test, ui, count) };
     quiet(&mut ui, 1);
-    ui.update(|s, tx| s.updates.install(tx));
+    ui.update(|s, tx| s.updates.install(tx, &s.texts));
     ui.advance(0.2);
     assert!(ui.has(BANNER_RESTART));
     quiet(&mut ui, 2);
@@ -305,12 +305,12 @@ fn the_open_dialog_forgets_a_version_that_the_developer_takes_back() {
 fn a_check_by_the_user_also_takes_back_a_version_that_failed() {
     let test = Test::new("failed");
     test.offers(&[("1.5.0", "")]);
-    let installer = Ends::with(Step::Failed("the disk is full".to_owned()));
+    let installer = Ends::with(Step::Failed(Failure::Other("the disk is full".to_owned())));
     let started = installer.started.clone();
     let mut ui = test.open(test.updates().with_installer(installer));
     ui.update(|s, _| s.updates.check_quietly());
     wait(&mut ui, |ui| ui.has(BANNER));
-    ui.update(|s, tx| s.updates.install(tx));
+    ui.update(|s, tx| s.updates.install(tx, &s.texts));
     ui.advance(0.2);
     assert!(ui.has(text("The update to 1.5.0 failed.")));
     test.offers(&[]);
@@ -320,7 +320,7 @@ fn a_check_by_the_user_also_takes_back_a_version_that_failed() {
     ui.advance(0.2);
     assert!(!ui.has(BANNER), "{}", ui.tree());
     // Also for the button of an app.
-    ui.update(|s, tx| s.updates.install(tx));
+    ui.update(|s, tx| s.updates.install(tx, &s.texts));
     assert_eq!(*started.lock().unwrap(), ["1.5.0"]);
 }
 
@@ -347,7 +347,7 @@ fn after_the_last_day_of_the_feed_only_a_new_check_lets_a_version_start() {
     ui.click(INSTALL);
     ui.advance(0.2);
     checker.end_feed();
-    ui.update(|s, tx| s.updates.restart(tx));
+    ui.update(|s, tx| s.updates.restart(tx, &s.texts));
     assert_eq!(ui.rt.state.updates.step(), Step::Idle);
 }
 
@@ -357,7 +357,7 @@ fn ready(test: &Test) -> Ui<App> {
     let mut ui = test.open(test.updates().with_installer(Ends::with(Step::Ready)));
     ui.update(|s, _| s.updates.check_quietly());
     wait_for_requests(test, &mut ui, 1);
-    ui.update(|s, tx| s.updates.install(tx));
+    ui.update(|s, tx| s.updates.install(tx, &s.texts));
     ui.advance(0.2);
     ui
 }
@@ -407,7 +407,7 @@ fn a_check_of_the_app_itself_takes_a_version_back_before_it_starts() {
     ui.rt.state.updates.checker().check().unwrap();
     // Before the next poll.
     ui.rt.poll = None;
-    ui.update(|s, tx| s.updates.restart(tx));
+    ui.update(|s, tx| s.updates.restart(tx, &s.texts));
     assert_eq!(ui.rt.state.updates.step(), Step::Idle);
 }
 
@@ -442,10 +442,10 @@ fn a_restart_after_the_last_day_of_the_feed_offers_the_version_again() {
         test.offers(&[("1.5.0", "")]);
         ui.update(|s, _| s.updates.check_quietly());
         wait_for_requests(&test, &mut ui, count + 1);
-        ui.update(|s, tx| s.updates.install(tx));
+        ui.update(|s, tx| s.updates.install(tx, &s.texts));
         ui.advance(0.2);
         ui.rt.state.updates.checker().end_feed();
-        if button { ui.click(BANNER_RESTART) } else { ui.update(|s, tx| s.updates.restart(tx)) }
+        if button { ui.click(BANNER_RESTART) } else { ui.update(|s, tx| s.updates.restart(tx, &s.texts)) }
         wait(&mut ui, |ui| ui.has(if button { INSTALL } else { WHATS_NEW }));
         assert_eq!(ui.rt.state.updates.step(), Step::Idle);
     }
@@ -455,7 +455,7 @@ fn a_restart_after_the_last_day_of_the_feed_offers_the_version_again() {
 fn a_second_try_installs_the_version_that_the_error_is_about() {
     let test = Test::new("again");
     test.offers(&[("1.5.0", "")]);
-    let installer = Ends::with(Step::Failed("the disk is full".to_owned()));
+    let installer = Ends::with(Step::Failed(Failure::Other("the disk is full".to_owned())));
     let started = installer.started.clone();
     let mut ui = test.open(test.updates().with_installer(installer));
     ui.click("open");

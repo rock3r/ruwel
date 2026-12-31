@@ -2,8 +2,9 @@
 use std::io;
 
 use rune::{El, Tx};
-use ruwel::{HasIx, Icons, Theme, banner::{BannerIcon, BannerKind, BannerLink, default_banner}, icons::AllIconsKeys};
+use ruwel::{HasIx, Icons, Theme, banner::{BannerIcon, BannerKind, BannerLink, default_banner}, icons::AllIconsKeys, theme::AppTexts};
 use ruwel_app_core::safe_mode::{Reason, Start};
+use crate::texts::{fill, fill_count};
 
 pub const RESTART: &str = "safe_mode.restart";
 pub const RESET: &str = "safe_mode.reset";
@@ -11,13 +12,28 @@ pub const RESET_NOW: &str = "safe_mode.reset.now";
 pub const RESET_CANCEL: &str = "safe_mode.reset.cancel";
 pub const DISMISS: &str = "safe_mode.dismiss";
 
+/// What went wrong, with the error of the system.
+enum Problem { InSafeMode(String), WithoutSafeMode(String), NotTakenBack(String), NotReset(String) }
+impl Problem {
+    fn text(&self, app: &AppTexts) -> String {
+        let texts = &app.safe_mode;
+        let (text, why) = match self {
+            Self::InSafeMode(why) => (&texts.no_restart_in_safe_mode, why),
+            Self::WithoutSafeMode(why) => (&texts.no_restart_without_safe_mode, why),
+            Self::NotTakenBack(why) => (&texts.not_taken_back, why),
+            Self::NotReset(why) => (&texts.not_reset, why),
+        };
+        fill(text, &[("why", why)])
+    }
+}
+
 /// The state of [`safe_mode_banner`].
 pub struct SafeMode {
     start: Start,
     dismissed: bool,
     /// The banner asks whether to reset the settings.
     asking: bool,
-    problem: Option<String>,
+    problem: Option<Problem>,
 }
 
 impl SafeMode {
@@ -31,7 +47,7 @@ impl SafeMode {
     pub fn restart(&mut self, safe: bool, tx: &mut Tx) {
         match self.start.choose_next(safe) {
             Ok(()) => { self.problem = None; tx.request_relaunch() }
-            Err(error) => self.problem = Some(format!("The app can't restart {}: {error}.", if safe { "in safe mode" } else { "without safe mode" })),
+            Err(error) => self.problem = Some((if safe { Problem::InSafeMode } else { Problem::WithoutSafeMode })(error.to_string())),
         }
     }
 
@@ -40,7 +56,7 @@ impl SafeMode {
     pub fn cancel_restart(&mut self, tx: &mut Tx) {
         tx.cancel_quit();
         if let Err(error) = self.start.take_back_choice() {
-            self.problem = Some(format!("The next start can still be like the one that you cancelled: {error}."));
+            self.problem = Some(Problem::NotTakenBack(error.to_string()));
         }
     }
 }
@@ -55,35 +71,35 @@ pub fn safe_mode_banner<S: HasIx + 'static>(
 ) -> Option<El> {
     let state = get(s);
     if state.problem.is_none() && (state.dismissed || !state.start.is_safe()) { return None }
+    let texts = &t.texts.app.safe_mode;
     let (text, links) = if state.asking {
-        let text = "This deletes all changes that you made to the settings.".to_owned();
-        (text, vec![
-            BannerLink::new_tx(RESET_NOW, "Reset and Restart", move |s: &mut S, tx: &mut Tx| {
+        (texts.question.to_string(), vec![
+            BannerLink::new_tx(RESET_NOW, texts.reset_now.clone(), move |s: &mut S, tx: &mut Tx| {
                 let result = reset(s);
                 let state = get_mut(s);
                 state.asking = false;
                 match result {
                     Ok(()) => state.restart(false, tx),
-                    Err(error) => state.problem = Some(format!("The settings are not reset: {error}.")),
+                    Err(error) => state.problem = Some(Problem::NotReset(error.to_string())),
                 }
             }),
-            BannerLink::new(RESET_CANCEL, "Cancel", move |s: &mut S| get_mut(s).asking = false),
+            BannerLink::new(RESET_CANCEL, texts.cancel.clone(), move |s: &mut S| get_mut(s).asking = false),
         ])
     } else {
-        let why = match state.start.reason() {
-            Some(Reason::Failed(times)) => format!("Safe mode after {times} failed {}.", if times == 1 { "start" } else { "starts" }),
-            _ => "Safe mode.".to_owned(),
+        let text = match (&state.problem, state.start.reason()) {
+            (Some(problem), _) => problem.text(&t.texts.app),
+            (None, Some(Reason::Failed(times))) => fill_count(&t.texts.app, &texts.failed_starts, times.into(), &[]),
+            _ => texts.asked.to_string(),
         };
-        let text = state.problem.clone().unwrap_or_else(|| format!("{why} Your settings are not used."));
         let mut links = Vec::new();
         if state.start.is_safe() {
-            links.push(BannerLink::new_tx(RESTART, "Restart Normally", move |s: &mut S, tx: &mut Tx| get_mut(s).restart(false, tx)));
-            links.push(BannerLink::new(RESET, "Reset Settings…", move |s: &mut S| { let state = get_mut(s); (state.asking, state.problem) = (true, None) }));
+            links.push(BannerLink::new_tx(RESTART, texts.restart_normally.clone(), move |s: &mut S, tx: &mut Tx| get_mut(s).restart(false, tx)));
+            links.push(BannerLink::new(RESET, texts.reset.clone(), move |s: &mut S| { let state = get_mut(s); (state.asking, state.problem) = (true, None) }));
         }
         (text, links)
     };
     let kind = if state.problem.is_some() { BannerKind::Error } else { BannerKind::Warning };
-    let dismiss = [BannerIcon::new(DISMISS, "Dismiss", AllIconsKeys::General::Close, move |s: &mut S| {
+    let dismiss = [BannerIcon::new(DISMISS, texts.dismiss.clone(), AllIconsKeys::General::Close, move |s: &mut S| {
         let state = get_mut(s);
         // A problem goes alone. Safe mode is still there after it.
         if state.problem.take().is_none() { state.dismissed = true }

@@ -1,6 +1,6 @@
 //! An [`Install`] that works: Rune's updater downloads the package, checks it, puts it in place of the app and starts it. If the new
 //! version doesn't start, the updater puts the old one back. See ../../../../docs/updates.md.
-use super::{Install, Step};
+use super::{Failure, Install, Step};
 use ruwel_update::{Package, PrivateKey, Release, Version};
 use rune::{AppHandle, QuitReason, Tx, Waker};
 use rune_update::{
@@ -24,9 +24,6 @@ const SECRET: &str = "APP_UPDATE_SECRET";
 /// How long the updater can take to say that it runs. Then the app stays open.
 const START: Duration = Duration::from_secs(20);
 const TOLD: &str = "told";
-/// The updater can still believe that a version is ready when its files are gone.
-const AGAIN: &str = "Close the app and open it again before you try once more";
-const CANNOT: &str = "the app can't change this installation";
 
 /// What the updater has to know about the app. All but `version`, `team` and `publisher` must be the same in each version of the app.
 #[derive(Clone, Debug)]
@@ -258,7 +255,7 @@ pub struct SelfUpdate {
     /// The restart that the user asked for.
     restart: Option<Ticket>,
     /// Why the updater could not restart, if it was not a window that said no.
-    problem: Option<String>,
+    problem: Option<Failure>,
     refused: Arc<AtomicBool>,
     /// The version is not wanted any more, so the windows can't say yes to it.
     taken_back: Arc<AtomicBool>,
@@ -272,11 +269,11 @@ pub struct SelfUpdate {
 /// On Windows, Rune's updater doesn't compare the version of a whole package with the one in the feed. So the app asks the new program,
 /// before it says that the version is ready.
 #[cfg(windows)]
-struct Asked { program: Program, store: Arc<dyn UpdateStore>, wake: Option<Waker>, answer: Option<Arc<OnceLock<Result<(), String>>>> }
+struct Asked { program: Program, store: Arc<dyn UpdateStore>, wake: Option<Waker>, answer: Option<Arc<OnceLock<Result<(), Failure>>>> }
 #[cfg(windows)]
 impl Asked {
     /// `None` until the new program answers.
-    fn answer(&mut self, version: &str) -> Option<Result<(), String>> {
+    fn answer(&mut self, version: &str) -> Option<Result<(), Failure>> {
         let answer = self.answer.get_or_insert_with(|| {
             let answer = Arc::<OnceLock<_>>::default();
             let (program, store, wake, version, to) = (self.program.clone(), self.store.clone(), self.wake.clone(), version.to_owned(), answer.clone());
@@ -290,12 +287,12 @@ impl Asked {
     }
 }
 #[cfg(windows)]
-fn ask(program: &Program, store: &dyn UpdateStore, version: &str) -> Result<(), String> {
-    let exe = env::current_exe().map_err(|error| error.to_string())?;
-    let root = exe.parent().ok_or("the app is in no folder")?;
-    let staged = rune_update::windows::receipt::staged(store).filter(|staged| staged.version == version).ok_or("the new version is gone")?;
+fn ask(program: &Program, store: &dyn UpdateStore, version: &str) -> Result<(), Failure> {
+    let exe = env::current_exe().map_err(|error| Failure::Other(error.to_string()))?;
+    let root = exe.parent().ok_or(Failure::CannotChange)?;
+    let staged = rune_update::windows::receipt::staged(store).filter(|staged| staged.version == version).ok_or(Failure::Gone)?;
     let new = staged.staged_path(root).join(format!("{}.exe", program.file));
-    rune_update::windows::verify_version_banner(&new, &program.file, &program.name, version, BuildChannel::Stable)
+    rune_update::windows::verify_version_banner(&new, &program.file, &program.name, version, BuildChannel::Stable).map_err(Failure::Other)
 }
 
 impl SelfUpdate {
@@ -374,7 +371,7 @@ impl SelfUpdate {
         if file.exists() && (since.elapsed() < START || fs::remove_file(&file).is_ok()) {
             if since.elapsed() < START { tx.wake_after(Duration::from_millis(20)); return false }
             (self.leaves, self.package) = (None, None);
-            self.problem = Some(format!("the updater did not start. {AGAIN}"));
+            self.problem = Some(Failure::NotStarted);
             return false;
         }
         self.leaves = None;
@@ -396,14 +393,14 @@ impl SelfUpdate {
         };
         if self.checking.is_some() { return works() }
         match &snapshot.state {
-            View::Disabled => Step::Failed(CANNOT.to_owned()),
-            View::DownloadRequired(_) => Step::Failed("the app can't write to its own folder".to_owned()),
-            View::Installed(version) => Step::Failed(format!("version {version} is in its place already. Close the app and open it again")),
-            View::UpToDate => Step::Failed("there is no package for this computer".to_owned()),
-            View::Error(why) if why.contains("checksum mismatch") => Step::Failed("the download is damaged, or it is another file".to_owned()),
-            View::Error(why) => Step::Failed(why.trim_end_matches('.').to_owned()),
+            View::Disabled => Step::Failed(Failure::CannotChange),
+            View::DownloadRequired(_) => Step::Failed(Failure::CannotWrite),
+            View::Installed(version) => Step::Failed(Failure::InPlace(version.to_string())),
+            View::UpToDate => Step::Failed(Failure::NoPackage),
+            View::Error(why) if why.contains("checksum mismatch") => Step::Failed(Failure::Damaged),
+            View::Error(why) => Step::Failed(Failure::Other(why.trim_end_matches('.').to_owned())),
             // The updater keeps an older version that was ready, and says nothing about the error.
-            View::Ready(version) if *version != chosen || !self.has_chosen() => Step::Failed("the download did not work".to_owned()),
+            View::Ready(version) if *version != chosen || !self.has_chosen() => Step::Failed(Failure::NotDownloaded),
             #[cfg(windows)]
             View::Ready(version) => match self.asked.answer(version) {
                 None => Step::Preparing,
@@ -429,8 +426,8 @@ impl Install for SelfUpdate {
         { self.asked.answer = None }
         (self.step, self.problem) = (Step::Downloading { done: 0, total: 0 }, None);
         if !self.can_install(release) {
-            self.problem = Some(CANNOT.to_owned());
-            self.step = Step::Failed(CANNOT.to_owned());
+            self.problem = Some(Failure::CannotChange);
+            self.step = Step::Failed(Failure::CannotChange);
             return;
         }
         // One that runs already can be for another version.
@@ -446,7 +443,7 @@ impl Install for SelfUpdate {
         if self.step != Step::Ready || self.now() != Step::Ready { return }
         // Without it, the app would end and not come back.
         if let Err(error) = write_ticket(&self.folder, env::var_os(SECRET).as_deref()) {
-            self.problem = Some(format!("the updater can't write to its folder: {error}"));
+            self.problem = Some(Failure::UpdaterFolder(error.to_string()));
             return;
         }
         self.step = Step::Restarting;
@@ -466,7 +463,8 @@ impl Install for SelfUpdate {
         if let Some(Answer::Installed(Err(why))) = self.restart.and_then(|ticket| self.service.take_answer(ticket)) {
             self.restart = None;
             self.forget_ticket();
-            if !self.refused.load(Ordering::Acquire) { self.problem = Some(format!("{}. {AGAIN}", why.trim_end_matches('.'))) }
+            // The updater can still believe that a version is ready when its files are gone.
+            if !self.refused.load(Ordering::Acquire) { self.problem = Some(Failure::NotRestarted(why.trim_end_matches('.').to_owned())) }
         }
         if self.service.take_handoff_quit() { self.leaves = Some(Instant::now()) }
         if self.can_leave(tx) { tx.quit() }

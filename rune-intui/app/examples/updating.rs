@@ -4,6 +4,7 @@
 //! `restart`, `refuse` (the app says no the first time that it should quit), `regret` (the user stops the update while the app decides, the
 //! app says yes, and quits later), `stop` (it stops the first download, and starts again) or `idle` (it only runs).
 use ruwel_app::updates::{Step, Updates, self_update::{self, Program, SelfUpdate}};
+use ruwel::theme::AppTexts;
 use ruwel_update::Checker;
 use rune::{AppSpec, QuitResponse, Tx, text};
 use std::{env, fs, io::Write, path::PathBuf, time::{Duration, Instant}};
@@ -36,7 +37,7 @@ fn program() -> Program {
 }
 
 fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
-    let changed = s.updates.poll(tx);
+    let changed = s.updates.poll(tx, &AppTexts::ENGLISH);
     if std::mem::take(&mut s.refused) { if wants("regret") { s.updates.cancel(); s.says_yes = Some(Instant::now() + SOON) } else { tx.cancel_quit() } }
     if s.says_yes.is_some_and(|at| at <= Instant::now()) { s.says_yes = None; log("says yes"); tx.quit(); s.quits = Some(Instant::now() + THINKS) }
     // As the menu item Quit does.
@@ -45,18 +46,18 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     let step = s.updates.step();
     if std::mem::discriminant(&step) != std::mem::discriminant(&s.last) { log(&format!("{step:?}").replace(|c: char| c.is_ascii_digit() && matches!(step, Step::Downloading { .. }), "")) }
     match &step {
-        Step::Downloading { done, .. } if *done > 0 && wants("stop") && !std::mem::replace(&mut s.stopped, true) => { log("stops"); s.updates.cancel(); s.updates.install(tx) }
+        Step::Downloading { done, .. } if *done > 0 && wants("stop") && !std::mem::replace(&mut s.stopped, true) => { log("stops"); s.updates.cancel(); s.updates.install(tx, &AppTexts::ENGLISH) }
         Step::Idle if !s.looked => { s.looked = true; s.updates.check_quietly() }
         Step::Idle | Step::Failed(_) if s.updates.available().first().is_some_and(|new| !s.asked && new.version.to_string() != VERSION) => {
             if s.began.elapsed() < THINKS { tx.wake_after(THINKS); return changed }
             s.asked = true;
-            s.updates.install(tx);
+            s.updates.install(tx, &AppTexts::ENGLISH);
             // An error can be there at once.
             tx.wake_after(Duration::from_millis(100));
         }
         // Without an updater, the app must still be able to end.
         Step::Failed(_) if env::var_os("UPDATING_DEAF").is_some() && s.last != step => { s.quits = Some(Instant::now() + THINKS) }
-        Step::Ready if s.last != Step::Ready && !(wants("refuse") && s.stopped) => s.updates.restart(tx),
+        Step::Ready if s.last != Step::Ready && !(wants("refuse") && s.stopped) => s.updates.restart(tx, &AppTexts::ENGLISH),
         _ => {}
     }
     // A timer can end a moment too early.

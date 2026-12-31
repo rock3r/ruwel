@@ -29,9 +29,9 @@ let checker = Checker::new("com.example.notes", env!("CARGO_PKG_VERSION"), FEED,
 let mut updates = Updates::new("Notes", checker).every(Duration::from_secs(24 * 60 * 60));
 updates.set_waker(move || waker()); // the one that `AppSpec::setup` gives
 // In the poll of the app:
-s.updates.poll(tx)
+s.updates.poll(tx, &t.texts.app)
 // In the handler of an item of the menu, such as "Check for Updates…":
-updates::check(s, tx, |s| &mut s.updates);
+updates::check(s, tx, &t.texts.app, |s| &mut s.updates);
 // In the view, at the top of the window, and at its root:
 updates_banner(s, &t, &icons, scale, |s| &s.updates, |s| &mut s.updates)
 updates_dialog(s, cx, &t, |s| &s.updates, |s| &mut s.updates)
@@ -46,6 +46,14 @@ updates_dialog(s, cx, &t, |s| &s.updates, |s| &mut s.updates)
 - **Skip This Version** hides it, and older ones, for good. The dialog still shows it if the user asks.
 - **Links** in the notes open only if they start with `https`.
 - `check_quietly` checks now as `every` does, for an app with its own times. `open` shows a result that the app has already.
+
+The texts are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). `poll`, `check`, `install` and `restart` take the
+same texts, for what a screen reader says. The notes come from the feed as they are. An error from the system, the server or Rune's updater stays
+as it is, inside a sentence that the app can translate.
+
+![The dialog about a new version in Italian](img/updates-texts.png)
+
+![The dialog about a new version in Italian in the dark theme](img/updates-texts-dark.png)
 
 The [showcase](SHOWCASE.md) has all of it on its Updates page, with a small server on the same computer.
 
@@ -102,7 +110,7 @@ the app. Otherwise the app offers only the page.
 Set `team` and `publisher` as soon as you have the certificates. Then the updater also refuses a package that somebody else signed.
 
 `Updates::install`, `cancel`, `restart` and `step` do the same as the buttons, for an app with its own. For another way to install,
-implement the trait `Install`.
+implement the trait `Install`. Its step `Failed` takes a `Failure`. Use `Failure::Other` for a reason of your own, in the user's language.
 
 ### Where it works
 

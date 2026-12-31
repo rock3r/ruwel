@@ -24,6 +24,9 @@ pub struct AppTexts {
     pub flags: FlagTexts,
     pub registry: RegistryTexts,
     pub settings: SettingsTexts,
+    pub safe_mode: SafeModeTexts,
+    pub updates: UpdateTexts,
+    pub update_errors: UpdateErrorTexts,
 }
 
 /// The About dialog. The text that it copies stays in English, for the developer who reads a report.
@@ -355,6 +358,128 @@ pub struct SettingsTexts {
     pub page_not_saved: Label,
 }
 
+/// The banner of an app that is in safe mode. In these texts, `{why}` is from the system.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SafeModeTexts {
+    /// The user asked for safe mode.
+    pub asked: Label,
+    /// The app chose safe mode after starts that failed. `{count}`
+    pub failed_starts: Plural,
+    pub restart_normally: Label,
+    /// The link that asks the question.
+    pub reset: Label,
+    pub question: Label,
+    pub reset_now: Label,
+    pub cancel: Label,
+    /// The button that closes the banner, for a screen reader.
+    pub dismiss: Label,
+    /// `{why}`
+    pub no_restart_in_safe_mode: Label,
+    /// `{why}`
+    pub no_restart_without_safe_mode: Label,
+    /// After the user cancelled a restart. `{why}`
+    pub not_taken_back: Label,
+    /// `{why}`
+    pub not_reset: Label,
+}
+
+/// The dialog and the banner about a new version. In these texts, `{app}` is the name of the app, `{version}` the new version, and `{running}`
+/// the one that the user has. The notes of a version come from the feed.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct UpdateTexts {
+    pub title: Label,
+    pub looking: Label,
+    /// `{app}`, `{running}`
+    pub newest: Label,
+    /// `{app}`, `{version}`, `{running}`
+    pub available: Label,
+    /// `{why}` is one of [`UpdateErrorTexts`]. `{app}`, `{why}`
+    pub not_checked: Label,
+    /// `{app}`, `{version}`
+    pub downloading: Label,
+    /// Below the bar, in millions of bytes. `{done}`, `{total}`
+    pub downloaded: Label,
+    /// `{app}`, `{version}`
+    pub preparing: Label,
+    /// `{app}`, `{version}`
+    pub ready: Label,
+    /// `{app}`
+    pub restarting: Label,
+    /// `{why}` is one of [`UpdateErrorTexts`]. `{app}`, `{version}`, `{why}`
+    pub not_updated: Label,
+    /// The new version did not start, so the old one is back. `{version}`, `{running}`
+    pub reverted: Label,
+    /// The notes, for a screen reader.
+    pub notes: Label,
+    pub no_notes: Label,
+    pub skip: Label,
+    pub not_now: Label,
+    pub update: Label,
+    pub open_page: Label,
+    pub restart: Label,
+    /// Closes the dialog about a version that is ready.
+    pub later: Label,
+    pub try_again: Label,
+    /// Stops the check or the installation.
+    pub cancel: Label,
+    pub in_background: Label,
+    pub close: Label,
+    /// The banner has one line, so its texts are short. `{version}`
+    pub banner_available: Label,
+    /// `{version}`
+    pub banner_ready: Label,
+    /// `{version}`
+    pub banner_not_updated: Label,
+    /// The link that opens the dialog, if the app can install the version.
+    pub banner_update: Label,
+    /// The same if it can't.
+    pub banner_whats_new: Label,
+    /// The link that says why the update failed.
+    pub banner_details: Label,
+    /// The button that closes the banner, for a screen reader.
+    pub dismiss: Label,
+}
+
+/// Why a check for a new version or its installation failed. Most of them go into `{why}` of [`UpdateTexts::not_checked`] or
+/// [`UpdateTexts::not_updated`], so they start with a small letter and have no point at the end. In these texts, `{why}` is from the
+/// system, the server or the updater, in English.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct UpdateErrorTexts {
+    /// `{why}`
+    pub no_answer: Label,
+    pub not_a_list: Label,
+    pub wrong_signature: Label,
+    /// `{why}`
+    pub wrong_list: Label,
+    pub wrong_key: Label,
+    /// `{id}` is the id of the other app.
+    pub other_app: Label,
+    /// The numbers of the two lists. `{got}`, `{seen}`
+    pub older_list: Label,
+    /// `{number}`
+    pub two_lists: Label,
+    pub expired: Label,
+    /// The app can't change its own installation.
+    pub cannot_change: Label,
+    pub cannot_write: Label,
+    /// `{version}`
+    pub in_place: Label,
+    pub no_package: Label,
+    pub damaged: Label,
+    pub not_downloaded: Label,
+    /// The files of the new version are not there any more.
+    pub gone: Label,
+    pub not_started: Label,
+    /// The folder of the updater. `{why}`
+    pub updater_folder: Label,
+    /// `{why}`
+    pub not_restarted: Label,
+    /// A whole sentence, below the notes. `{url}`, `{why}`
+    pub page_not_opened: Label,
+    /// The `{why}` of a link that is not safe.
+    pub not_https: Label,
+}
+
 /// A text with a count in it, in the forms that its language needs. The names are CLDR's, which has the
 /// [rules of each language](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html): English uses `one` and
 /// `other`, and Polish also `few` and `many`. For a form that is left out, `other` shows.
@@ -560,6 +685,76 @@ impl AppTexts {
             not_saved: Label::Borrowed("The settings are not saved: {why}."),
             page_not_saved: Label::Borrowed("{page}: {why}"),
         },
+        safe_mode: SafeModeTexts {
+            asked: Label::Borrowed("Safe mode. Your settings are not used."),
+            failed_starts: english("Safe mode after {count} failed start. Your settings are not used.", "Safe mode after {count} failed starts. Your settings are not used."),
+            restart_normally: Label::Borrowed("Restart Normally"),
+            reset: Label::Borrowed("Reset Settings…"),
+            question: Label::Borrowed("This deletes all changes that you made to the settings."),
+            reset_now: Label::Borrowed("Reset and Restart"),
+            cancel: Label::Borrowed("Cancel"),
+            dismiss: Label::Borrowed("Dismiss"),
+            no_restart_in_safe_mode: Label::Borrowed("The app can't restart in safe mode: {why}."),
+            no_restart_without_safe_mode: Label::Borrowed("The app can't restart without safe mode: {why}."),
+            not_taken_back: Label::Borrowed("The next start can still be like the one that you cancelled: {why}."),
+            not_reset: Label::Borrowed("The settings are not reset: {why}."),
+        },
+        updates: UpdateTexts {
+            title: Label::Borrowed("Updates"),
+            looking: Label::Borrowed("Looking for updates…"),
+            newest: Label::Borrowed("{app} {running} is the newest version."),
+            available: Label::Borrowed("{app} {version} is available. You have {running}."),
+            not_checked: Label::Borrowed("{app} can't look for updates: {why}."),
+            downloading: Label::Borrowed("Downloading {app} {version}…"),
+            downloaded: Label::Borrowed("{done} MB of {total} MB"),
+            preparing: Label::Borrowed("Preparing {app} {version}…"),
+            ready: Label::Borrowed("{app} {version} is ready. Restart {app} to use it. If you only quit {app}, it stays at the old version."),
+            restarting: Label::Borrowed("Restarting {app}…"),
+            not_updated: Label::Borrowed("{app} can't be updated to {version}: {why}."),
+            reverted: Label::Borrowed("The update to {version} did not work. You still have {running}."),
+            notes: Label::Borrowed("Release notes"),
+            no_notes: Label::Borrowed("This version has no notes."),
+            skip: Label::Borrowed("Skip This Version"),
+            not_now: Label::Borrowed("Not Now"),
+            update: Label::Borrowed("Update"),
+            open_page: Label::Borrowed("Open Download Page"),
+            restart: Label::Borrowed("Restart"),
+            later: Label::Borrowed("Later"),
+            try_again: Label::Borrowed("Try Again"),
+            cancel: Label::Borrowed("Cancel"),
+            in_background: Label::Borrowed("Continue in Background"),
+            close: Label::Borrowed("Close"),
+            banner_available: Label::Borrowed("Version {version} is available."),
+            banner_ready: Label::Borrowed("Version {version} is ready."),
+            banner_not_updated: Label::Borrowed("The update to {version} failed."),
+            banner_update: Label::Borrowed("Update…"),
+            banner_whats_new: Label::Borrowed("What's New…"),
+            banner_details: Label::Borrowed("Details…"),
+            dismiss: Label::Borrowed("Dismiss"),
+        },
+        update_errors: UpdateErrorTexts {
+            no_answer: Label::Borrowed("the server for updates did not answer: {why}"),
+            not_a_list: Label::Borrowed("the file is not a list of versions"),
+            wrong_signature: Label::Borrowed("the signature of the list of versions is wrong"),
+            wrong_list: Label::Borrowed("the list of versions has an error: {why}"),
+            wrong_key: Label::Borrowed("the text is not a key"),
+            other_app: Label::Borrowed("the list of versions is for \"{id}\""),
+            older_list: Label::Borrowed("the list of versions has number {got}, and an earlier one had {seen}"),
+            two_lists: Label::Borrowed("there are two lists of versions with the number {number}"),
+            expired: Label::Borrowed("the list of versions is too old"),
+            cannot_change: Label::Borrowed("the app can't change this installation"),
+            cannot_write: Label::Borrowed("the app can't write to its own folder"),
+            in_place: Label::Borrowed("version {version} is in its place already. Close the app and open it again"),
+            no_package: Label::Borrowed("there is no package for this computer"),
+            damaged: Label::Borrowed("the download is damaged, or it is another file"),
+            not_downloaded: Label::Borrowed("the download did not work"),
+            gone: Label::Borrowed("the new version is gone"),
+            not_started: Label::Borrowed("the updater did not start. Close the app and open it again before you try once more"),
+            updater_folder: Label::Borrowed("the updater can't write to its folder: {why}"),
+            not_restarted: Label::Borrowed("{why}. Close the app and open it again before you try once more"),
+            page_not_opened: Label::Borrowed("The page {url} can't be opened: {why}."),
+            not_https: Label::Borrowed("only a link that starts with https is safe"),
+        },
     };
 }
 
@@ -605,4 +800,13 @@ impl Default for RegistryTexts {
 }
 impl Default for SettingsTexts {
     fn default() -> Self { AppTexts::ENGLISH.settings }
+}
+impl Default for SafeModeTexts {
+    fn default() -> Self { AppTexts::ENGLISH.safe_mode }
+}
+impl Default for UpdateTexts {
+    fn default() -> Self { AppTexts::ENGLISH.updates }
+}
+impl Default for UpdateErrorTexts {
+    fn default() -> Self { AppTexts::ENGLISH.update_errors }
 }

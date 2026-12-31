@@ -1,6 +1,6 @@
 //! The showcase's Updates page (#414): the banner and the dialog that tell about a new version, from a feed that a small server on
 //! this computer gives, and an installation that only looks like one (#415). Jewel has none. The web build and hot reload have `updates_missing.rs` in its place.
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button, button::button_tx, segmented_control};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button, button::button_tx, segmented_control, theme::AppTexts};
 use ruwel_app::updates::{self, Updates, updates_banner, updates_dialog};
 use ruwel_update::{Checker, PrivateKey, Release, Version};
 #[path = "updates/pretend.rs"]
@@ -45,7 +45,7 @@ fn updates(address: &str, end: &Arc<AtomicUsize>) -> Updates {
 impl UpdatesPage {
     pub fn set_waker(&mut self, waker: Waker) { self.waker = Some(waker) }
 
-    pub fn poll(&mut self, tx: &mut Tx) -> bool { self.updates.poll(tx) }
+    pub fn poll(&mut self, tx: &mut Tx, texts: &AppTexts) -> bool { self.updates.poll(tx, texts) }
 
     /// Starts the server the first time.
     fn fresh(&mut self) {
@@ -97,6 +97,7 @@ pub fn page<S: HasIx>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, get: 
     let caption = "A small server on this computer has the list of versions. The showcase believes it only with the right signature. \
         If the user asks, a dialog opens. If the app checks on its own, a banner tells about a new version, and nothing about an error. \
         The installation is not a real one: the showcase stays as it is.";
+    let texts = std::rc::Rc::new(t.texts.app.clone());
     let choice = |label: &'static str, control| row().gap(8.0).items_center().child(text(label).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(t.content_color)).child(control);
     col().w_full().gap(12.0)
         .children(icons.and_then(|icons| updates_banner(s, t, icons, scale, |s| &get(s).updates, move |s: &mut S| &mut get_mut(s).updates)))
@@ -106,7 +107,7 @@ pub fn page<S: HasIx>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, get: 
         .child(row().gap(8.0)
             .child(button_tx(s, t, "up_check", "Check for Updates…", ButtonKind::Outlined, true, move |s: &mut S, tx: &mut Tx| {
                 get_mut(s).fresh();
-                updates::check(s, tx, |s| &mut get_mut(s).updates);
+                updates::check(s, tx, &texts, |s| &mut get_mut(s).updates);
             }))
             .child(button(s, t, "up_quiet", "Check on Its Own", ButtonKind::Outlined, true, move |s: &mut S| {
                 let page = get_mut(s);
