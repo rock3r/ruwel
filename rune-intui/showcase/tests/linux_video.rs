@@ -157,7 +157,7 @@ fn video_renders_exact_rgbw_frames_on_gpu_with_overlay_and_frame_stepping() {
     assert_rgb_close(avg_rgb_rect(&rgba_b2, w, 50, 25, 60, 40), [0, 0, 255], 28, "step(-1) Blue");
 }
 
-/// The thumbnails of a clip filmed upright are upright. The player's picture is not, see the next test.
+/// The thumbnails of a clip filmed upright are upright.
 #[test]
 fn thumbnails_of_a_rotated_video_are_upright() {
     let strip = Thumbnails::request(MediaSource::from(rune_fixture("quadrants-rot90.mp4"))).times([0.10]).start();
@@ -171,7 +171,6 @@ fn thumbnails_of_a_rotated_video_are_upright() {
 }
 
 #[test]
-#[ignore = "Rune's player ignores a clip's rotation on Linux (anomalyco/rune#13859)"]
 fn rotated_video_renders_upright_on_gpu() {
     let gpu = Gpu::headless();
     let player = Player::new(MediaSource::from(rune_fixture("quadrants-rot90.mp4")));

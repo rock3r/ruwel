@@ -201,8 +201,8 @@ window has no copy of it:
 - **The first key.** When a menu opens, the button that opened it keeps the focus, as in Jewel. An
   element with no size in the window takes the keys for the menu then.
 
-`Tx::scroll_to_y`, `Tx::focus_next_in` and `Tx::focus_previous_in` reach only the tree whose handler
-runs (anomalyco/rune#13869). Inside Ruwel, `popup::in_tree_of` runs them in the popup.
+`Tx::scroll_to_y`, `Tx::focus_next_in` and `Tx::focus_previous_in` work in the same way: they find an element
+in the window and in its popups.
 
 Use `popup::popup_view` for a popup with a text field:
 
@@ -226,11 +226,7 @@ and on the desktop of macOS and Windows.
 **These popups are not compared with Jewel yet.** The parity harness still runs all fixtures with the
 patches. That comes before this host can be the default (#1076).
 
-**A screen reader doesn't hear where the focus is in such a popup.** It finds each item once, but no item
-says that it has the focus. Rune says that a popup has the focus only when the system gave it the
-keyboard, and these popups get their keys from the window (anomalyco/rune#13868). Until that changes, keep
-the patches in an app that has to work with a screen reader. `trials/shared-popups/probe/src/bin/reach.rs`
-shows it, and the scroll and the Tab step above, with Rune alone.
+A screen reader finds each item of such a popup once, and hears which one has the focus.
 
 ## What it doesn't do yet
 

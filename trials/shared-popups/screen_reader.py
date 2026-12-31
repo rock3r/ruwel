@@ -1,8 +1,6 @@
 """Prints what a screen reader finds of `examples/shared_popups.rs` while a menu and a popup with a text field are open (AT-SPI, X11).
 
-usage: dbus-run-session -- python3 screen_reader.py APP [reach]      (Linux; Xvfb, openbox, AT-SPI and its Python bindings)
-
-With `reach`, APP is `probe/src/bin/reach.rs`, a popup of plain Rune.
+usage: dbus-run-session -- python3 screen_reader.py APP      (Linux; Xvfb, openbox, AT-SPI and its Python bindings)
 """
 import ctypes as C, os, subprocess, sys, tempfile, time
 import gi
@@ -44,13 +42,10 @@ try:
         t = tree(); hits = [n for n in t if n[2] == name and n[1] not in ('label', 'static', 'text leaf')]; ok = len(hits) == count and (not focused or hits[0][3])
         print('ok  ' if ok else 'FAIL', what, hits); ok or failed.append(what)
         if not ok: print(*['  ' * n[0] + repr(n[1:]) for n in t], sep='\n')
-    if sys.argv[2:] == ['reach']:
-        click('open'); click('focus'); want('the popup has the button once', 'in-popup', False); want('and it has the focus', 'in-popup', True)
-    else:
-        want('no menu yet', 'Copy', False, 0)
-        click('menu'); key('Down'); key('Down'); want('the open menu has the item once', 'Copy', False); want('and it has the focus', 'Copy', True)
-        key('Escape'); want('the menu is gone', 'Copy', False, 0); want('its button has the focus', 'Menu', True)
-        click('find'); want('the popup has the button once', 'Go', False); want('and the field, next to the button that opened it', 'Find', False, 2)
+    want('no menu yet', 'Copy', False, 0)
+    click('menu'); key('Down'); key('Down'); want('the open menu has the item once', 'Copy', False); want('and it has the focus', 'Copy', True)
+    key('Escape'); want('the menu is gone', 'Copy', False, 0); want('its button has the focus', 'Menu', True)
+    click('find'); want('the popup has the button once', 'Go', False); want('and the field, next to the button that opened it', 'Find', False, 2)
     print(*['  ' * n[0] + repr(n[1:]) for n in tree()], sep='\n')
     print('FAILED' if failed else 'all as it has to be', *failed)
 finally:

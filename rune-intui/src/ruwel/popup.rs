@@ -715,14 +715,6 @@ pub(super) fn released<S: HasIx>(s: &mut S, button: PointerButton, tx: &mut Tx) 
     any
 }
 
-/// Runs `f` in the tree that shows the popup keyed `popup`: a native popup of `ruwel::shared_popup` has a tree of its own, which
-/// a scroll and `Tx::focus_next_in` of a handler in the window don't reach.
-pub(crate) fn in_tree_of<S: 'static>(popup: &str, tx: &mut Tx, f: impl Fn(&mut Tx) + 'static) {
-    let f = Rc::new(f);
-    let told = f.clone();
-    if !super::shared_popup::tell::<S>(popup, move |tx| told(tx)) { f(tx) }
-}
-
 /// Where the popup keyed `popup` is in the window's points, wherever it is shown.
 pub(crate) fn layout<S: 'static>(cx: &Cx<S>, popup: &UiKey) -> Option<[f32; 4]> { super::shared_popup::rect::<S>(popup).or_else(|| cx.layout(popup)) }
 
@@ -882,11 +874,10 @@ fn moves_focus(ev: &KeyEvent) -> bool { ev.key == Key::Tab && !(ev.mods.cmd || e
 /// [`forward_keys`] for a focusable popup keyed `popup`, with the focus outside it: Tab that the
 /// popup's handlers leave moves the focus to the popup's first control, and Shift+Tab to its last,
 /// as in Jewel's popup, which has a focus of its own (#982).
-fn outer_keys<S: 'static>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, handlers: &PopupHandlers<S>, popup: &UiKey) -> bool {
+fn outer_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, handlers: &PopupHandlers<S>, popup: &UiKey) -> bool {
     if !moves_focus(ev) { return forward_keys(s, ev, tx, props, handlers) }
     if took(s, ev, tx, handlers) { return true }
-    let (scope, back) = (popup.clone(), ev.mods.shift);
-    in_tree_of::<S>(popup, tx, move |tx| if back { tx.focus_previous_in(scope.as_str(), true) } else { tx.focus_next_in(scope.as_str(), true) });
+    if ev.mods.shift { tx.focus_previous_in(popup.as_str(), true) } else { tx.focus_next_in(popup.as_str(), true) }
     true
 }
 

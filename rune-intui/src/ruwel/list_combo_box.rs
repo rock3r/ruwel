@@ -142,8 +142,7 @@ fn list_key<S: 'static, A: StateRef<S>, M: StateMut<S>>(s: &mut S, p: &ListCombo
     let st = (p.state)(s);
     if took && st.selected != before && let Some(to) = g.reveal(st.selected, st.scroll.get()) {
         st.scroll.set(to);
-        let list = super::derived_keys::combo_box_list(&p.popup_key);
-        super::popup::in_tree_of::<S>(&p.popup_key, tx, move |tx| tx.scroll_to_y(list.clone(), to));
+        tx.scroll_to_y(super::derived_keys::combo_box_list(&p.popup_key), to);
     }
     took
 }
