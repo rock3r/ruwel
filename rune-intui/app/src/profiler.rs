@@ -1,6 +1,7 @@
 //! Shows how long the frames of an app take, which part of them, and the slowest parts of its view. See `docs/profiler.md`.
 use rune::{El, Key, LiveRegion, Phase, Tx, col, el, row, text};
-use ruwel::{ButtonKind, HasIx, Theme, button::button_tx, interaction, view_times::{self, Build}};
+use crate::texts::{fill, fill_count, number};
+use ruwel::{ButtonKind, HasIx, Theme, button::button_tx, interaction, theme::AppTexts, view_times::{self, Build}};
 use ruwel_app_core::profiler::{self as frames, Frame, Part, Recorded};
 use std::{collections::HashMap, ops::Range, time::Duration};
 
@@ -73,35 +74,39 @@ impl Session {
 
     fn bars(&self) -> usize { self.recorded.frames.len().div_ceil(self.frames_in_bar()) }
 
-    /// In words: how many frames, and how fast.
-    pub fn summary(&self) -> String {
-        let recorded = &self.recorded;
+    /// In words: how many frames, and how fast. The words are those of [`AppTexts::profiler`], such as `&theme.texts.app`.
+    pub fn summary(&self, app: &AppTexts) -> String {
+        let (recorded, texts) = (&self.recorded, &app.profiler);
+        let ms = |time| ms(app, time);
         let mut works: Vec<Duration> = recorded.frames.iter().map(Frame::work).collect();
         works.sort_unstable();
         let Some(&slowest) = works.last() else {
-            return "No frames were recorded. Draw something while the profiler records, and check that the app starts with profiler::frames.".to_owned();
+            return texts.no_frames.to_string();
         };
-        let mut said = format!("{} in {:.1} s. Half took {} or less, 95% {} or less, and the slowest {}. {} took longer than the display shows a frame ({}).",
-            count(works.len(), "frame"), (recorded.end - recorded.start).as_secs_f64(), ms(share(&works, 0.5)), ms(share(&works, 0.95)), ms(slowest),
-            works.iter().filter(|&&work| work > recorded.budget).count(), ms(recorded.budget));
+        let seconds = number(app, (recorded.end - recorded.start).as_secs_f64(), 1);
+        let over = works.iter().filter(|&&work| work > recorded.budget).count();
+        let mut said = vec![
+            fill_count(app, &texts.summary, works.len() as u64,
+                &[("seconds", &seconds), ("half", &ms(share(&works, 0.5))), ("most", &ms(share(&works, 0.95))), ("slowest", &ms(slowest))]),
+            fill_count(app, &texts.too_slow, over as u64, &[("budget", &ms(recorded.budget))]),
+        ];
         let mut waits: Vec<Duration> = recorded.frames.iter().filter_map(|frame| frame.since_input).collect();
         waits.sort_unstable();
-        if !waits.is_empty() { said += &format!(" 95% of the user's input was in a frame after {} or less.", ms(share(&waits, 0.95))) }
-        if recorded.unchanged > 0 { said += &format!(" {} had nothing new to draw.", count(recorded.unchanged, "more frame")) }
-        if recorded.lost > 0 { said += &format!(" {} at the start didn't fit.", count(recorded.lost, "frame")) }
-        said
+        if !waits.is_empty() { said.push(fill(&texts.after_input, &[("time", &ms(share(&waits, 0.95)))])) }
+        if recorded.unchanged > 0 { said.push(fill_count(app, &texts.unchanged, recorded.unchanged as u64, &[])) }
+        if recorded.lost > 0 { said.push(fill_count(app, &texts.lost, recorded.lost as u64, &[])) }
+        said.join(" ")
     }
 }
 
 /// The smallest of `sorted` that at least this share of them doesn't exceed.
 fn share(sorted: &[Duration], share: f64) -> Duration { sorted[((sorted.len() as f64 * share).ceil() as usize).clamp(1, sorted.len()) - 1] }
 
-fn ms(time: Duration) -> String {
+fn ms(app: &AppTexts, time: Duration) -> String {
     let ms = time.as_secs_f64() * 1e3;
-    if ms == 0.0 { "0 ms".to_owned() } else if ms >= 99.95 { format!("{ms:.0} ms") } else if ms >= 0.995 { format!("{ms:.1} ms") } else { format!("{ms:.2} ms") }
+    let decimals = if ms == 0.0 || ms >= 99.95 { 0 } else if ms >= 0.995 { 1 } else { 2 };
+    fill(&app.profiler.milliseconds, &[("number", &number(app, ms, decimals))])
 }
-
-fn count(n: usize, what: &str) -> String { format!("{n} {what}{}", if n == 1 { "" } else { "s" }) }
 
 /// What the app keeps for the panel. A window can have one.
 #[derive(Default)]
@@ -157,18 +162,19 @@ impl Profiler {
 /// The panel: the buttons, the timeline, the parts of a frame, and the slowest views. It takes the width that there is, and its own
 /// height.
 pub fn profiler<S: HasIx>(s: &S, t: &Theme, profiler: &Profiler, get_mut: impl Fn(&mut S) -> &mut Profiler + Copy + 'static) -> El {
-    let recording = frames::recording();
+    let (recording, app) = (frames::recording(), t.texts.app.clone());
+    let texts = &t.texts.app.profiler;
     let session = profiler.session.as_ref().filter(|session| !recording && !session.recorded.frames.is_empty());
-    let record = button_tx(s, t, RECORD, if recording { "Stop Recording" } else { "Start Recording" }, ButtonKind::Default, true, move |s: &mut S, tx: &mut Tx| {
+    let record = button_tx(s, t, RECORD, if recording { texts.stop.clone() } else { texts.start.clone() }, ButtonKind::Default, true, move |s: &mut S, tx: &mut Tx| {
         let profiler = get_mut(s);
         if frames::recording() { profiler.stop() } else { profiler.start() }
-        tx.announce(status(profiler), LiveRegion::Polite);
+        tx.announce(status(&app, profiler), LiveRegion::Polite);
     });
-    let slowest = button_tx(s, t, SLOWEST, "Slowest Frame", ButtonKind::Outlined, session.is_some(), move |s: &mut S, _: &mut Tx| get_mut(s).select_slowest());
-    let all = button_tx(s, t, ALL, "All Frames", ButtonKind::Outlined, session.is_some() && profiler.selected.is_some(), move |s: &mut S, _: &mut Tx| get_mut(s).select(None));
+    let slowest = button_tx(s, t, SLOWEST, texts.slowest_frame.clone(), ButtonKind::Outlined, session.is_some(), move |s: &mut S, _: &mut Tx| get_mut(s).select_slowest());
+    let all = button_tx(s, t, ALL, texts.all_frames.clone(), ButtonKind::Outlined, session.is_some() && profiler.selected.is_some(), move |s: &mut S, _: &mut Tx| get_mut(s).select(None));
     let panel = col().w_full().gap(12.0)
         .child(row().gap(8.0).child(record).child(slowest).child(all))
-        .child(text(status(profiler)).key("profiler.status").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info));
+        .child(text(status(&t.texts.app, profiler)).key("profiler.status").font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).wrap().color(t.global_colors.text.info));
     let Some(session) = session else { return panel };
     panel.child(timeline(s, t, session, profiler.selected, get_mut))
         .child(row().w_full().gap(24.0).items_start()
@@ -176,17 +182,20 @@ pub fn profiler<S: HasIx>(s: &S, t: &Theme, profiler: &Profiler, get_mut: impl F
             .child(slowest_views(t, session, profiler.selected)))
 }
 
-fn status(profiler: &Profiler) -> String {
-    if frames::recording() { return "Recording. Do what is slow in the app, and then stop.".to_owned() }
-    profiler.session.as_ref().map_or_else(|| "Nothing recorded yet.".to_owned(), Session::summary)
+fn status(app: &AppTexts, profiler: &Profiler) -> String {
+    if frames::recording() { return app.profiler.recording.to_string() }
+    profiler.session.as_ref().map_or_else(|| app.profiler.nothing_recorded.to_string(), |session| session.summary(app))
 }
 
 /// What the numbers below the timeline are of.
-fn shown(session: &Session, selected: Option<usize>) -> String {
-    let recorded = &session.recorded;
+fn shown(app: &AppTexts, session: &Session, selected: Option<usize>) -> String {
+    let (recorded, texts) = (&session.recorded, &app.profiler);
     match selected.and_then(|i| Some((i, recorded.frames.get(i)?))) {
-        Some((i, frame)) => format!("Frame {} of {}: {}", i + 1, recorded.frames.len(), ms(frame.work())),
-        None => format!("All frames, on average: {}", ms(recorded.frames.iter().map(Frame::work).sum::<Duration>() / recorded.frames.len().max(1) as u32)),
+        Some((i, frame)) => {
+            let place = |n: usize| number(app, n as f64, 0);
+            fill(&texts.frame, &[("number", &place(i + 1)), ("count", &place(recorded.frames.len())), ("time", &ms(app, frame.work()))])
+        }
+        None => fill(&texts.average, &[("time", &ms(app, recorded.frames.iter().map(Frame::work).sum::<Duration>() / recorded.frames.len().max(1) as u32))]),
     }
 }
 
@@ -219,7 +228,7 @@ fn timeline<S: HasIx>(s: &S, t: &Theme, session: &Session, selected: Option<usiz
     });
     let focused = s.ix().focused.as_deref() == Some(TIMELINE);
     let mut area = row().key(TIMELINE).w_full().h(TIMELINE_HEIGHT).focusable(true).no_focus_ring()
-        .role("slider").label(format!("Timeline. {}", shown(session, selected))).range_value(selected.map_or(0.0, |frame| frame as f64 + 1.0), 0.0, count as f64)
+        .role("slider").label(fill(&t.texts.app.profiler.timeline, &[("shown", &shown(&t.texts.app, session, selected))])).range_value(selected.map_or(0.0, |frame| frame as f64 + 1.0), 0.0, count as f64)
         .chain_on_focus_change(|s: &mut S, focused, tx| {
             tx.instant();
             let ix = s.ix_mut();
@@ -240,36 +249,44 @@ fn section(t: &Theme, title: String) -> El { col().grow(1.0).flex_basis(0.0).min
 
 fn parts(t: &Theme, session: &Session, selected: Option<usize>) -> El {
     let times = Part::ALL.map(|part| (part, session.part(selected, part)));
+    let texts = &t.texts.app.profiler;
     let most = times.iter().map(|(_, time)| *time).max().unwrap_or_default().as_secs_f32().max(1e-9);
-    section(t, shown(session, selected)).key("profiler.parts").children(times.into_iter().map(|(part, time)| {
+    // Three columns, each as wide as its longest text in the app's language. A row of the bars is as high as one of the texts.
+    let (mut names, mut bars, mut lengths) = (col().gap(8.0).min_w(84.0), col().grow(1.0).min_w(0.0).gap(8.0).a11y_hidden(), col().gap(8.0).min_w(60.0).items_end().a11y_hidden());
+    for (part, time) in times {
         let name = match part {
-            Part::View => "View",
-            Part::Layout => "Layout",
-            Part::Text => "Text",
-            Part::Paint => "Paint",
-            Part::Gpu => "For the GPU",
-            Part::Other => "Other work",
-            Part::Display => "Waiting",
+            Part::View => &texts.view,
+            Part::Layout => &texts.layout,
+            Part::Text => &texts.text,
+            Part::Paint => &texts.paint,
+            Part::Gpu => &texts.gpu,
+            Part::Other => &texts.other,
+            Part::Display => &texts.waiting,
         };
         let fill = if part == Part::Display { t.global_colors.text.info } else { t.slider.colors.track_filled };
-        let part = time.as_secs_f32() / most;
-        let bar = row().grow(1.0).min_w(0.0).h(6.0).a11y_hidden().child(el().h_full().grow(part.max(0.001)).fill(fill).radius(1.0)).child(el().grow((1.0 - part).max(0.001)));
-        row().w_full().center_y().gap(8.0).child(line(t, name).w(84.0)).child(bar).child(row().w(60.0).justify_end().child(line(t, ms(time))))
-    }))
+        let (share, length) = (time.as_secs_f32() / most, ms(&t.texts.app, time));
+        let bar = row().w_full().h(6.0).child(el().h_full().grow(share.max(0.001)).fill(fill).radius(1.0)).child(el().grow((1.0 - share).max(0.001)));
+        // A screen reader goes down one column after the other, so the name has the time too.
+        names = names.child(line(t, &**name).label(format!("{name}, {length}")));
+        bars = bars.child(row().w_full().grow(1.0).flex_basis(0.0).center_y().child(bar));
+        lengths = lengths.child(line(t, length));
+    }
+    section(t, shown(&t.texts.app, session, selected)).key("profiler.parts").child(row().w_full().items_stretch().gap(8.0).child(names).child(bars).child(lengths))
 }
 
 fn slowest_views(t: &Theme, session: &Session, selected: Option<usize>) -> El {
-    let views = session.views(selected);
+    let (app, texts, views) = (&t.texts.app, &t.texts.app.profiler, session.views(selected));
     let more = views.len().saturating_sub(VIEWS);
     let gray = t.global_colors.text.info;
-    let title = if selected.is_some() { "Slowest views in this frame" } else { "Slowest views" };
-    let mut section = section(t, title.to_owned()).key("profiler.views");
-    if views.is_empty() { section = section.child(line(t, "Nothing that is measured was built.").color(gray).truncate()) }
+    let title = if selected.is_some() { &texts.slowest_views_in_frame } else { &texts.slowest_views };
+    let mut section = section(t, title.to_string()).key("profiler.views");
+    if views.is_empty() { section = section.child(line(t, &*texts.no_views).color(gray).truncate()) }
     section = section.children(views.into_iter().take(VIEWS).map(|view| {
-        let times = if view.builds == 1 { ms(view.total) } else { format!("{} in {} builds", ms(view.total), view.builds) };
+        let times = ms(app, view.total);
+        let times = if view.builds == 1 { times } else { fill_count(app, &texts.builds, view.builds as u64, &[("time", &times)]) };
         col().w_full().gap(4.0)
             .child(row().w_full().gap(8.0).child(line(t, view.name).truncate().grow(1.0).min_w(0.0)).child(line(t, times)))
             .child(line(t, view.place).color(gray).truncate())
     }));
-    if more > 0 { section.child(line(t, count(more, "more view")).color(gray)) } else { section }
+    if more > 0 { section.child(line(t, fill_count(app, &texts.more_views, more as u64, &[])).color(gray)) } else { section }
 }

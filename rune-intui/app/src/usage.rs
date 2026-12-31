@@ -1,6 +1,7 @@
 //! Shows how much memory and CPU the app uses, as a small text for its status bar. See `docs/usage.md`.
 use rune::{Cx, El, Tx, WakeKey, col, text};
-use ruwel::{HasIx, Theme, ruwel::{icon_button::icon_action_tooltip_placement, theme::TooltipStyle, tooltip::{TooltipState, tooltip_area, tooltip_popup, tooltip_text}}};
+use crate::texts::{fill, fill_count, number};
+use ruwel::{HasIx, Theme, ruwel::{icon_button::icon_action_tooltip_placement, theme::{AppTexts, TooltipStyle}, tooltip::{TooltipState, tooltip_area, tooltip_popup, tooltip_text}}};
 use ruwel_app_core::usage::{Meter, Usage, cores};
 
 /// The key of the text.
@@ -40,7 +41,7 @@ impl UsageIndicator {
             if self.due.take().is_some() { tx.cancel_wake(WAKE) }
             return tooltip;
         }
-        let before = self.texts();
+        let before = self.shown();
         // After a pause, the load since the last reading says nothing about now.
         if self.due.is_none() { self.meter.restart() }
         if self.due.is_none_or(|due| due <= clock) {
@@ -48,27 +49,42 @@ impl UsageIndicator {
             self.due = Some(clock + EVERY);
         }
         if let Some(due) = self.due { tx.wake_at_key(WAKE, due) }
-        tooltip || self.texts() != before
+        tooltip || self.shown() != before
+    }
+
+    fn shown(&self) -> Option<Shown> {
+        let (memory, busy) = self.now?;
+        let mb = memory as f64 / f64::from(1 << 20);
+        let cpu = busy.map(|busy| ((busy * 10.0).round() / 10.0, (100.0 * busy / cores() as f64).min(100.0).round()));
+        Some(if mb < 1023.5 { Shown { memory: mb.round(), gigabytes: false, cpu } } else { Shown { memory: (mb / 102.4).round() / 10.0, gigabytes: true, cpu } })
     }
 
     /// The text of the indicator, and the lines of its tooltip.
-    fn texts(&self) -> Option<(String, Vec<String>)> {
-        let (memory, busy) = self.now?;
-        let mb = memory as f64 / f64::from(1 << 20);
-        let memory = if mb < 1023.5 { format!("{mb:.0} MB") } else { format!("{:.1} GB", mb / 1024.0) };
-        let mut lines = vec![format!("Memory that only this app uses: {memory}")];
-        let Some(busy) = busy else { return Some((memory, lines)) };
-        let cores = cores();
-        let share = format!("{:.0}%", (100.0 * busy / cores as f64).min(100.0));
-        lines.push(format!("CPU: {busy:.1} of {cores} cores, {share} of this computer"));
-        Some((format!("{memory} · {share}"), lines))
+    fn texts(&self, app: &AppTexts) -> Option<(String, Vec<String>)> {
+        let (shown, texts) = (self.shown()?, &app.usage);
+        let (unit, decimals) = if shown.gigabytes { (&texts.gigabytes, 1) } else { (&texts.megabytes, 0) };
+        let memory = fill(unit, &[("number", &number(app, shown.memory, decimals))]);
+        let mut lines = vec![fill(&texts.memory, &[("memory", &memory)])];
+        let Some((busy, share)) = shown.cpu else { return Some((memory, lines)) };
+        let share = fill(&texts.percent, &[("number", &number(app, share, 0))]);
+        lines.push(fill_count(app, &texts.cpu, cores() as u64, &[("busy", &number(app, busy, 1)), ("share", &share)]));
+        Some((fill(&texts.short, &[("memory", &memory), ("share", &share)]), lines))
     }
+}
+
+/// The numbers as they show, so that the window draws again only when one of them changes.
+#[derive(Clone, Copy, PartialEq)]
+struct Shown {
+    memory: f64,
+    gigabytes: bool,
+    /// The busy cores, and the percentage of the whole computer.
+    cpu: Option<(f64, f64)>,
 }
 
 /// The text for the end of the status bar, such as "312 MB · 4%". `None` where the system doesn't say what the app uses, as in a
 /// browser. It reads only while it is on screen, and a click on it does nothing.
 pub fn usage_indicator<S: HasIx>(t: &Theme, usage: &UsageIndicator, usage_mut: impl Fn(&mut S) -> &mut UsageIndicator + Copy + 'static) -> Option<El> {
-    let (shown, lines) = usage.texts()?;
+    let (shown, lines) = usage.texts(&t.texts.app)?;
     let content = text(shown).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).single_line().color(t.content_color)
         .key(INDICATOR).label(lines.join(". "))
         .on_visible(move |s: &mut S, on_screen, tx| {
@@ -82,7 +98,7 @@ pub fn usage_indicator<S: HasIx>(t: &Theme, usage: &UsageIndicator, usage_mut: i
 
 /// What the numbers mean, while the pointer is over the text. Attach it at the root of the window, after everything it covers.
 pub fn usage_tooltip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, usage: &UsageIndicator) -> Option<El> {
-    let (_, lines) = usage.texts()?;
+    let (_, lines) = usage.texts(&t.texts.app)?;
     tooltip_popup(s, cx, &t.tooltip, &icon_action_tooltip_placement(), INDICATOR, TOOLTIP, &usage.tooltip,
         || col().children(lines.iter().map(|line| tooltip_text(t, &t.tooltip, cx.env().scale, line))))
 }

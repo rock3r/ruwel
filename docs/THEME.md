@@ -198,7 +198,10 @@ let texts = Texts { app: AppTexts { language: "it".into(), about, tasks, notific
 | `notifications` | the balloons, their menu, and the panel of the [notifications](notifications.md), and what a screen reader says about them |
 | `command_palette` | the field, the list and the checkbox of the [command palette](actions.md#the-command-palette) |
 | `shortcut_field` | the [shortcut field](actions.md#the-shortcut-field) and its menu |
-| `keymap_page` | the buttons, the fields and the warnings of the [keymap page](actions.md#the-keymap-page). |
+| `keymap_page` | the buttons, the fields and the warnings of the [keymap page](actions.md#the-keymap-page) |
+| `log_viewer` | the filters, the button and the hints of the [log viewer](logs.md#the-log-viewer). A record shows as it is in the file |
+| `profiler` | the buttons, the sentences and the names in the panel of the [profiler](profiler.md) |
+| `usage` | the text and the tooltip of [memory and CPU](usage.md) in the status bar, and the units |
 
 Two things about shortcuts stay in English:
 

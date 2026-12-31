@@ -1,7 +1,7 @@
 //! The log viewer, driven without a window.
 use log::{Level, Log, Record};
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
-use ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded};
+use ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded, theme::{AppTexts, LogViewerTexts, Plural, Texts}};
 use ruwel_app::log_viewer::{LIST, LogViewer, log_viewer, log_viewer_popup};
 use ruwel_app_core::{logs::{Config, Logs}, redact::Redactor};
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering::Relaxed}};
@@ -373,4 +373,22 @@ fn the_level_can_be_read_also_in_a_selected_row() {
             assert!(selected.0 >= 4.5, "{name}, dark {}: {selected:?}", t.is_dark);
         }
     }
+}
+
+#[test]
+fn the_app_translates_the_viewer() {
+    let logs = logs(4_000_000);
+    send(&logs, Level::Error, "failed.\n  at a");
+    send(&logs, Level::Warn, "slow.\n  at a\n  at b");
+    let log_viewer = LogViewerTexts {
+        all_levels: "Tutti i livelli".into(), debug_and_up: "Da debug in su".into(), info_and_up: "Da info in su".into(), warnings_and_errors: "Avvisi ed errori".into(),
+        errors: "Solo errori".into(), filter: "Filtra".into(), copy: "Copia".into(), records: "Registro".into(),
+        more_lines: Plural { one: Some("+{count} riga".into()), ..Plural::new("+{count} righe") }, select_record: "Seleziona una voce per leggerla tutta.".into(),
+    };
+    let mut rt = open_in(&logs, Theme::light().with_texts(Texts { app: AppTexts { language: "it".into(), log_viewer, ..AppTexts::default() }.into(), ..Texts::default() }));
+    let said = |rt: &Runtime<App>, text: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(text) || e.label.as_deref() == Some(text));
+    for text in ["Tutti i livelli", "Filtra", "Copia", "Registro", "+1 riga", "+2 righe", "Seleziona una voce per leggerla tutta."] { assert!(said(&rt, text), "{text}"); }
+    let [x, y, w, h] = rect(&rt, "log_viewer.level");
+    press(&mut rt, (x + w / 2.0, y + h / 2.0), NONE);
+    for text in ["Da debug in su", "Da info in su", "Avvisi ed errori", "Solo errori"] { assert!(said(&rt, text), "{text}"); }
 }

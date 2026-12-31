@@ -31,6 +31,9 @@ s.usage.poll(&t.tooltip, s.ix.presses, tx)
 
 `UsageIndicator::new` takes any function that gives a `Usage`. So an app with child processes can add theirs.
 
+The text and the tooltip are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). The units, such as MB, are
+texts too.
+
 An app without Ruwel can call `usage::read()` itself. `Meter` turns two readings into a load:
 
 ```rust

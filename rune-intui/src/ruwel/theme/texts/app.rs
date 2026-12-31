@@ -18,6 +18,9 @@ pub struct AppTexts {
     pub command_palette: PaletteTexts,
     pub keymap_page: KeymapTexts,
     pub shortcut_field: ShortcutFieldTexts,
+    pub log_viewer: LogViewerTexts,
+    pub profiler: ProfilerTexts,
+    pub usage: UsageTexts,
 }
 
 /// The About dialog. The text that it copies stays in English, for the developer who reads a report.
@@ -147,6 +150,96 @@ pub struct ShortcutFieldTexts {
     pub clear: Label,
 }
 
+/// The log viewer. A record shows as it is in the log file: its level, its time in UTC and its message are not translated.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LogViewerTexts {
+    /// The choices of the levels to show.
+    pub all_levels: Label,
+    pub debug_and_up: Label,
+    pub info_and_up: Label,
+    pub warnings_and_errors: Label,
+    pub errors: Label,
+    /// The field that filters by text.
+    pub filter: Label,
+    pub copy: Label,
+    /// The list, for a screen reader.
+    pub records: Label,
+    /// At the end of the row of a message with more lines than the one that it shows. `{count}`
+    pub more_lines: Plural,
+    /// Below the list while no record is selected.
+    pub select_record: Label,
+}
+
+/// The profiler. The names of the views come from the app. In these texts, `{time}` and every other length of time is written with
+/// [`milliseconds`](Self::milliseconds).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ProfilerTexts {
+    pub start: Label,
+    pub stop: Label,
+    pub slowest_frame: Label,
+    pub all_frames: Label,
+    /// While it records.
+    pub recording: Label,
+    /// Before the first recording.
+    pub nothing_recorded: Label,
+    /// After a recording without a frame. `profiler::frames` is a function that the developer calls.
+    pub no_frames: Label,
+    /// The first sentences about a recording. `{count}` frames, `{seconds}`, `{half}` and `{most}` for the time that 50% and 95% of the
+    /// frames took at most, `{slowest}`
+    pub summary: Plural,
+    /// After the summary: the frames that came late. `{count}`, `{budget}` for how long the display shows a frame
+    pub too_slow: Plural,
+    /// After it, if the user did something. `{time}`
+    pub after_input: Label,
+    /// After it, if some frames had nothing new. `{count}`
+    pub unchanged: Plural,
+    /// After it, if the recording was too long. `{count}`
+    pub lost: Plural,
+    /// `{number}`
+    pub milliseconds: Label,
+    /// The timeline, for a screen reader. `{shown}` is `frame` or `average`
+    pub timeline: Label,
+    /// What the times are of, when one frame is selected. `{number}`, `{count}`, `{time}`
+    pub frame: Label,
+    /// The same for all frames. `{time}`
+    pub average: Label,
+    /// The parts of a frame.
+    pub view: Label,
+    pub layout: Label,
+    pub text: Label,
+    pub paint: Label,
+    pub gpu: Label,
+    pub other: Label,
+    pub waiting: Label,
+    /// The title of the list of views.
+    pub slowest_views: Label,
+    /// The same when one frame is selected.
+    pub slowest_views_in_frame: Label,
+    pub no_views: Label,
+    /// The time of a view that was built more than once. `{time}`, `{count}`
+    pub builds: Plural,
+    /// Below the list, when it doesn't show all views. `{count}`
+    pub more_views: Plural,
+}
+
+/// How much memory and CPU the app uses, in the status bar and in its tooltip. In these texts, `{memory}` is written with
+/// [`megabytes`](Self::megabytes) or [`gigabytes`](Self::gigabytes), and `{share}` with [`percent`](Self::percent).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct UsageTexts {
+    /// In the status bar. `{memory}`, `{share}` for the part of the computer's CPU
+    pub short: Label,
+    /// `{memory}`
+    pub memory: Label,
+    /// `{busy}` of the computer's `{count}` cores, `{share}`
+    pub cpu: Plural,
+    /// `{number}`
+    pub megabytes: Label,
+    /// `{number}`
+    pub gigabytes: Label,
+    /// `{number}`
+    pub percent: Label,
+}
+
 /// A text with a count in it, in the forms that its language needs. The names are CLDR's, which has the
 /// [rules of each language](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html): English uses `one` and
 /// `other`, and Polish also `few` and `many`. For a form that is left out, `other` shows.
@@ -165,6 +258,11 @@ impl Plural {
     pub const fn new(other: &'static str) -> Plural {
         Plural { zero: None, one: None, two: None, few: None, many: None, other: Label::Borrowed(other) }
     }
+}
+
+/// The two forms of English.
+const fn english(one: &'static str, other: &'static str) -> Plural {
+    Plural { zero: None, one: Some(Label::Borrowed(one)), two: None, few: None, many: None, other: Label::Borrowed(other) }
 }
 
 impl AppTexts {
@@ -237,6 +335,56 @@ impl AppTexts {
             shift_tab_keys: Label::Borrowed("Shift+Tab"),
             clear: Label::Borrowed("Clear"),
         },
+        log_viewer: LogViewerTexts {
+            all_levels: Label::Borrowed("All levels"),
+            debug_and_up: Label::Borrowed("Debug and up"),
+            info_and_up: Label::Borrowed("Info and up"),
+            warnings_and_errors: Label::Borrowed("Warnings and errors"),
+            errors: Label::Borrowed("Errors"),
+            filter: Label::Borrowed("Filter"),
+            copy: Label::Borrowed("Copy"),
+            records: Label::Borrowed("Log"),
+            more_lines: english("+{count} line", "+{count} lines"),
+            select_record: Label::Borrowed("Select a record to see all of its text."),
+        },
+        profiler: ProfilerTexts {
+            start: Label::Borrowed("Start Recording"),
+            stop: Label::Borrowed("Stop Recording"),
+            slowest_frame: Label::Borrowed("Slowest Frame"),
+            all_frames: Label::Borrowed("All Frames"),
+            recording: Label::Borrowed("Recording. Do what is slow in the app, and then stop."),
+            nothing_recorded: Label::Borrowed("Nothing recorded yet."),
+            no_frames: Label::Borrowed("No frames were recorded. Draw something while the profiler records, and check that the app starts with profiler::frames."),
+            summary: english("{count} frame in {seconds} s. Half took {half} or less, 95% {most} or less, and the slowest {slowest}.", "{count} frames in {seconds} s. Half took {half} or less, 95% {most} or less, and the slowest {slowest}."),
+            too_slow: Plural::new("{count} took longer than the display shows a frame ({budget})."),
+            after_input: Label::Borrowed("95% of the user's input was in a frame after {time} or less."),
+            unchanged: english("{count} more frame had nothing new to draw.", "{count} more frames had nothing new to draw."),
+            lost: english("{count} frame at the start didn't fit.", "{count} frames at the start didn't fit."),
+            milliseconds: Label::Borrowed("{number} ms"),
+            timeline: Label::Borrowed("Timeline. {shown}"),
+            frame: Label::Borrowed("Frame {number} of {count}: {time}"),
+            average: Label::Borrowed("All frames, on average: {time}"),
+            view: Label::Borrowed("View"),
+            layout: Label::Borrowed("Layout"),
+            text: Label::Borrowed("Text"),
+            paint: Label::Borrowed("Paint"),
+            gpu: Label::Borrowed("For the GPU"),
+            other: Label::Borrowed("Other work"),
+            waiting: Label::Borrowed("Waiting"),
+            slowest_views: Label::Borrowed("Slowest views"),
+            slowest_views_in_frame: Label::Borrowed("Slowest views in this frame"),
+            no_views: Label::Borrowed("Nothing that is measured was built."),
+            builds: Plural::new("{time} in {count} builds"),
+            more_views: english("{count} more view", "{count} more views"),
+        },
+        usage: UsageTexts {
+            short: Label::Borrowed("{memory} · {share}"),
+            memory: Label::Borrowed("Memory that only this app uses: {memory}"),
+            cpu: english("CPU: {busy} of {count} core, {share} of this computer", "CPU: {busy} of {count} cores, {share} of this computer"),
+            megabytes: Label::Borrowed("{number} MB"),
+            gigabytes: Label::Borrowed("{number} GB"),
+            percent: Label::Borrowed("{number}%"),
+        },
     };
 }
 
@@ -264,4 +412,13 @@ impl Default for KeymapTexts {
 }
 impl Default for ShortcutFieldTexts {
     fn default() -> Self { AppTexts::ENGLISH.shortcut_field }
+}
+impl Default for LogViewerTexts {
+    fn default() -> Self { AppTexts::ENGLISH.log_viewer }
+}
+impl Default for ProfilerTexts {
+    fn default() -> Self { AppTexts::ENGLISH.profiler }
+}
+impl Default for UsageTexts {
+    fn default() -> Self { AppTexts::ENGLISH.usage }
 }
