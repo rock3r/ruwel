@@ -1,5 +1,8 @@
 # Porting Jewel (Int UI) to Rune — plan and parity strategy
 
+> This is the first plan. It stays as a record, and is not kept up to date. For the present state, read
+> [README.md](README.md) and the documents in `docs/`.
+
 ## Goal
 
 Build an Int UI component library on Rune (anomalyco/rune, Rust, wgpu, macOS/Windows/Linux/web)

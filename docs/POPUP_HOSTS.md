@@ -1,5 +1,8 @@
 # Real popups: the shared API and the platform hosts
 
+> This document has working notes from when the hosts were built, with measurements of old versions. They stay
+> as a record. [popups.md](popups.md) describes the popups of today.
+
 This document is for the people who build a platform host for Ruwel's popups. It says what the
 app asks for, what Rune reports back, where a popup goes, which Rune files each patch owns, and
 what each host must do and measure.
