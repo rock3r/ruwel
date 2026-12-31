@@ -202,7 +202,7 @@ window has no copy of it:
   element with no size in the window takes the keys for the menu then.
 
 `Tx::scroll_to_y`, `Tx::focus_next_in` and `Tx::focus_previous_in` reach only the tree whose handler
-runs. Inside Ruwel, `popup::in_tree_of` runs them in the popup.
+runs (anomalyco/rune#13869). Inside Ruwel, `popup::in_tree_of` runs them in the popup.
 
 Use `popup::popup_view` for a popup with a text field:
 
@@ -224,7 +224,7 @@ drives the same app with a real pointer and keyboard on X11 and on GNOME, each o
 
 **A screen reader doesn't hear where the focus is in such a popup.** It finds each item once, but no item
 says that it has the focus. Rune says that a popup has the focus only when the system gave it the
-keyboard, and these popups get their keys from the window. This needs a change in Rune. Until then, keep
+keyboard, and these popups get their keys from the window (anomalyco/rune#13868). Until that changes, keep
 the patches in an app that has to work with a screen reader. `trials/shared-popups/probe/src/bin/reach.rs`
 shows it, and the scroll and the Tab step above, with Rune alone.
 
