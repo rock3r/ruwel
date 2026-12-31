@@ -174,6 +174,41 @@ given the window's size places it, with Compose's `clipPosition` when `clipping_
 most as large as the window, so a wider popup's text wraps; and only its shield and Escape close
 it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs` check each rule.
 
+## Rune's own popup host
+
+Rune now has a popup host of its own, `PopupHost`, whose popups can use the app's state
+(`PopupHost::open_shared`). Ruwel can show some of its popups with it, without Ruwel's patches to Rune
+(#915). It is a choice of the app, and off by default:
+
+```rust
+ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
+```
+
+Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus and the context
+menus of the app's window. All other popups still use the patches, and so does every popup that opens
+from inside a dialog.
+
+Such a popup exists twice, because a popup of Rune's host has a focus of its own and gets no keys
+without a grab:
+
+- **The window's copy** draws nothing and takes no pointer. It gives Ruwel the size of the content,
+  which Rune wants before it opens a popup. It has the focus and takes the keys, and a screen reader
+  reads it.
+- **The native popup** draws the content and takes the pointer. Its handlers use the app's own
+  state.
+
+So a handler in such a popup must not call `Tx::focus`, `Tx::blur` or `Tx::scroll_to_y` directly: they
+reach only the tree whose handler runs. Ruwel's menus and lists use `popup::focus`, `popup::blur` and
+`popup::scroll_to_y`, which reach the right one. A handler that runs when an element mounts runs twice.
+
+A popup with a text field can't work this way. The caret and the input method would be those of the
+copy that nobody sees. So the dialogs, the speed search and the command palette stay on the patches.
+
+If Rune refuses a popup, Ruwel prints one line on stderr and doesn't draw it in the window.
+
+`tests/shared_popups.rs` runs these popups with Rune's simulated host. `trials/shared-popups/shown.py`
+drives the same app with a real pointer and keyboard on X11 and on GNOME, each on a desktop of its own.
+
 ## What it doesn't do yet
 
 - **Focus moving to another window of the same app.** Jewel keeps its popups open then

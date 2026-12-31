@@ -4,6 +4,7 @@ Run on the compositor's own session bus (touch_check.py and popup_check.py start
 session and a ScreenCast session of the first monitor, then reads one command per line from stdin:
   down SLOT X Y | move SLOT X Y | up SLOT        a finger (NotifyTouchDown, Motion, Up)
   point X Y | click X Y | key KEYSYM             the virtual pointer and keyboard
+  button 1|3 1|0                                 the primary or secondary button goes down or up
   overview [on|off]                              read or set org.gnome.Shell.OverviewActive
   shot PATH                                      the screen as a PNG (needs gnome-shell --unsafe-mode)
   sleep MS | quit
@@ -69,6 +70,8 @@ for line in sys.stdin:
             for down in (True, False):
                 call(RD, rd, RD + '.Session', 'NotifyPointerButton', GLib.Variant('(ib)', (0x110, down)))
                 time.sleep(0.05)
+        elif w[0] == 'button':
+            call(RD, rd, RD + '.Session', 'NotifyPointerButton', GLib.Variant('(ib)', ({'1': 0x110, '3': 0x111}[w[1]], w[2] == '1')))
         elif w[0] == 'overview':
             prop = ('org.gnome.Shell', '/org/gnome/Shell', 'org.freedesktop.DBus.Properties')
             if len(w) > 1:
