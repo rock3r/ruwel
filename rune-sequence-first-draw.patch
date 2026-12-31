@@ -1,5 +1,5 @@
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index 50755147ef4fc9453973af1fa4b23bb531efc817..86591186d5a9e4039ca6497bb7b86b7e521a2738 100644
+index 62579c90f6146a7f0d79b31a3fa4c32d762f56d6..8824b789a65fad7cde3b1a992ab421671e09b04c 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
 @@ -252,6 +252,11 @@ const fn normalize_fps(fps: f32) -> f32 {
@@ -34,7 +34,15 @@ index 50755147ef4fc9453973af1fa4b23bb531efc817..86591186d5a9e4039ca6497bb7b86b7e
              amplitude: Animated::new(1.0).with_class(PropClass::Opacity) }
      }
      /// Starts a track whose slide loop (`LoopKind::Slide`, `LoopKind::SlideEased`, or `LoopKind::SlidePaced`) plays
-@@ -401,6 +410,7 @@ impl LoopTrack {
+@@ -380,6 +389,7 @@ impl LoopTrack {
+         }
+         let done = match self.phase {
+             Phase::Done => true,
++            Phase::Waiting => false,
+             Phase::Playing { since } => now.is_finite() && now >= since + self.total_duration(),
+         };
+         done && (self.ignores_envelope() || !now.is_finite() || self.amplitude.is_settled(now))
+@@ -417,6 +427,7 @@ impl LoopTrack {
      pub fn phase(&self, now: f64) -> f64 {
          let since = match self.phase {
              Phase::Playing { since } => since,
@@ -42,7 +50,7 @@ index 50755147ef4fc9453973af1fa4b23bb531efc817..86591186d5a9e4039ca6497bb7b86b7e
              // A played-out finite track rests at its end pose.
              Phase::Done => return 1.0,
          };
-@@ -524,12 +534,19 @@ impl LoopTrack {
+@@ -543,12 +554,19 @@ impl LoopTrack {
      pub fn finish(&mut self) {
          if self.is_finite() { self.phase = Phase::Done; }
      }
@@ -254,10 +262,10 @@ index 0000000000000000000000000000000000000000..6b89bb6bc7c28ab91d5d23c8fbd4f80f
 +    assert_eq!(after(&mut rt, 100), 0.5);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index a103c27a0734540a7ad2e56a14166ac56f7742ef..bf40ac92296d318a813293c10740dfecce5aa8a5 100644
+index 8d0c16ac11a7a3e3da19d92653fb64f243768a49..7b895655dc66cffb260e05e04013bf3a9a55c141 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -115,6 +115,7 @@ mod shimmer;
+@@ -114,6 +114,7 @@ mod shimmer;
  mod span_box_overline;
  mod span_styles;
  mod springs;

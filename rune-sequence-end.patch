@@ -68,7 +68,7 @@ index 9b57a7bd848f97935a6f96aee695dddad2f30901..0a2afa05358aa7bd539e85760a722837
          && a.on_scroll_offset.is_some() == on_scroll_offset.is_some()
          && a.on_scroll_offset_tx.is_some() == on_scroll_offset_tx.is_some()
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index 86591186d5a9e4039ca6497bb7b86b7e521a2738..452a6dce31ddb12a5e0d884acc29bfdb93d5ed8b 100644
+index 8824b789a65fad7cde3b1a992ab421671e09b04c..3da51316c22e32884186c271633444665ab390b4 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
 @@ -280,6 +280,8 @@ pub struct LoopTrack {
@@ -98,7 +98,7 @@ index 86591186d5a9e4039ca6497bb7b86b7e521a2738..452a6dce31ddb12a5e0d884acc29bfdb
      }
      /// The spec this track was created or last retimed with.
      pub const fn spec(&self) -> LoopSpec {
-@@ -541,6 +543,18 @@ impl LoopTrack {
+@@ -561,6 +563,18 @@ impl LoopTrack {
              self.phase = Phase::Playing { since: playing_since(now, self.spec.delay) };
          }
      }
@@ -118,7 +118,7 @@ index 86591186d5a9e4039ca6497bb7b86b7e521a2738..452a6dce31ddb12a5e0d884acc29bfdb
          if !now.is_finite() {
              return false;
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 49ced9d86e819d4eb60ef4472675a2547d971028..838c85a26f626f338cfbcd4eaf068b7c3939dfeb 100644
+index 08ae42a7509dfc906556ad063a86673371c53509..c0c88efa91ea0b950fddce4b548887ac03ea416d 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -156,6 +156,7 @@ use virtual_list::items_stub as virtual_items;
@@ -338,10 +338,10 @@ index 0000000000000000000000000000000000000000..e374df802bfe46cde82eb4348b025c24
 +    }
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index bf40ac92296d318a813293c10740dfecce5aa8a5..7e0be1d576a66066117ac09e558de5ac46b9db6b 100644
+index 7b895655dc66cffb260e05e04013bf3a9a55c141..61c342b9f378ca54b56bfcaccb3f52eb82d0db76 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -116,6 +116,7 @@ mod span_box_overline;
+@@ -115,6 +115,7 @@ mod span_box_overline;
  mod span_styles;
  mod springs;
  mod first_draw_sequence;

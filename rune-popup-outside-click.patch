@@ -96,10 +96,10 @@ index 471ec95a564d5775b2dbec200c9fb5ff7c984ec5..85c9d53c72841125b9dae24dd4c0c61c
                  let source = match event {
                      crate::PhysicalInput::Key { key, .. } => Some(InputSource::Key(key)),
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 469309249a07423a914a9531c16c19ce3cf5cdd4..49ced9d86e819d4eb60ef4472675a2547d971028 100644
+index 4f9ebbb4df0b7932bc530cd73ed4975fdc5050b8..08ae42a7509dfc906556ad063a86673371c53509 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
-@@ -425,6 +425,11 @@ runtime_core_fields! {
+@@ -426,6 +426,11 @@ runtime_core_fields! {
      /// AppKit's own tooltips, unless the view sets its own look (`Cx::help_look`), whose delay
      /// may replace this one.
      pub help_delay: f64,
@@ -192,7 +192,7 @@ index d86e604b63604b8932426f7593648695ccac562d..5b9ee82301c5f45b06f5a8c5cde9066a
      #[doc(hidden)] pub fn note_button_up(&mut self, button: PointerButton) {
          if let PointerButton::Other(id) = button {
 diff --git a/crates/rune-runtime/src/runtime/input/gesture.rs b/crates/rune-runtime/src/runtime/input/gesture.rs
-index de02bbc30a30cbddef0e871e1ecacf1616f5b248..71279a7a574728995564a5d174f6b932476d6183 100644
+index 1af829ce7389f80018c8005c688f1469ff662cf9..4f686d6ac6948d7e57ec6e42652c175fbc76d07a 100644
 --- a/crates/rune-runtime/src/runtime/input/gesture.rs
 +++ b/crates/rune-runtime/src/runtime/input/gesture.rs
 @@ -780,6 +780,7 @@ impl RuntimeCore {
@@ -204,7 +204,7 @@ index de02bbc30a30cbddef0e871e1ecacf1616f5b248..71279a7a574728995564a5d174f6b932
          self.pointer.release_tint(button);
          if button == PointerButton::Middle { self.frame.queue.note_middle_button_up(x, y); }
 diff --git a/crates/rune-runtime/src/runtime/input/pointer/press.rs b/crates/rune-runtime/src/runtime/input/pointer/press.rs
-index a06bc74b54c25d51c7007bded19d268eca38b8a0..47fd4baa492c546a831d6139e88754f5311d457a 100644
+index 9fcf94cf8d7fa4b39f90fe905b9b21a9d2d5a5bb..b7c9b6e86eceaa84e8ad9374a154666773fbdabc 100644
 --- a/crates/rune-runtime/src/runtime/input/pointer/press.rs
 +++ b/crates/rune-runtime/src/runtime/input/pointer/press.rs
 @@ -533,6 +533,7 @@ impl RuntimeCore {
@@ -267,7 +267,7 @@ index 0000000000000000000000000000000000000000..6562f0d0b9a3ee4ea6599bc3b8b71820
 +    }
 +}
 diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
-index 6a7caa662ac3fea37e9a49884007eb83d7a5476f..0a716930fb44a0dd42ad4817045e467bb9194dc1 100644
+index 38e66fe6c0dd384289bbc0f7eaab5d718225c220..041d4ff87a362453627334f013ae95daa5ddc138 100644
 --- a/crates/rune-runtime/src/runtime/input/secondary.rs
 +++ b/crates/rune-runtime/src/runtime/input/secondary.rs
 @@ -529,6 +529,7 @@ impl RuntimeCore {
