@@ -2,13 +2,13 @@
 //! pretend app that `ruwel_app_core::report` collects (#395). Jewel has none. The web build and hot reload have
 //! `bug_report_missing.rs` in its place.
 use log::{Level, Log, Record};
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button, segmented_control, theme::AppTexts};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button, segmented_control, theme::{AppTexts, SharedAppTexts}};
 use ruwel_app::{about::system_info, bug_report::{self, BugReport, bug_report_dialog, error_page, notify_error}};
 use ruwel_app_core::{crash::{self, Crashes, crash_dir}, freeze::Freezes, logs::{Config, Logs}, outbox::{self, Outbox}, report::Source, upload::Uploader};
 use crate::notifications::NotificationsPage;
 use rune::{Cx, El, PanicReport, Tx, col, row, text};
 use std::{
-    borrow::Cow, cell::Cell, io::{self, BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::PathBuf,
+    cell::Cell, io::{self, BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::PathBuf,
     sync::{Arc, LazyLock, OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}}, thread, time::Duration,
 };
 
@@ -45,7 +45,7 @@ const CRASH: &str = "The button \"Crash the Showcase\" was pressed";
 /// Goes on after a panic of a handler or a view (#406), with a notification.
 pub fn recover<S: HasIx + 'static>(app: rune::App<S>, get: impl Fn(&S) -> &BugReportPage + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut BugReportPage + Copy + 'static,
                                    frame: impl Fn(&S, &Cx<S>, &dyn Fn(&Theme) -> El) -> El + 'static, notes: impl Fn(&mut S) -> &mut NotificationsPage<S> + 'static,
-                                   texts: impl Fn(&S) -> Cow<'static, AppTexts> + 'static) -> rune::App<S> {
+                                   texts: impl Fn(&S) -> SharedAppTexts + 'static) -> rune::App<S> {
     app.recover_panics_with(move |s, panic, cx| frame(s, cx, &|t| error_page(s, panic, cx, t, |s| &get(s).0, move |s: &mut S| &mut get_mut(s).0)))
         .on_panic(move |s, panic: &PanicReport, tx| {
             // As an app that doesn't recover.

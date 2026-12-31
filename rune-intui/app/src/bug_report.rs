@@ -6,7 +6,6 @@ mod screenshot;
 pub use internal_error::{ERROR_PAGE, caught, error_page, notify_error};
 
 use std::{
-    borrow::Cow,
     cell::{Cell, RefCell},
     fs, io, mem,
     path::{Path, PathBuf},
@@ -29,7 +28,7 @@ use ruwel::{
     horizontal_progress_bar, indeterminate_horizontal_progress_bar, inline_banner, interaction,
     scrollable_container::{scrollbar_content_safe_padding, vertically_scrollable_container},
     text_field::TextArea,
-    theme::AppTexts,
+    theme::{AppTexts, SharedAppTexts},
     wrapping::wrapping_text,
 };
 use ruwel_app_core::{
@@ -663,7 +662,7 @@ pub fn unsent_banner<S: HasIx + 'static>(
 ) -> Option<El> {
     let unsent = &get(s).unsent;
     let item = unsent.item.as_ref()?;
-    let app = Rc::new(t.texts.app.clone());
+    let app = t.texts.app.clone();
     let (texts, asks) = (&t.texts.app.bug_report, app.clone());
     let links = [
         BannerLink::new_tx("bug_report.unsent.save", texts.save_report.clone(), move |s: &mut S, tx: &mut Tx| {
@@ -758,7 +757,7 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
 ) -> Option<El> {
     let report = get(s);
     if !report.open { return None }
-    let app = Rc::new(t.texts.app.clone());
+    let app = t.texts.app.clone();
     let texts = &t.texts.app.bug_report;
     let ui = Ui { s, cx, t, icons, scale: cx.env().scale, get, get_mut, report, app: app.clone() };
     let window = cx.window_size();
@@ -812,7 +811,7 @@ fn save_options(app: &AppTexts, report: &BugReport) -> FileDialogOptions {
 }
 
 /// Opens the save dialog of the OS.
-fn ask_where<S: 'static>(s: &mut S, tx: &mut Tx, app: Texts, get: impl Get<S>, get_mut: impl GetMut<S>) {
+fn ask_where<S: 'static>(s: &mut S, tx: &mut Tx, app: SharedAppTexts, get: impl Get<S>, get_mut: impl GetMut<S>) {
     tx.save_file(save_options(&app, get(s)), move |s: &mut S, answer, tx| with(s, get_mut, |report| match answer {
         Ok(Some(path)) => report.save(path, tx, &app),
         Ok(None) => {}
@@ -820,11 +819,8 @@ fn ask_where<S: 'static>(s: &mut S, tx: &mut Tx, app: Texts, get: impl Get<S>, g
     }));
 }
 
-/// For the handlers, which stay after the view.
-type Texts = Rc<Cow<'static, AppTexts>>;
-
 /// What the parts of the view need.
-struct Ui<'a, S: 'static, G, M> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, icons: &'a Icons, scale: f32, get: G, get_mut: M, report: &'a BugReport, app: Texts }
+struct Ui<'a, S: 'static, G, M> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, icons: &'a Icons, scale: f32, get: G, get_mut: M, report: &'a BugReport, app: SharedAppTexts }
 
 impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     fn info(&self, label: &str) -> El { wrapping_text(&self.t.default_text_style, self.scale, label).color(self.t.global_colors.text.info) }

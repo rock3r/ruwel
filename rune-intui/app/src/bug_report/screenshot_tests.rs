@@ -338,7 +338,7 @@ fn a_real_picture_has_the_window_without_the_dialog() {
             ..rune::AppSpec::new("Notes", (400.0, 300.0), app, |s: &App, cx: &mut Cx<App>| view(s, cx).fill(BEHIND))
         };
         let app = ruwel::fonts::app(spec).cpu_first(rune::CpuFirst::Only);
-        app.handle().update(move |s, tx| { s.taken = out; open(s, |s: &mut App| &mut s.report); capture(s, tx, Texts::default(), |s: &mut App| &mut s.report) });
+        app.handle().update(move |s, tx| { s.taken = out; open(s, |s: &mut App| &mut s.report); capture(s, tx, ruwel::theme::SharedAppTexts::default(), |s: &mut App| &mut s.report) });
         app.args(["--frames", "30", "--fps", "60", "--scale", scale, "--tree", tree.to_str().unwrap()].map(String::from)).try_run().unwrap();
         std::fs::remove_file(tree).unwrap();
         let picture = taken.lock().unwrap().take().expect("a picture");

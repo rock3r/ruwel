@@ -2,10 +2,10 @@
 use std::sync::Arc;
 
 use rune::{CaptureError, Color, Cursor, Drag, El, FramePixels, LineCap, LiveRegion, Phase, Pixels, Shape, Tx, canvas_with, col, el, row, task::{Reply, spawn_reply}};
-use ruwel::{ButtonKind, HasIx, HasScrolls, button::button_tx, interaction, segmented_control, theme::AppTexts};
+use ruwel::{ButtonKind, HasIx, HasScrolls, button::button_tx, interaction, segmented_control, theme::{AppTexts, SharedAppTexts}};
 use ruwel_app_core::markup::{Area, BLOCK, LINE, Mark, Markup, Picture, head};
 
-use super::{BugReport, Data, Get, GetMut, Problem, SPACE, Step, Texts, Ui, with};
+use super::{BugReport, Data, Get, GetMut, Problem, SPACE, Step, Ui, with};
 
 pub(super) const SCREENSHOT: &str = "bug_report.screenshot";
 pub(super) const TOOLS: &str = "bug_report.tools";
@@ -160,7 +160,7 @@ impl BugReport {
 
 /// Asks for a picture of the window. The dialog is a window of its own, so it is not in there. But where Rune draws without a GPU, it
 /// is. So the dialog is transparent in that frame. It keeps its focus and its input.
-fn capture<S: 'static>(s: &mut S, tx: &mut Tx, app: Texts, get_mut: impl GetMut<S>) {
+fn capture<S: 'static>(s: &mut S, tx: &mut Tx, app: SharedAppTexts, get_mut: impl GetMut<S>) {
     let report = get_mut(s);
     let id = report.new_id();
     report.capturing = Some(id);

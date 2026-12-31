@@ -82,7 +82,9 @@ impl Fetcher for Load {
     fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
         let at = {
             let mut net = self.net.lock();
-            let at = net.clock;
+            // A second image with the same source can ask late, on its own thread. It still ends with the first one.
+            let first = net.started.iter().find(|(url, _)| *url == self.url && url.contains("/same/")).map(|(_, at)| *at);
+            let at = first.unwrap_or(net.clock);
             net.started.push((self.url.clone(), at));
             at + takes(&self.url)
         };
@@ -114,6 +116,8 @@ pub struct State {
     /// Whether the images are neither loaded nor failed, as an extension can say.
     dropped: bool,
     dark: bool,
+    /// What the images showed when the last tick or press ended.
+    drawn: Vec<String>,
 }
 
 impl Default for State {
@@ -128,7 +132,7 @@ impl Default for State {
                 std::thread::sleep(Duration::from_millis(1));
             }
         });
-        State { ix: Ix::default(), scrolls: Scrolls::default(), net, images, shots: &[], document: MarkdownDocument::parse("No images."), next: None, dropped: false, dark: false }
+        State { ix: Ix::default(), scrolls: Scrolls::default(), net, images, shots: &[], document: MarkdownDocument::parse("No images."), next: None, dropped: false, dark: false, drawn: Vec::new() }
     }
 }
 impl HasIx for State {
@@ -157,6 +161,7 @@ impl State {
             // A changed source loads later, when the clock has moved.
             if matches!(self.images.state(n), MarkdownImageState::Loading) && !self.images.is_held(n) { wait(url, || self.net.count(url) > 0) }
         }
+        self.drawn = self.states();
     }
 
     fn retry(&mut self) {
@@ -179,6 +184,8 @@ impl State {
             }
         }
     }
+
+    fn states(&self) -> Vec<String> { (0..self.shots.len()).map(|n| self.state(n)).collect() }
 
     fn is(&self, n: usize, state: &str) -> bool { self.state(n) == state }
 
@@ -225,14 +232,17 @@ impl Spec for State {
             self.show(shots);
             return true;
         }
-        let before = self.pending();
-        for &n in &before {
+        for n in self.pending() {
             let (_, url, _) = self.shots[n];
             let settled = clock_ms >= self.net.lock().changed + DEBOUNCE;
             if self.net.due(url).is_none() && settled { wait(url, || self.net.count(url) > 0) }
             if self.net.due(url).is_some_and(|at| at <= clock_ms) { wait(url, || self.is(n, &self.last(n))) }
         }
-        self.pending() != before
+        // Not what they showed when this tick began: a load can end on its thread as soon as the clock moves.
+        let now = self.states();
+        let changed = now != self.drawn;
+        self.drawn = now;
+        changed
     }
     fn next_tick_ms(&self) -> Option<f64> { (self.next.is_some() || !self.pending().is_empty()).then(|| self.net.lock().clock + 16.0) }
     fn observe(&self, into: &mut Map<String, Value>) {
@@ -272,4 +282,16 @@ fn a_source_can_change_while_the_image_loads() {
     s.tick(332.0);
     s.tick(652.0);
     assert_eq!(s.state(0), "96x48");
+}
+
+/// The load runs on its own thread, so it can end before the tick that moved the clock looks at the images.
+#[test]
+fn a_load_that_ends_early_in_a_tick_is_drawn() {
+    let mut s = State::default();
+    s.show(DOCUMENTS[8].1);
+    assert!(!s.tick(48.0), "nothing has loaded");
+    s.net.lock().clock = 64.0;
+    wait("the images", || s.pending().is_empty());
+    assert!(s.tick(64.0), "the images are new");
+    assert!(!s.tick(80.0), "nothing changed");
 }
