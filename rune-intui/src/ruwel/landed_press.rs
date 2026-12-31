@@ -15,12 +15,19 @@ pub(crate) struct Landed {
     pub at: (f32, f32),
     /// The text of the element under the press, if any: a text, or the text of a text input.
     pub text: Option<TextHit>,
-    /// Whether the text input of a text field takes the press ([`TextInput`]).
+    /// Whether a text input takes the press: one that [`TextInput`] marks, or, in [`on_landed_press_in_field`], any.
     pub on_input: bool,
 }
 
-/// The `El::data` of the text input of a text field.
+/// The `El::data` of a text input, by which [`on_landed_press`] knows it: Rune does not say what sort of element is under a press.
 pub(crate) struct TextInput;
+
+/// Marks each text input in `el` with [`TextInput`]: `rune::text_input`s that an app made, also with a role of their own. The
+/// content of an `El` and its input are public fields that Rune's documentation leaves out.
+fn mark_inputs(mut el: El) -> El {
+    el.children = std::mem::take(&mut el.children).into_iter().map(mark_inputs).collect();
+    if el.cold.input.is_some() { el.data(TextInput) } else { el }
+}
 
 impl Landed {
     /// The byte offset in the text of the text input that takes the press, or None when something else takes it.
@@ -33,18 +40,39 @@ fn is_in(path: &str, of: &str) -> bool { path.strip_prefix(of).is_some_and(|rest
 /// `el`, whose key is `key`, with `f` for each press of `button` that lands on it: on the part of it that its ancestors' clips
 /// leave visible, and not on something over it that takes presses itself. A press on content of `el` lands on `el` too.
 pub(crate) fn on_landed_press<S: 'static>(el: El, key: impl Into<String>, button: PointerButton, f: impl Fn(&mut S, Landed, &mut Tx) + 'static) -> El {
-    let (key, f) = (key.into(), Rc::new(f));
+    landed_press(el, key.into(), button, false, f)
+}
+
+/// [`on_landed_press`] for an element that can hold an app's own `rune::text_input`, which has no mark of Ruwel's.
+pub(crate) fn on_landed_press_in_field<S: 'static>(el: El, key: impl Into<String>, button: PointerButton, f: impl Fn(&mut S, Landed, &mut Tx) + 'static) -> El {
+    landed_press(mark_inputs(el), key.into(), button, true, f)
+}
+
+/// With `by_role`, an element whose role is a text input's counts as one too. That finds the input in a `rune::memo`, whose
+/// content [`mark_inputs`] can't reach, but it reads every element of the window.
+fn landed_press<S: 'static>(el: El, key: String, button: PointerButton, by_role: bool, f: impl Fn(&mut S, Landed, &mut Tx) + 'static) -> El {
+    let f = Rc::new(f);
     el.chain_on_any_press(move |_: &mut S, pressed: PointerButton, p: rune::PointerEvent, tx: &mut Tx| {
         if pressed != button || p.x < 0.0 || p.y < 0.0 || p.x > p.w || p.y > p.h { return }
         let at = (p.window_x, p.window_y);
         let (key, f) = (key.clone(), f.clone());
-        // Rune answers the three in this order.
+        // Rune answers these in this order.
         let target: Rc<RefCell<Option<(String, bool)>>> = Rc::default();
         let (found, lands) = (target.clone(), Rc::new(Cell::new(false)));
         tx.element_at_with(at.0, at.1, Pick::new().interactive(true), move |_: &mut S, top, tx| {
             tx.live_only();
             *found.borrow_mut() = top.map(|t| (t.path().to_owned(), t.data::<TextInput>().is_some()));
         });
+        if by_role {
+            let found = target.clone();
+            tx.read_elements(move |_: &mut S, elements, tx| {
+                tx.live_only();
+                if let Some((top, on_input)) = found.borrow_mut().as_mut() {
+                    let top = elements.iter().find(|e| e.path == *top);
+                    *on_input |= std::iter::successors(top, |e| e.parent.and_then(|p| elements.get(p))).any(|e| matches!(e.role, "textbox" | "searchbox"));
+                }
+            });
+        }
         let (top, landed, own) = (target.clone(), lands.clone(), key.clone());
         tx.elements_at(at.0, at.1, move |_: &mut S, stack, tx| {
             tx.live_only();

@@ -28,7 +28,7 @@
 //! [menus.md]: ../../../docs/menus.md
 use super::context_menu::context_menu;
 use super::icons::AllIconsKeys;
-use super::landed_press::{on_landed_press, word_at};
+use super::landed_press::{on_landed_press_in_field, word_at};
 use super::menu::{Dismiss, MenuEntry, MenuItem, MenuProps, MenuState};
 use super::menu_position::HorizontalAlignment;
 use super::{HasIx, Icons, Theme, UiKey, popup};
@@ -116,11 +116,12 @@ const KEYS: [&[&str]; 4] = [&["Ctrl", "X"], &["Ctrl", "C"], &["Ctrl", "V"], &["C
 
 /// The field box `field` (a text field keyed `keys.field`) as the area of its menu: a secondary
 /// press on it, while no popup is open, sets the selection as Jewel's does and opens the menu at the
-/// press point. `field` must keep Rune's field menu away, as `text_field_with_menu`'s does.
+/// press point. `field` must keep Rune's field menu away, as `text_field_with_menu`'s does. Its input
+/// can be an app's own `rune::text_input`.
 pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextMenuKeys, enabled: bool, edit: EditAccess<S>) -> El {
     let popup_open = s.ix().popup.is_some();
     let field_key = keys.field.as_str().to_owned();
-    on_landed_press(field, field_key, PointerButton::Secondary, move |s: &mut S, press, tx: &mut Tx| {
+    on_landed_press_in_field(field, field_key, PointerButton::Secondary, move |s: &mut S, press, tx: &mut Tx| {
         if popup_open || !enabled { return }
         tx.instant();
         if let Some(at) = press.input_offset().filter(|_| edit(s).preedit().is_none()) {
@@ -325,5 +326,48 @@ mod tests {
         assert_eq!(a0, b0, "the first note keeps no selection");
         assert_eq!(rt.state.edits[1].range(), (0, "second note".len()), "Select all selected the second note");
         assert!(rt.state.text_menu.open.is_none(), "the menu closed");
+    }
+
+    /// An app's own `rune::text_input` in `text_menu_area` gets the word under a right press selected too. A text beside the
+    /// input that people can select, and a button, do not count as the input.
+    #[test]
+    #[allow(clippy::disallowed_methods)] // An app can use Rune's own `memo`.
+    fn an_apps_own_input_gets_its_word_selected() {
+        thread_local! { static KIND: std::cell::Cell<&'static str> = const { std::cell::Cell::new("plain") }; }
+        fn own_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let edit: EditAccess<Rows> = Rc::new(|s: &mut Rows| &mut s.edits[0]);
+            let style = Theme::light().body();
+            let input = rune::text_input(&s.edits[0], style).key("input").w(200.0).single_line().on_edit(|s: &mut Rows| &mut s.edits[0]).on_secondary_press(|_: &mut Rows, _, _| {});
+            let input = match KIND.get() {
+                "role" => input.role("combobox").data(7_u32),
+                "memo" => rune::memo("memo", 1, || rune::row().child(input)),
+                _ => input,
+            };
+            let label = rune::text("some label").key("label").selectable(true);
+            let push = rune::text("push button").key("push").role("button").on_press(|_: &mut Rows| {});
+            let field = rune::row().key(KEYS[0].field.as_str()).on_secondary_press(|_: &mut Rows, _, _| {}).child(input).child(label).child(push);
+            col().padding(8.0).items_start().child(text_menu_area(cx, s, field, KEYS[0].clone(), true, edit))
+        }
+        // The point's distance from the element's left edge, in its middle row.
+        let selected = |key: &str, from_left: f32| {
+            let s = Rows { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(),
+                           edits: [TextEdit::new("hello brave world"), TextEdit::new("")], text_menu: TextMenuState::default() };
+            let mut rt = crate::ruwel::fonts::runtime(s, own_view, (420.0, 240.0), Env::new(false, 2.0));
+            for _ in 0..3 { rt.update(|_, _| {}); rt.frame(0.5); }
+            let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).expect("the element").rect;
+            let (x, y) = (r[0] + from_left, r[1] + r[3] / 2.0);
+            rt.button_down(x, y, PointerButton::Secondary);
+            rt.button_up(x, y, PointerButton::Secondary);
+            rt.frame(0.1);
+            rt.frame(0.2);
+            let open = rt.state.text_menu.open.as_ref().unwrap_or_else(|| panic!("no menu over {key}"));
+            (rt.state.edits[0].selected().to_owned(), open.selected)
+        };
+        for kind in ["plain", "role", "memo"] {
+            KIND.set(kind);
+            assert_eq!(selected("input", 45.0), ("brave".into(), true), "{kind}");
+        }
+        assert_eq!(selected("label", 10.0), (String::new(), false));
+        assert_eq!(selected("push", 10.0), (String::new(), false));
     }
 }
