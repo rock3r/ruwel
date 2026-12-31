@@ -1,6 +1,6 @@
 # Working on Ruwel
 
-Ruwel is Jewel's Int UI on Rune. Read `README.md`, `CONTRIBUTING.md` and `PLAN.md` first. The roadmap is issue #1 on
+Ruwel is Jewel's Int UI on Rune. Read `README.md` and `CONTRIBUTING.md` first. The roadmap is issue #1 on
 rock3r/ruwel; each epic is a sub-issue.
 
 ## Rules for every change
