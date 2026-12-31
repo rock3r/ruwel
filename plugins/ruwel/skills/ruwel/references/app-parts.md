@@ -43,6 +43,7 @@ An app whose one command runs on another thread and then tells the user. It show
 
 ```rust
 use ruwel::icons::{AllIconsKeys, Embedded};
+use ruwel::theme::AppTexts;
 use ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, info_text, track_window_activation};
 use ruwel_app::command_palette::{self, CommandPalette, HasCommandPalette};
 use ruwel_app::notifications::{self, Balloons, balloon_menu, balloons};
@@ -142,7 +143,7 @@ fn poll(s: &mut Notes, clock: f64, tx: &mut Tx) -> bool {
     let (tips, wake) = s.toolbar.poll(&Theme::light().tooltip, clock, s.ix.presses);
     if let Some(at) = wake { tx.wake_at(at) }
     // `|` and not `||`: each of them must run.
-    tips | tasks::poll(s, tx, |s| &mut s.background) | notifications::poll(s, tx, |s| &mut s.balloons)
+    tips | tasks::poll(s, tx, |s| &mut s.background) | notifications::poll(s, tx, &AppTexts::ENGLISH, |s| &mut s.balloons)
 }
 
 fn app() -> App<Notes> {

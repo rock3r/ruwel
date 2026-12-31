@@ -21,7 +21,6 @@ pub mod safe_mode;
 pub mod settings;
 #[cfg(not(target_family = "wasm"))]
 pub mod tasks;
-#[cfg(not(target_family = "wasm"))]
 mod texts;
 pub mod toolbar;
 #[cfg(not(target_family = "wasm"))]

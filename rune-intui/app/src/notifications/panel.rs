@@ -2,7 +2,8 @@
 //!
 //! The reference is the "Timeline" of IntelliJ's Notifications tool window: `NotificationsPanel`, `NotificationsToolWindow` and
 //! `IdeNotificationArea`. The metrics are theirs.
-use super::{ACTION_GAP, Balloons, MENU, balloon_of, button_style, focused, kind_icon, menu_entries, menu_props};
+use super::{ACTION_GAP, Balloons, MENU, about, balloon_of, button_style, focused, kind_icon, kind_name, menu_entries, menu_props};
+use crate::texts::{fill, fill_count};
 use rune::{Cx, El, HourCycle, Key, KeyEvent, LocalTime, Mods, Tx, col, row, text};
 use ruwel::{
     ChainHandlers, HasIx, HasScrolls, IconButton, IconButtonKind, IconHints, IconLayer, IconLayout, Icons, Theme,
@@ -11,10 +12,11 @@ use ruwel::{
     menu::{MenuState, menu_opener},
     popup,
     scrollable_container::{ScrollKeys, scrollbar_content_safe_padding},
-    theme::TextStyle,
+    theme::{AppTexts, TextStyle},
     vertically_scrollable_container,
     wrapping::wrapping_text,
 };
+use rune_i18n::{DateSkeleton, LocaleFormats, TimeZone};
 use ruwel_app_core::notifications::{Entry, Kind, NotificationId, Notifications, run};
 
 /// The panel. The other parts have keys that start with it.
@@ -54,7 +56,7 @@ pub fn history<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icon
             if list.menu.take_if(|_| list.menu_in_history).is_some() { popup::closed(s, tx) }
         });
     if entries.is_empty() {
-        let empty = wrapping_text(&t.default_text_style, scale, "Events and errors will appear here").color(info);
+        let empty = wrapping_text(&t.default_text_style, scale, &*t.texts.app.notifications.empty).color(info);
         return panel.child(col().w_full().grow(1.0).center().px(8.0).child(empty));
     }
     let now = cx.unix_ms();
@@ -62,12 +64,14 @@ pub fn history<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icon
     let local = LocalTime::at(now);
     cx.wake_at_unix(now - now.rem_euclid(1000) + 1000 * i64::from(3600 - local.minute * 60 - local.second));
 
-    let clear = link_with_style(s, t, &t.link, scale, CLEAR, "Clear all", true, move |s: &mut S, _| get_mut(s).notifications.clear());
+    let formats = formats(&t.texts.app, cx.system_hour_cycle());
+
+    let clear = link_with_style(s, t, &t.link, scale, CLEAR, t.texts.app.notifications.clear_all.clone(), true, move |s: &mut S, _| get_mut(s).notifications.clear());
     let header = row().w_full().justify_between().pl(18.0).pr(20.0)
-        .child(text("Notifications").font(small(t).to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(info).a11y_hidden()).child(clear);
+        .child(text(t.texts.app.notifications.title.clone()).font(small(t).to_rune()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).color(info).a11y_hidden()).child(clear);
     let bar = t.scrollbar.system_style(cx);
-    let list = col().role("list").label("Notifications").w_full().gap(10.0).pl(8.0).pr(scrollbar_content_safe_padding(&bar).max(10.0)).pb(8.0)
-        .children(entries.iter().rev().enumerate().map(|(i, one)| entry(s, cx, t, icons, (i, now), one, get, get_mut)));
+    let list = col().role("list").label(t.texts.app.notifications.title.clone()).w_full().gap(10.0).pl(8.0).pr(scrollbar_content_safe_padding(&bar).max(10.0)).pb(8.0)
+        .children(entries.iter().rev().enumerate().map(|(i, one)| entry(s, cx, t, icons, (i, now, &formats), one, get, get_mut)));
     let keys = ScrollKeys { container: VIEW.into(), content: "notification_history.content".into(), scrollbar: "notification_history.scrollbar".into() };
     let list = vertically_scrollable_container(s, cx, t, scale, keys, &bar, list);
     panel.child(header).child(col().w_full().grow(1.0).min_h(0.0).child(list.w_full().h_full()))
@@ -76,14 +80,15 @@ pub fn history<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icon
 /// IntelliJ's "medium" font of the new UI: one point smaller than the default one.
 fn small(t: &Theme) -> TextStyle { let plain = &t.default_text_style; TextStyle { font_size: plain.font_size - 1.0, ..plain.clone() } }
 
-/// `at` is the place in the list, and the time now.
+/// `at` is the place in the list, the time now, and how a time looks.
 #[allow(clippy::too_many_arguments)]
 fn entry<S: HasIx + HasScrolls>(
-    s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, at: (usize, i64), entry: &Entry<S>,
+    s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, at: (usize, i64, &LocaleFormats), entry: &Entry<S>,
     get: impl Fn(&S) -> &Balloons<S> + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut Balloons<S> + Copy + 'static,
 ) -> El {
     let (id, scale, list) = (entry.id(), cx.env().scale, get(s));
-    let time = when(entry.time(), at.1, cx.system_hour_cycle());
+    let texts = &t.texts.app;
+    let time = when(texts, at.2, entry.time(), at.1);
     // Tab goes to one entry and its links. The arrow keys go to the others.
     let stop = list.current.map_or(at.0 == 0, |current| current == id);
     let opens = list.menu_is(id, true);
@@ -96,8 +101,7 @@ fn entry<S: HasIx + HasScrolls>(
 
     // The hover colour of the theme is the one of a new entry.
     let style = button_style(t, rune::color::hex(if t.is_dark { "#FFFFFF1A" } else { "#0000001A" }).expect("valid hex"));
-    let about = if entry.title().is_empty() { entry.text() } else { entry.title() };
-    let more = IconButton::new(entry_more_key(id), format!("More about {about}")).style(&style).icon(AllIconsKeys::Actions::More).on_click_tx(move |s: &mut S, tx| {
+    let more = IconButton::new(entry_more_key(id), fill(&texts.notifications.more, &[("notification", about(entry))])).style(&style).icon(AllIconsKeys::Actions::More).on_click_tx(move |s: &mut S, tx| {
         // A click on the button while its menu is open closes the menu.
         if get(s).menu.is_some() { return }
         let list = get_mut(s);
@@ -105,7 +109,7 @@ fn entry<S: HasIx + HasScrolls>(
         popup::opened(s, MENU);
         s.ix_mut().focused_behind = focused(tx);
     }).view(s, t, icons, scale).focusable(stop);
-    let more = menu_opener(more, entry_more_key(id), move |s: &S| get(s).menu_is(id, true), &menu_props(id, true, get, get_mut), menu_entries(list, id, true, get_mut));
+    let more = menu_opener(more, entry_more_key(id), move |s: &S| get(s).menu_is(id, true), &menu_props(id, true, get, get_mut), menu_entries(list, texts, id, true, get_mut));
     // As in IntelliJ, it only shows where the user is.
     let more = more.opacity(if opens || list.pointed == Some(id) || list.in_history && stop { 1.0 } else { 0.0 });
 
@@ -121,10 +125,10 @@ fn entry<S: HasIx + HasScrolls>(
         }).focusable(stop)
     })));
 
-    let state = if entry.read() { "" } else { "Not read. " };
     let label = [entry.title(), entry.text()].map(|part| part.trim_end_matches('.')).into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(". ");
+    let label = fill(if entry.read() { &texts.notifications.entry } else { &texts.notifications.entry_unread }, &[("kind", kind_name(texts, entry.kind())), ("text", &label), ("time", &time)]);
     let icon = icons.icon_themed(kind_icon(entry.kind()), &IconHints::int_ui(t.is_dark), 16.0, scale).a11y_hidden();
-    let card = row().key(entry_key(id)).role("listitem").label(format!("{state}{}: {label}. {time}", entry.kind().name())).position_in_set(at.0 + 1, list.notifications.history().len())
+    let card = row().key(entry_key(id)).role("listitem").label(label).position_in_set(at.0 + 1, list.notifications.history().len())
         .w_full().gap(7.0).padding(10.0).radius(6.0)
         .focusable(true).tab_index(if stop { 0 } else { -1 })
         .chain_on_hover_change(move |s: &mut S, inside, tx| {
@@ -205,15 +209,24 @@ pub(super) fn after<S>(list: &Notifications<S>, id: NotificationId) -> Option<No
     list.history().get(at.checked_sub(1).unwrap_or(at + 1)).map(Entry::id)
 }
 
+/// How a time looks in the language of the texts. The clock is the one that the user chose in the system.
+fn formats(texts: &AppTexts, cycle: HourCycle) -> LocaleFormats {
+    let clock = if cycle.is_24_hour() { "h23" } else { "h12" };
+    let tag = match texts.language.split_once("-u-") {
+        Some((language, more)) => format!("{language}-u-hc-{clock}-{more}"),
+        None => format!("{}-u-hc-{clock}", texts.language),
+    };
+    LocaleFormats::new(&tag)
+}
+
 /// The time today, or the day and the time.
-fn when(time: i64, now: i64, cycle: HourCycle) -> String {
-    let at = LocalTime::at(time);
-    let hour = if cycle.is_24_hour() { format!("{:02}:{:02}", at.hour, at.minute) } else { format!("{}:{:02} {}", (at.hour + 11) % 12 + 1, at.minute, if at.hour < 12 { "AM" } else { "PM" }) };
+fn when(texts: &AppTexts, formats: &LocaleFormats, time: i64, now: i64) -> String {
+    let hour = || formats.time(time, DateSkeleton::Jm, TimeZone::Local);
     let day = |time: i64| (time + 1000 * i64::from(LocalTime::at(time).offset)).div_euclid(DAY);
     match day(now) - day(time) {
-        0 => hour,
-        1 => format!("Yesterday {hour}"),
-        _ => format!("{} {} {}, {hour}", at.day, ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][at.month as usize - 1], at.year),
+        0 => hour(),
+        1 => fill(&texts.notifications.yesterday, &[("time", &hour())]),
+        _ => formats.date_time(time, DateSkeleton::YMMMdJm, TimeZone::Local),
     }
 }
 
@@ -221,7 +234,10 @@ fn when(time: i64, now: i64, cycle: HourCycle) -> String {
 /// of them is an error, and blue otherwise. `open` says whether the panel shows. `on_click` opens and closes it.
 #[allow(clippy::too_many_arguments)]
 pub fn history_button<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, notifications: &Notifications<S>, open: bool, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    let label = match notifications.unread() { 0 => "Notifications".to_owned(), unread => format!("Notifications, {unread} not read") };
+    let label = match notifications.unread() {
+        0 => t.texts.app.notifications.title.to_string(),
+        unread => fill_count(&t.texts.app, &t.texts.app.notifications.title_unread, unread as u64, &[]),
+    };
     let error = notifications.history().iter().any(|entry| !entry.read() && entry.kind() == Kind::Error);
     // IntelliJ's `IconBadge.errorBackground` and `IconBadge.infoBackground`.
     let dot = match (error, t.is_dark) { (true, false) => [0xE5, 0x57, 0x65, 0xFF], (true, true) => [0xDB, 0x5C, 0x5C, 0xFF], (false, false) => [0x58, 0x8C, 0xF3, 0xFF], (false, true) => [0x54, 0x8A, 0xF7, 0xFF] };

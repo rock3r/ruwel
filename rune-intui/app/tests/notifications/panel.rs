@@ -338,3 +338,56 @@ fn the_button_says_how_many_are_not_read() {
     click(&mut rt, HISTORY_BUTTON);
     assert!(rt.state.panel);
 }
+
+#[test]
+fn the_app_translates_the_history() {
+    fn bar(s: &State, cx: &mut Cx<State>) -> El {
+        let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
+        row().child(history_button(s, cx, &t, &s.icons, &s.list.notifications, s.panel, |_: &mut State, _| {}))
+    }
+    let mut rt = start_with(SIZE, bar);
+    rt.state.texts = italian();
+    let mut buttons = vec![name(&rt, HISTORY_BUTTON)];
+    for _ in 0..2 { log(&mut rt, 1); buttons.push(name(&rt, HISTORY_BUTTON)); }
+    assert_eq!(buttons[1..], ["Notifiche, una da leggere", "Notifiche, 2 da leggere"]);
+
+    let mut rt = open();
+    rt.update(|s, _| s.texts = italian());
+    settle(&mut rt);
+    let says = |rt: &Rt, text: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(text));
+    assert!(says(&rt, "Niente di nuovo"));
+    rt.set_system_hour_cycle(HourCycle::H24);
+    rt.set_wall_time(afternoon());
+    let old = notify(&mut rt, Notification::new("log", Kind::Info, "Tutto a posto."));
+    rt.update(|s, _| s.list.notifications.mark_all_read());
+    let id = notify(&mut rt, Notification::new("log", Kind::Warning, "3 file.").title("Conflitto"));
+    assert_eq!(names(&rt, "list-item"), ["Da leggere: 14:05, Avviso: Conflitto. 3 file", "14:05, Notifica: Tutto a posto"]);
+    assert_eq!(names(&rt, "list"), ["Notifiche"]);
+    assert!(says(&rt, "Notifiche") && says(&rt, "Cancella tutto"));
+    assert_eq!(name(&rt, &entry_more_key(old)), "Altro su Tutto a posto.");
+    // The pointer shows the button.
+    let (x, y) = rt.find(&entry_more_key(id)).unwrap();
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    click_at(&mut rt, x, y);
+    assert!(says(&rt, "Rimuovi") && says(&rt, "Non mostrare più"));
+}
+
+/// The language says how a date looks. The clock is the one of the system, also when the language has the other one.
+#[test]
+fn the_time_is_in_the_language_of_the_app_and_on_the_clock_of_the_system() {
+    let days = [9, 1, 0].map(|days| afternoon() - Duration::from_secs(days * 24 * 3600));
+    let times = |language: &'static str, yesterday: &'static str, cycle: HourCycle| {
+        let mut rt = open();
+        rt.update(|s, _| s.texts = AppTexts { language: language.into(), notifications: NotificationTexts { entry_unread: "{time}".into(), yesterday: yesterday.into(), ..NotificationTexts::default() }, ..AppTexts::default() });
+        rt.set_system_hour_cycle(cycle);
+        for time in days { rt.set_wall_time(time); log(&mut rt, 1); }
+        names(&rt, "list-item")
+    };
+    assert_eq!(times("en-US", "Yesterday {time}", HourCycle::H24), ["14:05", "Yesterday 14:05", "Mar 1, 2026, 14:05"]);
+    assert_eq!(times("en-US", "Yesterday {time}", HourCycle::H12), ["2:05 PM", "Yesterday 2:05 PM", "Mar 1, 2026, 2:05 PM"]);
+    assert_eq!(times("it", "Ieri alle {time}", HourCycle::H24), ["14:05", "Ieri alle 14:05", "1 mar 2026, 14:05"]);
+    assert_eq!(times("it", "Ieri alle {time}", HourCycle::H12), ["2:05 PM", "Ieri alle 2:05 PM", "1 mar 2026, 2:05 PM"]);
+    // The tag has an extension already: Arabic with Western digits.
+    assert_eq!(times("ar-EG-u-nu-latn", "{time}", HourCycle::H24)[0], "14:05");
+}

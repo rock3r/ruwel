@@ -161,7 +161,7 @@ change of theme. The showcase's Text fields page has a checkbox that puts the te
 Their texts are in `Texts::app`, with a struct for each part:
 
 ```rust
-use ruwel::theme::{AboutTexts, AppTexts, Plural, TaskTexts, Texts};
+use ruwel::theme::{AboutTexts, AppTexts, NotificationTexts, Plural, TaskTexts, Texts};
 
 let about = AboutTexts { title: "Informazioni su {app}".into(), close: "Chiudi".into(), copy_and_close: "Copia e chiudi".into() };
 let tasks = TaskTexts {
@@ -172,7 +172,8 @@ let tasks = TaskTexts {
     },
     ..TaskTexts::default()
 };
-let texts = Texts { app: AppTexts { language: "it".into(), about, tasks }.into(), ..Texts::default() };
+let notifications = NotificationTexts { clear_all: "Cancella tutto".into(), yesterday: "Ieri alle {time}".into(), ..NotificationTexts::default() };
+let texts = Texts { app: AppTexts { language: "it".into(), about, tasks, notifications }.into(), ..Texts::default() };
 ```
 
 ![The About dialog of the showcase in Italian: Informazioni su Ruwel showcase, Chiudi, Copia e chiudi](img/app-texts.png)
@@ -183,12 +184,17 @@ let texts = Texts { app: AppTexts { language: "it".into(), about, tasks }.into()
   has. Put them in the order that your language needs. Braces with any other word show as they are.
 - **A text with a count is a `Plural`.** It has a form for each plural category of [CLDR](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
   English uses `one` and `other`, and Polish also `few` and `many`. For a form that you leave out, `other` shows.
-- **`language`** chooses the form, and how a number looks. Rune's `rune-i18n` has the rules.
+- **`language`** chooses the form, and how a number or a date looks. Rune's `rune-i18n` has the rules. The default is `en-GB`, because
+  Ruwel always wrote a date as "1 Mar 2026". For American dates, such as "Mar 1, 2026", use `en-US`. Whether a time has 12 or 24 hours
+  is the choice of the user in the settings of the computer, in every language.
+- **Some texts are not for the view.** `notifications::poll` tells a screen reader about new notifications, so it takes the texts too.
+  Give it the same ones as the theme.
 
 | Part | Texts |
 | --- | --- |
 | `about` | the title and the buttons of [the About dialog](about.md). The report in it stays in English |
 | `tasks` | the indicator and the list of the [background tasks](background-tasks.md) |
+| `notifications` | the balloons, their menu, and the panel of the [notifications](notifications.md), and what a screen reader says about them |
 
 An app can't translate the other parts of `ruwel-app` yet ([#1024](https://github.com/rock3r/ruwel/issues/1024)).
 

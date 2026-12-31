@@ -3,7 +3,8 @@
 //!
 //! IntelliJ is the reference, because Jewel has no such component: `NotificationsManagerImpl`, `BalloonLayoutImpl`,
 //! `BalloonLayoutConfiguration` and `NotificationBalloonActionProvider`. The metrics are theirs.
-use rune::{Color, Cx, El, Key, ScrollSpec, Tx, col, el, row};
+use crate::texts::fill;
+use rune::{Color, Cx, El, Key, LiveRegion, ScrollSpec, Tx, col, el, row};
 use ruwel::{
     BannerKind, ChainHandlers, HasIx, IconButton, IconHints, Icons, Theme, UiKey,
     icons::{AllIconsKeys, IconKey},
@@ -11,7 +12,7 @@ use ruwel::{
     menu::{MenuEntry, MenuItem, MenuProps, MenuState, menu_opener, menu_state, menu_state_mut, popup_menu},
     menu_position::HorizontalAlignment,
     note_press, popup,
-    theme::{IconButtonColors, IconButtonMetrics, IconButtonStyle, LinkColors, LinkStyle, Padding, Size, TextStyle, UnderlineBehavior},
+    theme::{AppTexts, IconButtonColors, IconButtonMetrics, IconButtonStyle, LinkColors, LinkStyle, Padding, Size, TextStyle, UnderlineBehavior},
     wrapping::wrapping_text,
 };
 use ruwel_app_core::notifications::{Entry, Kind, NotificationId, Notifications, VISIBLE, run};
@@ -91,11 +92,17 @@ impl<S> Balloons<S> {
     fn menu_is(&self, id: NotificationId, in_history: bool) -> bool { self.menu == Some(id) && self.menu_in_history == in_history }
 }
 
-/// Call it from the app's poll: it closes the balloons whose time is over. It says whether to draw again.
-pub fn poll<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut Balloons<S>) -> bool {
+/// Call it from the app's poll: it closes the balloons whose time is over, and tells a screen reader about the new ones. `texts` are
+/// those of the app's theme. It says whether to draw again.
+pub fn poll<S: HasIx>(s: &mut S, tx: &mut Tx, texts: &AppTexts, get_mut: impl Fn(&mut S) -> &mut Balloons<S>) -> bool {
     let active = s.ix().window_active;
     let focused = focused(tx);
     let list = get_mut(s);
+    for id in list.notifications.take_unsaid() {
+        let Some(entry) = list.notifications.get(id) else { continue };
+        let words = [kind_name(texts, entry.kind()), entry.title(), entry.text()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>();
+        tx.announce(words.join(". "), if entry.kind() == Kind::Error { LiveRegion::Assertive } else { LiveRegion::Polite });
+    }
     let inside = focused.as_deref().and_then(balloon_of);
     if inside.is_none() && list.menu.is_none() { list.back = focused }
     // Nobody says that the pointer left a balloon that is gone.
@@ -109,6 +116,14 @@ pub fn poll<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut B
     if changed || gone { tx.instant() }
     changed || gone
 }
+
+fn kind_name(texts: &AppTexts, kind: Kind) -> &str {
+    let texts = &texts.notifications;
+    match kind { Kind::Info => &texts.information, Kind::Warning => &texts.warning, Kind::Error => &texts.error }
+}
+
+/// What names a notification in the name of its button.
+fn about<S>(entry: &Entry<S>) -> &str { if entry.title().is_empty() { entry.text() } else { entry.title() } }
 
 /// New notifications do not move the entry of the history that the user is at.
 fn hold<S>(list: &mut Balloons<S>, tx: &mut Tx) {
@@ -151,12 +166,12 @@ pub fn balloons<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl
 pub fn balloon_menu<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &Balloons<S> + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut Balloons<S> + Copy + 'static) -> Option<El> {
     let id = get(s).menu?;
     let in_history = get(s).menu_in_history;
-    Some(popup_menu(cx, s, t, icons, menu_props(id, in_history, get, get_mut), menu_entries(get(s), id, in_history, get_mut)))
+    Some(popup_menu(cx, s, t, icons, menu_props(id, in_history, get, get_mut), menu_entries(get(s), &t.texts.app, id, in_history, get_mut)))
 }
 
-fn menu_entries<S: HasIx>(list: &Balloons<S>, id: NotificationId, in_history: bool, get_mut: impl Fn(&mut S) -> &mut Balloons<S> + Copy + 'static) -> Vec<MenuEntry<S>> {
+fn menu_entries<S: HasIx>(list: &Balloons<S>, texts: &AppTexts, id: NotificationId, in_history: bool, get_mut: impl Fn(&mut S) -> &mut Balloons<S> + Copy + 'static) -> Vec<MenuEntry<S>> {
     let muted = list.notifications.get(id).is_some_and(|entry| list.notifications.is_muted(entry));
-    let mute = MenuItem::with_tx(MUTE, "Don't show again", move |s: &mut S, tx| {
+    let mute = MenuItem::with_tx(MUTE, texts.notifications.mute.clone(), move |s: &mut S, tx| {
         let list = get_mut(s);
         list.notifications.mute(id);
         let (back, save) = (list.back.clone(), list.save.clone());
@@ -165,7 +180,7 @@ fn menu_entries<S: HasIx>(list: &Balloons<S>, id: NotificationId, in_history: bo
         if behind.is_some_and(|id| !get_mut(s).notifications.shows(id)) { s.ix_mut().focused_behind = back }
         save(s, tx);
     }).enabled(!muted);
-    let remove = in_history.then(|| MenuItem::with_tx(REMOVE, "Remove", move |s: &mut S, _| {
+    let remove = in_history.then(|| MenuItem::with_tx(REMOVE, texts.notifications.remove.clone(), move |s: &mut S, _| {
         let list = get_mut(s);
         list.current = panel::after(&list.notifications, id);
         list.notifications.remove(id);
@@ -187,8 +202,9 @@ fn menu_props<S: HasIx>(id: NotificationId, in_history: bool, get: impl Fn(&S) -
 fn balloon<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, entry: &Entry<S>, get: impl Fn(&S) -> &Balloons<S> + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut Balloons<S> + Copy + 'static) -> El {
     let (id, scale, look) = (entry.id(), cx.env().scale, Look::new(t));
     let (title, actions) = (entry.title(), entry.actions());
+    let texts = &t.texts.app;
     // The screen reader says which balloon a button belongs to.
-    let about = if title.is_empty() { entry.text() } else { title };
+    let about = [("notification", about(entry)), ("kind", kind_name(texts, entry.kind()))];
     let window = cx.window_size();
     // A narrow window, such as the browser of a phone, has less room.
     let width = WIDTH.min(window.0 - 2.0 * MARGIN).max(TEXT_AT + 100.0);
@@ -222,7 +238,7 @@ fn balloon<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, entry: &Entry<
     let button = |key: String, name: String, icon: IconKey| IconButton::new(key, name).style(&look.button)
         .content(move |_| icons.icon_themed(icon.new_ui_path(), &IconHints::int_ui(true), 16.0, scale).role("image"));
     let open = get(s).menu_is(id, false);
-    let more = button(more_key(id), format!("More about {about}"), AllIconsKeys::Actions::More).on_click_tx(move |s: &mut S, tx| {
+    let more = button(more_key(id), fill(&texts.notifications.more, &about), AllIconsKeys::Actions::More).on_click_tx(move |s: &mut S, tx| {
         // A click on the button while its menu is open closes the menu.
         if get(s).menu.is_some() { return }
         let list = get_mut(s);
@@ -232,14 +248,14 @@ fn balloon<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, entry: &Entry<
         s.ix_mut().focused_behind = focused(tx);
     }).view(s, t, icons, scale).preserve_focus_on_press(true);
     let more = if open { more.fill(look.hover) } else { more };
-    let more = menu_opener(more, more_key(id), move |s: &S| get(s).menu_is(id, false), &menu_props(id, false, get, get_mut), menu_entries(get(s), id, false, get_mut));
-    let close_button = button(close_key(id), format!("Close {about}"), AllIconsKeys::Ide::Notification::Close)
+    let more = menu_opener(more, more_key(id), move |s: &S| get(s).menu_is(id, false), &menu_props(id, false, get, get_mut), menu_entries(get(s), texts, id, false, get_mut));
+    let close_button = button(close_key(id), fill(&texts.notifications.close, &about), AllIconsKeys::Ide::Notification::Close)
         .on_click_tx(move |s: &mut S, tx| close(s, tx, id, get_mut)).view(s, t, icons, scale).preserve_focus_on_press(true);
 
     // Under the text and the buttons: what is behind the balloon gets nothing of the pointer.
     let body = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().preserve_focus_on_press(true)
         .on_drag(|s: &mut S, drag, _| note_press(s, drag.phase));
-    el().key(balloon_key(id)).role("group").label(format!("{}: {about}", entry.kind().name())).w(width)
+    el().key(balloon_key(id)).role("group").label(fill(&texts.notifications.balloon, &about)).w(width)
         .fill(look.background).radius(6.0).border(1.0, look.border)
         .chain_on_hover_change(move |s: &mut S, inside, tx| {
             tx.instant();

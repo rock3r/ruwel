@@ -1,6 +1,7 @@
 //! The balloons of the notifications, driven without a window. Rune's clock moves only with the frames of the tests.
 use rune::{AppSpec, Color, Cx, El, Env, Key, KeyEvent, LiveRegion, Mods, PaintCommand, PointerButton, Runtime, ScrollSpec, TextEdit, col, el, row};
 use ruwel::{AccessibilityValue, ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, TextField, Theme, button, icons::Embedded, popup::headless_host};
+use ruwel::theme::{AppTexts, NotificationTexts, Plural, Texts};
 use ruwel_app::notifications::{Balloons, MENU, MUTE, action_key, balloon_key, balloon_menu, balloons, close_key, focus, history, more_key, poll};
 use ruwel_app_core::notifications::{Group, Kind, Muted, Notification, NotificationId, Notifications, Show};
 use serde_json::Value;
@@ -9,7 +10,7 @@ use std::sync::Arc;
 #[path = "notifications/panel.rs"]
 mod panel;
 
-struct State { ix: Ix, icons: Icons, list: Balloons<State>, field: TextEdit, clicks: Vec<&'static str>, saved: String, dark: bool, scrolls: Scrolls, panel: bool }
+struct State { ix: Ix, icons: Icons, list: Balloons<State>, field: TextEdit, clicks: Vec<&'static str>, saved: String, dark: bool, scrolls: Scrolls, panel: bool, texts: AppTexts }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -29,7 +30,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El { ruwel::app_view::run(s, cx, shown
 
 /// A text field and a button at the top, and at the bottom right a button as large as the place of a balloon, in a list that scrolls.
 fn shown_view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = theme(s.dark);
+    let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let press = |key: &'static str| button(s, &t, key, key, ButtonKind::Outlined, true, move |s: &mut State| s.clicks.push(key));
     col().w_full().h_full()
         .child(row().gap(8.0).child(TextField::new("field").on_edit(|s: &mut State| &mut s.field).view(s, &t, &s.field).w(200.0)).child(press("other")))
@@ -47,9 +48,9 @@ fn start_with(size: (f32, f32), view: fn(&State, &mut Cx<State>) -> El) -> Rt {
     let state = || {
         let groups = [Group::new("build", "Build", Show::Balloon), Group::new("sync", "Sync", Show::Sticky), Group::new("log", "Log", Show::HistoryOnly)];
         let list = Balloons::new(Notifications::new(groups, Muted::default()), |s: &mut State, _| s.saved = s.list.notifications.muted().to_string());
-        State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list, field: TextEdit::default(), clicks: Vec::new(), saved: String::new(), dark: false, scrolls: Scrolls::default(), panel: false }
+        State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list, field: TextEdit::default(), clicks: Vec::new(), saved: String::new(), dark: false, scrolls: Scrolls::default(), panel: false, texts: AppTexts::default() }
     };
-    let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
+    let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, &s.texts.clone(), |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
     let mut rt = app.headless_runtime(size, Env::new(false, 2.0));
     headless_host(&mut rt);
     settle(&mut rt);
@@ -479,4 +480,39 @@ fn a_balloon_is_drawn_in_the_colours_of_the_theme() {
             if let Some(size) = size { assert_eq!(rings[0].0, size) }
         }
     }
+}
+
+/// Each is other than in English, so that a text that nobody translates shows.
+fn italian() -> AppTexts {
+    AppTexts {
+        language: "it".into(),
+        notifications: NotificationTexts {
+            title: "Notifiche".into(), title_unread: Plural { one: Some("Notifiche, una da leggere".into()), ..Plural::new("Notifiche, {count} da leggere") },
+            empty: "Niente di nuovo".into(), clear_all: "Cancella tutto".into(), mute: "Non mostrare più".into(), remove: "Rimuovi".into(),
+            more: "Altro su {notification}".into(), close: "Chiudi {notification}".into(), information: "Notifica".into(), warning: "Avviso".into(), error: "Errore".into(),
+            balloon: "{notification} ({kind})".into(), entry: "{time}, {kind}: {text}".into(), entry_unread: "Da leggere: {time}, {kind}: {text}".into(), yesterday: "Ieri alle {time}".into(),
+        },
+        ..AppTexts::default()
+    }
+}
+
+#[test]
+fn the_app_translates_a_balloon_and_its_menu() {
+    let mut rt = start();
+    rt.state.texts = italian();
+    let id = notify(&mut rt, Notification::new("build", Kind::Error, "3 errori.").title("{kind} non riuscita"));
+    assert_eq!(rt.take_announcements(), [("Errore. {kind} non riuscita. 3 errori.".to_owned(), LiveRegion::Assertive)]);
+    assert!(names(&rt, "group").contains(&"{kind} non riuscita (Errore)".to_owned()), "{:?}", names(&rt, "group"));
+    assert_eq!(names(&rt, "button")[3..], ["Altro su {kind} non riuscita", "Chiudi {kind} non riuscita"]);
+    click(&mut rt, &more_key(id));
+    assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Non mostrare più")));
+}
+
+#[test]
+fn a_screen_reader_says_a_notification_that_has_no_place_too() {
+    let mut rt = start();
+    rt.update(|s, tx| for title in ["A", "B", "C"] { s.list.notifications.notify(note("sync", title, "Text."), tx); });
+    settle(&mut rt);
+    let said: Vec<_> = rt.take_announcements().into_iter().map(|(said, _)| said).collect();
+    assert_eq!(said, ["Notification. A. Text.", "Notification. B. Text.", "Notification. C. Text."]);
 }

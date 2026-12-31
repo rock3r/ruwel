@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use crate::ruwel::theme::{AboutTexts, AppTexts, Plural, TaskTexts, Texts};
+use crate::ruwel::theme::{AboutTexts, AppTexts, NotificationTexts, Plural, TaskTexts, Texts};
 use crate::ruwel::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
@@ -714,6 +714,8 @@ fn theme(mode: Mode) -> Theme {
 }
 
 /// Ruwel's own texts in Italian. An app gives them to every theme that it makes.
+fn texts(in_italian: bool) -> Texts { if in_italian { italian() } else { Texts::default() } }
+
 fn italian() -> Texts {
     Texts {
         cut: "Taglia".into(),
@@ -750,6 +752,23 @@ fn italian() -> Texts {
                 progress: "{task}: {progress}".into(),
                 indicator: "Attività in background: {task}".into(),
                 indicator_more: Plural { one: Some("Attività in background: {task}, e un'altra".into()), ..Plural::new("Attività in background: {task}, e altre {count}") },
+            },
+            notifications: NotificationTexts {
+                title: "Notifiche".into(),
+                title_unread: Plural { one: Some("Notifiche, una da leggere".into()), ..Plural::new("Notifiche, {count} da leggere") },
+                empty: "Qui appariranno eventi ed errori".into(),
+                clear_all: "Cancella tutto".into(),
+                mute: "Non mostrare più".into(),
+                remove: "Rimuovi".into(),
+                more: "Altro su {notification}".into(),
+                close: "Chiudi {notification}".into(),
+                information: "Notifica".into(),
+                warning: "Avviso".into(),
+                error: "Errore".into(),
+                balloon: "{kind}: {notification}".into(),
+                entry: "{kind}: {text}. {time}".into(),
+                entry_unread: "Da leggere. {kind}: {text}. {time}".into(),
+                yesterday: "Ieri alle {time}".into(),
             },
         }.into(),
     }
@@ -859,7 +878,7 @@ fn bar_parts(bar: Option<crate::ruwel::menu_bar::WindowBar>) -> (Option<El>, Opt
 
 fn page(s: &App, cx: &mut Cx<App>) -> El {
     s.menu_bar.show(menu_bar(s));
-    let t = &theme(s.mode).with_texts(if s.italian { italian() } else { Texts::default() });
+    let t = &theme(s.mode).with_texts(texts(s.italian));
     let panel = t.global_colors.panel_background;
     let scale = cx.env().scale;
     let none;
@@ -1961,7 +1980,7 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     // On each page too, because the tasks go on.
     let icons = background_tasks::poll(s, tx, |s| &mut s.tasks_page) || icons;
     // And their time goes on.
-    let icons = notifications::poll(s, tx, |s| &mut s.notifications_page) || icons;
+    let icons = notifications::poll(s, tx, &texts(s.italian).app, |s| &mut s.notifications_page) || icons;
     // Pause any active Media playback before section-specific early returns so navigating directly
     // from Media to Tooltips or Got It never leaves the player decoding in the background.
     if s.section != MEDIA && let Some(m) = &s.media && m.player.is_playing() {
@@ -3057,6 +3076,13 @@ mod tests {
         let (x, y) = rt.find("ab_open").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
         assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Informazioni su Ruwel showcase")), "the About dialog");
+        // What a screen reader says comes from the poll and not from the view.
+        rt.update(|s, _| { s.about = Default::default(); s.section = NOTIFICATIONS });
+        rt.poll = Some(poll);
+        settle(&mut rt);
+        let (x, y) = rt.find("nt_failed").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        assert!(rt.take_announcements().iter().any(|(said, _)| said.starts_with("Errore. ")), "the announcement");
     }
 
     #[test]

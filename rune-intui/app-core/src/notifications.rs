@@ -1,5 +1,5 @@
 //! What an app tells its user: the notifications that show now, and their history. See `docs/notifications.md`.
-use rune::{LiveRegion, Tx};
+use rune::Tx;
 use std::{fmt, rc::Rc};
 
 /// How many balloons show at the same time. The oldest one goes when there are more.
@@ -11,11 +11,6 @@ pub const HISTORY: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind { Info, Warning, Error }
-
-impl Kind {
-    /// What a screen reader says first.
-    pub fn name(self) -> &'static str { match self { Self::Info => "Notification", Self::Warning => "Warning", Self::Error => "Error" } }
-}
 
 /// How the notifications of a group show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,7 +99,7 @@ impl<S> Entry<S> {
 
 /// How many seconds a balloon still has. The time runs from `since`.
 struct Timer { left: f64, since: Option<f64> }
-struct Balloon { id: NotificationId, timer: Option<Timer> }
+struct Balloon { id: NotificationId, timer: Option<Timer>, said: bool }
 
 /// The notifications of an app, which keeps them in its state.
 pub struct Notifications<S> { groups: Vec<Group>, muted: Muted, history: Vec<Entry<S>>, balloons: Vec<Balloon>, next: u64 }
@@ -115,8 +110,8 @@ impl<S> Notifications<S> {
         Self { groups: groups.into_iter().collect(), muted, history: Vec::new(), balloons: Vec::new(), next: 0 }
     }
 
-    /// Shows the notification as its group says, and puts it in the history. A screen reader says it when it has a balloon. Does
-    /// nothing, and returns `None`, when the user muted it.
+    /// Shows the notification as its group says, and puts it in the history. The next poll tells a screen reader when it has a
+    /// balloon. Does nothing, and returns `None`, when the user muted it.
     ///
     /// # Panics
     ///
@@ -129,10 +124,7 @@ impl<S> Notifications<S> {
         let id = NotificationId(self.next);
         self.next += 1;
         if show != Show::HistoryOnly {
-            let how = if notification.kind == Kind::Error { LiveRegion::Assertive } else { LiveRegion::Polite };
-            let words = [notification.kind.name(), &notification.title, &notification.text];
-            tx.announce(words.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(". "), how);
-            self.balloons.push(Balloon { id, timer: (show == Show::Balloon).then_some(Timer { left: SECONDS, since: None }) });
+            self.balloons.push(Balloon { id, timer: (show == Show::Balloon).then_some(Timer { left: SECONDS, since: None }), said: false });
         }
         self.history.push(Entry { id, time: tx.unix_ms(), read: false, notification });
         self.trim();
@@ -159,6 +151,12 @@ impl<S> Notifications<S> {
         self.trim();
         let next = self.balloons.iter().filter_map(|balloon| balloon.timer.as_ref()).filter_map(|timer| Some(timer.since? + timer.left)).reduce(f64::min);
         (self.balloons.len() != before, next)
+    }
+
+    /// The balloons that are new since the last call, the oldest first, for a screen reader. Call it before [`poll`](Self::poll), which
+    /// closes those that have no place.
+    pub fn take_unsaid(&mut self) -> Vec<NotificationId> {
+        self.balloons.iter_mut().filter_map(|balloon| (!std::mem::replace(&mut balloon.said, true)).then_some(balloon.id)).collect()
     }
 
     /// The notifications with a balloon, the oldest first.
