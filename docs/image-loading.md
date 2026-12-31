@@ -829,10 +829,10 @@ another length (#635). The fade follows Coil 3.2.0's `CrossfadePainter`, linear,
   fades out at the same time. A placeholder from the memory cache stays whole until the fade ends.
 - With `use_existing_image_as_placeholder(true)`, a new request shows the image that the
   presentation showed before while it loads, and the new image fades in over it.
-- The fade starts at the frame that first draws the image (`Sequence::from_first_draw`), so an image
-  that loads off screen fades when it is scrolled in. It ends through `on_sequence_end`, which lets
-  the placeholder go, also in a window that draws nothing more.
-- Under Reduce Motion the image shows at once. A switch to another partition drops the fade.
+- The fade starts at the frame that first draws the image, so an image that loads off screen fades when it is scrolled in. At
+  its end it lets the placeholder go, also in a window that draws nothing more.
+- An image that leaves the tree during its fade shows at once when it is back.
+- Under Reduce Motion the image shows at once, in a view that `ruwel::fonts::app` or `ruwel::app_view::run` runs. A switch to another partition drops the fade.
 
 Neither setting is part of the request's equality: switching the crossfade does not load the image
 again. The Images page of the showcase has a switch for it and a **Load again** button.

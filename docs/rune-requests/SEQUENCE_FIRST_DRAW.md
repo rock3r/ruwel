@@ -1,18 +1,9 @@
 # Request: a one-shot sequence that starts at its first draw, and says when it ends
 
-**Withdrawn on 2026-12-22. Do not file it as it is.** Rune's own API covers most of the gap. Measured
-on Rune's unpatched `dev` branch at `6b12813ddc`: `on_intersection_any` on a wrapper tells when the
-element enters the view, `opacity_motion` then fades its child in 200 ms, and `on_anim_complete`
-reports the end at 233 ms.
-
-Ruwel cannot use it, so its two patches stay (#804). Measured on 2026-12-23 with Ruwel's crossfade
-tests on Rune `e216ae82`: when a commit with `Tx::instant` lands in the frame that starts the fade, the
-image goes to full opacity at once. Each image that Ruwel loads makes such a commit, so images that
-load together would lose their fades. A sequence is not affected by it.
-
-Draft of a request to Rune, from #635 (an image's crossfade, as Coil's `CrossfadePainter`). It is not
-filed. `rune-sequence-first-draw.patch` prototypes its first part (#727) and
-`rune-sequence-end.patch` its second (#729), see [RUNE_PATCHES.md](../RUNE_PATCHES.md). The sections below are the text for Rune.
+**Withdrawn. Do not file it.** Ruwel's crossfade no longer needs it since 2026-12-31, and the two patches that prototyped it are
+gone. The shape of an empty element (`El::shape_with`) is built in the frame that paints it, so it tells of the first draw. It
+sets the target of a `Live` opacity, and `on_anim_complete` tells of the end. See "Removed patches" in
+[RUNE_PATCHES.md](../RUNE_PATCHES.md). The text below stays as a record of the gap.
 
 ## Goal
 

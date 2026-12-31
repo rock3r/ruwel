@@ -349,8 +349,7 @@ fn a_memory_cache_hit_and_reduce_motion_show_the_image_at_once() {
     reduced.update(|s, _| s.reduced = true);
     reduced.frame(0.0);
     load(&rig, &slot, &mut [&mut reduced]);
-    assert_eq!(layer(&reduced, 0, ".to"), Some(1.0), "Reduce Motion lands the fade");
-    idle(&mut reduced, 0.2);
+    assert_eq!(layer(&reduced, 0, ".to"), None, "no fade under Reduce Motion");
     assert_eq!(drawn(&reduced), ["image"]);
 }
 
@@ -502,4 +501,50 @@ fn turning_the_crossfade_off_ends_the_fade() {
     rt.frame(0.0);
     assert_eq!(layer(&rt, 0, ".to"), None);
     assert_eq!(drawn(&rt), ["image"]);
+}
+
+/// Each image that loads runs the view in an instant commit. One in any frame of another image's fade, also the first, changes
+/// nothing in that fade.
+#[test]
+fn a_view_that_runs_at_once_does_not_end_a_fade() {
+    let rig = Rig::new(2);
+    let slot = ImageSlot::new();
+    let reg = waker(&rig);
+    let mut rt = window(&rig, vec![item(&slot, &reg, 0.0)]);
+    load(&rig, &slot, &mut [&mut rt]);
+    let mut opacities = vec![layer(&rt, 0, ".to")];
+    for _ in 0..4 {
+        for _ in 0..3 {
+            rt.update(|_, tx| tx.instant());
+            rt.frame(1.0 / 60.0);
+        }
+        opacities.push(layer(&rt, 0, ".to"));
+    }
+    assert_eq!(opacities, [Some(0.0), Some(0.25), Some(0.5), Some(0.75), Some(1.0)]);
+}
+
+/// An image that leaves the tree during its fade, as on a page that the user leaves, lets go of what it fades from, and shows
+/// at once when it is back. One that leaves before its first draw still fades.
+#[test]
+fn an_image_that_leaves_during_its_fade_shows_at_once_when_it_is_back() {
+    for (first_draw, back) in [(0.0, None), (500.0, Some(0.0))] {
+        let rig = Rig::new(2);
+        let slot = ImageSlot::new();
+        let reg = waker(&rig);
+        let (thumb, mut rt) = with_cached_placeholder(&rig, &slot, &reg);
+        move_to(&mut rt, 0, first_draw);
+        load(&rig, &slot, &mut [&mut rt]);
+        run(&mut rt, 50);
+        let mut item = rt.state.items.pop().unwrap();
+        rt.update(|_, tx| tx.instant());
+        run(&mut rt, 50);
+        assert_eq!(item.presentation.fading_from(thumb.id()), back.is_some());
+        item.top = 0.0;
+        rt.update(|s, tx| { tx.instant(); s.items.push(item); });
+        rt.frame(0.0);
+        assert_eq!(layer(&rt, 0, ".to"), back);
+        idle(&mut rt, 0.5);
+        assert!(!rt.state.items[0].presentation.fading_from(thumb.id()));
+        assert_eq!(drawn(&rt), ["image"]);
+    }
 }

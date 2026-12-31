@@ -20,8 +20,6 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
 | `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
-| `rune-sequence-first-draw.patch` | `Sequence::from_first_draw`: a one-shot sequence that starts in the first frame that draws its element, as Coil's crossfade does (#727) |
-| `rune-sequence-end.patch` | `El::on_sequence_end`: a call when an element's one-shot sequence has played out, so a crossfade lets its placeholder go (#729) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
@@ -732,6 +730,18 @@ found as applied, or as not applied, by itself.
   with an icon and a text was on the text's line with the patch, and is 3.25 points too low now. Beside an icon and a text in a
   plain row it is 3.5 points too low.
   `a_text_beside_a_control_with_an_icon_takes_the_baseline_of_its_text` in `baseline_row.rs` checks Ruwel's own controls.
+- `rune-sequence-first-draw.patch` and `rune-sequence-end.patch`: removed on 2026-12-31. An image's crossfade starts in the frame that
+  first draws it, and its end lets the placeholder go (#635, #727, #729). The patches gave Rune's one-shot sequences that start and
+  that end. The crossfade now has three parts of Rune's own:
+  - The opacities are `Live` values, bound with `El::live_opacity` and `Live::smooth_with(Curve::tween(..))`.
+  - An empty element over the image has a shape (`El::shape_with`). Rune builds a shape in the frame that paints it, so this
+    tells of the first draw. It sets the opacities' targets.
+  - `El::on_anim_complete_any` tells of the end, and `El::on_unmount_any` of an image that leaves the tree first.
+
+  Measured in a real window on X11, with a software renderer: a fade of 1000 ms ended 1050 ms after the image had loaded, and 1056 ms in a native popup. Two
+  earlier attempts failed: `on_intersection_any` compares an image in a popup with the main window, and `opacity_motion` jumps to its
+  end in an instant commit. The tests in `image/crossfade_tests.rs` have both cases.
+  Rune shortens a tween under Reduce Motion, but still fades. So Ruwel starts no fade then.
 - `El::on_window_key` of `rune-input-requests.patch`, on 2026-12-31. It gave an element the keys of the window before the focused
   control and before an open modal (#560). Rune's `El::key_layer` does this on an element with `modal_exempt(true)`. Rune gives
   the keys to one key layer only, the last one in the tree. So `ruwel/window_keys.rs` keeps the handlers of one run of the view
@@ -999,94 +1009,6 @@ A source of 12000 × 3000 pixels failed, where Rune scales it to 8192 × 2048. A
 without JSPI could not decode a JPEG, GIF or WebP that has a transformation: `rune::decode_rgba_scaled` uses the browser's
 decoder, but its result comes later, and Ruwel has no image to give at once that the result can fill. Rune lacks an image that
 the app fills later, with a size of its own for the layout. `ImageCache::load_transformed` is the smallest form that Ruwel needs.
-
-## rune-sequence-first-draw.patch
-
-A one-shot `El::sequence` starts its clock in the commit that adds the element: `sync_loops` in
-`rune-runtime/src/runtime/motion/tracks/loops.rs` starts a new track at the commit's node time (`loop_start` in
-`runtime/motion/loop_clock.rs`), whether or not anything draws the element. Coil's
-`CrossfadePainter` starts its fade in its first `onDraw` instead, so an image that loads outside
-the window, or in a part of a scroll viewport that doesn't show, fades in when it comes into view.
-On Rune it would play out unseen and first draw at full opacity (#727, for the crossfade of #635).
-
-The patch adds `Sequence::from_first_draw()` (`crates/rune-motion/src/sequence.rs`). A one-shot
-sequence with it starts its track in a new phase, `Waiting`, in `rune-motion/src/looping.rs`: the track samples its first beat, is not
-active, asks for no wake, and a catch-up or a shift leaves it where it is. `LoopTrack::drawn(now)`
-moves it to `Playing` from `now` plus the sequence's delay. `crates/rune-runtime-paint/src/runtime/paint/build/cold.rs` calls it,
-through `Motion::loop_drawn` (`rune-runtime/src/runtime/motion/tracks/loops.rs`), where it already marks a loop that shows active: the window shows,
-the element's opacity without the loop is at least one 8-bit step, Reduce Motion is off, and the
-element's box meets the window and every clip above it. That frame has drawn the first beat, so
-the fade takes its whole duration from there. Reduce Motion and an explicit settle still land the
-sequence at its last beat (`LoopTrack::finish`). A repeating sequence ignores the flag.
-
-Measured with a 20 point square in a 100 point window, a linear fade from 0 to 1 in 200 ms, added
-in an instant commit with the square at y 500, moved into the window 300 ms later, frames every
-1/60 s:
-
-| The square's opacity | In the frame that moves it in | 50 ms later | 100 ms later | 200 ms later |
-| --- | --- | --- | --- | --- |
-| Without the opt-in | 1 | 1 | 1 | 1 |
-| With `from_first_draw` | 0 | 0.25 | 0.5 | 1 |
-
-Rune's tests are in `crates/rune/src/runtime/tests/first_draw_sequence.rs`: `a_sequence_starts_in_its_commit`
-measures the first row; `a_first_draw_sequence_starts_when_it_is_drawn` the second, and that the
-waiting square asks for no frames; a square partly in the window starts at once; one in a scroll
-viewport starts in the frame that scrolls it in; Reduce Motion lands it at 1. The request this
-patch prototypes is [rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md),
-withdrawn; it says why Rune's own API is not enough for Ruwel.
-
-The patch changes `rune-motion/src/looping.rs` and `sequence.rs`,
-`rune-runtime-paint/src/runtime/paint/build.rs`, which `rune-popup-surface.patch` changes too, and
-`rune-runtime/src/runtime/motion/tracks/loops.rs`. It adds
-`runtime/tests/first_draw_sequence.rs` to `crates/rune/src/runtime/tests/mod.rs`. It goes on after
-`rune-image-loader.patch`.
-
-**Why it stays** (tried on 2026-12-30). Ruwel started the fade when `El::on_intersection_any` said that the image was in view. Rune
-measures the content of a native popup against the window there, so an image in a popup below the window never faded in. Rune
-lacks a sequence that starts when its element is first drawn.
-
-## rune-sequence-end.patch
-
-Rune tells no one when a one-shot `El::sequence` has played out. Ruwel's crossfade (#635) holds
-the image it fades from until its fade ends, and must then let it go, also in a window that draws
-nothing more and so runs no view. `El::on_visible` with a `Tx::wake_after` does not do it: it
-reports half of an element on screen, not its first draw. Measured with a 20 point square in a 100
-point window and a linear 200 ms `Sequence::from_first_draw` fade, frames every 1/60 s:
-
-| The square's top | Its fade | `on_visible` | `on_sequence_end` (this patch) |
-| --- | --- | --- | --- |
-| 0, all of it in the window | 0 to 1 by 200 ms | at 16.7 ms | at 233 ms |
-| 95, a quarter of it | 0 to 1 by 200 ms | never | at 233 ms |
-
-The patch adds `El::on_sequence_end` and `El::on_sequence_end_any` (`crates/rune-el/src/el/layout_watch.rs`),
-with a handler field (`el/handler_set.rs`) and an action, `Action::SequenceEnd`
-(`rune-runtime/src/runtime/input/action.rs`), as `on_visible` has. `LoopTrack::take_end(now)` in
-`rune-motion/src/looping.rs` is true once, when a one-shot sequence has reached the time of its
-last beat or was landed (`Done`); a track that waits for its first draw has no end yet, and a
-periodic loop or slide has none. `report_sequence_ends` in `rune-runtime/src/runtime/sequence_end.rs` runs after
-paint, next to `report_visible`, and queues the action for each element with the handler whose
-track has ended. Like `on_visible`, a queued call asks for one more frame, which runs it. The
-square above reaches 1 in the frame at 200 ms; float sums put that frame's clock a hair under
-200 ms, so the next frame queues the call and the one after runs it, at 233 ms. A sequence that
-plays while nothing draws, off screen or in a hidden window, is reported in the next frame the
-window draws.
-
-Rune's tests are in `crates/rune/src/runtime/tests/sequence_end.rs`: the call runs once, within two frames of the
-end, in a window stepped as an idle one is; a square a quarter in the window is reported; one
-that waits off screen only after its first draw and its 200 ms; Reduce Motion reports the frame
-that lands it; a repeating sequence never. The request is the second part of
-[rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md).
-
-The patch changes `rune-motion/src/looping.rs` and `rune-runtime/src/runtime/motion/tracks/loops.rs`,
-which `rune-sequence-first-draw.patch` changes too, and the handler and action files that every
-handler touches (`rune-el/src/el/handler_set.rs`, `layout_watch.rs`, `rune-runtime/src/runtime/input/action.rs`,
-`input/action/{dispatch,queue}.rs`, `frame/{drain,motion}.rs`, and the three handler comparisons:
-`rune-el/src/memo/verify/diff/handlers.rs`, `commit/apply/keep_epoch/handler_eq.rs` and
-`commit/memo_reuse/same/handlers.rs`). It goes on after
-`rune-sequence-first-draw.patch`.
-
-**Why it stays** (tried on 2026-12-30). Ruwel ended the fade with a clock of its own that ran while the image was in view. A fade
-whose image left the window for a moment ended at once. Rune lacks a call when a one-shot sequence ends.
 
 ## rune-content-scales.patch
 
