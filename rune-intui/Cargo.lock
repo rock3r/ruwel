@@ -2525,6 +2525,7 @@ dependencies = [
  "resvg",
  "rune",
  "rustls",
+ "same-file",
  "serde_json",
  "sha2",
  "tokio",

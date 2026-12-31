@@ -255,18 +255,23 @@ fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
     }
 }
 
+/// Whether `path` starts with a drive of Windows, such as `C:`.
+fn starts_with_drive(path: &[u8]) -> bool { matches!(path, [letter, b':', ..] if letter.is_ascii_alphabetic()) }
+
 /// The file a URL names, when it is a file URL: `file:` or no scheme, as Coil's `isFileUri`
 /// (`util/utils.kt:100-103`). Coil's `filePath` (`Uri.kt:118-127`) drops the authority, the query
 /// and the fragment, and decodes the path. `Some(None)` is a file URL with no path, which Coil
 /// fails with "filePath == null" (`FileUriFetcher.kt:20`).
-fn file_url_path(url: &str) -> Option<Option<PathBuf>> {
+pub(super) fn file_url_path(url: &str) -> Option<Option<PathBuf>> {
     let rest = match scheme(url) {
         None => url,
         Some(s) if s.eq_ignore_ascii_case("file") => &url[s.len() + 1..],
         Some(_) => return None,
     };
-    // `file://authority/path`: the authority ends at the next `/`.
+    // `file://authority/path`: the authority ends at the next `/`. On Windows, a drive there starts
+    // the path, as in a browser: `file://C:\x` is `file://` and a path.
     let rest = match rest.strip_prefix("//") {
+        Some(after) if cfg!(windows) && starts_with_drive(after.as_bytes()) => after,
         Some(after) => after.find('/').map_or("", |i| &after[i..]),
         None => rest,
     };
@@ -279,7 +284,7 @@ fn file_url_path(url: &str) -> Option<Option<PathBuf>> {
     }
     let mut decoded = percent_decode(path);
     // `file:///C:/x` names `C:/x` on Windows.
-    if cfg!(windows) && decoded.len() > 2 && decoded[0] == b'/' && decoded[1].is_ascii_alphabetic() && decoded[2] == b':' {
+    if cfg!(windows) && decoded.first() == Some(&b'/') && starts_with_drive(&decoded[1..]) {
         decoded.remove(0);
     }
     Some(Some(path_from_bytes(decoded)))

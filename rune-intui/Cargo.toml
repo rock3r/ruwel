@@ -101,3 +101,8 @@ zip = { version = "=9.3.0", default-features = false, features = ["deflate"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "system-proxy", "gzip"] }
 hickory-resolver = "0.26.4"
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "time", "net", "sync", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+# Whether the disk store's lock is still the file in its directory (#1044). Already in the lock file
+# through other crates.
+same-file = "1"

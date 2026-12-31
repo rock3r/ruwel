@@ -290,8 +290,13 @@ fn the_directory_keeps_other_files_and_no_keys() {
     for name in ["notes.txt", "0123456789abcdeg", "0123456789"] {
         assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), "mine");
     }
-    for file in fs::read_dir(&dir).unwrap() {
-        assert!(!String::from_utf8_lossy(&fs::read(file.unwrap().path()).unwrap()).contains("secret"));
+    for file in fs::read_dir(&dir).unwrap().map(|f| f.unwrap()) {
+        // This process keeps the lock, and Windows lets nobody read a locked file.
+        if file.file_name() == "lock" {
+            assert_eq!(fs::metadata(file.path()).unwrap().len(), 0);
+            continue;
+        }
+        assert!(!String::from_utf8_lossy(&fs::read(file.path()).unwrap()).contains("secret"));
     }
 }
 
@@ -306,7 +311,7 @@ fn a_closed_store_opens_again_at_once_while_the_app_starts_processes() {
         let stop = stop.clone();
         std::thread::spawn(move || {
             while !stop.load(Ordering::SeqCst) {
-                let _ = Command::new("/usr/bin/true").output();
+                let _ = Command::new(if cfg!(windows) { "hostname" } else { "/usr/bin/true" }).output();
             }
         })
     };

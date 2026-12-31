@@ -63,14 +63,21 @@ static LOCKS: Mutex<Option<HashMap<PathBuf, File>>> = Mutex::new(None);
 
 fn locks() -> MutexGuard<'static, Option<HashMap<PathBuf, File>>> { LOCKS.lock().unwrap_or_else(|e| e.into_inner()) }
 
-/// Whether `file` is the file at `path`. Windows cannot delete a directory with an open file.
+/// Whether `file` is the file at `path`. A program can delete the directory while the lock is open,
+/// also on Windows.
 #[cfg(unix)]
 fn is_file(file: &File, path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     matches!((file.metadata(), fs::metadata(path)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn is_file(file: &File, path: &Path) -> bool {
+    use same_file::Handle;
+    matches!((file.try_clone().and_then(Handle::from_file), Handle::from_path(path)), (Ok(a), Ok(b)) if a == b)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn is_file(_: &File, _: &Path) -> bool { true }
 
 impl Drop for Dir {
