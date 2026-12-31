@@ -339,13 +339,10 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     input = input.on_pressing_change(move |s: &mut S, down, tx| input_press(s, if down { rune::Phase::Down } else { rune::Phase::Up }, tx));
     // Jewel's field is one node, and what it shows names it, in the decoration box's order: the text slots, then the placeholder,
     // which goes when there is text. Ruwel's field is one node too, the input, where the focus is. It has the label, or that name,
-    // and there the placeholder stays: without it a field with text in it would have no name. An area is still two nodes, for its
-    // scrolling is between them, and its box keeps Jewel's name.
+    // and there the placeholder stays: without it a field with text in it would have no name.
     let slot_text = |s: &Option<Slot>| match s { Some(Slot::Text(text, _)) => Some(text.clone()), _ => None };
-    let name = |placeholder: Option<&String>| [slot_text(&leading), slot_text(&trailing), placeholder.cloned()].into_iter().flatten()
-        .filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ");
-    let area_name = name(edit.text.is_empty().then_some(&placeholder_name));
-    let input_name = label.unwrap_or_else(|| name(Some(&placeholder_name)));
+    let input_name = label.unwrap_or_else(|| [slot_text(&leading), slot_text(&trailing), Some(placeholder_name.clone())].into_iter().flatten()
+        .filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" "));
     if !input_name.is_empty() { input = input.label(input_name) }
     if let Some(key) = active_descendant { input = input.active_descendant(key) }
     // Rune's `disabled` is an accessibility state only: a disabled input with a binding still takes
@@ -487,15 +484,15 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     // content itself; a text field's is a row.
     let (mut f, input) = match scroll {
         Some(scroll) => (scroll(input), None),
-        // The box is not a node of its own to a screen reader (#980). `field_keys` finds the field by its key.
-        None => (row().key(key).role("none"), Some(input)),
+        None => (row().key(key), Some(input)),
     };
+    // The box is not a node of its own to a screen reader (#980). `field_keys` finds the field by its key.
+    f = f.role("none");
     // The box says the field is disabled, and the input in it takes no focus. Rune 4918969f takes
     // an `El::disabled` container's whole subtree out of the focus order, so the box is only
     // `aria_disabled`: a control in a slot, as a search field's clear button, keeps its focus, as in
     // Jewel. The slots are `keeps_enabled`, so the box's state doesn't reach that control either.
     f = f.aria_disabled(!enabled);
-    if area && !area_name.is_empty() { f = f.label(area_name) }
     f = f.radius(m.corner_size);
     if !undecorated { f = f.min_w(m.min_size.width).min_h(m.min_size.height) }
     if let Some(input) = input {

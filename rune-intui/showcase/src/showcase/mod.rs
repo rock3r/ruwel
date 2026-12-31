@@ -3913,23 +3913,21 @@ mod tests {
 
     #[test]
     fn every_showcase_page_exposes_clean_accessibility_roles() {
-        /// The text areas on the pages, keyed: their input is multi-line on purpose.
+        /// The text areas on the pages, by their keys: their input is multi-line on purpose.
         const TEXT_AREAS: [&str; 3] = ["tf_notes", "md_source", "bug_report.description"];
-        fn check_node(case: &str, node: &serde_json::Value, bad: &mut Vec<String>) { check_in(case, node, None, bad) }
-        fn check_in(case: &str, node: &serde_json::Value, parent: Option<&str>, bad: &mut Vec<String>) {
+        fn check_node(case: &str, node: &serde_json::Value, bad: &mut Vec<String>) {
             if let Some(role) = node.get("role").and_then(|v| v.as_str()) {
                 let key = node.get("key").and_then(|v| v.as_str()).unwrap_or("<unkeyed>");
                 let name = node.get("name").and_then(|v| v.as_str()).unwrap_or("");
                 if matches!(role, "button" | "default-button") && name.trim().is_empty() {
                     bad.push(format!("{case}: unnamed {role} at {key}"));
                 }
-                if role == "multiline-text-input" && !parent.is_some_and(|p| TEXT_AREAS.contains(&p)) {
+                if role == "multiline-text-input" && !TEXT_AREAS.contains(&key) {
                     bad.push(format!("{case}: multiline-text-input on single-line text_field at {key}"));
                 }
             }
-            let key = node.get("key").and_then(|v| v.as_str()).or(parent);
             if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
-                for c in children { check_in(case, c, key, bad); }
+                for c in children { check_node(case, c, bad); }
             }
         }
         let sections = SECTIONS.iter().enumerate().map(|(section, name)| (format!("section:{name}"), Box::new(move |s: &mut App| s.section = section) as Setup));

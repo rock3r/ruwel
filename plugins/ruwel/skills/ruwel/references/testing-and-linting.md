@@ -27,7 +27,7 @@ with `.open(state, view)`, or a whole app with its poll and its keymap with `.op
 - **The roles** are the ARIA names: `button`, `checkbox`, `radio`, `combobox`, `tab`, `slider`, `switch`, `textbox`. A link is a
   `button`. A row of a list and an item of a menu are a `group`. No state says that a row is selected: read `selected_keys()` from
   `ui.rt.state`.
-- **The text of a field** is `ui.get("name").value`, by its key, or `ui.get(role("textbox", "Name")).value`. A text area has its text only by its role.
+- **The text of a field** is `ui.get("name").value`, by its key, or `ui.get(role("textbox", "Name")).value`.
 - **`.is(..)` knows** `enabled`, `disabled`, `focused`, `checked`, `unchecked`, `mixed`, `expanded`, `collapsed`, `selected`, `busy`,
   `read-only`, `invalid` and `modal`.
 - **A spinner never rests:** call `ui.allow_endless_motion(true)` before it shows.

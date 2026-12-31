@@ -55,7 +55,9 @@ TextField::new(format!("email_{row}"))
   screen reader does not get the box around the text.
 - A screen reader gets the field as one element: the text, with its name, its value and its state.
   The buttons in a slot are elements of their own. The place that it gets is the text's, without the
-  border and the padding. A text area is still two elements, the box and the text.
+  border and the padding. A text area is one element too, in the scroll area that scrolls it.
+- On macOS a field has no `AXIdentifier`, because its key is on the box. A program that looks for a
+  field from outside the app can find it by its name. The buttons in a field have theirs.
 
 A disabled field calls none of these hooks.
 
@@ -195,6 +197,9 @@ of its own, and the expanded track for one that shows while scrolling. The wheel
 and the caret stays in view as it moves, as the text changes and when the area takes the focus.
 Rune keeps it in view after Return and Tab, which the area types itself, and the area asks Rune to
 bring it into view when it takes the focus (`El::reveal_caret_on_focus`).
+
+A disabled area scrolls with the wheel too, on purpose, so that a long text in it can be read. Jewel's
+does not, although it lets a screen reader scroll it (#1043).
 
 The `text_areas` fixture (`rune-intui/parity/src/fixtures/text_areas.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/TextAreasFixture.kt`) has an area with two lines, an empty

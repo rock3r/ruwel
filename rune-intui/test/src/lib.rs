@@ -326,12 +326,12 @@ impl<S: 'static> Ui<S> {
     pub fn has(&self, find: impl Into<Find>) -> bool { !find::all(&self.rt, &find.into()).is_empty() }
 
     /// The key of the element with the focus, or of the closest element with a key around it. A text field has its
-    /// key around the part that takes the focus.
+    /// key around the part that takes the focus. The content of a scrollable container is passed over: the container has the key.
     pub fn focused(&self) -> Option<String> {
         let elements = self.rt.elements();
         let mut at = elements.iter().find(|e| e.focused && !e.exiting);
         while let Some(e) = at {
-            if e.key.is_some() { return e.key.clone() }
+            if e.key.is_some() && e.role != "presentation" { return e.key.clone() }
             at = e.parent.map(|i| &elements[i]);
         }
         None

@@ -35,14 +35,14 @@ fn point<S: 'static>(rt: &Runtime<S>, step: &Value) -> (f32, f32) {
 /// The key of the focused element or, when it has none, of its nearest keyed ancestor, as the
 /// oracle's `focusedKey` reports Jewel's focus: a tree's chevron has no key of its own (#212). A
 /// keyed ancestor with no role of its own ("presentation" or "none"), as a scrollable container's
-/// content is, is passed over, as the accessibility tree passes over it. The box of a text field is not: it is the closest key
-/// around the input, and it has the field's key (#980).
+/// content is, is passed over, as the accessibility tree passes over it. The box of a text field is not: it has the field's
+/// key, and it is the closest around the input, but for the content of what scrolls a text area (#980).
 fn focused_key(els: &[rune::ElementInfo]) -> Option<String> {
     let f = els.iter().find(|e| e.focused)?;
     if f.key.is_some() { return f.key.clone() }
     let mut around: Vec<_> = els.iter().filter(|e| e.key.is_some() && f.path.starts_with(&format!("{}/", e.path))).collect();
     around.sort_by_key(|e| std::cmp::Reverse(e.path.len()));
-    let field = around.first().filter(|e| f.role == "textbox" && e.role == "none");
+    let field = around.iter().find(|e| e.role != "presentation").filter(|e| f.role == "textbox" && e.role == "none");
     field.or_else(|| around.iter().find(|e| !presentational(e.role))).and_then(|e| e.key.clone())
 }
 

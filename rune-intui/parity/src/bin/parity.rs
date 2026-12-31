@@ -248,11 +248,19 @@ fn with_text_fields(rune: &Value, jewel: &[Node]) -> Value {
         if node["key"] == key { to(node) }
         for child in node["children"].as_array_mut().into_iter().flatten() { change(child, key, to) }
     }
+    // What scrolls the text of an area is inside the area's box: the field takes its place, or it would cut the box.
+    fn unscroll(node: &mut Value, key: &str, place: [f64; 4]) {
+        if node["role"] == "scroll-view" && node["children"][0]["key"] == key && clip_rect(bounds(&node["bounds"]), place) == bounds(&node["bounds"]) {
+            *node = node["children"][0].take();
+        }
+        for child in node["children"].as_array_mut().into_iter().flatten() { unscroll(child, key, place) }
+    }
     let mut tree = rune["accessibility"].clone();
     let elements: Vec<Part> = rune["elements"].as_array().into_iter().flatten().filter_map(Part::of).collect();
     for (key, place) in give_fields_their_keys(&mut tree, &elements) {
         let is_field = jewel.iter().any(|j| j.key == key && j.role.is_empty());
         change(&mut tree, &key, &|node| if is_field { node["bounds"] = json!(place) } else { node["key"] = Value::Null });
+        if is_field { unscroll(&mut tree, &key, place) }
     }
     tree
 }
@@ -262,7 +270,7 @@ fn with_text_fields(rune: &Value, jewel: &[Node]) -> Value {
 /// and the pairs in `SAME_ROLE` are the same; a Jewel node with any other role still needs that
 /// exact role.
 fn jewel_role_for(jewel: &str, rune: &str) -> String {
-    if (jewel.is_empty() && ["group", "textinput"].contains(&rune)) || SAME_ROLE.contains(&(jewel, rune)) { rune.into() } else { jewel.into() }
+    if (jewel.is_empty() && ["group", "textinput", "multilinetextinput"].contains(&rune)) || SAME_ROLE.contains(&(jewel, rune)) { rune.into() } else { jewel.into() }
 }
 fn bounds(v: &Value) -> [f64; 4] { let a: Vec<f64> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect(); [a[0], a[1], a[2], a[3]] }
 
@@ -1908,6 +1916,24 @@ mod label_tests {
         let mut ledger = Ledger::new(&[]);
         let report = tree_checks("f", &g.jn, &g.rn, &mut ledger);
         assert_eq!(report[0]["issues"], json!(["name: Rune \"Name\", Jewel \"\""]), "only the name differs: {report:?}");
+    }
+
+    /// A text area's input is in what scrolls it, which is inside the area's box, so it does not cut the box. What scrolls the area
+    /// with the rest of a page does.
+    #[test]
+    fn a_text_area_is_compared_by_its_box_and_not_by_what_scrolls_its_text() {
+        let jewel = json!({"key": null, "bounds": [0.0, 0.0, 200.0, 100.0], "children": [{"key": "notes", "role": null, "bounds": [10.0, 10.0, 100.0, 60.0]}]});
+        let rune = |page: f64| json!({
+            "accessibility": {"role": "window", "bounds": [0.0, 0.0, 200.0, 100.0], "children": [
+                {"role": "scroll-view", "states": ["clips"], "bounds": [0.0, 0.0, 200.0, page], "children": [
+                    {"role": "scroll-view", "states": ["clips"], "bounds": [16.0, 15.0, 88.0, 50.0], "children": [
+                        {"role": "multiline-text-input", "value": "1", "bounds": [16.0, 14.0, 88.0, 140.0]}]}]}]},
+            "elements": [{"path": "notes", "key": "notes", "role": "none", "rect": [10.0, 10.0, 100.0, 60.0]},
+                         {"path": "notes/text", "key": "text", "role": "presentation", "rect": [16.0, 15.0, 88.0, 138.0]},
+                         {"path": "notes/text/#0", "role": "textbox", "rect": [16.0, 14.0, 88.0, 140.0]}]});
+        let place = |page: f64| Geometry::from_trees(&jewel, &rune(page), &[]).rn.into_iter().find(|n| n.key == "notes").expect("the area is found by its key").b;
+        assert_eq!(place(100.0), [10.0, 10.0, 100.0, 60.0]);
+        assert_eq!(place(40.0), [10.0, 10.0, 100.0, 30.0], "the page cuts it");
     }
 
     /// Any other key that Rune's tree leaves out is still missing: a panel's around one field, a panel's around two, and one that is
