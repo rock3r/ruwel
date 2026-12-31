@@ -1,6 +1,6 @@
 //! Files that the app's server must still get. They stay in a folder until it has them, also after a restart. See
 //! `docs/uploads.md`.
-use crate::upload::{Receipt, UploadError, UploadId, Uploader};
+use crate::upload::{Delay, Receipt, UploadError, UploadId, Uploader};
 use std::{
     error::Error,
     fmt,
@@ -44,7 +44,7 @@ impl Config {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
     /// The server doesn't have it yet, and the outbox will try again. With the reason why the last try failed.
-    Queued(Option<String>),
+    Queued(Option<Delay>),
     /// This many bytes are out.
     Sending(u64),
     /// The server has it. The file is gone from the folder.
@@ -228,7 +228,7 @@ impl Shared {
                 if changed { (self.on_change)() }
                 true
             }),
-            Err(error) => Err(UploadError::TryLater { why: format!("the file could not be read: {error}"), after: None }),
+            Err(error) => Err(UploadError::TryLater { why: Delay::Other(format!("the file could not be read: {error}")), after: None }),
         };
         let mut now = self.now();
         if let Err(UploadError::TryLater { after, .. }) = &result {
