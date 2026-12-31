@@ -13,15 +13,23 @@
 //! - A runtime of `fonts::runtime` keeps it itself, in a [`rune::runtime_slot`]. There can be any number of them.
 //! - Rune makes the runtime of an app's window. So [`with_setup`] keeps the app's view in a table, and returns one of
 //!   [`SLOTS`] functions, each of which runs its own place of the table. An app has one view, so the table is never full in
-//!   practice. If it is, the view goes to Rune as it is, and has to call [`run`].
+//!   practice. If it is, the view goes to Rune as it is, and Ruwel says so on stderr.
 //!
-//! With the `hot` feature the app's view goes to Rune as it is, because Rune replaces that function as its code changes. Such
-//! an app's view calls [`run`] around what it shows. In the other builds `run` adds nothing, so the call can stay there.
+//! With the `hot` feature the view of an app's window goes to Rune as it is too, because Rune replaces that function as its
+//! code changes. A runtime of `fonts::runtime` has no hot reload, so it is the same in every build.
+//!
+//! A view that goes to Rune as it is calls [`run`] around what it shows. `run` does the same as Ruwel's view, and adds nothing
+//! inside Ruwel's view or another `run`. So the call can stay there in every build.
+//!
+//! Only a handler can pause the images. So the root that the view returns gets one while the setting and the images differ: a
+//! layout handler, which Rune calls after the first layout with it. The root gets no child, as Rune takes none in some
+//! elements, and its key and layout stay as they are.
 use rune::text::TextSystem;
-use rune::{Cx, El, Env, Runtime, Tx, el};
+use rune::{Cx, El, Env, LayoutHandler, Runtime, Tx};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 type View<S> = fn(&S, &mut Cx<S>) -> El;
 
@@ -33,22 +41,57 @@ thread_local! {
     static VIEWS: RefCell<HashMap<TypeId, Box<dyn Any>>> = RefCell::default();
 }
 
-/// What `view` shows, with what Ruwel asks of Rune in each run of a view. For the view of an app that is built with the `hot`
-/// feature; in the other builds, [`fonts::app`](super::fonts::app) has done it, and this only runs `view`.
+/// What `view` shows, with what Ruwel asks of Rune in each run of a view. For a view that Rune runs as it is: the view of an app
+/// that is built with the `hot` feature, or the view of a runtime that [`fonts::runtime`](super::fonts::runtime) didn't make. Inside a
+/// view that has it already, this only runs `view`.
 pub fn run<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> El {
-    if cfg!(feature = "hot") { set_up(s, cx, view) } else { view(s, cx) }
+    let inside = setup().borrow().inside;
+    if inside { view(s, cx) } else { set_up(s, cx, view) }
 }
+
+/// What a runtime knows of the setup of its view.
+#[derive(Default)]
+struct Setup {
+    /// Whether [`set_up`] is running the view.
+    inside: bool,
+    /// Whether [`set_up`] paused the animated images.
+    paused: bool,
+}
+
+/// The [`Setup`] of the runtime whose view is running.
+fn setup() -> Rc<RefCell<Setup>> { rune::runtime_slot(Setup::default, None) }
 
 fn set_up<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> El {
+    #[cfg(test)]
+    tests::SET_UPS.set(tests::SET_UPS.get() + 1);
+    /// Ends `inside`, also when the view panics, as Rune can go on after that.
+    struct Inside(Rc<RefCell<Setup>>);
+    impl Drop for Inside {
+        fn drop(&mut self) { self.0.borrow_mut().inside = false }
+    }
     cx.no_focus_rescue();
+    let setup = setup();
+    setup.borrow_mut().inside = true;
+    let inside = Inside(setup.clone());
     let root = view(s, cx);
-    if cx.is_reduced_motion() { pauses_images(root) } else { root }
+    drop(inside);
+    let reduced = cx.is_reduced_motion();
+    if reduced == setup.borrow().paused { root } else { pauses_images(root, reduced, setup) }
 }
 
-/// `root` with a child of no size that pauses the app's animated images from the frame it mounts in until it goes.
-fn pauses_images(root: El) -> El {
-    let pause = |paused: bool| move |tx: &mut Tx| { tx.live_only(); tx.set_animated_images_paused(paused) };
-    root.child(el().key("ruwel.reduced_motion").absolute(0.0, 0.0).size(0.0, 0.0).role("none").on_mount_any(pause(true)).on_unmount_any(pause(false)))
+/// `root` with a handler that pauses the animated images, or lets them play. The view runs again after it, and then `root` has
+/// no such handler, so the next one is new to Rune and runs too.
+fn pauses_images(root: El, paused: bool, setup: Rc<RefCell<Setup>>) -> El {
+    let LayoutHandler(pause) = LayoutHandler::any(move |_, tx: &mut Tx| {
+        setup.borrow_mut().paused = paused;
+        tx.set_animated_images_paused(paused);
+    });
+    // Rune has three layout handlers for an element. The app's own stay, so this takes one that is free. If the app has all
+    // three, the images follow the setting only when the root's layout changes next. The handlers of an `El` are public
+    // fields that Rune's documentation leaves out.
+    if root.handlers.on_screen_layout.is_none() { return root.on_screen_layout_handler(LayoutHandler(pause)) }
+    if root.handlers.on_drawn_layout.is_none() { return root.on_drawn_layout_handler(LayoutHandler(pause)) }
+    root.chain_on_layout_handler(LayoutHandler(pause))
 }
 
 /// The view that a runtime of [`runtime`] keeps.
@@ -62,7 +105,6 @@ fn kept<S: 'static>(s: &S, cx: &mut Cx<S>) -> El {
 
 /// `Runtime::with_text`, with [`set_up`] around `view`.
 pub(crate) fn runtime<S: 'static>(state: S, view: View<S>, viewport: (f32, f32), env: Env, text: TextSystem) -> Runtime<S> {
-    if cfg!(feature = "hot") { return Runtime::with_text(state, view, viewport, env, text) }
     let rt = Runtime::with_text(state, kept::<S>, viewport, env, text);
     // The runtime's own slots, as in its first commit. Rune's documentation leaves out this way to them.
     let slots = rt.host.companion.scope(0);
@@ -90,18 +132,27 @@ pub(crate) fn with_setup<S: 'static>(view: View<S>) -> View<S> {
         let views = all.entry(TypeId::of::<S>()).or_insert_with(|| Box::new(Vec::<View<S>>::new())).downcast_mut::<Vec<View<S>>>().expect("the views of S");
         views.iter().position(|v| std::ptr::fn_addr_eq(*v, view)).unwrap_or_else(|| { views.push(view); views.len() - 1 })
     });
-    slots.get(at).copied().unwrap_or(view)
+    slots.get(at).copied().unwrap_or_else(|| {
+        eprintln!("ruwel: more than {SLOTS} apps with a view of their own for {}, so this view has to call ruwel::app_view::run", std::any::type_name::<S>());
+        view
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Env, Key, KeyEvent, Mods, Runtime, col, text};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime, VirtualItems, col, el, memo, text};
+    use std::cell::Cell;
+
+    thread_local! {
+        /// How many times a view was set up on this thread.
+        pub(super) static SET_UPS: Cell<usize> = const { Cell::new(0) };
+    }
 
     struct St { clear: bool }
 
     fn button(key: &str) -> El { el().key(key).size(30.0, 30.0).focusable(true).role("button") }
-    // As the view of an app that can run with the `hot` feature. Without it, `run` adds nothing.
+    // As the view of an app that can run with the `hot` feature.
     fn view(s: &St, cx: &mut Cx<St>) -> El {
         run(s, cx, |s, _| col().size(200.0, 200.0).children(s.clear.then(|| button("clear"))).child(button("next")))
     }
@@ -199,6 +250,92 @@ mod tests {
             let mut rt = Runtime::new(St { clear: true }, view, (200.0, 200.0), Env::new(true, 1.0));
             rt.frame(0.0);
             assert_eq!(number(&mut rt), Some(i.to_string()));
+        }
+    }
+
+    /// A view that Rune runs as it is, as past the end of the table, is set up by the `run` that it calls.
+    #[test]
+    fn run_sets_up_a_view_that_nothing_wraps() {
+        assert_eq!(focus_after_clear(Runtime::new(St { clear: true }, view, (200.0, 200.0), Env::new(true, 1.0))), None);
+        fn app_view<const N: usize>(s: &St, cx: &mut Cx<St>) -> El { run(s, cx, |_, _| text(N.to_string()).key("number")) }
+        macro_rules! all { ($($n:literal)*) => { [$(app_view::<$n> as View<St>),*] } }
+        let views = all!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39);
+        for (i, view) in views.map(with_setup).into_iter().enumerate() {
+            SET_UPS.set(0);
+            let mut rt = Runtime::new(St { clear: true }, view, (200.0, 200.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            assert!(SET_UPS.get() > 0, "app {i}");
+        }
+    }
+
+    /// Each run of a view is set up once, however many `run` calls are in it. A runtime that the view of another runs is set
+    /// up too.
+    #[test]
+    fn a_run_of_a_view_is_set_up_once() {
+        thread_local! { static RUNS: Cell<usize> = const { Cell::new(0) }; }
+        fn twice(s: &St, cx: &mut Cx<St>) -> El {
+            RUNS.set(RUNS.get() + 1);
+            run(s, cx, |s, cx| run(s, cx, |_, _| text("twice")))
+        }
+        let env = || Env::new(true, 1.0);
+        let counts = |mut rt: Runtime<St>| {
+            for _ in 0..3 { rt.update(|s, _| s.clear = !s.clear); rt.frame(1.0 / 60.0); }
+            (SET_UPS.replace(0), RUNS.replace(0))
+        };
+        SET_UPS.set(0);
+        for rt in [Runtime::new(St { clear: true }, twice, (200.0, 200.0), env()), crate::ruwel::fonts::runtime(St { clear: true }, twice, (200.0, 200.0), env()),
+                   Runtime::new(St { clear: true }, with_setup::<St>(twice), (200.0, 200.0), env())] {
+            let (set_ups, runs) = counts(rt);
+            assert!(runs >= 3 && set_ups == runs, "{set_ups} for {runs} runs");
+        }
+        fn outer(s: &St, cx: &mut Cx<St>) -> El {
+            run(s, cx, |_, _| {
+                assert_eq!(focus_after_clear(Runtime::new(St { clear: true }, view, (200.0, 200.0), Env::new(true, 1.0))), None);
+                text("outer")
+            })
+        }
+        Runtime::new(St { clear: true }, outer, (200.0, 200.0), env()).frame(0.0);
+    }
+
+    struct Items;
+    impl VirtualItems for Items {
+        fn version(&self) -> u64 { 1 }
+        fn keys(&self) -> Vec<String> { vec!["one".into(), "two".into()] }
+        fn build(&self, key: &str) -> El { text(key.to_owned()).key(key.to_owned()).absolute(0.0, 0.0) }
+    }
+
+    /// Whatever root a view returns, animated images pause and play with the setting, and the tree is the one that Rune makes of
+    /// the root without Ruwel.
+    #[test]
+    #[allow(clippy::disallowed_methods)] // An app can use Rune's own `memo`.
+    fn every_root_pauses_and_stays_as_it_is() {
+        type Roots = [(&'static str, fn() -> El); 7];
+        let roots: Roots = [
+            ("virtual", || el().key("root").size(200.0, 100.0).virtual_items(Rc::new(Items))),
+            ("text", || text("a text").key("root")),
+            ("normal", || col().key("root").gap(4.0).child(button("one")).child(button("two"))),
+            ("no key", || col().child(button("one"))),
+            ("empty", el),
+            ("memo", || memo("m", 1, || col().key("root").child(button("one")))),
+            ("own handlers", || col().key("root").w_full().h_full().on_layout(|_: &mut usize, _| {}).on_screen_layout(|_: &mut usize, _| {}).child(button("one"))),
+        ];
+        thread_local! { static ROOT: Cell<fn() -> El> = const { Cell::new(el) }; }
+        fn view(s: &usize, cx: &mut Cx<usize>) -> El { run(s, cx, |_, _| ROOT.get()()) }
+        fn bare(_: &usize, _: &mut Cx<usize>) -> El { ROOT.get()() }
+        let tree = |rt: &Runtime<usize>| rt.elements().into_iter().map(|e| (e.path, e.key, e.role, e.rect)).collect::<Vec<_>>();
+        for (name, root) in roots {
+            ROOT.set(root);
+            let mut rt = crate::ruwel::fonts::runtime(0, view, (200.0, 200.0), Env::new(true, 1.0));
+            let mut plain = Runtime::with_text(0, bare, (200.0, 200.0), Env::new(true, 1.0), crate::ruwel::fonts::text_system());
+            // Reduced from the start, then off and on, also with nothing but the setting to run the view.
+            for (i, reduced) in [true, false, true, true, false, false, true].into_iter().enumerate() {
+                for rt in [&mut rt, &mut plain] {
+                    rt.set_system_reduced_motion(reduced);
+                    for _ in 0..3 { rt.frame(1.0 / 60.0); }
+                }
+                assert_eq!(rt.animated_images_paused(), reduced, "{name}, step {i}");
+                assert_eq!(tree(&rt), tree(&plain), "{name}, step {i}");
+            }
         }
     }
 }

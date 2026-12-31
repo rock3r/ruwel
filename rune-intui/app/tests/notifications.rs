@@ -24,8 +24,11 @@ const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
 
 fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() } }
 
+/// With `run`, as the view of an app that is built with the `hot` feature needs.
+fn view(s: &State, cx: &mut Cx<State>) -> El { ruwel::app_view::run(s, cx, shown_view) }
+
 /// A text field and a button at the top, and at the bottom right a button as large as the place of a balloon, in a list that scrolls.
-fn view(s: &State, cx: &mut Cx<State>) -> El {
+fn shown_view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(s.dark);
     let press = |key: &'static str| button(s, &t, key, key, ButtonKind::Outlined, true, move |s: &mut State| s.clicks.push(key));
     col().w_full().h_full()

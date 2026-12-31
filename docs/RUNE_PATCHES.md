@@ -834,14 +834,16 @@ found as applied, or as not applied, by itself.
 - `rune-focus-fallback.patch`: removed on 2026-12-30. It let focus go nowhere when its element leaves, as in
   Compose (#532). Rune has `Cx::no_focus_rescue`, which a view calls each time it runs. `ruwel::fonts::app` and
   `ruwel::fonts::runtime` give Rune the app's view inside a function that calls it (`app_view.rs`). With the
-  `hot` feature the view goes to Rune as it is, so it calls `ruwel::app_view::run` itself. A runtime of
-  `ruwel::fonts::runtime` keeps its view itself. For the views of apps there is a table with 32 places for one type of state;
-  an app past those has to call `run` too.
+  `hot` feature the view of an app's window goes to Rune as it is, so it calls `ruwel::app_view::run` itself. A runtime of
+  `ruwel::fonts::runtime` keeps its view itself. For the views of apps there is a table with 32 places for one type of state.
+  The view of an app past those goes to Rune as it is, and Ruwel prints a line that says so. That view has to call `run` too.
+  `run` does the setup in every build, and does nothing inside a view that has it already.
 - `rune-keeps-motion.patch`: removed on 2026-12-30. It added `El::keeps_motion`, for layout that moves on Rune's
   springs in a commit that a Ruwel handler made instant (#443). Ruwel's own `animated_section` does not need it: it
   steps its height itself, as Compose's tween does. Rune has no replacement for an app that wants Rune's springs there.
 - `rune-web-animated-images.patch`: removed on 2026-12-30. It froze animated images on frame 0 under reduced motion.
-  Rune has `Tx::set_animated_images_paused`, which Ruwel calls when the system setting changes (`app_view.rs`). An
+  Rune has `Tx::set_animated_images_paused`, which Ruwel calls when the system setting changes (`app_view.rs`). Only a
+  handler can call it, so the view's root gets a layout handler for the one frame after a change, and no child. An
   image that already plays now stops at the frame it shows, not at frame 0.
 - `rune-skip-dropped-decodes.patch`: removed on 2026-12-30. It had only `Image::wait_unless` left, a wait that a cancel can end
   (#638). Ruwel's decoder now subscribes to the image's pixels, and parks its thread. Rune does not tell the subscriber of a

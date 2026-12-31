@@ -46,7 +46,7 @@ the current sources and builds incrementally.
 Hot reload replaces the app's view function, so `ruwel::fonts::app` cannot wrap that function as in other builds. A
 view that runs under `./hot.sh` calls `ruwel::app_view::run(s, cx, |s, cx| …)` around what it shows, as the showcase's
 does. Without it, focus moves to the next control when its own control leaves, and animated images play under reduced
-motion. In other builds `run` adds nothing.
+motion. The call can stay in other builds: inside the function that `ruwel::fonts::app` adds, `run` does nothing more.
 
 Keep logic you want to change often in free functions. Theme token methods are `impl` methods, so
 an edit to one needs a restart.
