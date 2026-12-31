@@ -141,6 +141,7 @@ The parity harness:
 | [ADDING_A_COMPONENT.md](docs/ADDING_A_COMPONENT.md) | How to add a component and its fixture |
 | [ON_SCREEN_CAPTURE.md](docs/ON_SCREEN_CAPTURE.md) | How the on-screen oracle captures pixels |
 | [PROVENANCE.md](docs/PROVENANCE.md) | The provenance of parity runs |
+| [FILE_ORIGINS.md](docs/FILE_ORIGINS.md) | Where the pictures, videos and test files come from |
 | [LAYOUT_LINT.md](docs/LAYOUT_LINT.md) | The layout linter and its rules |
 | [CI.md](docs/CI.md) | The nightly run |
 

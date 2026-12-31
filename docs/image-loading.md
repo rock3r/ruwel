@@ -1106,6 +1106,11 @@ builds the loader again with the other policy.
 
 ![The network row loaded a second time: two images from the disk, one that failed with status 404, and the disk cache with their two entries](img/image-loading-network.png)
 
+The photo is [A wild cherry in flower](https://commons.wikimedia.org/wiki/File:Fr%C3%BChling_bl%C3%BChender_Kirschenbaum.jpg)
+by Benjamin Gimmel, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), made smaller. The logo is
+[Rust's](https://github.com/rust-lang/rust-artwork/tree/master/logo),
+[CC BY](https://creativecommons.org/licenses/by/4.0/).
+
 The last row loads an account's image into two views at once. The two requests share one fetch, so
 the list under the buttons shows one line for both. Switch account loads the other account's image:
 the views clear at once. Each account's image then comes from the cache for that account only.
