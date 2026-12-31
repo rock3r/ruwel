@@ -27,7 +27,7 @@ the first with no compiler warning:
 - Upstream `rune`: `on_press` / `on_press` (same press slot), `on_secondary_press`, `on_click`, `on_drag`, `on_key`,
   `on_key_up`, `on_layout`, `on_visible`, `on_scroll`
 - Also upstream `rune`: `on_key_preview`, `key_layer` / `key_layer_up`, `on_mount`, `on_any_press`
-- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_window_key` **(Ruwel patch)**, `on_any_release` **(Ruwel patch)**
+- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_any_release` **(Ruwel patch)**
 
 For these, combine both actions inside one closure:
 
@@ -138,13 +138,13 @@ when those were held too; `KeyEvent::is_command` also matches Cmd-Space, which a
 
 On each key-down, patched `rune` routes keys in this exact order:
 
-0. **Window pass — `El::on_window_key` (Ruwel patch):** Runs on every mounted element outside an `inert` subtree, in
-   tree order, wherever the focus is and even behind a modal. Returning `true` consumes the key. The Layout Inspector
-   takes `Escape` with it to cancel pick mode before a modal of the app is dismissed (#560). Rune's own
-   `App::on_key_capture` runs before it, once for the window.
-
+0. **Window hook — `App::on_key_capture`:** Runs once for the window, before every element.
 1. **Active `El::key_layer`:** The last mounted, non-exiting, reachable `key_layer` in tree order
-   intercepts keys while focus stays behind a focusable popup.
+   intercepts keys while focus stays behind a focusable popup. Only this one layer gets the key. With
+   `modal_exempt(true)` on the same element it also hears keys while a modal is open: the Layout Inspector takes
+   `Escape` this way to cancel pick mode before a modal of the app is dismissed (#560). Ruwel's `window_bar` has
+   such a layer while no popup is open, so put an app's own `key_layer` after the bar in the tree, and keep it there
+   only while it can take a key.
 2. **Preview pass — `El::on_key_preview`:** Runs from the **outermost ancestor down to the focused
    element** (even when focus is inside a `text_input`). Returning `true` consumes the key before descendants see it.
    Note: the method is `.on_key_preview(...)`, not `.on_key_capture(...)`.

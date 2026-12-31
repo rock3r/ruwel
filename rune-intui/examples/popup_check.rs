@@ -54,7 +54,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     print_once("text", format!("TEXT {}", s.field.text));
     let pulse = |key: &'static str| el().key(key).size(16.0, 16.0).fill(t.content_color).a11y_hidden()
         .cycle(Cycle { period: 1.0, phase: 0.0, stops: &[(0.0, 1.0), (1.0, 0.2)], still: 1.0, fps: 30.0 });
-    let root = col().w_full().h_full().fill(t.global_colors.panel_background).on_window_key(on_key)
+    let root = col().w_full().h_full().fill(t.global_colors.panel_background)
         .child(el().key("corner").size(12.0, 12.0).fill(rune::color::hex("#FF00FF").expect("a colour")))
         .child(pulse("window_pulse"));
     if !s.dialog { return root }
@@ -75,5 +75,5 @@ fn main() {
         families: ruwel::fonts::FAMILIES,
         setup: Some(|s, _| { s.dialog = true; opened(s, "dialog") }),
         ..AppSpec::new("popup_check", (420.0, 320.0), State::default, view)
-    }).run();
+    }).on_key_capture(on_key).run();
 }

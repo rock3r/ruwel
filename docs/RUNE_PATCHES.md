@@ -28,7 +28,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
 | `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
-| `rune-input-requests.patch` | `El::on_window_key`: an element hears each key of the window before anything else does (#560); `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292); `El::on_any_press` hears the press that ends a middle-click autoscroll |
+| `rune-input-requests.patch` | `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292); `El::on_any_press` hears the press that ends a middle-click autoscroll |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -751,8 +751,25 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
-- From `rune-input-requests.patch`, on 2026-12-30: all but `El::on_window_key`, `El::input_focus_empty_on_release` and the
-  press that ends an autoscroll. Ruwel does the rest with Rune's public API:
+- `El::on_window_key` of `rune-input-requests.patch`, on 2026-12-31. It gave an element the keys of the window before the focused
+  control and before an open modal (#560). Rune's `El::key_layer` does this on an element with `modal_exempt(true)`. Rune gives
+  the keys to one key layer only, the last one in the tree. So `ruwel/window_keys.rs` keeps the handlers of one run of the view
+  in a list, and the layer that gets the key runs all of them, in the order in which the view made them. The menu bar and the
+  inspector use it. The menu bar has its layer only while no popup is open, and an open menu gives the bar its keys itself. The
+  inspector has its layer only in pick mode or while its More menu is open.
+
+  What is different now:
+
+  - An app that called `El::on_window_key` itself puts `modal_exempt(true)` and `key_layer(f)` on an element of its own.
+  - An app's own `key_layer` that comes after the menu bar in the tree takes the keys from the bar while it is there. One that
+    comes before the bar gets no keys while the bar's layer is there.
+  - Read in Rune's source, not measured: while a key layer is active, Rune does not collect the edits of a field with
+    `El::coalesce_edits`, and Tab out of a `NativeView` looks for the next control only inside the layer. Ruwel uses neither.
+
+  The tests in `window_keys_tests.rs`, `the_bars_have_their_keys_behind_a_modal` in `menu_bar.rs` and
+  `escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `inspector.rs` fail without `modal_exempt`.
+- From `rune-input-requests.patch`, on 2026-12-30: all but `El::input_focus_empty_on_release`, the press that ends an
+  autoscroll, and `El::on_window_key` (the entry above). Ruwel does the rest with Rune's public API:
 
   | The patch had | Ruwel now uses |
   | --- | --- |
@@ -1226,38 +1243,7 @@ in [rune-requests/SELECTION_RADIUS.md](rune-requests/SELECTION_RADIUS.md), not f
 
 ## rune-input-requests.patch
 
-The patch has three requests to Rune in one file. It goes on last. Its other parts are gone (see "Removed patches").
-
-### El::on_window_key (#560)
-
-`El::on_window_key(f)` lets an element hear every key-down of the window, wherever the focus is,
-before anything else, as AWT's `KeyEventDispatcher` sees a window's keys before its focus owner.
-The inspector takes Escape with it to cancel pick mode or close its More menu. Without it, with a
-control inside a modal of the inspected app focused, Rune dismissed the modal on Escape
-(`focus_key`) before the window's `on_key` ran, and `El::on_key_preview` on the inspector's wrapper
-did not help: the previews of a control inside a modal stop at the modal, because the elements
-around it are outside the modal's scope.
-
-The contract:
-
-- **Order.** On a key-down, the window key handlers run first, in tree order, before an active key
-  layer, the previews, the focused element and a modal's Escape. A handler that returns true
-  consumes the key, and no other handler sees it.
-- **Scope.** Every element that is mounted, not exiting and outside an `El::inert` subtree, behind
-  a modal or not. Ignoring the modal's scope is the point of the hook.
-- **Input methods.** Return and Escape during a composition stay the input method's.
-- **Releases.** Key-downs only, as `El::on_key_preview`.
-
-The handlers run in `el_window_key` (`crates/rune-runtime/src/runtime/input/keys.rs`), and `El::on_window_key` is in
-`rune-el/src/el/focus.rs`. The two comparisons of handlers change too (`rune-el/src/memo/verify/diff/handlers.rs` and
-`rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs`). Rune's test is
-`window_key_handlers_run_in_tree_order_before_the_focus_and_a_modal`. In Ruwel, `window_key_tests.rs` checks the contract, and
-`escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `inspector.rs` fails without the patch.
-
-**Why it stays** (tried on 2026-12-30). Rune has `App::on_key_capture`, which hears each key of a window first. It is one hook
-for the app, not for an element. Ruwel kept a list of its elements' handlers for it. The list did not know the order of the tree,
-or whether an element was inert or on its way out, and one runtime called the handlers of another. Rune lacks a key handler of an
-element that runs before the focused control and before a modal.
+The patch has two requests to Rune in one file. It goes on last. Its other parts are gone (see "Removed patches").
 
 ### El::input_focus_empty_on_release (#292)
 

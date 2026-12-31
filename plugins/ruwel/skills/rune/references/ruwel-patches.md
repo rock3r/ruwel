@@ -19,7 +19,6 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 
 | API | Patch | Purpose |
 |---|---|---|
-| `El::on_window_key(f)` | `rune-input-requests.patch` | Every key-down of the window, in tree order, before a key layer, a modal's Escape, previews and the focused element; ignores modal scope but not `inert` (#560) |
 | `El::input_focus_empty_on_release()` | `rune-input-requests.patch` | Focuses an empty `text_input` on release inside the box rather than pointer-down; touch stays as in Rune |
 | `El::on_any_press(f)` (change) | `rune-input-requests.patch` | Also hears the press that ends a middle-click autoscroll (Windows, Linux). That press does nothing else |
 | `El::on_any_release(f)` | `rune-popup-outside-click.patch` | Observes every release of a button that went down in the window, after its click, without taking it |

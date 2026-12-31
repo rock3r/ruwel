@@ -56,10 +56,15 @@ struct Setup {
     inside: bool,
     /// Whether [`set_up`] paused the animated images.
     paused: bool,
+    /// What takes the keys of the whole window in this run of the view ([`window_keys`](super::window_keys)).
+    window_keys: super::window_keys::Shared,
 }
 
 /// The [`Setup`] of the runtime whose view is running.
 fn setup() -> Rc<RefCell<Setup>> { rune::runtime_slot(Setup::default, None) }
+
+/// The [`Setup::window_keys`] of the view that is running.
+pub(crate) fn window_keys() -> super::window_keys::Shared { setup().borrow().window_keys.clone() }
 
 fn set_up<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> El {
     #[cfg(test)]
@@ -72,6 +77,7 @@ fn set_up<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> 
     cx.no_focus_rescue();
     let setup = setup();
     setup.borrow_mut().inside = true;
+    setup.borrow_mut().window_keys = Default::default();
     let inside = Inside(setup.clone());
     let root = view(s, cx);
     drop(inside);

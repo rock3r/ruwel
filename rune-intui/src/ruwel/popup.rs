@@ -158,7 +158,7 @@ pub enum PopupPlacement {
 }
 
 pub(crate) type Dismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
-type KeyHandler<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
+pub(crate) type KeyHandler<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
 
 /// A popup's handlers: `on_dismiss` (Compose's `onDismissRequest`), and its key handlers, which
 /// see each key before and after its content (`onPreviewKeyEvent` and `onKeyEvent`).
