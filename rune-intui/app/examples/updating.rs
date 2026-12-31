@@ -81,7 +81,12 @@ fn main() {
     let app = ruwel::fonts::app(AppSpec { setup: Some(|s: &mut State, waker| s.updates.set_waker(move || waker())), poll: Some(poll), ..AppSpec::new("Updating", (320.0, 120.0), init, |_, _| text(VERSION)) });
     let handle = app.handle();
     let own = handle.clone();
-    handle.update(move |s, _| s.updates.set_installer(SelfUpdate::new(&program(), own)));
+    handle.update(move |s, _| {
+        // As on a busy computer.
+        if env::var_os("UPDATING_SLOW").is_some() && VERSION == "1.0.0" { std::thread::sleep(THINKS) }
+        s.updates.set_installer(SelfUpdate::new(&program(), own));
+        log("made its updater");
+    });
     // The user of the computer keeps their window.
     app.open_inactive().on_quit_request(|s, _| {
         log("decides");
