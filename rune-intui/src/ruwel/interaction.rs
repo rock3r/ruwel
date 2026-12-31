@@ -184,13 +184,15 @@ pub struct Ix {
     held_since: std::cell::RefCell<Vec<(UiKey, u64)>>,
     /// Where the content of each popup that is higher than its limit is scrolled to.
     pub(super) popup_scrolls: super::scrollable_container::PopupScrolls,
+    /// The popups that Rune's own host shows (`ruwel::shared_popup`).
+    pub popups: super::shared_popup::Popups,
 }
 
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, field_hovered: None, field_pressed: None, visited: Default::default(), focused_by_press: Vec::new(), window_active: true, tracks_activation: false, forced: None,
              popup: None, popup_in_window: false, hover_behind: None, hover_in_popup: None, on_popup: 0, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0,
-             hover_left: None, hover_kept: false, held_since: Default::default(), popup_scrolls: Default::default() }
+             hover_left: None, hover_kept: false, held_since: Default::default(), popup_scrolls: Default::default(), popups: Default::default() }
     }
 }
 
@@ -539,6 +541,11 @@ pub(crate) fn settle_native_hover(ix: &mut Ix) {
 /// loses the focus, calls this from it.
 pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &UiKey, popup: Option<&UiKey>, focused: bool, tx: &mut rune::Tx) {
     tx.instant();
+    // A native popup of Rune's host has a focus of its own. The window's focus counts, and it follows.
+    if super::shared_popup::in_popups() {
+        if focused { super::shared_popup::wants_focus(Some((key.to_string(), tx.focus_visible()))); }
+        return;
+    }
     let ix = s.ix_mut();
     // It may be losing it to the popup: it keeps its focus look until a control behind the popup
     // takes the focus, which means the focus moved elsewhere behind it.

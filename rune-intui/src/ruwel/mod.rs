@@ -34,6 +34,7 @@ pub mod view_times;
 mod layout_lint_review;
 pub mod link;
 pub mod popup;
+pub mod shared_popup;
 pub mod dialog;
 pub mod in_window_popup;
 pub mod menu;

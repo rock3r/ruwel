@@ -2538,6 +2538,7 @@ dependencies = [
  "reqwest",
  "resvg",
  "rune",
+ "rune-host",
  "rustls",
  "same-file",
  "serde_json",

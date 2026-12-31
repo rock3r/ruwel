@@ -36,7 +36,7 @@
 //! theme: the content gets the colour, not a dark theme. A pointer that moves from the area onto
 //! the tooltip itself leaves the area in Rune and hides it; Jewel keeps it while the pointer is
 //! still within the area's bounds, which a tooltip at its usual offset never covers.
-use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, popup_layer};
+use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, shared_layer};
 use super::theme::{FixedCursorPoint, TooltipAutoHideBehavior, TooltipStyle};
 use super::{ChainHandlers, HasIx, Theme};
 use rune::{Cx, El, col, el};
@@ -198,7 +198,7 @@ pub fn tooltip_popup<S: HasIx>(s: &S, cx: &Cx<S>, style: &TooltipStyle, placemen
         .pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom).child(content());
     // Nothing dismisses it from inside the popup: the area hides it.
     let handlers = PopupHandlers::dismiss(|_: &mut S, _| {});
-    Some(popup_layer(cx, key, PopupProperties::NOT_FOCUSABLE, handlers, PopupPlacement::Provider { anchor: area.into(), provider: Rc::new(provider) }, panel))
+    Some(shared_layer(cx, key, PopupProperties::NOT_FOCUSABLE, handlers, PopupPlacement::Provider { anchor: area.into(), provider: Rc::new(provider) }, panel))
 }
 
 /// A tooltip's text: the theme's default text style in the tooltip's content colour, wrapping at
