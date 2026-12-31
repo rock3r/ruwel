@@ -2,7 +2,7 @@
 //
 // The grammars and colours of Jewel's SimpleCodeHighlighter (jewel-int-ui-standalone, `code/highlighting/`).
 // Copyright 2000-2026 JetBrains s.r.o. and contributors, Apache 2.0 license. The patterns are Jewel's, which
-// adapted them from the TextMate grammars that IntelliJ bundles.
+// adapted them from the TextMate grammars that IntelliJ bundles. GRAMMARS-LICENSES.txt has their licenses.
 
 use super::TokenType::{self, *};
 

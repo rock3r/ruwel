@@ -12,6 +12,8 @@
 //! square whose side is the longer side of that size. Two differences from Coil follow from
 //! Rune, and `docs/image-loading.md` records them: Rune never scales a raster up, and it rounds
 //! the shorter side where Coil truncates it.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::request::{Dimension, ExtraKey, Precision, Scale, Size};
 use super::result::LoadError;
 

@@ -16,6 +16,8 @@
 //! Jewel flattens in O(N²) per change (`allNodes.none { … }` for every node,
 //! `BasicLazyTree.kt:374`). Ruwel flattens in one walk of the rows that show, and keeps only the
 //! open nodes among them, which gives the same rows and the same open set.
+//!
+//! Jewel is Copyright 2000-2026 JetBrains s.r.o. and contributors, under the Apache License 2.0.
 use super::list_selection::{self, Bindings, ListKey, ListRow, ListSelection, Mods, SelectionMode};
 use std::collections::HashSet;
 

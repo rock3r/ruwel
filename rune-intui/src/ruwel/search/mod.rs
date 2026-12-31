@@ -22,6 +22,8 @@
 //!   needs to match (`meaningfulCharacters`).
 //! - The KDoc's examples give inclusive ranges (`[0..3]` for "foo" in "foobar"); the code returns
 //!   `0 until 3`, as this port does.
+//!
+//! Jewel is Copyright 2000-2026 JetBrains s.r.o. and contributors, under the Apache License 2.0.
 // A match of one range is a `Vec` of one range here, not a range of indexes to collect.
 #![allow(clippy::single_range_in_vec_init)]
 use std::cell::RefCell;

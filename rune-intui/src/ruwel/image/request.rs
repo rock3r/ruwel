@@ -1,5 +1,7 @@
 //! [`ImageRequest`] and the values it carries: data, size, scale, precision, cache keys, cache
 //! policies, extras and a listener. Mirrors Coil 3.2.0's `coil3.request.ImageRequest`.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::components::{DecoderFactory, FetcherFactory};
 use super::listener::RequestListener;
 use super::memory::MemoryCacheKey;
