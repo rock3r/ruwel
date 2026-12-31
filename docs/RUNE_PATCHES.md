@@ -607,6 +607,18 @@ changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), `
 to declare its test, and `rune-layout`'s `flex/*.rs` and `scratch/mod.rs`, which no other patch
 changes; it goes on after those.
 
+**Why it stays** (tried on 2026-12-31). Rune lacks three things:
+
+- A first baseline that an app gives a text, one for a single line and one for several. The number of lines
+  is known only in layout, so Ruwel can't choose before it.
+- A height that an app gives a text for a single line. `El::text_box_trim` doesn't replace it: a trimmed
+  text of several lines is a device pixel off Compose's in some styles, as Skia rounds each line.
+- A flex row that takes its baseline from the children that have one. Rune takes the first child's, or its
+  bottom edge. Without this part, the text beside a checkbox in the `baseline_row` fixture sits about 7
+  points too low, at every scale. No other image of the fixtures or the showcase changes. `El::self_baseline` on
+  the label also picks it for the row, but moves the label to the row's top. So each checkbox and radio
+  button would need one more element, and so would each row of an app that starts with an icon.
+
 ## Updating Rune
 
 Rune merges between 10 and 250 commits a day (counted from its history, 22 October to 18 November
@@ -1105,6 +1117,14 @@ the first frame drew them as `Fit`. This patch is the prototype of
   when the image shows whole at the element's size and `cover` when it is cropped.
 - `fit_in_places_compose_content_scales_on_whole_pixels` in `place_tests.rs` fails without the
   patch. Its DOM export test is in `crates/rune/src/runtime/web/export/tests.rs`.
+
+**Why it stays** (tried on 2026-12-31). Rune lacks two things:
+
+- A fit that layout chooses from the sizes of the element and the image, for `FillWidth`, `FillHeight` and
+  `Inside`. Ruwel knows the element's size only after the first frame, so that frame would be wrong.
+- Whole device pixels for the place of an image with `SurfaceFit::Fill` or `El::surface_unscaled`. With
+  Rune's own placement there, both states of the `async_image_scale` fixture change at every scale: 359 to
+  1,790 pixels of each image, by up to 198 of 255. They are the edges and the texels of the cropped images.
 
 
 ## rune-popup-images.patch
