@@ -10,12 +10,14 @@ The workflow is `.github/workflows/nightly.yml`. It starts at 01:00 UTC, or by h
 Actions tab. A scheduled run stops early when `main` is at the same commit as the last successful
 nightly run.
 
-The Mac job is slow, so it runs once a week, in the run on Sunday, and when someone starts the workflow by hand. The run on
-Sunday never stops early.
+The Mac job is slow, so a night runs it only when it has something new to check. `ci/mac_changes.py` looks at the files that
+changed since the last time the job passed. Documents, the agent plugin, and Rune's patches for the other systems don't need a
+Mac. Any other file does. Someone who starts the workflow by hand gets the job too, unless they turn off `force`.
 
 | Job | Runner | Steps |
 | --- | --- | --- |
 | `gate` | GitHub-hosted Ubuntu | Decides whether to run, as above. |
+| `mac` | GitHub-hosted Ubuntu | Decides whether the Mac job runs, as above. |
 | `linux-and-web` | GitHub-hosted Ubuntu | Tests for the CI scripts, `tools/` and `scenarios/to_rune_script.py`. The Jewel oracle's own tests, headless. The web build, with its size in the summary. |
 | `linux-native` | GitHub-hosted Ubuntu | The native Linux build and unit tests, for information only until epic #15. It also runs the tests of `rune-linux-video.patch`, which live in `rune-media-av`, with GStreamer installed. The job has `continue-on-error`, so it does not fail the nightly. It is apart from `linux-and-web` because a lost runner fails its whole job: the runner was lost in this build on four nights from 2026-11-21, most likely out of memory. The job adds 8 GB of swap. Its limit is 90 minutes: with a cold cargo cache the build and tests took more than 49. |
 | `macos-parity` | the Mac runner, if there is one (see [Runners](#runners)), in a logged-in desktop session | Its limit is 150 minutes: a night that recaptures every golden needs about 105. `cargo clippy --all-targets -- -D warnings`, which also rejects direct calls to Rune's memo (see `docs/memo.md`). Then `./run_parity.sh --focus-tests --yes`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice: once with no OS focus and once with real focus changes, which must agree), plus the on-screen focus tests. It runs Clippy again, builds Ruwel and runs its unit tests as part of the harness, and fails on unexpected Rune performance warnings in `out/rune/perf_warn.log` (see `docs/memo.md`). After it, `./gradlew renderJsvg` draws the patched icon cells through the IDE's Swing renderer, and `RUWEL_REQUIRE_JSVG=1 cargo test --test jsvg_patched` compares Ruwel's with them (#56). Then `cargo check --bin showcase --features hot`, and `tools/hot_smoke.py`, which runs `./hot.sh` headless and checks that a body edit patches with the state kept and an `impl` edit restarts (see `docs/HOT_RELOAD.md`). The next step tests that each value of a theme reaches the screen (see `docs/THEME.md`). Last, `markdown_stream_bench` measures Markdown that streams in. The summary shows its numbers, and `out/stream.json` in the artefacts has all of them. Only a crash fails it (see `docs/MARKDOWN_STREAM_BENCH.md`). |
@@ -139,6 +141,9 @@ These points are not measured yet, and decide which checks can move to GitHub's 
 - **The screen.** The on-screen goldens are captures of real Jewel windows, drawn by Metal. They need the Screen Recording
   permission and a display with the right scale.
 - **The golden cache** is empty for each job, so every run captures all fixtures. The instability log starts empty too.
+
+GitHub's standard Windows runners are free in a public repository too. All of Ruwel's tests pass on Windows since 2026-12-31, but
+only by hand so far, so a Windows job can follow.
 
 If the on-screen checks don't fit there, they stay a check that a maintainer runs by hand. Another way is a virtual machine
 that is made new for each job.

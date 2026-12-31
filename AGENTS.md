@@ -69,7 +69,7 @@ desktop someone uses, ask the owner and wait for their OK before you run it.
   screenshots, a short recording, logs or measured numbers in the description (use the
   pr-asset-upload skill for images). The reviewing agent and Codex check that proof, not only the
   diff. A PR without proof goes back to its author.
-- The gate workflow is a quick sanity check (under 10 minutes). The weekly Mac job on `main` does the
+- The gate workflow is a quick sanity check (under 10 minutes). The nightly run on `main` does the
   heavy on-screen checks; fix what it finds on `main`. See `docs/CI.md`.
 - Use the babysit-pr skill (`.agents/skills/babysit-pr/`) on every PR you open. Its Ruwel addendum
   is in `references/addendum.md`.
@@ -79,5 +79,5 @@ desktop someone uses, ask the owner and wait for their OK before you run it.
 
 ## CI
 
-There is no CI on PRs. One nightly workflow runs the full pass on `main`. Its Mac job runs once a
-week, and only when the repository has a Mac runner. Never add a self-hosted runner to a public repository. See `docs/CI.md`.
+There is no CI on PRs. One nightly workflow runs the full pass on `main`. Its Mac job runs only
+when something changed that can matter to it, and only when the repository has a Mac runner. Never add a self-hosted runner to a public repository. See `docs/CI.md`.

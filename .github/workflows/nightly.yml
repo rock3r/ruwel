@@ -4,9 +4,7 @@ name: Nightly
 
 on:
   schedule:
-    # 01:00 UTC. The Mac job is slow, so it runs only in the weekly run. macos-parity names the first line.
-    - cron: "0 1 * * 1-6"
-    - cron: "0 1 * * 0"
+    - cron: "0 1 * * *" # 01:00 UTC: 02:00 in Italy in winter, 03:00 in summer
   workflow_dispatch:
     inputs:
       force:
@@ -40,10 +38,6 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          # The nights before the weekly run passed without the Mac job, so they don't count for it.
-          if [ "${{ github.event.schedule }}" = "0 1 * * 0" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
           last=$(gh api "repos/${{ github.repository }}/actions/workflows/nightly.yml/runs?branch=main&status=success&per_page=1" \
             --jq '.workflow_runs[0].head_sha // ""')
           if [ "$last" = "${{ github.sha }}" ]; then
@@ -52,6 +46,35 @@ jobs:
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
+
+  # The Mac job is slow, so it runs only when something changed that can matter to it since the last time it passed
+  # (ci/mac_changes.py). A run in which it was skipped doesn't count, so this looks for the job and not for the run.
+  mac:
+    runs-on: ubuntu-latest
+    # The repository variable MACOS_RUNNER holds the label of the Mac runner (docs/CI.md). Without it there is no runner,
+    # and the Mac job is skipped: otherwise it would wait for a day and then fail.
+    if: vars.MACOS_RUNNER != ''
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+        run: |
+          set -eu
+          runs="repos/${{ github.repository }}/actions/runs"
+          last=""
+          if [ "$FORCE" != true ]; then
+            for id in $(gh api "repos/${{ github.repository }}/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=100" --jq '.workflow_runs[].id'); do
+              last=$(gh api "$runs/$id/jobs" --jq '.jobs[] | select(.name == "macos-parity" and .conclusion == "success") | .head_sha')
+              [ -z "$last" ] || break
+            done
+          fi
+          echo "run=$(python3 ci/mac_changes.py "$last" 2>> "$GITHUB_STEP_SUMMARY")" | tee -a "$GITHUB_OUTPUT"
 
   # Every allowed difference must name an open owner issue, or nothing tracks removing it (#260).
   # An issue can close while main stays the same, so this job runs every night, outside the gate.
@@ -77,12 +100,10 @@ jobs:
   # Needs a runner inside a logged-in macOS desktop session with the Screen Recording permission:
   # the pixel goldens are captures of real Jewel windows (Metal), not test-runner renders.
   macos-parity:
-    needs: gate
-    # The repository variable MACOS_RUNNER holds the label of the Mac runner (docs/CI.md). Without it
-    # there is no runner, and the job is skipped: otherwise it would wait for a day and then fail.
+    needs: mac
     # A self-hosted runner can be a persistent desktop session: never run branch code on it, even when
     # someone picks another branch for a manual run.
-    if: vars.MACOS_RUNNER != '' && github.event.schedule != '0 1 * * 1-6' && needs.gate.outputs.run == 'true' && github.ref == 'refs/heads/main'
+    if: needs.mac.outputs.run == 'true' && github.ref == 'refs/heads/main'
     runs-on: ${{ vars.MACOS_RUNNER }}
     # A night that recaptures every golden needs about 105 minutes, measured in run 45660414002
     # (2026-11-25): 10 for setup and Clippy, 77 for the parity harness (two captures of 69 fixtures,
@@ -390,7 +411,8 @@ jobs:
       # died with a bus error). The runner image carries SDKs this job never uses.
       - name: Free disk space and add swap
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/share/powershell
           # The runner has 8 GB of memory and 3 GB of swap. More swap lets the link finish slowly
           # instead of the runner being lost.
           sudo fallocate -l 8G /mnt/ruwel-swap && sudo chmod 600 /mnt/ruwel-swap
@@ -442,15 +464,16 @@ jobs:
 
       - name: Native build and unit tests on Linux
         working-directory: rune-intui
-        # With full debug info, the link of the test binaries ran out of disk. Line tables are much
-        # smaller and keep file and line numbers in backtraces.
+        # With debug info, the link of the test binaries ran out of disk, since 2026-12-31 also with only line tables.
+        # A panic still says its file and line.
         env:
-          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
           CARGO_BUILD_JOBS: "2"
         run: |
           set +e
           cargo build --all-targets 2>&1 | tee ../out-linux-build.log; s=${PIPESTATUS[0]}
-          free -m
+          free -m; df -h /
           [ $s -eq 0 ] && { cargo test 2>&1 | tee -a ../out-linux-build.log; s=${PIPESTATUS[0]}; }
           echo "Linux native build and unit tests (informational): exit $s" >> "$GITHUB_STEP_SUMMARY"
           exit $s
@@ -460,7 +483,8 @@ jobs:
         if: always()
         working-directory: vendor/rune
         env:
-          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
           CARGO_BUILD_JOBS: "2"
         run: |
           set +e
