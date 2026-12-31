@@ -30,7 +30,8 @@
   height and place are Jewel's.
 - **More than one line:** `ruwel::wrapping::wrapping_text(&t.default_text_style, scale, s)`. To be only as wide as its text, put it in
   `col().key(k).shrink()`.
-- **Texts of different sizes in a row:** `row().items_baseline()`, or `.self_baseline()` on some children.
+- **Texts of different sizes in a row:** `row().items_baseline()`, or `.self_baseline()` on some children. A row
+  takes its own baseline from its first child. So for an icon at the left of a text, put the text first in a `row_reverse()`.
 - **Fonts** are Inter and JetBrains Mono, from `ruwel::fonts`. See [start.md](start.md).
 
 ## Icons

@@ -147,7 +147,6 @@ impl<S: HasIx + 'static> SearchTextField<S> {
         let (sm, gap) = (&st.metrics, st.metrics.space_between_icons);
         let foreground = foreground(t, error);
         // The search icon, or the history button, padded by the content padding, then the gap.
-        let p = &sm.content_padding;
         let icon = if has_history {
             let show = show_history.clone();
             IconButton::new(keys.history, t.texts.search_history.clone()).icon(icon_key(&st.icons.search_history_icon)).style(&tf.icon_button_style)
@@ -176,13 +175,6 @@ impl<S: HasIx + 'static> SearchTextField<S> {
         }
         if let Some(a) = access { f = f.on_edit(move |s: &mut S| a(s)) }
         if let Some(c) = change { f = f.on_change(move |s: &mut S, text, tx| c(s, text, tx)) }
-        // The history button takes the focus after the text, as in Jewel: the leading slot is its
-        // padding, the button and the gap.
-        if has_history {
-            let im = &tf.icon_button_style.metrics;
-            let button = (16.0 + im.padding.start + im.padding.end).max(im.min_size.width);
-            f = f.leading_focus_after_text(p.start + button + gap + p.end);
-        }
         let show = show_history.filter(|_| has_history);
         // Inside a Ruwel popup, an Escape the field leaves goes on to the popup, as an Escape that
         // Compose's text field leaves reaches the popup's back handler.

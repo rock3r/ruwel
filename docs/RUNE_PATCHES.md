@@ -15,7 +15,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498). It asks for the keyboard after a press on a popup of a window that doesn't have it (#927) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
-| `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
+| `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
@@ -476,8 +476,7 @@ an `App` option, because `text_width` has no runtime to ask. Ruwel calls it in
 ## rune-text-baselines.patch
 
 Since Rune 3c430c61 (its #4543), `El::items_baseline` and `El::self_baseline` are Rune's own. This
-patch keeps `El::first_baselines`, `El::one_line_height` and the row baseline from the children that
-have one (#570, in `rune-layout`, which replaces Taffy and `rune-taffy`). Its fields live in the boxed
+patch keeps `El::first_baselines` and `El::one_line_height`. Its fields live in the boxed
 `TextLineTuning` (see above), so `TextCold` stays within 96 bytes.
 
 This patch lets a row align its children by their first baselines, as Compose's
@@ -513,20 +512,12 @@ the baseline, and Rune moves it there only as it places it). The third row puts 
 checkbox. Upstream's flex row takes its baseline from its first item, the checkbox's icon, and counts
 an item with none as its bottom edge, so the text there sat 7 points below Jewel's (top 105.5
 against 98.5). Compose's `Row` takes the highest `FirstBaseline` of the children that have one,
-or none. The patch does the same in `rune-layout` (#570): `finish_flex` in
-`crates/rune-layout/src/flex/mod.rs` reports, for a flex row, the highest baseline of its in-flow
-children that have one (`FlexItem::own_baseline`, set in `flex/{setup,align,fast_row}.rs` and
-`scratch/mod.rs`), from where each child was placed, and none when no child has one. When Rune lays
-out only a remount boundary again, `row_first_baseline` in
-`crates/rune-runtime/src/runtime/commit/remount/boundary/solve.rs` takes the row's baseline the same
-way from all its children, not only the first.
-The text beside the checkbox then sits at 98.25, a quarter of a point from Jewel's, as beside the
-button and the field.
+or none. Ruwel's checkbox and radio button are a `row_reverse()` with the text as the first child, so the text gives
+the row its baseline and the icon is still at the left (#570). The text beside the checkbox then sits at 98.25, a quarter of a
+point from Jewel's, as beside the button and the field.
 
 Rune's `a_baseline_row_places_its_texts_where_compose_does` checks the four tops against Jewel's
-and fails without the patch; `a_row_takes_its_baseline_from_the_children_that_have_one` checks a
-label beside a row that starts with boxes without text, and fails without the `rune-layout` change
-(the label 2.25 points off). Both are in `crates/rune/src/runtime/baseline_tests.rs`. A stack of paragraphs (a by-paragraph text field) reports no baseline,
+and fails without the patch. It is in `crates/rune/src/runtime/baseline_tests.rs`. A stack of paragraphs (a by-paragraph text field) reports no baseline,
 and a text of more than one line takes its first line's baseline without Skia's rounding.
 
 ### Given first baselines (#595)
@@ -567,21 +558,15 @@ patch; Ruwel's `one_line_and_several_are_compose_s_at_every_scale` and
 
 The patch changes `rune-runtime/src/runtime/commit/text_layout/leaf_measure.rs` (the text patches
 above change `text_layout` too), `rune-el/src/el/text.rs` and `text_spec/storage.rs` (also
-changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), `rune/src/runtime.rs`,
-to declare its test, and `rune-layout`'s `flex/*.rs` and `scratch/mod.rs`, which no other patch
-changes; it goes on after those.
+changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), and `rune/tests/runtime_misc.rs`,
+to declare its test; it goes on after those.
 
-**Why it stays** (tried on 2026-12-31). Rune lacks three things:
+**Why it stays** (tried on 2026-12-31). Rune lacks two things:
 
 - A first baseline that an app gives a text, one for a single line and one for several. The number of lines
   is known only in layout, so Ruwel can't choose before it.
 - A height that an app gives a text for a single line. `El::text_box_trim` doesn't replace it: a trimmed
   text of several lines is a device pixel off Compose's in some styles, as Skia rounds each line.
-- A flex row that takes its baseline from the children that have one. Rune takes the first child's, or its
-  bottom edge. Without this part, the text beside a checkbox in the `baseline_row` fixture sits about 7
-  points too low, at every scale. No other image of the fixtures or the showcase changes. `El::self_baseline` on
-  the label also picks it for the row, but moves the label to the row's top. So each checkbox and radio
-  button would need one more element, and so would each row of an app that starts with an icon.
 
 ## Updating Rune
 
@@ -738,6 +723,15 @@ found as applied, or as not applied, by itself.
   such a child work (measured on the tree, without a screen reader). `a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip`
   in `tab_strips.rs` and `a_screen_reader_reaches_what_a_container_scrolled_out` in `scrollable_container.rs` fail without
   `a11y_clip`.
+- The row baseline of `rune-text-baselines.patch`, on 2026-12-31. It gave a flex row the highest baseline of the children that
+  have one, as Compose's `Row` does (#570). Rune takes the first child's, or its bottom edge. So Ruwel puts the text first, in a
+  `row_reverse()`, where an icon is at the left of it: in checkboxes, radio buttons and text fields with leading content.
+
+  **An app's own row that starts with an icon needs `row_reverse()` too**, also one that an app gives to `button_with`,
+  `chip_with` or `segmented_control_with`. This matters only in an `items_baseline()` row. Measured at 2x: a label beside a button
+  with an icon and a text was on the text's line with the patch, and is 3.25 points too low now. Beside an icon and a text in a
+  plain row it is 3.5 points too low.
+  `a_text_beside_a_control_with_an_icon_takes_the_baseline_of_its_text` in `baseline_row.rs` checks Ruwel's own controls.
 - `El::on_window_key` of `rune-input-requests.patch`, on 2026-12-31. It gave an element the keys of the window before the focused
   control and before an open modal (#560). Rune's `El::key_layer` does this on an element with `modal_exempt(true)`. Rune gives
   the keys to one key layer only, the last one in the tree. So `ruwel/window_keys.rs` keeps the handlers of one run of the view
@@ -850,9 +844,7 @@ found as applied, or as not applied, by itself.
 - From `rune-input-requests.patch`, on 2026-12-14: `El::key_layer`, `El::key_layer_up` and the patch's
   key routing, which Rune 3c430c61 has itself (its 1e4bd1e79, #3147).
 - From `rune-text-baselines.patch`, on 2026-12-14: `El::items_baseline` and `El::self_baseline`,
-  which Rune 3c430c61 has itself (its 4c118ea1a, #4543). The patch keeps `El::first_baselines`,
-  `El::one_line_height`, and a flex row that takes its baseline from the children that have one
-  (#570): Rune's row takes its first child's, or that child's bottom edge.
+  which Rune 3c430c61 has itself (its 4c118ea1a, #4543).
 - From `rune-web-animated-images.patch`, on 2026-12-14: the WebCodecs decoding of animated images,
   which Rune 3c430c61 has itself (its 25ba6d944, #3028). The patch keeps the freeze on frame 0
   under reduced motion.
