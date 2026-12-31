@@ -24,7 +24,6 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
 | `rune-sequence-first-draw.patch` | `Sequence::from_first_draw`: a one-shot sequence that starts in the first frame that draws its element, as Coil's crossfade does (#727) |
 | `rune-sequence-end.patch` | `El::on_sequence_end`: a call when an element's one-shot sequence has played out, so a crossfade lets its placeholder go (#729) |
-| `rune-skip-dropped-decodes.patch` | A native decode job holds its image weakly, and a decoder skips a job whose image nobody holds any more; `Image::wait_unless`, a wait a cancel can end (#638) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
@@ -57,13 +56,12 @@ Which patches share files, in the order they go on:
 - `rune-line-trim.patch`, `rune-line-boxes.patch` and `rune-compose-caret.patch` change the same
   text fields and the same places that draw, hit or report a text's lines (see their sections).
   `rune-text-baselines.patch` adds fields to the same record (`TextLineTuning`, below).
-- `rune-popup-api.patch` changes `rune-runtime/src/runtime.rs`, which `rune-input-requests.patch` and
-  `rune-line-trim.patch` change too, to declare its modules. Every popup patch changes
+- `rune-popup-api.patch` changes `rune-runtime/src/runtime.rs`, which `rune-line-trim.patch` changes
+  too, to declare its modules. Every popup patch changes
   `rune-host/src/window/native_popup.rs` in lines of its own, and `rune-popup-probe.patch` changes
   `rune-host/src/lib.rs` and `crates/rune/src/lib.rs`, to declare the probe. The popup hosts own their
   platform files ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3).
-- `rune-skia-pens.patch` and `rune-focus-fallback.patch` add a switch
-  to `RuntimeConfig` (`rune-runtime/src/runtime/api/config.rs`) and the app options
+- `rune-skia-pens.patch` adds a switch to `RuntimeConfig` (`rune-runtime/src/runtime/api/config.rs`) and the app options
   (`rune-host/src/app/options.rs`, `rune-host/src/window/spec.rs`).
 - `rune-popup-headless.patch` and `rune-popup-outside-click.patch` go on last among the popup
   patches, in that order, and change files that earlier patches change too, in lines of their own;
@@ -224,6 +222,11 @@ no longer needs `accesskit_consumer` as a dev-dependency.
 `rune-intui/parity/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
 without the patch.
 
+**Why it stays** (tried on 2026-12-30). `El::a11y_clip` on the content makes it a group of its own, and Rune then keeps
+all that the group holds. A screen reader reaches every tab with it, but each scroll area gets one more level, a group with no
+name, that a screen reader may stop at. Rune lacks a way for a scroll viewport to keep its children that are out of view in the
+accessibility tree.
+
 ## rune-line-trim.patch
 
 This patch adds `El::trim_lines`, which takes the leading off above a text's first line and below
@@ -256,8 +259,7 @@ The helpers `trim_box`, `top_trim`, `text_height` and `height_to_line` are in
 `crates/rune-runtime/src/line_trim.rs` and take a `TextFlow`. They read `TextSpec` and so cannot
 live in `rune-text`. The setting is `TextCold::trim_lines` (`rune-el/src/el/text_spec/storage.rs`),
 compared in `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs` and
-`rune-el/src/memo/verify/diff.rs`. Several of these files are changed by `rune-input-requests.patch`
-too, so this patch must go on after it. Without the trim a text lays out exactly as before.
+`rune-el/src/memo/verify/diff.rs`. Without the trim a text lays out exactly as before.
 
 Since Rune 58ba90da (its #12810), Rune has `El::text_box_trim`, which trims the same leading. The patch
 stays, because the heights differ. For Rune's default font in 8 pairs of size and line height at 1x, 1.25x, 1.5x and 2x, one line
@@ -679,6 +681,10 @@ Rune's own test is `crates/rune/src/runtime/tests/keeps_enabled.rs`. The patch c
 `rune-el/src/el/a11y.rs`, `a11y/properties.rs`, and `rune-runtime/src/runtime/input/secondary.rs`
 and `input/focus/query.rs`.
 
+**Why it stays** (tried on 2026-12-30). Ruwel put the disabled state on an empty element beside the slots. The clear button was
+then enabled, but the field's key named the empty element: it no longer had the field's fill, or the text and the button in it.
+Rune lacks an element that stays enabled inside an `aria_disabled` one.
+
 ## Updating Rune
 
 Rune merges between 10 and 250 commits a day (counted from its history, 22 October to 18 November
@@ -769,7 +775,7 @@ conflicting files, `git add` them and run `git rebase --continue`. Repeat at eac
 that Rune now contains, run `git rebase --skip`: the script then deletes the patch. Do not commit a
 change that a build made to `Cargo.lock`: the script ignores one that is not committed, as
 `setup.sh` does. A build only takes lines out of `Cargo.lock`, so when a patch that changes it
-(`rune-scroll-a11y.patch`) conflicts there, commit the resolution into that patch's commit: a
+conflicts there, commit the resolution into that patch's commit: a
 `Cargo.lock` with a line that is not committed stops `--continue` and lists the line, since the
 stack would lose it. When the rebase is done, run `tools/bump_rune.py --continue`. It takes each
 patch from its commit in `out/rune-stack` and carries on from step 4.
@@ -836,6 +842,9 @@ found as applied, or as not applied, by itself.
 - `rune-web-animated-images.patch`: removed on 2026-12-30. It froze animated images on frame 0 under reduced motion.
   Rune has `Tx::set_animated_images_paused`, which Ruwel calls when the system setting changes (`app_view.rs`). An
   image that already plays now stops at the frame it shows, not at frame 0.
+- `rune-skip-dropped-decodes.patch`: removed on 2026-12-30. It had only `Image::wait_unless` left, a wait that a cancel can end
+  (#638). Ruwel's decoder now subscribes to the image's pixels, and parks its thread. Rune does not tell the subscriber of a
+  failed decode, so Ruwel also looks every 20 ms.
 - `rune-on_focus_change.patch`: removed on 2026-12-30. It made the hover, focus, window focus and pointer move
   handlers of an element add up (#488, #561). In Rune, `El::on_*` replaces the handler and `El::chain_on_*`
   adds one, so Ruwel now sets its handlers with `chain_on_*`. A handler that the app set before keeps
@@ -985,14 +994,12 @@ that another element takes, and its hosts closed every popup on a press in the p
 patch adds both, for Ruwel's popups (#389). It goes on last, after `rune-popup-headless.patch`, and
 changes files that earlier patches change too, in lines of its own:
 
-- `El::on_any_release` (`rune-runtime/src/runtime/input/press_observer.rs`, `rune-el/src/el/focus.rs`,
-  `rune-runtime/src/runtime.rs`): an element
-  observes each release of a button that went down in the window, without taking it. The observers
-  run in the frame after the release, after that frame's input: after the click and the focus
-  change it made, as Jewel's `invokeLater`. A keyed observer is found again by its key, as an
-  unkeyed ancestor may have moved by then (a second popup opened by the click). `released_press` now
-  takes the release's point (`runtime/input/pointer/press.rs`, `gesture.rs`, `secondary.rs`), and
-  `runtime/frame/step.rs` runs the observers. `rune-input-requests.patch` owns these files. Test:
+- `El::on_any_release` (`rune-el/src/el/focus.rs`, `rune-runtime/src/runtime/input/release_observer.rs`):
+  an element observes each release of a button that went down in the window, without taking it. The
+  handler gets the button. The observers run in the frame after the release, after that frame's input:
+  after the click and the focus change it made, as Jewel's `invokeLater`. A keyed observer is found
+  again by its key, as an unkeyed ancestor may have moved by then (a second popup opened by the
+  click). `runtime/frame/step.rs` runs the observers. Test:
   `release_tests::an_observer_hears_a_release_after_its_click`.
 - `PopupInput::AfterClick` (`rune-runtime/src/runtime/popup_api.rs`, which `rune-popup-api.patch` owns, and its tests):
   `Runtime::popup_outside_press` leaves such a popup open and does not stop the press. A press in
@@ -1050,8 +1057,7 @@ frame.
   decoded. It runs on the main thread. `cache/fetch.rs` passes it on.
 - `load_scaled` passes no function, so it does what it did.
 - `pixel_transform_tests.rs` is the patch's own test file (upstream has a `transform_tests.rs` of its
-  own). `decode.rs`, `from_url.rs` and `image.rs` change in lines that `rune-web-animated-images.patch`
-  sat next to, so the patch goes on after it.
+  own).
 
 ## rune-sequence-first-draw.patch
 
@@ -1134,52 +1140,6 @@ handler touches (`rune-el/src/el/handler_set.rs`, `layout_watch.rs`, `rune-runti
 `commit/memo_reuse/same/handlers.rs`). It goes on after
 `rune-sequence-first-draw.patch`.
 
-## rune-skip-dropped-decodes.patch
-
-Since Rune 3c430c61 (its #2779), Rune holds a job's image weakly and skips a dropped one itself.
-This patch keeps only `Image::wait_unless`, in `crates/rune-image/src/image.rs`.
-
-On the web, Rune 4918969f skips the fetch and decode of an image nobody holds any more (`wanted`).
-A native decode job held a strong `Image`, so every request queued on the decoders was decoded,
-even one dropped at once, as when a list scrolls past its rows. A request made after them waited
-for all of them. And `Image::wait` blocks until the decode ends, so a thread that waits for an image
-cannot let it go when the request it waits for is cancelled.
-
-The patch keeps `Image::wait_unless(stop)` (`crates/rune-image/src/image.rs`). It waits as `wait`
-does, unless `stop` turns true first: `None` then. The thread parks; the end of the decode unparks it
-(`WAITING`, a static list of waiting threads by image id, which the code that finishes a decode in
-`lib.rs` walks), and whoever sets `stop` unparks it too. The weak job and the skip of a dropped image
-were in this patch before Rune 3c430c61 and are Rune's now.
-
-Its tests are in a new file, `crates/rune-image/src/skip_tests.rs` (native only). The patch's test of skipped queued jobs went with the skip.
-`wait_unless_ends_on_the_decode_or_on_stop` checks both ends of the wait,
-`wait_unless_wakes_when_the_decode_ends` that the decode's end wakes a parked thread, and
-`a_panic_in_stop_leaves_no_waiter` that a drop guard takes the thread off the list.
-Measured on macOS, release, 20 runs, before Rune had the skip itself (the test, `skip_tests::measure`, is not in
-the patch any more): the time from a request for a
-2048 × 2048 PNG file (`ImageCache::file`) to its image.
-
-| | Before | After |
-| --- | --- | --- |
-| Alone | 28 ms | 28 ms |
-| After 64 such files requested and dropped | 516 ms | 33 ms |
-
-For bytes (`ImageCache::load`), the caller hashes each request's bytes before it queues, about
-10 ms for each of these files, and the patch does not change that.
-
-In Ruwel, the decoder waits with `wait_unless`, and the request's `CancelToken` unparks the threads
-that wait on it. A cancelled request frees its worker at once and lets its image go, and Rune skips
-the decode if it has not started (`a_request_cancelled_while_rune_decodes_frees_its_worker`). A
-parked worker costs no CPU: about 1.3 s of waiting behind 28 large decodes took the same CPU as a
-blocking `Image::wait` (`wait_cpu_measure`). A first version that checked the cancel every
-millisecond cost about 9 ms of CPU for each second a worker waited.
-
-Ruwel's dispatcher already ran at most 4 requests and never started a cancelled one, so few dropped
-decodes reached Rune. Scrolling a list of 500 rows (`skip_dropped_decodes_measure`), the last 10
-rows took 125 ms before and 113 ms after with 2048 × 2048 images, and the same, within noise, with
-1024 × 1024 ones.
-The upstream request is [SKIP_DROPPED_DECODES.md](rune-requests/SKIP_DROPPED_DECODES.md).
-
 ## rune-content-scales.patch
 
 Rune 4918969f fits an image to its element in two ways, `SurfaceFit::Fit` and `SurfaceFit::Fill`,
@@ -1208,7 +1168,6 @@ the first frame drew them as `Fit`. This patch is the prototype of
 - `fit_in_places_compose_content_scales_on_whole_pixels` in `place_tests.rs` fails without the
   patch. Its DOM export test is in `crates/rune/src/runtime/web/export/tests.rs`.
 
-`rune-sequence-first-draw.patch`, last.
 
 ## rune-popup-images.patch
 
