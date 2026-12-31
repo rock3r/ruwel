@@ -1892,6 +1892,20 @@ name = "rune-hunspell"
 version = "0.1.0"
 
 [[package]]
+name = "rune-i18n"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-json",
+ "rune-objc",
+ "rune-time",
+ "rune-win32",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "rune-image"
 version = "0.0.1"
 dependencies = [
@@ -2552,6 +2566,7 @@ dependencies = [
  "image",
  "log",
  "rune",
+ "rune-i18n",
  "rune-update",
  "ruwel",
  "ruwel-app-core",

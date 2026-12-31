@@ -113,6 +113,9 @@ The popup is a native window. It stays open when the user presses something in t
 When a task ends while its button has the focus, the next button gets the focus. A screen reader gets the title and the percentage
 of each bar, and names such as "Cancel Export notes".
 
+These texts are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). The title and the progress of a task are
+the app's own.
+
 Jewel has no such component. IntelliJ IDEA is the reference for the look and the behaviour. These parts are different:
 
 - The indicator shows the title before the text, because "3 of 40" alone does not say what runs.

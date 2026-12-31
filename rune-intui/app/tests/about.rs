@@ -1,12 +1,13 @@
 //! The About dialog, driven without a window.
 use rune::{Cx, El, col, el};
+use ruwel::theme::{AboutTexts, AppTexts, Texts};
 use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, icons::Embedded};
 use ruwel_app::about::{self, About, ICON, about_dialog, system_info};
 use ruwel_app_core::system::SystemInfo;
 use ruwel_test::{TestWindow, Ui};
 use std::sync::Arc;
 
-struct App { ix: Ix, icons: Icons, scrolls: Scrolls, info: SystemInfo, about: Option<About> }
+struct App { ix: Ix, theme: Theme, icons: Icons, scrolls: Scrolls, info: SystemInfo, about: Option<About> }
 impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -16,17 +17,17 @@ impl HasIx for App {
 fn info() -> SystemInfo { system_info("Notes", "1.4").build("8f3a2c1").line("Sync server", "eu-2") }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = Theme::light();
+    let t = &s.theme;
     let open = |s: &mut App| about::open(s, About::new(s.info.clone()).link("Website", "https://example.com/notes").link("Licenses", "https://example.com/licenses"), |s| &mut s.about);
     col().w_full().h_full()
-        .child(button(s, &t, "open", "About", ButtonKind::Outlined, true, open))
-        .children(about_dialog(s, cx, &t, &s.icons, Some(el().size(ICON, ICON).key("icon").label("Logo")), |s| &s.about, |s| &mut s.about))
+        .child(button(s, t, "open", "About", ButtonKind::Outlined, true, open))
+        .children(about_dialog(s, cx, t, &s.icons, Some(el().size(ICON, ICON).key("icon").label("Logo")), |s| &s.about, |s| &mut s.about))
 }
 
 fn start() -> Ui<App> { start_with(info()) }
 fn start_with(info: SystemInfo) -> Ui<App> {
     let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
-    let mut ui = TestWindow::new(700.0, 600.0).open(App { ix: Ix::default(), icons, scrolls: Scrolls::default(), info, about: None }, view);
+    let mut ui = TestWindow::new(700.0, 600.0).open(App { ix: Ix::default(), theme: Theme::light(), icons, scrolls: Scrolls::default(), info, about: None }, view);
     ui.click("open");
     assert!(ui.has("about"), "it opens");
     ui
@@ -50,6 +51,20 @@ fn it_shows_all_that_it_copies() {
     assert_eq!(shown, info().to_string());
     assert!(shown.contains(&format!("\nRuwel: {}\nRune: ", ruwel::VERSION)) && shown.contains("\nSync server: eu-2"), "{shown}");
     assert_closed(&ui);
+}
+
+/// The report stays in English, for the developer who reads it.
+#[test]
+fn the_app_translates_the_dialog_and_not_the_report() {
+    let mut ui = start();
+    let about = AboutTexts { title: "Informazioni su {app}".into(), close: "Chiudi".into(), copy_and_close: "Copia e chiudi".into() };
+    ui.update(|s, _| s.theme = Theme::light().with_texts(Texts { app: AppTexts { about, ..AppTexts::default() }.into(), ..Texts::default() }));
+    ui.settle();
+    let texts: Vec<String> = ui.rt.elements().into_iter().filter_map(|e| e.text).collect();
+    for shown in ["Informazioni su Notes", "Chiudi", "Copia e chiudi"] { assert!(texts.iter().any(|text| text == shown), "{shown} in {texts:?}") }
+    for english in ["About Notes", "Close", "Copy and Close"] { assert!(!texts.iter().any(|text| text == english), "{english} in {texts:?}") }
+    ui.click("about.copy");
+    assert_eq!(ui.clipboard(), Some(info().to_string()));
 }
 
 #[test]

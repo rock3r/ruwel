@@ -87,6 +87,7 @@ stay as they are.
 - **A long text** scrolls, so the buttons stay on the screen.
 - **Links** open in the browser, and the dialog stays open.
 - A screen reader gets the title, the text, and the names of the links and buttons. It skips the icon.
+- **The title and the buttons** are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app).
 - A window can have one About dialog, because its parts have fixed keys.
 
 It follows the About dialog of IntelliJ IDEA (`AboutDialog.java`), with these differences:

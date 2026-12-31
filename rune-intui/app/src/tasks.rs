@@ -11,6 +11,8 @@ use ruwel::{
 };
 use ruwel_app_core::tasks::{Running, TaskId, Tasks};
 
+use crate::texts::{fill, fill_count};
+
 /// The key of the indicator, and the start of the keys of its parts.
 pub const INDICATOR: &str = "tasks";
 /// The button that shows and hides the popup.
@@ -96,8 +98,11 @@ pub fn task_indicator<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get
     let running = get(s).tasks.running();
     let task = running.first()?;
     let (id, more) = (task.id(), running.len() - 1);
-    let shown = if task.stopping() { format!("Stopping: {}", task.title()) } else { [task.title(), &task.progress().text].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(": ") };
-    let label = if more > 0 { format!("Background tasks: {shown}, and {more} more") } else { format!("Background tasks: {shown}") };
+    let (texts, title, progress) = (&t.texts.app.tasks, task.title(), task.progress().text.as_str());
+    let shown = if task.stopping() { fill(&texts.stopping_task, &[("task", title)]) }
+        else if title.is_empty() || progress.is_empty() { format!("{title}{progress}") }
+        else { fill(&texts.progress, &[("task", title), ("progress", progress)]) };
+    let label = if more > 0 { fill_count(&t.texts.app, &texts.indicator_more, more as u64, &[("task", &shown)]) } else { fill(&texts.indicator, &[("task", &shown)]) };
     let show = IconButton::new(SHOW, label)
         .content(|content| row().center_y().gap(4.0).px(4.0).shrink()
             .child(line(t, shown).color(content.color).truncate().shrink().max_w(TEXT))
@@ -128,13 +133,13 @@ pub fn task_popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: im
     });
     let placement = PopupPlacement::Anchored { anchor: INDICATOR.into(), side: Side::Top, align: Align::End, gap: 10.0 };
     Some(popup_layer(cx, POPUP, PROPERTIES, handlers, placement, || {
-        let (style, border) = (&t.popup_container, native_border(t));
+        let (style, border, texts) = (&t.popup_container, native_border(t), &t.texts.app.tasks);
         let title = row().w_full().center_y().px(INSET)
-            .child(line(t, "Background tasks").color(t.content_color).grow(1.0))
-            .child(IconButton::new(HIDE, "Hide").icon(AllIconsKeys::General::HideToolWindow).on_click_tx(move |s: &mut S, tx| close(s, tx, get_mut)).view(s, t, icons, scale));
+            .child(line(t, texts.title.clone()).color(t.content_color).grow(1.0))
+            .child(IconButton::new(HIDE, texts.hide.clone()).icon(AllIconsKeys::General::HideToolWindow).on_click_tx(move |s: &mut S, tx| close(s, tx, get_mut)).view(s, t, icons, scale));
         let rows = running.iter().enumerate().flat_map(|(i, task)| {
             let id = task.id();
-            let below = if task.stopping() { "Stopping…" } else { &task.progress().text };
+            let below = if task.stopping() { &*texts.stopping } else { &task.progress().text };
             // The rows have keys, so that a button keeps the focus when a row above it goes.
             let above = (i > 0).then(|| divider(t, Orientation::Horizontal).mt(14.0).mb(10.0).key(format!("{POPUP}.divider.{}", id.0)));
             let row = col().key(format!("{POPUP}.task.{}", id.0)).w_full()
@@ -145,7 +150,7 @@ pub fn task_popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: im
                 .child(line(t, below).color(t.global_colors.text.info).truncate().w_full().px(INSET));
             above.into_iter().chain([row])
         });
-        col().w(WIDTH).pt(10.0).pb(18.0).gap(8.0).role("group").label("Background tasks")
+        col().w(WIDTH).pt(10.0).pb(18.0).gap(8.0).role("group").label(texts.title.clone())
             .fill(style.colors.background).radius(style.metrics.corner_size.resolve(WIDTH, 0.0)).border(border.0, border.1)
             .child(title)
             .child(col().w_full().max_h(MAX_LIST).scroll(ScrollSpec { stick_bottom: false }).children(rows))
@@ -153,7 +158,7 @@ pub fn task_popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: im
 }
 
 fn cancel_button<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, key: UiKey, task: &Running, cancel: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    IconButton::new(key, format!("Cancel {}", task.title())).icon(AllIconsKeys::Process::Stop).enabled(!task.stopping()).on_click_tx(cancel).view(s, t, icons, cx.env().scale)
+    IconButton::new(key, fill(&t.texts.app.tasks.cancel, &[("task", task.title())])).icon(AllIconsKeys::Process::Stop).enabled(!task.stopping()).on_click_tx(cancel).view(s, t, icons, cx.env().scale)
 }
 
 /// The bar of a task, with what a screen reader says about it.
