@@ -1,0 +1,20 @@
+The Markdown in this folder is not under Ruwel's Apache License 2.0.
+
+sources.json has examples of the CommonMark Spec, version 0.31.2, https://spec.commonmark.org/0.31.2/
+Copyright (C) 2014-16 John MacFarlane
+Released under the Creative Commons Attribution-ShareAlike 4.0 International license, CC BY-SA 4.0:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+What is different from the specification:
+
+- The examples come through the tests of Jewel's Markdown parser, and are a list in JSON. The HTML that
+  the specification expects is left out.
+- 11 examples have no spaces, or fewer, at the ends of their lines. Counted from 0 in the list, they are
+  78, 85, 88, 110, 116, 192, 226, 239, 240, 278 and 652.
+
+blocks.json has what Jewel's parser makes of these examples, so it has their text. It is under the same
+license.
+
+11 texts in sources.json are not from the specification. They are from Jewel's own tests, Copyright
+JetBrains s.r.o. and contributors, under the Apache License 2.0. Counted from 0, they are 461 to 465 and
+656 to 661.

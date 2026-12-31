@@ -61,6 +61,14 @@ Other licenses
 - rune-intui/src/ruwel/markdown/html.rs has a list and a limit of jsoup, under the MIT License. The
   file has the license text.
 
+- The Markdown in parity/jewel_markdown_spec/ has the examples of the CommonMark Spec, Copyright (C)
+  2014-16 John MacFarlane, under the Creative Commons Attribution-ShareAlike 4.0 license. The folder's
+  LICENSE file says more. Only Ruwel's tests use it.
+
+- docs/img/image-loading-network.png shows a photo of a wild cherry by Benjamin Gimmel, under the Creative
+  Commons Attribution-ShareAlike 3.0 license, and the Rust logo, under the Creative Commons Attribution
+  license. docs/FILE_ORIGINS.md has the links.
+
 - The Inter fonts in rune-intui/embedded/fonts/, Copyright (c) 2016 The Inter Project Authors,
   are under the SIL Open Font License 1.1 (rune-intui/fonts/Inter-LICENSE.txt).
 
