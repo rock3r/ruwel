@@ -682,8 +682,8 @@ found as applied, or as not applied, by itself.
 - `rune-content-scales.patch`: removed on 2026-12-31. It added Compose's `FillWidth`, `FillHeight` and `Inside` to Rune's
   `SurfaceFit` (#647). `async_image` now draws them with Rune's own API (`draw_scaled` in `image/async_image.rs`):
   - `Inside` is `SurfaceFit::ScaleDown`, which Rune has since c4c9ad0b (its #13809, for anomalyco/rune#13805).
-  - `FillWidth` and `FillHeight` stretch the image over a child of the element. The child has one side of the element and
-    the shape of the image. The element cuts off what overflows. The first frame is right,
+  - `FillWidth` and `FillHeight` are `SurfaceFit::Fit` in a child that is very long on the other axis. The element cuts off
+    what overflows. An image longer than 64 to 1 gives the child its exact size instead. The first frame is right,
     as with the patch.
 
   `each_content_scale_places_the_image_as_compose_does` and
