@@ -1,6 +1,6 @@
 //! What the app does after a panic of a handler or a view, driven without a window. The panics here are real.
 use rune::{AppSpec, CloseResponse, Cx, El, Env, Runtime, TextEdit, Tx, col, row, text};
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, button::button_tx, icons::Embedded, text_field::TextField};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, button::button_tx, icons::Embedded, theme::AppTexts, text_field::TextField};
 use ruwel_app::{
     bug_report::{self, BugReport, ERROR_PAGE, bug_report_dialog, caught, error_page, notify_error},
     notifications::{self, Balloons, balloon_key, balloons},
@@ -70,7 +70,7 @@ impl Hook {
             notes: Balloons::new(Notifications::new([Group::new("errors", "Internal errors", Show::Sticky)], Muted::default()), |_, _| {}),
             field: TextEdit::default(), saved: 0, clicks: 0, breaks: Cell::new(0), lines: 1, dark: false,
         };
-        let poll = |s: &mut App, _, tx: &mut Tx| notifications::poll(s, tx, |s| &mut s.notes) | s.report.poll(tx);
+        let poll = |s: &mut App, _, tx: &mut Tx| notifications::poll(s, tx, &AppTexts::ENGLISH, |s| &mut s.notes) | s.report.poll(tx);
         let app = ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("Notes", (900.0, 700.0), state, view) })
             .recover_panics_with(|s, panic, cx| error_page(s, panic, cx, &theme(s), |s| &s.report, |s| &mut s.report))
             .on_panic(|s, panic, tx| if caught(s, panic, tx, |s| &mut s.report) {

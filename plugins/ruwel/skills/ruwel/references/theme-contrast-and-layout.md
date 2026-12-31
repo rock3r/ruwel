@@ -14,7 +14,8 @@
 - **The tokens are Jewel's.** Do not change one because a contrast check fails.
 - **An app in another language** gives the components' own texts, such as Cut or "Close tab", to every theme that it makes:
   `Theme::dark().with_texts(texts)`, with a `ruwel::theme::Texts`. A theme without it is in English.
-  The texts of `ruwel_app::about` and `ruwel_app::tasks` are in its field `app`. The other parts of `ruwel-app` are only in English.
+  The texts of `ruwel_app::about`, `ruwel_app::tasks` and `ruwel_app::notifications` are in its field `app`. `notifications::poll` takes
+  the same ones, for a screen reader. The other parts of `ruwel-app` are only in English.
 
 ## Layout
 

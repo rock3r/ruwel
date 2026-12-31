@@ -3,7 +3,7 @@ use crate::ruwel::Label;
 use std::borrow::Cow;
 
 mod app;
-pub use app::{AboutTexts, AppTexts, Plural, TaskTexts};
+pub use app::{AboutTexts, AppTexts, NotificationTexts, Plural, TaskTexts};
 
 /// The texts that the components show or give a screen reader and that an app doesn't pass itself, in English by default.
 /// They are in [`Theme::texts`](super::Theme::texts); see [`Theme::with_texts`](super::Theme::with_texts).

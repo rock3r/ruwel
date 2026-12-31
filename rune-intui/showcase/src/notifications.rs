@@ -1,6 +1,6 @@
 //! The showcase's Notifications page (#399): the balloons of a pretend app, in the corner of the window, and their
 //! history. Hot reload has `notifications_missing.rs` in its place.
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button::button_tx, link};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Theme, button::button_tx, link, theme::AppTexts};
 use ruwel_app::notifications::{self, Balloons, balloon_menu, balloons, history, history_button};
 use ruwel_app_core::notifications::{Group, Kind, Muted, Notification, Notifications, Show};
 use rune::{Cx, El, Tx, col, el, row, text};
@@ -51,7 +51,7 @@ impl<S: 'static> NotificationsPage<S> {
     }
 }
 
-pub fn poll<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl Fn(&mut S) -> &mut NotificationsPage<S>) -> bool { notifications::poll(s, tx, |s| &mut get_mut(s).balloons) }
+pub fn poll<S: HasIx>(s: &mut S, tx: &mut Tx, texts: &AppTexts, get_mut: impl Fn(&mut S) -> &mut NotificationsPage<S>) -> bool { notifications::poll(s, tx, texts, |s| &mut get_mut(s).balloons) }
 
 pub fn page<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &NotificationsPage<S> + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut NotificationsPage<S> + Copy + 'static) -> El {
     let body = |content: String| text(content).font(t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both);

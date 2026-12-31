@@ -12,6 +12,7 @@ balloons and the panel, and needs Ruwel.
 ## Use it
 
 ```rust
+use ruwel::theme::AppTexts;
 use ruwel_app::notifications::{self, Balloons, balloon_menu, balloons};
 use ruwel_app_core::notifications::{Group, Kind, Muted, Notification, Notifications, Show};
 
@@ -21,8 +22,8 @@ balloons: Balloons<Notes>,
 let groups = [Group::new("sync", "Sync", Show::Balloon), Group::new("index", "Indexing", Show::HistoryOnly)];
 let (muted, errors) = Muted::read(&text);
 let balloons = Balloons::new(Notifications::new(groups, muted), |s: &mut Notes, _| save(s.balloons.notifications.muted().to_string()));
-// In the poll of the app. It says whether to draw again:
-notifications::poll(s, tx, |s| &mut s.balloons)
+// In the poll of the app. It says whether to draw again. The texts are for a screen reader:
+notifications::poll(s, tx, &AppTexts::ENGLISH, |s| &mut s.balloons)
 // At the root of the window, after everything else:
 .children(balloons(s, cx, &t, &icons, |s| &s.balloons, |s| &mut s.balloons))
 .children(balloon_menu(s, cx, &t, &icons, |s| &s.balloons, |s| &mut s.balloons))
@@ -84,6 +85,15 @@ When the balloon with the focus closes, the focus goes back to where it was befo
 
 A screen reader says each notification that has a balloon: its kind, its title and its text. An error interrupts what it says now. The
 others wait. Each button has the title in its name, such as "Close Build failed".
+
+## Other languages
+
+The texts that Ruwel adds are in English, unless the app [translates them](THEME.md#the-parts-of-ruwel-app). Give `poll` the same texts as
+the theme. The title, the text and the actions of a notification come from the app, which translates them itself.
+
+![The panel in Italian: Notifiche, Cancella tutto, and a menu with Rimuovi and Non mostrare più](img/notifications-texts.png)
+
+![The same in the dark theme](img/notifications-texts-dark.png)
 
 ## Don't show again
 
@@ -150,8 +160,8 @@ balloon.
 The bell has a dot while there are notifications that are not read. The dot is red when one of them is an error, and blue otherwise. On the blue
 button of an open panel, it is white instead of blue. The name of the button says how many there are.
 
-The panel shows the time of a notification from today, such as 14:05. Before that, it also shows "Yesterday" or the date. The settings of
-the computer say whether the time has 12 or 24 hours.
+The panel shows the time of a notification from today, such as 14:05. Before that, it also shows "Yesterday" or the date, in the
+language of the texts. The settings of the computer say whether the time has 12 or 24 hours.
 
 The button with the three dots shows on the notification that has the pointer or the focus. Its menu has "Remove" and "Don't show
 again".
@@ -205,7 +215,7 @@ window, and moves with it. The IntelliJ Platform also draws it in the window. Th
 
 Only the balloons take the pointer. A click or the wheel beside them, or between two of them, reaches what is under it.
 
-`notify` puts the notification in the history. `poll` starts the time, closes the balloons whose time is over, and asks Rune for a
+`notify` puts the notification in the history. `poll` tells a screen reader about it, starts the time, closes the balloons whose time is over, and asks Rune for a
 wake-up at the next end. So a window with a balloon draws no frames while nothing changes.
 
 The panel draws all of its rows, and not only those in the view. This was measured on Linux with 100 notifications of two lines and two

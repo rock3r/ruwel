@@ -8,10 +8,13 @@ use std::borrow::Cow;
 /// can put them in any order, and leave one out.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AppTexts {
-    /// The language of these texts, as a BCP 47 tag such as `it` or `pt-BR`. It chooses the form of a [`Plural`] and how numbers look.
+    /// The language of these texts, as a BCP 47 tag such as `it` or `pt-BR`. It chooses the form of a [`Plural`], and how numbers and dates
+    /// look. The default is `en-GB`, which writes a date as "1 Mar 2026", as Ruwel always did. For "Mar 1, 2026", use `en-US`. A clock
+    /// with 12 or 24 hours is the choice of the user in the system, and not of the language.
     pub language: Label,
     pub about: AboutTexts,
     pub tasks: TaskTexts,
+    pub notifications: NotificationTexts,
 }
 
 /// The About dialog. The text that it copies stays in English, for the developer who reads a report.
@@ -44,6 +47,39 @@ pub struct TaskTexts {
     pub indicator_more: Plural,
 }
 
+/// The balloons, their menu, and the history of the notifications. A notification has its own title, text and actions from the app. In
+/// these texts, `{notification}` is its title, or its text when it has no title.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NotificationTexts {
+    /// The history, and the button that opens it.
+    pub title: Label,
+    /// The button while some are not read, for a screen reader. `{count}`
+    pub title_unread: Plural,
+    /// The history without a notification.
+    pub empty: Label,
+    pub clear_all: Label,
+    /// In the menu of a notification: no more like this one.
+    pub mute: Label,
+    /// In the menu of a notification: takes it out of the history.
+    pub remove: Label,
+    /// The button that opens the menu, for a screen reader. `{notification}`
+    pub more: Label,
+    /// The button that closes a balloon, for a screen reader. `{notification}`
+    pub close: Label,
+    /// The kinds of notifications. A screen reader says one of them first.
+    pub information: Label,
+    pub warning: Label,
+    pub error: Label,
+    /// A balloon, for a screen reader. `{kind}`, `{notification}`
+    pub balloon: Label,
+    /// An entry of the history, for a screen reader. `{text}` is the title and the text. `{kind}`, `{text}`, `{time}`
+    pub entry: Label,
+    /// Such an entry that is not read. `{kind}`, `{text}`, `{time}`
+    pub entry_unread: Label,
+    /// The time of an entry that came yesterday. `{time}`
+    pub yesterday: Label,
+}
+
 /// A text with a count in it, in the forms that its language needs. The names are CLDR's, which has the
 /// [rules of each language](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html): English uses `one` and
 /// `other`, and Polish also `few` and `many`. For a form that is left out, `other` shows.
@@ -67,7 +103,7 @@ impl Plural {
 impl AppTexts {
     /// The default texts.
     pub const ENGLISH: AppTexts = AppTexts {
-        language: Label::Borrowed("en"),
+        language: Label::Borrowed("en-GB"),
         about: AboutTexts {
             title: Label::Borrowed("About {app}"),
             close: Label::Borrowed("Close"),
@@ -82,6 +118,23 @@ impl AppTexts {
             progress: Label::Borrowed("{task}: {progress}"),
             indicator: Label::Borrowed("Background tasks: {task}"),
             indicator_more: Plural::new("Background tasks: {task}, and {count} more"),
+        },
+        notifications: NotificationTexts {
+            title: Label::Borrowed("Notifications"),
+            title_unread: Plural::new("Notifications, {count} not read"),
+            empty: Label::Borrowed("Events and errors will appear here"),
+            clear_all: Label::Borrowed("Clear all"),
+            mute: Label::Borrowed("Don't show again"),
+            remove: Label::Borrowed("Remove"),
+            more: Label::Borrowed("More about {notification}"),
+            close: Label::Borrowed("Close {notification}"),
+            information: Label::Borrowed("Notification"),
+            warning: Label::Borrowed("Warning"),
+            error: Label::Borrowed("Error"),
+            balloon: Label::Borrowed("{kind}: {notification}"),
+            entry: Label::Borrowed("{kind}: {text}. {time}"),
+            entry_unread: Label::Borrowed("Not read. {kind}: {text}. {time}"),
+            yesterday: Label::Borrowed("Yesterday {time}"),
         },
     };
 }
@@ -98,4 +151,7 @@ impl Default for AboutTexts {
 }
 impl Default for TaskTexts {
     fn default() -> Self { AppTexts::ENGLISH.tasks }
+}
+impl Default for NotificationTexts {
+    fn default() -> Self { AppTexts::ENGLISH.notifications }
 }
