@@ -19,7 +19,6 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
-| `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
@@ -742,6 +741,23 @@ found as applied, or as not applied, by itself.
   earlier attempts failed: `on_intersection_any` compares an image in a popup with the main window, and `opacity_motion` jumps to its
   end in an instant commit. The tests in `image/crossfade_tests.rs` have both cases.
   Rune shortens a tween under Reduce Motion, but still fades. So Ruwel starts no fade then.
+- `rune-image-loader.patch`: removed on 2026-12-31. Its `ImageCache::load_transformed` ran a function on a decoded image's pixels before
+  the mips, for Coil's `Transformation` (#709). Now Ruwel gets the pixels with `rune::decode_rgba_scaled`, or with
+  `rune::image::svg_rgba` for an SVG, runs the transformations, and gives the result to Rune (`image/decoder.rs`):
+  - On native, in a task (`rune::task::spawn_reply`), and then `ImageCache::rgba_keyed`. A cancel lets go of the task.
+  - On the web, `ImageCache::reserve_keyed` gives an image that is pending, and a slot to fill later. The slot takes only encoded
+    bytes, so Ruwel gives it a PNG. An attempt on 2026-12-30 did not know of this function.
+
+  Measured on native, with a transformation that changes nothing: PNG, JPEG, WebP, BMP and ICNS sources give the same pixels as without it. At 600 × 450
+  the times are those of the patch. At 4000 × 3000 a PNG took 185 ms and not 135 ms, and a JPEG 223 ms and not 164 ms, off the UI thread. Measured in
+  Chrome 159: PNG, JPEG, GIF, WebP and SVG sources transform, also in a page without task runners, where nothing may wait. A PNG of
+  4096 × 4096 took 500 ms and not 426 ms, with a longest frame of 433 ms and not 450 ms.
+
+  **An SVG loses one thing:** `Image::intrinsic_size` of a transformed SVG is the size of its pixels, not of its document. The result's
+  `source_size` still has the document's size. No layout of Rune or Ruwel reads
+  `intrinsic_size` (read in source).
+  Not checked: a HEIF source, which Rune decodes only on macOS. And on the web, Rune's documentation says that the browser's
+  canvas rounds the colours of nearly transparent pixels before the transformation gets them.
 - `El::on_window_key` of `rune-input-requests.patch`, on 2026-12-31. It gave an element the keys of the window before the focused
   control and before an open modal (#560). Rune's `El::key_layer` does this on an element with `modal_exempt(true)`. Rune gives
   the keys to one key layer only, the last one in the tree. So `ruwel/window_keys.rs` keeps the handlers of one run of the view
@@ -977,38 +993,6 @@ Of that, the playback code (`Player`, `gst.rs`, `decoder.rs`) and the audio are 
 - `video/thumbnails.rs` and `video/thumbnails/batch.rs` add Linux to the platforms that start the
   batch worker, and call `open_thumbnails` there. `video/mod.rs` builds `nv12` on Linux.
   `thumbnails_tests.rs` adds Linux to its platform lists.
-
-## rune-image-loader.patch
-
-Ruwel's image loader needs Coil's `Transformation`: a step that changes the decoded pixels (#709).
-Rune decodes, scales and builds the mips in one step, and gives no pixels in between.
-
-The patch adds `ImageCache::load_transformed` and the type `PixelTransform`. It loads like
-`ImageCache::load_scaled`, and also takes a key and a function. The function gets the width, the
-height and the straight-alpha sRGB RGBA8 pixels, and returns new ones. It runs after EXIF
-orientation, ICC conversion and scaling, and before the mips. An animated source gives its first
-frame.
-
-- `ImageCache::load_transformed` is in `crates/rune-image/src/cache/load.rs` (with a stub in
-  `runtime_stub/cache.rs` for builds without the runtime), and `PixelTransform` is a type alias in
-  `lib.rs`. `Input::EncodedTransformed` (`image.rs`) carries the function, boxed, and `transformed`
-  in `decode.rs` calls it. The key and its length are part of the image's identity.
-- An SVG keeps its document size as the intrinsic size while the function keeps the pixel size.
-- A panic in the function fails that image on native, like a panic in a codec.
-- `from_url.rs`: on the web, `land_in_slices` calls the function on the pixels that the browser
-  decoded. It runs on the main thread. `cache/fetch.rs` passes it on.
-- Since Rune 1907254b, a HEIF still has a path of its own (`decode_still_alive` in `heif/mod.rs`), which can
-  decode the thumbnail in the file. It takes the function too, and runs it on the scaled pixels.
-- `load_scaled` passes no function, so it does what it did.
-- `pixel_transform_tests.rs` is the patch's own test file (upstream has a `transform_tests.rs` of its
-  own).
-
-**Why it stays** (tried on 2026-12-30). Ruwel decoded with Rune's public functions, ran the transformations, and gave the pixels
-to `ImageCache::rgba`. Four things were lost. A cancelled request held its worker until the decode and the transformation ended.
-A source of 12000 × 3000 pixels failed, where Rune scales it to 8192 × 2048. An SVG lost the size of its document. And a browser
-without JSPI could not decode a JPEG, GIF or WebP that has a transformation: `rune::decode_rgba_scaled` uses the browser's
-decoder, but its result comes later, and Ruwel has no image to give at once that the result can fill. Rune lacks an image that
-the app fills later, with a size of its own for the layout. `ImageCache::load_transformed` is the smallest form that Ruwel needs.
 
 ## rune-content-scales.patch
 

@@ -50,8 +50,6 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 - **`rune-underline.patch`:** Sizes and positions text and link underlines from the font's `post` table like Skia.
 - **`rune-linux-video.patch`:** Adds Linux `rune::Player` (video/audio) and `rune::Thumbnails` via runtime `dlopen`
   of system GStreamer 1.x with zero build-time C dependencies.
-- **`rune-image-loader.patch`:** `ImageCache::load_transformed` runs an app's function on a decoded image's
-  sRGB pixels before the mips, for Ruwel's `image::Transformation`.
 - **`rune-popup-images.patch`:** Draws images (icons, check marks, pictures) on native popup surfaces, from the
   window's own textures.
 - **`rune-popup-corners.patch`:** Writes the right colour on the anti-aliased corners of a popup's snap.

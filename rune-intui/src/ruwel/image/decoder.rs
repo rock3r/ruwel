@@ -10,19 +10,21 @@
 //! - a request with animation on whose animated source fits the target and the maximum size
 //!   goes through `ImageCache::load`, which keeps every frame.
 //!
-//! A request with transformations (#709) goes through `ImageCache::load_transformed` instead of
-//! `load_scaled`, and never through `load`: an animated source gives its first frame.
+//! A request with transformations (#709) goes through none of these. The decoder gets the pixels at the
+//! same size (`decode_rgba_scaled`, or `svg_rgba` for an SVG), runs the transformations, and
+//! gives Rune the result: an animated source gives its first frame.
 //!
 //! On native, the decoder then waits on the worker until Rune has decoded the image, so a result
 //! is ready to draw. On the web nothing may wait, so the result's image can still be pending; Rune
 //! wakes the cache's waker when it is ready.
 use super::ImageLoader;
 use super::components::{DecodeResult, Decoder, DecoderFactory, ImageSource, SourceFetchResult};
-use super::request::Options;
+use super::request::{Options, Size};
 use super::result::LoadError;
 use super::sizing::{self, ANIMATE, MAX_SIZE};
-use super::transform::{self, Bitmap};
-use rune::{Image, ImageCache, ImageLimits};
+use super::transform::{self, Bitmap, Transformation};
+use rune::{Image, ImageCache, ImageError, ImageLimits};
+use sha2::{Digest, Sha256};
 use std::sync::{Arc, OnceLock};
 
 /// Rune's limits with a larger source: it decodes a PNG or JPEG over 8192 px a side scaled (a
@@ -65,18 +67,91 @@ pub struct RuneDecoder {
 
 impl RuneDecoder {
     /// Loads the source to fit a `side` square, with the request's transformations.
-    fn load_scaled(&self, side: u32) -> Image {
-        let Options { transformations, size, .. } = &self.options;
-        if transformations.is_empty() {
-            return self.cache.load_scaled_with_limits(self.bytes.clone(), side as f32, 1.0, LARGE_SOURCE);
+    fn load_scaled(&self, side: u32) -> Result<Image, LoadError> {
+        if self.options.transformations.is_empty() {
+            let image = self.cache.load_scaled_with_limits(self.bytes.clone(), side as f32, 1.0, LARGE_SOURCE);
+            return wait(&image, &self.options.cancel).map(|()| image);
         }
-        let key = transform::rune_key(transformations, *size);
-        let (transformations, size) = (transformations.clone(), *size);
-        let run = move |width, height, rgba| {
-            let Bitmap { width, height, rgba } = transform::run(&transformations, Bitmap { width, height, rgba }, size);
-            (width, height, rgba)
+        // Unlike `load_scaled`, Rune's decode to pixels fails above this side.
+        self.load_transformed(side.min(sizing::RUNE_MAX_SIDE))
+    }
+
+    /// Decodes the source in a task, which also runs the transformations. A cancel lets the task go: it stops before its
+    /// next step.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_transformed(&self, side: u32) -> Result<Image, LoadError> {
+        let failed = |e: &dyn std::fmt::Display| LoadError::Decode(e.to_string());
+        let cancel = &self.options.cancel;
+        let (pixels, stop) = (Pixels::of(self, side), cancel.clone());
+        let me = std::thread::current();
+        let mut task = rune::task::spawn_reply("image", Some(Arc::new(move || me.unpark())), move || rune::task::block_on(pixels.get(move || !stop.is_cancelled())))
+            .map_err(|e| failed(&e))?;
+        let Bitmap { width, height, rgba } = cancel
+            .unparked_on_cancel(|| loop {
+                // Both can come before the thread parks: then `park` returns at once.
+                if cancel.is_cancelled() { return Err(LoadError::Cancelled) }
+                match task.take() {
+                    Some(Ok(Some(pixels))) => return pixels.map_err(|e| failed(&e)),
+                    // It stopped for a cancel.
+                    Some(Ok(None)) => return Err(LoadError::Cancelled),
+                    Some(Err(e)) => return Err(failed(&e)),
+                    None => std::thread::park(),
+                }
+            })?;
+        let image = self.cache.rgba_keyed(self.transformed_key(side), width, height, rgba);
+        wait(&image, cancel).map(|()| image)
+    }
+
+    /// Nothing may wait for the browser's decoder, so the image is pending until its pixels are there. Rune takes them only
+    /// encoded, as a PNG.
+    #[cfg(target_arch = "wasm32")]
+    fn load_transformed(&self, side: u32) -> Result<Image, LoadError> {
+        let (image, slot) = self.cache.reserve_keyed(self.transformed_key(side));
+        if let Some(slot) = slot {
+            let pixels = Pixels::of(self, side);
+            js_sys::futures::spawn_local(async move {
+                let Some(pixels) = pixels.get(|| slot.is_wanted()).await else { return };
+                match pixels.and_then(|b| rune::encode_png_rgba8(b.width, b.height, &b.rgba)) {
+                    Ok(png) => slot.load(png),
+                    Err(e) => slot.fail(e),
+                }
+            });
+        }
+        wait(&image, &self.options.cancel).map(|()| image)
+    }
+
+    /// Rune's key for the source, decoded to fit a `side` square and transformed.
+    fn transformed_key(&self, side: u32) -> rune::ImageId {
+        let Options { transformations, size, .. } = &self.options;
+        let hash = Sha256::new().chain_update(side.to_le_bytes()).chain_update(Sha256::digest(&self.bytes));
+        hash.chain_update(transform::rune_key(transformations, *size)).finalize().into()
+    }
+}
+
+/// The transformed pixels of a source, to get in a task.
+struct Pixels {
+    bytes: Arc<[u8]>,
+    side: u32,
+    transformations: Vec<Arc<dyn Transformation>>,
+    size: Size,
+}
+
+impl Pixels {
+    fn of(decoder: &RuneDecoder, side: u32) -> Self {
+        let Options { transformations, size, .. } = &decoder.options;
+        Pixels { bytes: decoder.bytes.clone(), side, transformations: transformations.clone(), size: *size }
+    }
+
+    /// Decodes the source and runs the transformations. None when `wanted` says that nothing needs the pixels any more.
+    async fn get(self, wanted: impl Fn() -> bool) -> Option<Result<Bitmap, ImageError>> {
+        if !wanted() { return None }
+        let decoded = if sizing::sniff_svg(&self.bytes) {
+            rune::image::svg_rgba(&self.bytes, self.side)
+        } else {
+            rune::decode_rgba_scaled(self.bytes, self.side, LARGE_SOURCE).await
         };
-        self.cache.load_transformed_with_limits(self.bytes.clone(), side as f32, 1.0, &key, Arc::new(run), LARGE_SOURCE)
+        if !wanted() { return None }
+        Some(decoded.map(|(width, height, rgba)| transform::run(&self.transformations, Bitmap { width, height, rgba }, self.size)))
     }
 }
 
@@ -95,16 +170,20 @@ impl Decoder for RuneDecoder {
                     super::Dimension::Undefined => None,
                 });
                 let side = side.min().unwrap_or(sizing::RUNE_MAX_SIDE);
-                let image = self.load_scaled(side);
-                wait(&image, &o.cancel).map_err(|e| if matches!(e, LoadError::Cancelled) { e } else { error })?;
+                let image = self.load_scaled(side).map_err(|e| if matches!(e, LoadError::Cancelled) { e } else { error })?;
                 let is_sampled = may_be_sampled(image.size(), side);
                 return Ok(Some(DecodeResult { image, is_sampled, source_size: None, is_still_frame: false, is_animated: false, source: None, is_transformed }));
             }
             Err(error) => return Err(error),
         };
         let plan = sizing::plan(&info, o.size, o.scale, o.precision, max, o.extras.get(&ANIMATE) && !is_transformed);
-        let image = if plan.full_load { self.cache.load(self.bytes.clone()) } else { self.load_scaled(plan.square) };
-        wait(&image, &o.cancel)?;
+        let image = if plan.full_load {
+            let image = self.cache.load(self.bytes.clone());
+            wait(&image, &o.cancel)?;
+            image
+        } else {
+            self.load_scaled(plan.square)?
+        };
         Ok(Some(DecodeResult { image, is_sampled: plan.is_sampled, source_size: Some([info.width, info.height]), is_still_frame: plan.still_frame, is_animated: plan.full_load, source: Some(info), is_transformed }))
     }
     fn name(&self) -> &'static str { "RuneDecoder" }

@@ -53,7 +53,7 @@ mod web_entry {
 
     #[wasm_bindgen(jspi)]
     pub fn ruwel_run() {
-        rune::task::start_runners();
+        if ruwel::image::web_check::starts_runners() { rune::task::start_runners() }
         if ruwel::image::web_check::wanted() {
             ruwel::image::web_check::run();
         } else if crate::media_web_check::wanted() {

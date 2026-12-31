@@ -16,16 +16,14 @@
 # #389: --popup-screen), and the release observer and PopupInput::AfterClick with which Ruwel's
 # popups close after a click outside them, as Jewel's native popups (rune-popup-outside-click.patch).
 # After them, Linux runtime-dlopen GStreamer 1.x video/audio playback and thumbnails
-# (rune-linux-video.patch). Then ImageCache::load_transformed: an app's function changes a decoded
-# image's pixels before Rune builds the mips, for Coil's Transformation (rune-image-loader.patch,
-# #709). Then the images of a popup's surface (rune-popup-images.patch, #548). Then the corners of
+# (rune-linux-video.patch). Then the images of a popup's surface (rune-popup-images.patch, #548). Then the corners of
 # its snap (rune-popup-corners.patch, #550). Last, an empty text field that takes the focus on the
 # release, and the press that ends an autoscroll told to El::on_any_press (rune-input-requests.patch).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=59a116fc
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-pixel-centring rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-linux-video rune-image-loader rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius rune-input-requests"
+PATCHES="rune-pixel-centring rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-linux-video rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius rune-input-requests"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   # With CRLF conversion (Git for Windows turns it on by default) the checkout would differ from
   # Rune's own files, and tools/apply_rune_patches.sh would refuse it.
