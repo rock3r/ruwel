@@ -29,6 +29,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
 | `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
+| `rune-input-requests.patch` | `El::on_window_key`: an element hears each key of the window before anything else does (#560); `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -817,25 +818,25 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
-- `rune-input-requests.patch`: removed on 2026-12-30. Ruwel does each of its parts with Rune's public API:
+- From `rune-input-requests.patch`, on 2026-12-30: all but `El::on_window_key` and `El::input_focus_empty_on_release`. Ruwel
+  does the rest with Rune's public API:
 
   | The patch had | Ruwel now uses |
   | --- | --- |
   | `El::input_press_drags` (#285) | Rune's `El::on_pressing_change` on the field |
-  | `El::input_focus_empty_on_release` (#292) | Rune's `El::on_input_press`, which takes the press, and a focus request on the release |
   | `El::on_any_press_seen` (#234), `PressSeen::on_self`, `PressSeen::text_offset` | Rune's `El::on_any_press`, and its queries `Tx::element_at_with`, `Tx::elements_at` and `Tx::text_at_in` (`landed_press.rs`) |
-  | `El::on_window_key` (#560) | Rune's `App::on_key_capture`, which hears each key of a window first. `ruwel::fonts::app` sets it, and `window_keys.rs` hands the key to Ruwel's elements |
   | `rune::text::word_at` | `rune::runtime::selectable::unit_at` |
   | `El::input_selection_unfocused` | Rune's `text_highlight` on the selected range |
   | `rune::window_blur_generation` | `Tx::frame_id` |
 
-  Two things to know. An app that sets its own `App::on_key_capture` replaces Ruwel's, so it must call
-  `ruwel::window_keys::capture` from it. And when the pointer really leaves a control in the frame in which the
-  window loses its focus, the control keeps its hover until the pointer moves again.
+  One thing to know: when the pointer really leaves a control in the frame in which the window loses its focus, the control
+  keeps its hover until the pointer moves again.
 - `rune-focus-fallback.patch`: removed on 2026-12-30. It let focus go nowhere when its element leaves, as in
   Compose (#532). Rune has `Cx::no_focus_rescue`, which a view calls each time it runs. `ruwel::fonts::app` and
   `ruwel::fonts::runtime` give Rune the app's view inside a function that calls it (`app_view.rs`). With the
-  `hot` feature the view goes to Rune as it is, so it calls `ruwel::app_view::run` itself.
+  `hot` feature the view goes to Rune as it is, so it calls `ruwel::app_view::run` itself. A runtime of
+  `ruwel::fonts::runtime` keeps its view itself. For the views of apps there is a table with 32 places for one type of state;
+  an app past those has to call `run` too.
 - `rune-keeps-motion.patch`: removed on 2026-12-30. It added `El::keeps_motion`, for layout that moves on Rune's
   springs in a commit that a Ruwel handler made instant (#443). Ruwel's own `animated_section` does not need it: it
   steps its height itself, as Compose's tween does. Rune has no replacement for an app that wants Rune's springs there.
@@ -1059,6 +1060,13 @@ frame.
 - `pixel_transform_tests.rs` is the patch's own test file (upstream has a `transform_tests.rs` of its
   own).
 
+**Why it stays** (tried on 2026-12-30). Ruwel decoded with Rune's public functions, ran the transformations, and gave the pixels
+to `ImageCache::rgba`. Four things were lost. A cancelled request held its worker until the decode and the transformation ended.
+A source of 12000 × 3000 pixels failed, where Rune scales it to 8192 × 2048. An SVG lost the size of its document. And a browser
+without JSPI could not decode a JPEG, GIF or WebP that has a transformation: `rune::decode_rgba_scaled` uses the browser's
+decoder, but its result comes later, and Ruwel has no image to give at once that the result can fill. Rune lacks an image that
+the app fills later, with a size of its own for the layout. `ImageCache::load_transformed` is the smallest form that Ruwel needs.
+
 ## rune-sequence-first-draw.patch
 
 A one-shot `El::sequence` starts its clock in the commit that adds the element: `sync_loops` in
@@ -1100,6 +1108,10 @@ The patch changes `rune-motion/src/looping.rs` and `sequence.rs`,
 `runtime/tests/first_draw_sequence.rs` to `crates/rune/src/runtime/tests/mod.rs`. It goes on after
 `rune-image-loader.patch`.
 
+**Why it stays** (tried on 2026-12-30). Ruwel started the fade when `El::on_intersection_any` said that the image was in view. Rune
+measures the content of a native popup against the window there, so an image in a popup below the window never faded in. Rune
+lacks a sequence that starts when its element is first drawn.
+
 ## rune-sequence-end.patch
 
 Rune tells no one when a one-shot `El::sequence` has played out. Ruwel's crossfade (#635) holds
@@ -1139,6 +1151,9 @@ handler touches (`rune-el/src/el/handler_set.rs`, `layout_watch.rs`, `rune-runti
 `rune-el/src/memo/verify/diff/handlers.rs`, `commit/apply/keep_epoch/handler_eq.rs` and
 `commit/memo_reuse/same/handlers.rs`). It goes on after
 `rune-sequence-first-draw.patch`.
+
+**Why it stays** (tried on 2026-12-30). Ruwel ended the fade with a clock of its own that ran while the image was in view. A fade
+whose image left the window for a moment ended at once. Rune lacks a call when a one-shot sequence ends.
 
 ## rune-content-scales.patch
 
@@ -1263,3 +1278,77 @@ Ruwel sets 0 for its text fields (#831) and for the text of a Markdown document.
 In Rune, `a_selection_style_sets_how_round_the_highlight_is_in_text_and_in_a_field`
 (`crates/rune/src/runtime/selection/overlap_tests.rs`) fails without the patch. The draft of the request is
 in [rune-requests/SELECTION_RADIUS.md](rune-requests/SELECTION_RADIUS.md), not filed.
+
+## rune-input-requests.patch
+
+The patch has two requests to Rune in one file. It goes on last. Its other parts are gone (see "Removed patches").
+
+### El::on_window_key (#560)
+
+`El::on_window_key(f)` lets an element hear every key-down of the window, wherever the focus is,
+before anything else, as AWT's `KeyEventDispatcher` sees a window's keys before its focus owner.
+The inspector takes Escape with it to cancel pick mode or close its More menu. Without it, with a
+control inside a modal of the inspected app focused, Rune dismissed the modal on Escape
+(`focus_key`) before the window's `on_key` ran, and `El::on_key_preview` on the inspector's wrapper
+did not help: the previews of a control inside a modal stop at the modal, because the elements
+around it are outside the modal's scope.
+
+The contract:
+
+- **Order.** On a key-down, the window key handlers run first, in tree order, before an active key
+  layer, the previews, the focused element and a modal's Escape. A handler that returns true
+  consumes the key, and no other handler sees it.
+- **Scope.** Every element that is mounted, not exiting and outside an `El::inert` subtree, behind
+  a modal or not. Ignoring the modal's scope is the point of the hook.
+- **Input methods.** Return and Escape during a composition stay the input method's.
+- **Releases.** Key-downs only, as `El::on_key_preview`.
+
+The handlers run in `el_window_key` (`crates/rune-runtime/src/runtime/input/keys.rs`), and `El::on_window_key` is in
+`rune-el/src/el/focus.rs`. The two comparisons of handlers change too (`rune-el/src/memo/verify/diff/handlers.rs` and
+`rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs`). Rune's test is
+`window_key_handlers_run_in_tree_order_before_the_focus_and_a_modal`. In Ruwel, `window_key_tests.rs` checks the contract, and
+`escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `inspector.rs` fails without the patch.
+
+**Why it stays** (tried on 2026-12-30). Rune has `App::on_key_capture`, which hears each key of a window first. It is one hook
+for the app, not for an element. Ruwel kept a list of its elements' handlers for it. The list did not know the order of the tree,
+or whether an element was inert or on its way out, and one runtime called the handlers of another. Rune lacks a key handler of an
+element that runs before the focused control and before a modal.
+
+### El::input_focus_empty_on_release (#292)
+
+Rune focuses a text field when a press goes down on it, because the same step places the caret and
+starts the selection (`input_down_impl` in `crates/rune-runtime/src/runtime/selection/click.rs`). Jewel's
+`TextField` does that only when the field has text. In an empty field, Compose's mouse selection has
+nothing to start on, so the field's tap focuses it, and a tap ends on the release.
+
+A press on an empty, unfocused field built with the flag holds the pointer without focusing it.
+`input_up_impl` in `click.rs`, called from the release in
+`crates/rune-runtime/src/runtime/input/pointer/press.rs`, focuses the field and places the caret when the press comes up inside the field's box. A press that
+leaves the field before it comes up does not focus it. A field with text focuses on the press as
+before, so a drag still selects. The flag is stored in `InputSpec` (`crates/rune-el/src/el/input/types.rs`), and
+the method is in `crates/rune-el/src/el/input.rs`.
+
+Four scenarios of the `tooltip_text_field` fixture, whose field is empty, measure when it takes the
+focus. The field is focused after these steps in Jewel, and in Ruwel with the flag. Without the
+flag, Ruwel focused the field from the Down step on in the first three:
+
+| Scenario | Press | Then | Release | Focused from |
+| --- | --- | --- | --- | --- |
+| `field_press` | in the field | holds 512 ms | in the field | the Up step |
+| `field_drag_inside` | in the field | moves inside it | in the field | the Up step |
+| `field_drag_out` | in the field | moves out of it | outside | never |
+| `field_drag_in` | outside | moves into it | in the field | never |
+
+With the text "Ada Lovelace" in the field on both sides, a measurement since taken out again, Jewel
+focused the field on the Down step in the first three scenarios, and its selection after every step
+matched Ruwel's: a caret at 7 for the click, 1 to 10 for the drag inside, and 1 to 12 for the drag
+out. So the difference is the empty field's alone.
+
+Rune's tests are `input_focus_empty_on_release_focuses_an_empty_field_when_a_press_comes_up_inside_it` and
+`input_focus_empty_on_release_looks_at_the_place_of_the_release_and_leaves_touch_alone`. In Ruwel, `text_field.rs` tests the
+mouse and the touch, and `the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does` in
+`rune-intui/parity/src/fixtures/tooltip_text_field.rs` plays the four scenarios and fails without the flag.
+
+**Why it stays** (tried on 2026-12-30). With Rune's `El::on_input_press` a field can take the press, and ask for the focus when the
+press ends. But then a touch does not focus the field and does not open the software keyboard, and the end of the press does not
+say where it was. Rune lacks a choice of when a press focuses a field.

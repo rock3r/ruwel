@@ -209,8 +209,6 @@ type KeepSelection<S> = Rc<dyn Fn(&S) -> bool>;
 thread_local! {
     /// The key of the field that took the focus last.
     static FOCUSED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-    /// The key of the empty field that the pointer went down on, which takes the focus when it comes up inside.
-    static FOCUS_ON_RELEASE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     /// Collapses the selections of the fields that kept them as they lost the focus to a toolbar, or
     /// while a menu bar's menu was open: each field's key and a [`Collapse`] of the app's state.
     static KEPT: std::cell::RefCell<Vec<(String, Box<dyn std::any::Any>)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -333,21 +331,12 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
         input = input.text_highlight(rune::TextHighlight::new(from..to, t.extras.text_selection_background).pad(0.0).vpad(0.0).radius(0.0));
     }
     // An empty field focuses when the press comes up inside it, as Jewel's does: Compose's mouse selection has no text to start
-    // on, so only its tap focuses the field. A field with text focuses on the press, as Rune's does (#292). So an empty field
-    // takes the press itself (`on_input_press`), before Rune focuses it, and asks for the focus on the release.
-    if edit.text.is_empty() && !edit.focused && access.is_some() && enabled {
-        let key = key.clone();
-        input = input.on_input_press(move |_: &mut S, _, _| { FOCUS_ON_RELEASE.with(|k| k.replace(Some(key.clone()))); true });
-    }
+    // on, so only its tap focuses the field. A field with text focuses on the press, as Rune's does (#292). A touch focuses
+    // either as the finger lifts (`El::input_focus_empty_on_release`, rune-input-requests.patch).
+    input = input.input_focus_empty_on_release();
     // The input tells of its press, down and up, and the field notes it as a control's press is (`note_press`): a press in the
     // field hides a tooltip around it (#285).
-    let (field_key, focus) = (key.clone(), access.clone());
-    input = input.on_pressing_change(move |s: &mut S, down, tx| {
-        input_press(s, if down { rune::Phase::Down } else { rune::Phase::Up }, tx);
-        if down { return }
-        let waits = FOCUS_ON_RELEASE.with(|k| k.take()).is_some_and(|k| k == field_key);
-        if waits && tx.is_hovered(&field_key) && let Some(access) = &focus { access(s).focused = true }
-    });
+    input = input.on_pressing_change(move |s: &mut S, down, tx| input_press(s, if down { rune::Phase::Down } else { rune::Phase::Up }, tx));
     // Jewel's field is one node, and what it shows names it, in the decoration box's order: the text slots, then the placeholder,
     // which goes when there is text. Ruwel's field is one node too, the input, where the focus is. It has the label, or that name,
     // and there the placeholder stays: without it a field with text in it would have no name. An area is still two nodes, for its
@@ -760,6 +749,33 @@ mod tests {
             rt.pointer_up(up.0, up.1);
             rt.frame(0.2);
             assert_eq!((down, rt.state.edit.focused), expected, "area {area}, {text:?}, up at {up:?}");
+        } }
+    }
+
+    /// A tap of a finger focuses a field, empty or not, and asks for the software keyboard.
+    #[test]
+    fn a_touch_tap_focuses_a_field_and_asks_for_the_keyboard() {
+        for area in [false, true] { for text in ["Ruwel", ""] {
+            let mut rt = coloured(Coloured { area, edit: TextEdit::new(text), ..Default::default() });
+            rt.touch(1, rune::TouchPhase::Started, IN.0, IN.1, 1.0);
+            rt.touch(1, rune::TouchPhase::Ended, IN.0, IN.1, 1.05);
+            rt.frame(0.0);
+            assert_eq!((rt.state.edit.focused, rt.core_mut().take_field_tap()), (true, true), "area {area}, {text:?}");
+        } }
+    }
+
+    /// The place where the button comes up decides the focus of an empty field, not where the pointer is when the frame runs.
+    #[test]
+    fn an_empty_field_looks_at_the_place_of_the_release() {
+        for area in [false, true] { for (up, then) in [(IN, OUT), (OUT, IN)] {
+            let mut rt = coloured(Coloured { area, ..Default::default() });
+            rt.pointer_move(IN.0, IN.1);
+            rt.pointer_down(IN.0, IN.1);
+            rt.frame(0.1);
+            rt.pointer_up(up.0, up.1);
+            rt.pointer_move(then.0, then.1);
+            rt.frame(0.1);
+            assert_eq!(rt.state.edit.focused, up == IN, "area {area}, up at {up:?}, then {then:?}");
         } }
     }
 

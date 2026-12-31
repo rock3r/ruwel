@@ -2109,7 +2109,7 @@ pub fn handle_window_key<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx)
 }
 
 /// Escape cancels pick mode and closes the More menu, and is taken only while one of them is on.
-/// `wrap` runs it as a window key handler (`window_keys::on_window_key`), before a
+/// `wrap` runs it as a window key handler (`El::on_window_key`, rune-input-requests.patch), before a
 /// key layer, a modal's Escape and the focused control, so a modal of the inspected app stays open
 /// while Escape cancels the inspector's own mode first (#560), as an outside click does (#506).
 fn take_escape<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -2254,7 +2254,7 @@ pub fn wrap<S: HasInspector>(
         if picking {
             stage = stage.child(render_pick_veil::<S>());
         }
-        return super::window_keys::on_window_key(cx, stage, take_escape::<S>);
+        return stage.on_window_key(take_escape::<S>);
     }
 
     let mut stage = col()
@@ -2302,7 +2302,7 @@ pub fn wrap<S: HasInspector>(
             .child(col().w_full().h(panel_size.clamp(220.0, 480.0)).min_w(0.0).child(panel)),
         DockMode::Window => unreachable!(),
     };
-    super::window_keys::on_window_key(cx, workspace, take_escape::<S>)
+    workspace.on_window_key(take_escape::<S>)
 }
 
 /// Strictly 1-pt separator line in `t.divider.color` with an 8-pt invisible drag hit area pinned

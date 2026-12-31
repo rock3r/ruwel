@@ -22,7 +22,8 @@ pub mod field_keys;
 pub mod info_text;
 pub mod inspector;
 pub mod wrapping;
-pub mod window_keys;
+#[cfg(test)]
+mod window_key_tests;
 mod landed_press;
 pub mod lazy_tree;
 pub mod a11y_audit;

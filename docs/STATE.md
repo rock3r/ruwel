@@ -297,15 +297,6 @@ let root = ruwel::track_window_activation(root)
 
 `ruwel::ChainHandlers` adds the setters that Rune does not have in this form.
 
-**An app that sets its own `App::on_key_capture` calls `ruwel::window_keys::capture` from it.** Rune has one such hook for a
-window, and `ruwel::fonts::app` sets it. Without the call, Escape no longer ends the inspector's pick mode:
-
-```rust
-let app = ruwel::fonts::app(spec()).on_key_capture(|s, key, tx| {
-    ruwel::window_keys::capture(s, key, tx) || my_keys(s, key, tx)
-});
-```
-
 ## Tests
 
 | Test | What it checks |
