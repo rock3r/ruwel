@@ -1,6 +1,6 @@
 //! The fixed texts of the parts in `ruwel-app`, which an app can translate.
 use super::Label;
-use std::{ops::Deref, sync::Arc};
+use std::{hash::{Hash, Hasher}, ops::Deref, sync::Arc};
 
 /// The texts that the parts of `ruwel-app` show or give a screen reader, in English by default. They are in [`Texts::app`](super::Texts::app).
 ///
@@ -764,14 +764,22 @@ impl Default for AppTexts {
 
 /// The [`AppTexts`] of a theme. Make it with `.into()`. It is a pointer, and a clone is cheap: a function can have many copies of a theme
 /// on the stack, and there are hundreds of texts.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 pub struct SharedAppTexts(Source);
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 enum Source { Fixed(&'static AppTexts), Shared(Arc<AppTexts>) }
 
 impl SharedAppTexts {
     /// The default texts.
     pub const ENGLISH: SharedAppTexts = SharedAppTexts(Source::Fixed(&AppTexts::ENGLISH));
+}
+/// The texts count, and not where they are.
+impl PartialEq for SharedAppTexts {
+    fn eq(&self, other: &Self) -> bool { **self == **other }
+}
+impl Eq for SharedAppTexts {}
+impl Hash for SharedAppTexts {
+    fn hash<H: Hasher>(&self, state: &mut H) { (**self).hash(state) }
 }
 impl Default for SharedAppTexts {
     fn default() -> Self { SharedAppTexts::ENGLISH }
@@ -833,7 +841,7 @@ impl Default for UpdateErrorTexts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ruwel::Theme;
+    use crate::ruwel::{Theme, theme::Texts};
 
     /// Copies of a theme on the stack made a test thread of 2 MB overflow, when a theme had all these texts in it.
     #[test]
@@ -844,5 +852,14 @@ mod tests {
         let copy = theme.clone();
         assert!(std::ptr::eq(&*theme.texts.app, &*copy.texts.app), "a clone has the same texts, and no copy of them");
         assert_eq!(copy.texts.app.language, "it");
+    }
+
+    #[test]
+    fn a_theme_with_the_same_texts_from_the_app_is_the_same_theme() {
+        let own = |language: &'static str| Texts { app: AppTexts { language: language.into(), ..AppTexts::ENGLISH }.into(), ..Texts::ENGLISH };
+        let theme = |texts| Theme::light().with_texts(texts);
+        let english = theme(Texts::ENGLISH);
+        assert!(theme(own("en-GB")) == english && theme(own("en-GB")).generation == english.generation);
+        assert!(theme(own("it")) != english && theme(own("it")).generation != english.generation);
     }
 }
