@@ -48,10 +48,10 @@ index fcb9403acbf45eed692efe90fa442d1e411cfb6c..10c7113a393610bbf5cdd21d3a35371e
      /// state changes it makes commit and render without a one-frame lag (like SwiftUI's
      /// `.onAppear` or React's `useLayoutEffect(fn, [])`).
 diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index 44a2d354797335c72396b88323db8c5054d8950e..f5578855433c008609c0a2eefb9ac7aea85aec2c 100644
+index 9b57a7bd848f97935a6f96aee695dddad2f30901..0a2afa05358aa7bd539e85760a7228370a2384fe 100644
 --- a/crates/rune-el/src/memo/verify/diff/handlers.rs
 +++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
-@@ -384,6 +384,7 @@ fn diff_handlers_rare(
+@@ -380,6 +380,7 @@ fn diff_handlers_rare(
          on_drawn_layout,
          on_intersection,
          on_mount,
@@ -59,7 +59,7 @@ index 44a2d354797335c72396b88323db8c5054d8950e..f5578855433c008609c0a2eefb9ac7ae
          on_unmount,
          drawn_rect,
          drawn_layout_width,
-@@ -631,6 +632,7 @@ fn diff_handlers_rare(
+@@ -627,6 +628,7 @@ fn diff_handlers_rare(
          && a.on_drawn_layout.is_some() == on_drawn_layout.is_some()
          && a.on_intersection.is_some() == on_intersection.is_some()
          && a.on_mount.is_some() == on_mount.is_some()
@@ -118,7 +118,7 @@ index 86591186d5a9e4039ca6497bb7b86b7e521a2738..452a6dce31ddb12a5e0d884acc29bfdb
          if !now.is_finite() {
              return false;
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 0693aa9f04bf43313371b65b5c54a784391fa47e..b00f5f50587aa217229b03ad11cdc97340330145 100644
+index 49ced9d86e819d4eb60ef4472675a2547d971028..838c85a26f626f338cfbcd4eaf068b7c3939dfeb 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -156,6 +156,7 @@ use virtual_list::items_stub as virtual_items;
@@ -130,10 +130,10 @@ index 0693aa9f04bf43313371b65b5c54a784391fa47e..b00f5f50587aa217229b03ad11cdc973
  #[doc(hidden)] pub mod watchdog;
  #[doc(hidden)] pub mod web;
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index 10f618d19bfbef1bf0a0eb309a89d205be1f072a..84f7ace458f71b142c2f41a37763c368d068e7d9 100644
+index 5a52204d8a586f660e9f28c50c76ce2db6b2fc03..61f94f9f96ad2d84d8f1880126e1950c6b0b315f 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-@@ -386,6 +386,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+@@ -382,6 +382,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
          on_drawn_layout,
          on_intersection,
          on_mount,
@@ -141,7 +141,7 @@ index 10f618d19bfbef1bf0a0eb309a89d205be1f072a..84f7ace458f71b142c2f41a37763c368
          on_unmount,
          drawn_rect,
          drawn_layout_width,
-@@ -500,6 +501,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
+@@ -496,6 +497,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare)
              _ => false,
          }
          && a.on_mount.is_some() == on_mount.is_some()
@@ -295,7 +295,7 @@ index dbffe13fad46191e5fbcbf88e9ee84e758c4f50e..4d4242c4c36c7d341d9ddb1c58ccd670
              | Action::VisibleRows(..)
              | Action::FullyVisibleRows(..)
 diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
-index 9c47c9799241def5e4c9ae959c8c576cb1a31997..11affc1eb7659eab32fa6bbf145ae553b3702dba 100644
+index f4cace4d23213db4fd00f765868f2e81de29c138..9d964853636b872e82f34238f9e9233f3533ebf7 100644
 --- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 +++ b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 @@ -49,6 +49,11 @@ impl MotionState {
@@ -338,10 +338,10 @@ index 0000000000000000000000000000000000000000..e374df802bfe46cde82eb4348b025c24
 +    }
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index a3926a418e3305e819c0df3db6cd1e243fbc654e..2c1cab08bb7f11a65d123ab1c26ad179d0765a56 100644
+index bf40ac92296d318a813293c10740dfecce5aa8a5..7e0be1d576a66066117ac09e558de5ac46b9db6b 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -117,6 +117,7 @@ mod span_box_overline;
+@@ -116,6 +116,7 @@ mod span_box_overline;
  mod span_styles;
  mod springs;
  mod first_draw_sequence;

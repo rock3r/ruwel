@@ -9,7 +9,7 @@ use std::rc::Rc;
 use super::scrollable_container::{HasScrolls, ScrollKeys, scrollbar_content_safe_padding, text_area_scrollable_container};
 use super::text_context_menu::{HasTextMenu, TextMenuKeys, text_menu_area};
 use super::theme::{Padding, ScrollbarStyle};
-use super::{HasIx, Theme, UiKey};
+use super::{ChainHandlers, HasIx, Theme, UiKey};
 use rune::{Color, Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
 
 /// Jewel's `Outline`: the validation outline of a field. `Error` takes the place of the field's
@@ -305,15 +305,16 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     let input = input.reveal_caret_on_focus(true);
     // A press on the field, or on a slot that leaves it to the field.
     let press_key = ix_key.clone();
-    let press = move |s: &mut S, d: &mut rune::Drag, tx: &mut Tx| {
+    let press = move |s: &mut S, phase: rune::Phase, tx: &mut Tx| {
         tx.instant();
-        super::interaction::note_press(s, d.phase);
-        match d.phase {
+        super::interaction::note_press(s, phase);
+        match phase {
             rune::Phase::Down => s.ix_mut().field_pressed = Some(press_key.clone()),
             rune::Phase::Move => {}
             rune::Phase::Up => end_press(s, &press_key),
         }
     };
+    let (input_press, slot_press) = (press.clone(), move |s: &mut S, d: &mut rune::Drag, tx: &mut Tx| press(s, d.phase, tx));
     // The caret is Compose's cursor (`El::compose_caret`, rune-compose-caret.patch): the font's
     // ascent and descent around the baseline, scaled to the style's line height but where Compose
     // trims, and 2 px wide at 2x, centred on a pixel (#479).
@@ -322,17 +323,20 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
         .selection_style(rune::SelectionStyle::new(t.extras.text_selection_background).radius(0.0))
         .compose_caret(t.default_text_style.line_height)
         .disabled(!enabled).w_full()
-        // The field's press, down and up, goes to its drag too (`input_press_drags`, from
-        // rune-input-requests.patch), which notes it as a control's press is (`note_press`): a press
-        // in the field hides a tooltip around it (#285).
-        .on_drag(press.clone()).input_press_drags()
-        // An empty field focuses when the press comes up inside it, as Jewel's does: Compose's
-        // mouse selection has no text to start on, so only its tap focuses the field. A field with
-        // text focuses on the press, as Rune's does (#292).
-        .input_focus_empty_on_release()
-        // Compose's text field draws its selection without the focus too, as after a right press
-        // on a field that doesn't take the focus (`ruwel::text_context_menu`).
-        .input_selection_unfocused();
+        .data(super::landed_press::TextInput);
+    // Compose's text field draws its selection without the focus too, as after a right press on a field that doesn't take
+    // the focus (`ruwel::text_context_menu`). Rune draws it only with the focus, so here it is a highlight of the same shape.
+    let (from, to) = edit.range();
+    if !edit.focused && from != to && edit.preedit().is_none() {
+        input = input.text_highlight(rune::TextHighlight::new(from..to, t.extras.text_selection_background).pad(0.0).vpad(0.0).radius(0.0));
+    }
+    // An empty field focuses when the press comes up inside it, as Jewel's does: Compose's mouse selection has no text to start
+    // on, so only its tap focuses the field. A field with text focuses on the press, as Rune's does (#292). A touch focuses
+    // either as the finger lifts (`El::input_focus_empty_on_release`, rune-input-requests.patch).
+    input = input.input_focus_empty_on_release();
+    // The input tells of its press, down and up, and the field notes it as a control's press is (`note_press`): a press in the
+    // field hides a tooltip around it (#285).
+    input = input.on_pressing_change(move |s: &mut S, down, tx| input_press(s, if down { rune::Phase::Down } else { rune::Phase::Up }, tx));
     // Jewel's field is one node, and what it shows names it, in the decoration box's order: the text slots, then the placeholder,
     // which goes when there is text. Ruwel's field is one node too, the input, where the focus is. It has the label, or that name,
     // and there the placeholder stays: without it a field with text in it would have no name. An area is still two nodes, for its
@@ -356,7 +360,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     if let Some(access) = access.clone() {
         let field_key = key.clone();
         let collapse: Collapse<S> = Rc::new(move |s| collapse_to_end(access(s)));
-        input = input.on_focus_change(move |s: &mut S, focused, tx| {
+        input = input.chain_on_focus_change(move |s: &mut S, focused, tx| {
             tx.instant();
             if focused {
                 FOCUSED.with(|f| f.replace(Some(field_key.clone())));
@@ -465,7 +469,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
             // The press is noted as a press on the input is (`note_press`, through its drag): a
             // press in the field hides a tooltip around it (#285), on a slot too.
             Some(access) => s.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); access(s).focused = true })
-                .on_drag(press.clone()),
+                .on_drag(slot_press.clone()),
             None => s,
         }
     };
@@ -516,7 +520,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     f = super::interaction::forgets::<S>(f, &ix_key, enabled, held);
     if let Some(access) = slot_access {
         let hover_key = ix_key.clone();
-        f = f.on_hover_change(move |s: &mut S, inside, tx| {
+        f = f.chain_on_hover_change(move |s: &mut S, inside, tx| {
             tx.instant();
             let hovered = &mut s.ix_mut().field_hovered;
             if inside { *hovered = Some(hover_key.clone()) } else if hovered.as_ref() == Some(&hover_key) { *hovered = None }
@@ -525,8 +529,8 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
             // Jewel's scrollbar is inside the text field, so a press on it is one on the field too, and focuses it. The input
             // takes the presses on the text itself.
             let (access, down, up) = (access.clone(), ix_key.clone(), ix_key.clone());
-            f = f.on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
-                if !seen.on_self || seen.button != rune::PointerButton::Primary || seen.text_offset.is_some() { return }
+            f = super::landed_press::on_landed_press(f, ix_key.as_str(), rune::PointerButton::Primary, move |s: &mut S, press, tx| {
+                if press.on_input { return }
                 tx.instant();
                 access(s).focused = true;
                 s.ix_mut().field_pressed = Some(down.clone());
@@ -535,7 +539,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
         // As in Compose, the press of a field with text ends when the pointer moves, because a selection begins. Only a pressed
         // field listens, so that a move over the others draws nothing again.
         if s.ix().field_pressed.as_ref() == Some(&ix_key) {
-            f = f.on_pointer_move_local(move |s: &mut S, _, tx| {
+            f = f.chain_on_pointer_move_local(move |s: &mut S, _, tx| {
                 tx.instant();
                 if !access(s).text.is_empty() { end_press(s, &ix_key) }
             });
@@ -660,17 +664,32 @@ mod tests {
         col().padding(8.0).child(text_field(s, &Theme::light(), "tf", &s.edit, "Name", true, |s: &mut S| &mut s.edit).w(160.0))
     }
 
+    /// The selection has square corners, and the same colour and box, to half a pixel, with the focus and without it, as in Compose.
     #[test]
-    fn a_selection_has_square_corners() {
-        let mut state = S { edit: TextEdit::new("Ruwel"), ..Default::default() };
-        state.edit.set_selection(0, 5);
-        let mut rt = rune::Runtime::new(state, view, (200.0, 60.0), Env::new(true, 2.0));
-        rt.frame(0.0);
-        let corners: Vec<_> = rt.frame_snapshot(0.0).snapshot.commands.iter().filter_map(|c| match c {
-            rune::PaintCommand::Fill { role: "selection", shape, .. } => Some(shape.radii),
-            _ => None,
-        }).collect();
-        assert_eq!(corners, [[0.0; 4]]);
+    fn a_selection_has_the_same_square_box_with_and_without_the_focus() {
+        let boxes = |focused: bool| {
+            let mut state = S { edit: TextEdit::new("Ruwel"), ..Default::default() };
+            state.edit.set_selection(1, 4);
+            let mut rt = rune::Runtime::new(state, view, (200.0, 60.0), Env::new(true, 2.0));
+            rt.frame(0.0);
+            if focused {
+                rt.update(|_, tx| tx.focus("tf", false));
+                rt.frame(0.05);
+                rt.update(|s, _| s.edit.set_selection(1, 4));
+                for i in 1..4 { rt.frame(i as f64 * 0.1); }
+            }
+            assert_eq!(rt.state.edit.focused, focused);
+            rt.frame_snapshot(0.5).snapshot.commands.iter().filter_map(|c| match c {
+                rune::PaintCommand::Fill { role: "selection" | "highlight", shape, color, .. } => Some((shape.rect, shape.radii, *color)),
+                _ => None,
+            }).collect::<Vec<_>>()
+        };
+        // Rune puts the edges of a selection on whole pixels, and those of a highlight where the letters are.
+        let (focused, unfocused) = (boxes(true), boxes(false));
+        let ([(a, corners, color)], [(b, corners_b, color_b)]) = (&focused[..], &unfocused[..]) else { panic!("{focused:?} {unfocused:?}") };
+        assert_eq!((corners, corners_b, color), (&[0.0; 4], &[0.0; 4], color_b));
+        let edges = |r: &[f32; 4]| [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+        for (a, b) in edges(a).into_iter().zip(edges(b)) { assert!((a - b).abs() <= 0.25, "half a pixel at a scale of 2: {a} {b}"); }
     }
 
     #[derive(Default)]
@@ -715,6 +734,50 @@ mod tests {
     }
     const IN: (f32, f32) = (120.0, 38.0);
     const OUT: (f32, f32) = (280.0, 180.0);
+
+    /// A field with text takes the focus as the button goes down. An empty one takes it as the button comes up inside it, as in
+    /// Compose, where only a tap focuses it, and a drag out of it doesn't (#292).
+    #[test]
+    fn an_empty_field_takes_the_focus_when_the_press_comes_up_in_it() {
+        for area in [false, true] { for (text, up, expected) in [("Ruwel", IN, (true, true)), ("", IN, (false, true)), ("", OUT, (false, false))] {
+            let mut rt = coloured(Coloured { area, edit: TextEdit::new(text), ..Default::default() });
+            rt.pointer_move(IN.0, IN.1);
+            rt.pointer_down(IN.0, IN.1);
+            rt.frame(0.1);
+            let down = rt.state.edit.focused;
+            rt.pointer_move(up.0, up.1);
+            rt.pointer_up(up.0, up.1);
+            rt.frame(0.2);
+            assert_eq!((down, rt.state.edit.focused), expected, "area {area}, {text:?}, up at {up:?}");
+        } }
+    }
+
+    /// A tap of a finger focuses a field, empty or not, and asks for the software keyboard.
+    #[test]
+    fn a_touch_tap_focuses_a_field_and_asks_for_the_keyboard() {
+        for area in [false, true] { for text in ["Ruwel", ""] {
+            let mut rt = coloured(Coloured { area, edit: TextEdit::new(text), ..Default::default() });
+            rt.touch(1, rune::TouchPhase::Started, IN.0, IN.1, 1.0);
+            rt.touch(1, rune::TouchPhase::Ended, IN.0, IN.1, 1.05);
+            rt.frame(0.0);
+            assert_eq!((rt.state.edit.focused, rt.core_mut().take_field_tap()), (true, true), "area {area}, {text:?}");
+        } }
+    }
+
+    /// The place where the button comes up decides the focus of an empty field, not where the pointer is when the frame runs.
+    #[test]
+    fn an_empty_field_looks_at_the_place_of_the_release() {
+        for area in [false, true] { for (up, then) in [(IN, OUT), (OUT, IN)] {
+            let mut rt = coloured(Coloured { area, ..Default::default() });
+            rt.pointer_move(IN.0, IN.1);
+            rt.pointer_down(IN.0, IN.1);
+            rt.frame(0.1);
+            rt.pointer_up(up.0, up.1);
+            rt.pointer_move(then.0, then.1);
+            rt.frame(0.1);
+            assert_eq!(rt.state.edit.focused, up == IN, "area {area}, up at {up:?}, then {then:?}");
+        } }
+    }
 
     /// As Jewel's `InputField`, measured in 0.42 with these steps. A drag outside sends Rune's elements no moves, so there
     /// Ruwel keeps the look until the button comes up (docs/text-fields.md).

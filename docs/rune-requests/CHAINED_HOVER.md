@@ -1,8 +1,9 @@
 # Request: hover handlers that add up
 
-Draft of a request to Rune, written for Ruwel's interaction tracking (#488). It is not filed. The
-patch `rune-on_focus_change.patch` prototypes it, and [RUNE_PATCHES.md](../RUNE_PATCHES.md)
-describes the patch.
+Withdrawn on 2026-12-30, never filed. Rune now has `El::chain_on_hover_change_handler` and
+`El::chain_on_focus_change`, which add a handler and keep the one before. Ruwel uses them, and the
+patch `rune-on_focus_change.patch`, which prototyped this request, is gone
+([RUNE_PATCHES.md](../RUNE_PATCHES.md), "Removed patches"). The rest of this page is the old draft.
 
 ## Goal
 

@@ -5,7 +5,7 @@
 use super::{ACTION_GAP, Balloons, MENU, balloon_of, button_style, focused, kind_icon, menu_entries, menu_props};
 use rune::{Cx, El, HourCycle, Key, KeyEvent, LocalTime, Mods, Tx, col, row, text};
 use ruwel::{
-    HasIx, HasScrolls, IconButton, IconButtonKind, IconHints, IconLayer, IconLayout, Icons, Theme,
+    ChainHandlers, HasIx, HasScrolls, IconButton, IconButtonKind, IconHints, IconLayer, IconLayout, Icons, Theme,
     icons::AllIconsKeys,
     link::link_with_style,
     menu::{MenuState, menu_opener},
@@ -127,7 +127,7 @@ fn entry<S: HasIx + HasScrolls>(
     let card = row().key(entry_key(id)).role("listitem").label(format!("{state}{}: {label}. {time}", entry.kind().name())).position_in_set(at.0 + 1, list.notifications.history().len())
         .w_full().gap(7.0).padding(10.0).radius(6.0)
         .focusable(true).tab_index(if stop { 0 } else { -1 })
-        .on_hover_change(move |s: &mut S, inside, tx| {
+        .chain_on_hover_change(move |s: &mut S, inside, tx| {
             tx.instant();
             let pointed = &mut get_mut(s).pointed;
             if inside { *pointed = Some(id) } else if *pointed == Some(id) { *pointed = None }

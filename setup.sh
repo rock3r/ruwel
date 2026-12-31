@@ -1,13 +1,8 @@
 #!/bin/sh
 # Fetches Rune at the revision this harness was built against into vendor/rune and applies the
 # patches the Rune port needs: first Rune's own windows-sys 0.61 fix from upstream commit f0c37a20
-# (rune-windows-sys-061.patch, #579), then the on_focus_change prototype, with hover, focus, window focus and
-# pointer move handlers that add up (rune-on_focus_change.patch, #488, #561),
-# centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), scrolled-out
-# children kept in the accessibility tree (rune-scroll-a11y.patch, #255), Ruwel's input requests
-# (rune-input-requests.patch: a text field's press sent to its drag handler as well, #285; an empty
-# field focused on the release, #292; a press observed without being taken, #234; keys for a
-# popup while another element keeps the focus, #225), laid-out
+# (rune-windows-sys-061.patch, #579), then centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), scrolled-out
+# children kept in the accessibility tree (rune-scroll-a11y.patch, #255), laid-out
 # text and clip axes on ElementInfo (rune-element-info.patch, #289), elements set in a text's
 # lines (rune-inline-box.patch: El::inline, as Compose's InlineTextContent, #349), and the leading
 # of a text's first and last lines trimmed as Compose does (rune-line-trim.patch: El::trim_lines,
@@ -21,21 +16,19 @@
 # a native popup host and writes each popup as a frame of its own (rune-popup-headless.patch,
 # #389: --popup-screen), and the release observer and PopupInput::AfterClick with which Ruwel's
 # popups close after a click outside them, as Jewel's native popups (rune-popup-outside-click.patch).
-# After them, El::keeps_motion: a subtree whose layout keeps its motion in a commit that a Ruwel
-# handler made instant, so an app's reveal animates (rune-keeps-motion.patch, #443). Last,
-# El::keeps_enabled: a subtree that an ancestor's aria_disabled doesn't disable, as a disabled
-# search field's clear button (rune-keeps-enabled.patch, #669). After that, animated images frozen
-# on frame 0 under reduced motion (rune-web-animated-images.patch),
-# and Linux runtime-dlopen GStreamer 1.x video/audio playback and thumbnails
+# After them, El::keeps_enabled: a subtree that an ancestor's aria_disabled doesn't disable, as a disabled
+# search field's clear button (rune-keeps-enabled.patch, #669). After that, Linux runtime-dlopen GStreamer 1.x video/audio playback and thumbnails
 # (rune-linux-video.patch). Then ImageCache::load_transformed: an app's function changes a decoded
 # image's pixels before Rune builds the mips, for Coil's Transformation (rune-image-loader.patch,
 # #709). Then the images of a popup's surface (rune-popup-images.patch, #548). Then the corners of
-# its snap (rune-popup-corners.patch, #550).
+# its snap (rune-popup-corners.patch, #550). Last, keys that an element hears before the focused control
+# and a modal, an empty text field that takes the focus on the release, and the press that ends an autoscroll
+# told to El::on_any_press (rune-input-requests.patch).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=10a7c672
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-input-requests rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius"
+PATCHES="rune-pixel-centring rune-scroll-a11y rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-enabled rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-content-scales rune-popup-images rune-popup-corners rune-strike rune-selection-radius rune-input-requests"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   # With CRLF conversion (Git for Windows turns it on by default) the checkout would differ from
   # Rune's own files, and tools/apply_rune_patches.sh would refuse it.

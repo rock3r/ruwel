@@ -1,8 +1,8 @@
 # Request: skip native decodes that nobody wants
 
-Draft of a request to Rune, written for Ruwel's image loader (#638). It is not filed. The patch
-`rune-skip-dropped-decodes.patch` prototypes it, and [RUNE_PATCHES.md](../RUNE_PATCHES.md) describes
-the patch.
+Draft of a request to Rune, written for Ruwel's image loader (#638). It is not filed. Rune now
+skips such decodes itself. The patch `rune-skip-dropped-decodes.patch` prototyped the rest, and was removed on
+2026-12-30 (see [RUNE_PATCHES.md](../RUNE_PATCHES.md#removed-patches)).
 
 ## Goal
 

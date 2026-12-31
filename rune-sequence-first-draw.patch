@@ -117,7 +117,7 @@ index 46aa396101da71a63f10190bca096039b9e8d6b6..0b67af3660384a34e63c1b529db78946
      }
      loop_vis
 diff --git a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
-index cece46a50557df64e5b772c9de6bb6bc1f551479..9c47c9799241def5e4c9ae959c8c576cb1a31997 100644
+index fe1013833076249dd9e199e92e5e702068808dac..f4cace4d23213db4fd00f765868f2e81de29c138 100644
 --- a/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 +++ b/crates/rune-runtime/src/runtime/motion/tracks/loops.rs
 @@ -49,6 +49,11 @@ impl MotionState {
@@ -254,10 +254,10 @@ index 0000000000000000000000000000000000000000..6b89bb6bc7c28ab91d5d23c8fbd4f80f
 +    assert_eq!(after(&mut rt, 100), 0.5);
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index f6a4e84775726aa53683020539c9525100b5b372..a3926a418e3305e819c0df3db6cd1e243fbc654e 100644
+index a103c27a0734540a7ad2e56a14166ac56f7742ef..bf40ac92296d318a813293c10740dfecce5aa8a5 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -116,6 +116,7 @@ mod shimmer;
+@@ -115,6 +115,7 @@ mod shimmer;
  mod span_box_overline;
  mod span_styles;
  mod springs;

@@ -25,6 +25,9 @@ pub fn combo_box_list(popup_key: &str) -> String { format!("{popup_key}{LIST}") 
 /// The key of the input of the speed search over the list or tree keyed `list_key`.
 pub fn speed_search_input(list_key: &str) -> String { format!("{list_key}{SEARCH_INPUT}") }
 
+/// The key of the layer that takes the presses of the row, or part of a row, keyed `key`.
+pub fn press_layer(key: &str) -> String { format!("{key}.press") }
+
 /// Whether `key` is a component's key with `suffix`, one of the suffixes above.
 pub fn has_suffix(key: &str, suffix: &str) -> bool { key.strip_suffix(suffix).is_some_and(|base| !base.is_empty()) }
 

@@ -13,7 +13,7 @@
 //! menus, in native popups (`ruwel::menu`).
 use super::menu::{MenuEntry, MenuItem, MenuProps, MenuState, Submenu, menu_state, menu_state_mut, popup_menu};
 use super::menu_position::HorizontalAlignment;
-use super::{HasIx, Icons, Label, Theme, UiKey, interactive, popup};
+use super::{ChainHandlers, HasIx, Icons, Label, Theme, UiKey, interactive, popup};
 use rune::{AppHandle, Chord, Cx, El, Key, Mods, Shortcut, Tx, row, text};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -297,7 +297,7 @@ pub fn window_bar<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, key: im
         if !enabled { return el }
         let (click, hover) = (open_menu.clone(), open_menu.clone());
         el.on_press(move |s: &mut S, tx: &mut Tx| click(s, i, tx))
-            .on_hover_change(move |s: &mut S, inside, tx| if inside && state(s).open.is_some() { hover(s, i, tx) })
+            .chain_on_hover_change(move |s: &mut S, inside, tx| if inside && state(s).open.is_some() { hover(s, i, tx) })
     }).collect();
     let bar = row().role("menubar").center_y().children(titles).on_window_key(move |s: &mut S, k, tx| {
         let bar = state(s);

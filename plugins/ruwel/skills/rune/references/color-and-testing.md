@@ -77,7 +77,7 @@ with `ruwel::Icons::new(std::sync::Arc::new(|| {})).blocking()` (decoded before 
 ready), and set `rt.poll` to the app's `AppSpec::poll` when the view depends on it.
 
 *(In `ruwel` projects, prefer `ruwel::fonts::runtime(state, view_fn, (w, h), env)` so Inter, JetBrains Mono,
-`skia_pens`, whole-pixel text widths and no focus fallback **(Ruwel patches)** are configured.)*
+`skia_pens` and whole-pixel text widths **(Ruwel patches)**, and no focus rescue, are configured.)*
 
 Critical stepping rules:
 

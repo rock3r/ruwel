@@ -220,7 +220,7 @@ fn timeline<S: HasIx>(s: &S, t: &Theme, session: &Session, selected: Option<usiz
     let focused = s.ix().focused.as_deref() == Some(TIMELINE);
     let mut area = row().key(TIMELINE).w_full().h(TIMELINE_HEIGHT).focusable(true).no_focus_ring()
         .role("slider").label(format!("Timeline. {}", shown(session, selected))).range_value(selected.map_or(0.0, |frame| frame as f64 + 1.0), 0.0, count as f64)
-        .on_focus_change(|s: &mut S, focused, tx| {
+        .chain_on_focus_change(|s: &mut S, focused, tx| {
             tx.instant();
             let ix = s.ix_mut();
             if focused { ix.focused = Some(TIMELINE.into()) } else if ix.focused.as_deref() == Some(TIMELINE) { ix.focused = None }

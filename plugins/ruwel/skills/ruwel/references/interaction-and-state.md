@@ -46,7 +46,9 @@ swatch(s, t, "red", "Red", rune::Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }, true,
 
 ## Handlers
 
-- **A second `on_hover_change` or `on_focus_change`** (Ruwel patch) on the same element runs after the one of `interactive`.
+- **Your own hover or focus handler** on an element of `interactive`: set it before `interactive` with `on_hover_change` or
+  `on_focus_change`, or after it with `chain_on_hover_change` (`ruwel::ChainHandlers`) or `chain_on_focus_change`. `on_*` after
+  `interactive` replaces its handler.
 - **A second `on_press`, `on_key` or `on_drag` replaces the first one.** So never add `on_drag` to an element of `interactive`.
 - `interactive` can set `on_mount`. Put your own `on_mount` on an element around it.
 - More rules: [../../rune/references/handlers-and-input.md](../../rune/references/handlers-and-input.md).

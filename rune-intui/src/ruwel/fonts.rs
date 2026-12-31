@@ -9,7 +9,7 @@
 //! Rune doesn't by default: glyph pens on Skia's quarter pixels, where Rune's CoreText modes floor
 //! them to half pixels at Inter 13 and 2x (#449); text widths in whole device pixels and Unicode's
 //! line breaks ([`compose_text`]); gradients without dithering (`Runtime::set_dither`); and no focus after its
-//! element leaves (`Runtime::set_focus_fallback`).
+//! element leaves ([`app_view`](super::app_view)).
 //!
 //! Both families are under the SIL Open Font License 1.1: `rune-intui/fonts/Inter-LICENSE.txt` and
 //! `rune-intui/fonts/JetBrainsMono-LICENSE.txt`, which go with any build that embeds them. Rune's text measuring follows the last text system made
@@ -83,25 +83,25 @@ fn with_fonts<S: 'static>(mut spec: rune::AppSpec<S>) -> rune::AppSpec<S> {
 /// `rune::App::new(spec)` with everything Ruwel needs from Rune to draw and behave as Jewel:
 /// Jewel's fonts, when `spec` has none of its own ([`JEWEL_FONTS`], [`FAMILIES`]),
 /// glyph pens on Skia's quarter pixels (`App::skia_pens(true)`), whole-pixel text widths and
-/// Unicode's line breaks ([`compose_text`]), gradients without dithering (`App::dither(false)`) and no focus
-/// after its element leaves (`App::focus_fallback(false)`). While a program can drive the app, the title says so
+/// Unicode's line breaks ([`compose_text`]), gradients without dithering (`App::dither(false)`), and no
+/// focus after its element leaves ([`app_view`](super::app_view)). While a program can drive the app, the title says so
 /// ([`automation`](super::automation)).
 /// Start every Ruwel app with it, or do the same on an `App` built another way.
 pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
     compose_text();
     let spec = rune::AppSpec { title: super::automation::title(spec.title), ..spec };
-    rune::App::new(with_fonts(spec)).skia_pens(true).dither(false).focus_fallback(false)
+    let mut spec = with_fonts(spec);
+    spec.view = super::app_view::with_setup(spec.view);
+    rune::App::new(spec).skia_pens(true).dither(false)
 }
 
 /// `Runtime::new` with Jewel's faces instead of Rune's built-in fonts. Focus whose element leaves
-/// goes nowhere, as in Compose (`Runtime::set_focus_fallback`); an app gets the same from
-/// `App::focus_fallback(false)`. Gradients have no dithering, as Compose draws them. It stands in for a native popup host, as the parity runs do
+/// goes nowhere, as in Compose. Gradients have no dithering, as Compose draws them. It stands in for a native popup host, as the parity runs do
 /// (`popup::headless_host`): Ruwel's popups are always native windows, placed on a virtual screen
 /// around the window.
 pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (f32, f32), env: Env) -> Runtime<S> {
-    let mut rt = Runtime::with_text(state, view, viewport, env, text_system());
+    let mut rt = super::app_view::runtime(state, view, viewport, env, text_system());
     rt.set_dither(false);
-    rt.set_focus_fallback(false);
     super::popup::headless_host(&mut rt);
     rt
 }

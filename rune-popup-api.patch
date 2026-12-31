@@ -1068,7 +1068,7 @@ index 290ee71dee9c60fa95d2e3b92838cbb8eebcf216..e15ca34c9d59fc739c6e5e6fe9dceb64
              rt.set_renderer_kind(crate::RendererKind::Cpu);
              rt.reset_shader_statuses();
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index a44fb41504279f4b1a19601aa6e32f9d89b8f5fe..df3d6f409cf8f837a6cd544cc63b76e8ddaeb090 100644
+index d0831137d28018407bbfb3812de6d3813dc1e392..469309249a07423a914a9531c16c19ce3cf5cdd4 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -123,6 +123,8 @@ pub use paint::{CaretKind, FrameSnapshot, PaintCluster, PaintCommand, PaintTextR
@@ -1080,8 +1080,8 @@ index a44fb41504279f4b1a19601aa6e32f9d89b8f5fe..df3d6f409cf8f837a6cd544cc63b76e8
  #[doc(hidden)] pub mod playground;
  #[doc(hidden)] pub mod rect;
  #[doc(hidden)] pub mod rest;
-@@ -431,6 +433,8 @@ runtime_core_fields! {
-     #[doc(hidden)] pub press_observer_hits: Vec<(NodeId, [f32; 4], usize)>,
+@@ -425,6 +427,8 @@ runtime_core_fields! {
+     pub help_delay: f64,
      /// Where this frame's popups (`El::native_popup`) are in `instances`.
      #[doc(hidden)] pub popup_runs: popup_surface::Split,
 +    /// What the view asked of its popups and what is still to report (`popup_api`).
@@ -1137,12 +1137,12 @@ index a340c6567c1183ba0be2c23a50edcf629f0c2861..30ec06c1f6a6bd2b84499a8612b6df33
          self.step_placeholder_clearance();
          let mut post_anim = build_anim | self.paint.drawn_rect_wrote | pre_obs_dirty | scroll_tell_followup | read_followup;
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index cccb3db1228970732917976d2682c0eb3c0c9cc1..5934badb93568dd0f0c48a8b9b396073c323aa8e 100644
+index 3164130eddd501c4f655effd524bf41f1bb584cf..b0e0dec5ea9cff22eb463b6dce0cb51569ffb0bc 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -91,6 +91,7 @@ impl RuntimeCore {
-             observed_presses: Vec::new(),
-             press_observer_hits: Vec::new(),
+@@ -89,6 +89,7 @@ impl RuntimeCore {
+             double_click_interval: 0.5,
+             help_delay: 0.5,
              popup_runs: Default::default(),
 +            native_popups: Default::default(),
              _core_end: CoreEnd,

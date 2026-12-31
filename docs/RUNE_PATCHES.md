@@ -8,19 +8,15 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 
 | Patch | What it adds |
 | --- | --- |
-| `rune-on_focus_change.patch` | Hover, focus, window focus and pointer move handlers that add up instead of replacing each other (#488, #561) |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
-| `rune-input-requests.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press_seen` (#234); `El::key_layer` (#225); `El::on_window_key` (#560); `PressSeen::text_offset` and `rune::text::word_at`; `El::input_selection_unfocused`; `rune::window_blur_generation` |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
 | `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
 | `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498). It asks for the keyboard after a press on a popup of a window that doesn't have it (#927) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
-| `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
 | `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
-| `rune-keeps-motion.patch` | `El::keeps_motion`: a subtree whose layout and entrances keep their motion in a commit a handler made instant with `Tx::instant()` (#443) |
 | `rune-keeps-enabled.patch` | `El::keeps_enabled`: a subtree that an ancestor's `El::aria_disabled` does not disable, as a disabled search field's clear button (#669) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
@@ -28,12 +24,12 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
 | `rune-sequence-first-draw.patch` | `Sequence::from_first_draw`: a one-shot sequence that starts in the first frame that draws its element, as Coil's crossfade does (#727) |
 | `rune-sequence-end.patch` | `El::on_sequence_end`: a call when an element's one-shot sequence has played out, so a crossfade lets its placeholder go (#729) |
-| `rune-skip-dropped-decodes.patch` | A native decode job holds its image weakly, and a decoder skips a job whose image nobody holds any more; `Image::wait_unless`, a wait a cancel can end (#638) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
 | `rune-selection-radius.patch` | `SelectionStyle::radius`: how round the highlight of selected text is, 2 points unless set (#425) |
+| `rune-input-requests.patch` | `El::on_window_key`: an element hears each key of the window before anything else does (#560); `El::input_focus_empty_on_release`: an empty text field takes the focus when a press comes up in it (#292); `El::on_any_press` hears the press that ends a middle-click autoscroll |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -61,13 +57,12 @@ Which patches share files, in the order they go on:
 - `rune-line-trim.patch`, `rune-line-boxes.patch` and `rune-compose-caret.patch` change the same
   text fields and the same places that draw, hit or report a text's lines (see their sections).
   `rune-text-baselines.patch` adds fields to the same record (`TextLineTuning`, below).
-- `rune-popup-api.patch` changes `rune-runtime/src/runtime.rs`, which `rune-input-requests.patch` and
-  `rune-line-trim.patch` change too, to declare its modules. Every popup patch changes
+- `rune-popup-api.patch` changes `rune-runtime/src/runtime.rs`, which `rune-line-trim.patch` changes
+  too, to declare its modules. Every popup patch changes
   `rune-host/src/window/native_popup.rs` in lines of its own, and `rune-popup-probe.patch` changes
   `rune-host/src/lib.rs` and `crates/rune/src/lib.rs`, to declare the probe. The popup hosts own their
   platform files ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3).
-- `rune-skia-pens.patch` and `rune-focus-fallback.patch` add a switch
-  to `RuntimeConfig` (`rune-runtime/src/runtime/api/config.rs`) and the app options
+- `rune-skia-pens.patch` adds a switch to `RuntimeConfig` (`rune-runtime/src/runtime/api/config.rs`) and the app options
   (`rune-host/src/app/options.rs`, `rune-host/src/window/spec.rs`).
 - `rune-popup-headless.patch` and `rune-popup-outside-click.patch` go on last among the popup
   patches, in that order, and change files that earlier patches change too, in lines of their own;
@@ -137,43 +132,6 @@ by 31 %. Over the link's width, both bands are 1.776 pixels thick. Rune's band c
 lower than Jewel's, as Rune's line puts the baseline at 160.99 and Compose's at about 160.68: the
 glyphs, drawn on the rounded baseline, are within 0.09 pixels on both sides. The body's text mean
 went from 14.43 to 11.80, within the budget of 12.
-
-## rune-on_focus_change.patch
-
-Since Rune 4918969f, Rune has `El::on_focus_change` itself (its #1985), which calls a handler when
-an element gains or loses focus. Ruwel's controls style themselves from their focus, as Jewel's
-Int UI does: `interactive` in `rune-intui/src/ruwel/interaction.rs` records it in `Ix`. This patch
-no longer adds the handler; it keeps the chaining below.
-
-The patch also makes the hover and focus handlers add up instead of replacing each other (#488).
-In Rune, `El::on_hover_change` and `on_hover_change_any` replace the hover handler an element
-already has. `interactive` sets a hover handler and a focus handler, so an app that set its own on
-the same element lost one of them with no warning. With the patch, `on_hover_change`,
-`on_hover_change_any` and `on_focus_change` run the new handler after the one the element already
-has, in the order they were set. The change is live-only when both handlers say so.
-
-The patch does the same for `El::on_window_focus` and the pointer move handlers, `on_pointer_move`,
-`on_pointer_move_local` and `on_pointer_move_any` (#561). Rune replaces those too.
-`track_window_activation` in `interaction.rs` sets `on_window_focus` and `on_pointer_move_local` on
-the app's root, so an app that set either one on the root as well lost its own handler, or broke
-`Ix::window_active` and the hover kept on a blur. With the patch, both run, in the order they were
-set. Other handlers, such as `on_drag`, still replace.
-
-The code is in `rune-el`. The setters of `on_hover_change`, `on_hover_change_any`, the pointer move
-handlers (`crates/rune-el/src/el/layout/pointer.rs`) and `on_window_focus`
-(`crates/rune-el/src/el/handlers.rs`) call `chain_pointer_fn` or `chain_bool_fn`, which
-`crates/rune-el/src/el/handlers/setters.rs` defines and `handlers.rs` re-exports for the crate.
-`on_focus_change` and `on_focus_change_any` (`crates/rune-el/src/el/focus.rs`) call Rune's own
-`El::chain_on_focus_change_handler`.
-
-Measured before the change, with the tests in `rune-intui/src/ruwel/interaction.rs`: an app handler
-set before `interactive` never ran, and with one set after `interactive`, `Ix` didn't track the
-hover. Both tests pass with the patch. For #561, `rune-intui/src/ruwel/window_activation_tests.rs`
-sets the app's window focus and pointer move handlers before and after `track_window_activation`.
-Without the chaining, the app's handlers set before it never ran, and with them set after it, `Ix`
-didn't follow the window's activation. `crates/rune/src/el/observer_chain_tests.rs`, which the
-patch adds, checks the order in Rune alone. The request for the hover part is
-[rune-requests/CHAINED_HOVER.md](rune-requests/CHAINED_HOVER.md), a draft that is not filed.
 
 ## rune-pixel-centring.patch
 
@@ -265,312 +223,10 @@ no longer needs `accesskit_consumer` as a dev-dependency.
 `rune-intui/parity/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
 without the patch.
 
-## rune-input-requests.patch
-
-Since Rune 3c430c61 (its #3147), `El::key_layer` and `El::key_layer_up` are Rune's own, and this
-patch no longer has them. The rest of this section is unchanged.
-
-This patch holds separate requests to Rune, put together only because they change the same files
-and no two patches may. When Rune takes one of them, its files below say what to take out of the
-patch:
-
-| Request | Files under `crates/` |
-| --- | --- |
-| `El::input_press_drags` (#285) | `rune-el/src/el/input.rs`, `rune-el/src/el/input/types.rs`, `rune-runtime/src/runtime/selection/click.rs`, `rune-runtime/src/runtime/input/pointer/press.rs`, `rune/src/runtime/input_click_tests.rs` |
-| `El::input_focus_empty_on_release` (#292) | the same files |
-| `El::on_any_press_seen` (#234) | `rune-el/src/el/focus.rs`, `rune-el/src/el/handlers.rs`, `rune-runtime/src/runtime.rs`, `rune-runtime/src/runtime/frame/step.rs`, `rune-runtime/src/runtime/input/{gesture,secondary,press_observer}.rs`, `rune-runtime/src/runtime/input/hit/register.rs`, `rune-runtime/src/runtime/input/pointer/press.rs`, the handler comparisons `rune-el/src/memo/verify/diff/handlers.rs` and `rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs`, `rune/src/runtime/input/press_observer_tests.rs` |
-| `El::key_layer`, `El::key_layer_up` (#225) | Rune's own since Rune 3c430c61 (`rune-el/src/el/focus/modal.rs`); the patch has none of it |
-| `El::on_window_key` (#560) | `rune-el/src/el/focus.rs`, `rune-runtime/src/runtime/input/keys.rs` |
-| `PressSeen::text_offset`, `rune::text::word_at` (TextContextMenu) | `rune-el/src/el.rs`, `rune-el/src/el/handlers.rs`, `rune-runtime/src/runtime/input/press_observer.rs`, `rune/src/text.rs` |
-| `El::input_selection_unfocused` (TextContextMenu) | `rune-el/src/el/input.rs`, `rune-el/src/el/input/types.rs`, `rune-runtime/src/runtime/input/focus/query.rs` (`input_shows_selection`), `rune/src/el/selection_unfocused_tests.rs` |
-| `rune::window_blur_generation` (inactive-window hover) | `rune-el/src/runtime/cx.rs`, `rune-el/src/runtime/mod.rs`, `rune-el/src/lib.rs`, `rune-runtime/src/runtime/cx.rs`, `rune-runtime/src/runtime/frame/wakes.rs`, `rune/src/lib.rs` |
-
-### El::input_press_drags (#285)
-
-This request adds `El::input_press_drags` to Rune's text fields. With it, a press of the primary
-button on the field goes to the field's `on_drag` as well, so a component can see that a press began
-inside the field without taking it. Ruwel's text field uses it so that a press in the field hides a
-tooltip around it, as in Jewel.
-
-Jewel's tooltip area sees every press on its content before the content does
-(`PointerEventPass.Initial`), so a press on a `TextField` hides the tooltip. Ruwel's tooltip area
-learns of a press from `note_press`, which every Ruwel control calls from its press handler. Rune
-gives a text field its presses directly: `pointer_down` hands a press on a field to `input_down`,
-which places the caret and starts the selection, and returns. The release returns early in the same
-way. So neither the field's `on_drag` nor the area's hears the press. Rune means it this way:
-`input_press_and_drag_selection_do_not_fire_on_press_or_on_drag` in Rune's tests checks that a press
-or a selection on a field fires neither handler.
-
-The patch leaves that as it is for every field that does not ask for it. A field built with
-`.input_press_drags()` and an `on_drag` hears a `Phase::Down` when the press goes down
-(`queue_press_drag_down`, called from `input_down_impl` in
-`crates/rune-runtime/src/runtime/selection/click.rs`) and a `Phase::Up` when it comes up (the release
-in `crates/rune-runtime/src/runtime/input/pointer/press.rs`). Placing the caret and selecting go on as
-before. The drag hears no moves, which select text, and `on_press` still never fires. The flag is
-stored in `InputSpec` (`crates/rune-el/src/el/input/types.rs`), and the method is in
-`crates/rune-el/src/el/input.rs`.
-
-A field that goes away while the button is down never hears the press come up, because its handlers
-go with it. Rune's `PointerEvent::pressing` (Rune's own since 4918969f, its #2090; this patch
-added it before) says whether a press of any button is held. Ruwel's tooltip area
-starts no wait while it is true, so the next tooltip shows after the release even when the field is
-gone.
-
-The patch adds two tests to Rune's input tests for these:
-`input_press_drags_sends_a_press_down_and_up_to_on_drag_and_editing_goes_on`, and
-`a_pointer_move_says_whether_a_press_is_held_also_after_its_field_went_away`. The same patch also
-carries `El::input_focus_empty_on_release`, which has a section of its own below.
-
-The `field_press` scenario of the `tooltip_text_field` fixture measures it. A 120-point text field in a tooltip
-area is hovered for 512 ms, pressed, held for 512 ms, released, left for 512 ms, moved over, and
-left for 512 ms. The tooltip shows after these eight steps:
-
-| | Move | Clock | Down | Clock | Up | Clock | Move | Clock |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Jewel | no | yes | no | no | no | no | no | yes |
-| Ruwel without the patch | no | yes | yes | yes | yes | yes | yes | yes |
-| Ruwel with the patch | no | yes | no | no | no | no | no | yes |
-
-`a_press_in_the_text_field_hides_its_tooltip_as_jewels_does` in
-`rune-intui/parity/src/fixtures/tooltip_text_field.rs` checks these steps and fails without the patch.
-`a_field_removed_while_its_press_is_held_does_not_stop_the_next_tooltip` in
-`rune-intui/src/ruwel/tooltip.rs` removes the field while the button is down, and checks that
-another tooltip shows after the release.
-
-### El::input_focus_empty_on_release (#292)
-
-Rune focuses a text field when a press goes down on it, because the same step places the caret and
-starts the selection (`input_down_impl` in `crates/rune-runtime/src/runtime/selection/click.rs`). Jewel's
-`TextField` does that only when the field has text. In an empty field, Compose's mouse selection has
-nothing to start on, so the field's tap focuses it, and a tap ends on the release.
-
-A press on an empty, unfocused field built with the flag holds the pointer without focusing it.
-`input_up_impl` in `click.rs`, called from the release in
-`crates/rune-runtime/src/runtime/input/pointer/press.rs`, focuses the field and places the caret when the press comes up inside the field's box. A press that
-leaves the field before it comes up does not focus it. A field with text focuses on the press as
-before, so a drag still selects. The flag is stored in `InputSpec` (`crates/rune-el/src/el/input/types.rs`), and
-the method is in `crates/rune-el/src/el/input.rs`.
-
-Four scenarios of the `tooltip_text_field` fixture, whose field is empty, measure when it takes the
-focus. The field is focused after these steps in Jewel, and in Ruwel with the flag. Without the
-flag, Ruwel focused the field from the Down step on in the first three:
-
-| Scenario | Press | Then | Release | Focused from |
-| --- | --- | --- | --- | --- |
-| `field_press` | in the field | holds 512 ms | in the field | the Up step |
-| `field_drag_inside` | in the field | moves inside it | in the field | the Up step |
-| `field_drag_out` | in the field | moves out of it | outside | never |
-| `field_drag_in` | outside | moves into it | in the field | never |
-
-With the text "Ada Lovelace" in the field on both sides, a measurement since taken out again, Jewel
-focused the field on the Down step in the first three scenarios, and its selection after every step
-matched Ruwel's: a caret at 7 for the click, 1 to 10 for the drag inside, and 1 to 12 for the drag
-out. So the difference is the empty field's alone.
-
-`input_focus_empty_on_release_focuses_an_empty_field_when_a_press_comes_up_inside_it` in Rune's input
-tests checks a click and a drag out on an empty field, and a press and a drag on a field with text.
-It also checks that a move with no button down after the click that focused the field selects
-nothing: the release queues the field's press step with its focus, which takes it in the same frame,
-and the press holds no capture any more for a move to extend. All 76 input tests pass, and so do the
-1798 tests of Rune's library.
-`the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does` in
-`rune-intui/parity/src/fixtures/tooltip_text_field.rs` plays the four scenarios and fails without the flag.
-
-### El::on_any_press_seen (#234)
-
-Since Rune 4918969f, Rune has an `El::on_any_press` of its own, which gives the press's
-`PointerEvent` but neither `on_self` nor `text_offset`. The patch's observer is named
-`on_any_press_seen`, so both exist; Ruwel uses this one.
-
-`El::on_any_press_seen(f)` tells an element of each press in the window, of any button, without taking
-it: `f` gets a `PressSeen` with the button, the press's window point and `on_self`, and the press
-still goes where Rune routes it. Rune has no other way to see a press an element isn't the target of. A primary press goes to
-one target, and a secondary press goes to the element that opens a menu for it
-(`on_secondary_press`, on the release), never to a drag. So Ruwel's popups heard the primary and
-middle buttons outside them, through the layer under the popup, but not the secondary one, where
-Compose's outside listener dismisses a popup on a press of any button (`window/Popup.skiko.kt:440-452`
-in ui-desktop 1.12.1).
-
-Its contract, as the prototype on branch `agent/proto-234` measured and checked it:
-
-- **Buttons.** Every button the window reports.
-- **When.** A press that starts a new gesture. A press while another button is down, or while a
-  press or a capture is held, isn't reported, as Compose skips its outside listeners then.
-  The press that ends Rune's middle-click autoscroll (Windows and Linux) is reported too: the
-  observers run before Rune hands the press to the autoscroll, and the release after it is noted
-  as well, so the held buttons stay paired. Compose has no autoscroll, so every press reaches its
-  outside listeners there.
-- **Order.** The calls run at the start of the frame's input (`run_press_observers` in
-  `runtime/input/press_observer.rs`, called from `runtime/frame/step.rs`), before the actions that frame's presses queued, the topmost observer first.
-  No observer can stop another or the routing.
-- **Who observes.** An element in an inert subtree, behind an open modal, or on its way out isn't
-  told. A modal's own subtree is.
-
-- **On self.** `on_self` says whether the press lands on the observing element by Rune's hit
-  test: inside the part of it its ancestors' clips leave visible (a scrolling viewport's among
-  them), and not on a hit target drawn over it that isn't one of its descendants. Every observer
-  needs it, as it hears presses anywhere (the prototype had none; Codex found the context menu
-  opening on a press over the part of its area a list scrolled away, #299). Rune records each
-  observer's clipped rect and place in the draw order as it registers the hit targets
-  (`register_node_hits` in `runtime/input/hit/register.rs`), and compares them with the topmost hit target
-  at the press.
-
-Beyond `on_self`, inside or outside is left to the observer. Ruwel's popup layer (`popup_layer` in
-`rune-intui/src/ruwel/popup.rs`) observes on the layer under a focusable popup: a secondary press
-outside the popup's panel, and outside every popup open over it (a menu's submenus, which the menu
-passes as `PopupHandlers::covered_by`), dismisses it as the press goes down. The primary and middle
-buttons still reach the layer's drag.
-
-The patch's eight tests are in `crates/rune/src/runtime/input/press_observer_tests.rs`:
-`observers_hear_a_press_topmost_first_and_before_its_target`, `every_button_is_reported`,
-`a_primary_press_while_the_secondary_is_held_isnt_reported`,
-`the_observers_are_found_again_after_a_commit`, `a_press_while_another_is_held_isnt_reported`,
-`a_button_pressed_under_a_capture_still_counts_as_down`, `on_self_is_the_hit_test_s` (a press on
-the part a viewport scrolled away, on the visible part, on a child, on a sibling drawn over, and on
-the uncovered part), and `behind_a_modal_only_the_modal_s_observers_hear_a_press`. All 1822 tests
-of Rune's library pass.
-A press while another button's press holds the pointer goes nowhere, but every entry point
-(`pointer_down`, `button_down`, `secondary_down`) still notes its button down before any early
-return, so a later press with it held starts no new gesture and calls no observer (the prototype
-returned before noting it in `pointer_down` and `button_down`).
-`a_button_pressed_under_a_capture_still_counts_as_down` checks each button holding a capture with
-each other one pressed under it.
-
-In Ruwel, `a_secondary_press_outside_dismisses_the_menu_as_it_goes_down` in
-`rune-intui/parity/src/fixtures/popup_menus.rs` plays the `right_press_outside` scenario: the menu closes as
-the secondary button goes down outside it, once, and a right-click with the menu closed opens
-nothing. `a_secondary_press_in_a_submenu_is_not_outside_the_menu` in
-`rune-intui/parity/src/fixtures/popup_submenus.rs` checks a secondary press in a submenu that sticks out of
-the menu. Both fail without the observer. `a_press_outside_dismisses_and_goes_no_further` in
-`rune-intui/src/ruwel/popup.rs` checks the secondary button with the others.
-
-An observer in a scroll viewport is noted in the space Rune paints it in, which since Rune e216ae82 is
-the content's own. `press_lands_on` tests the press with Rune's `hit_contains`, which maps the point
-into that space and clips it to the viewport.
-
-### rune::window_blur_generation (inactive-window hover)
-
-Compose keeps the hover of a window that loses its focus, and Ruwel gives that hover back
-(`keep_hover_on_blur` in `rune-intui/src/ruwel/interaction.rs`). For that, Ruwel must tell a hover
-that the blur ended from a hover that ended because the pointer left. Since Rune 4918969f, the blur
-ends the hover in its own commit, one commit before the focus change reaches the view. A pointer
-that leaves the window, with the blur in the next commit, looks the same by commit count alone.
-
-`rune::window_blur_generation()` counts how many times a window on the thread has lost its focus,
-as `rune::commit_generation()` counts commits. Rune counts the loss before it ends the hover for
-it. Ruwel records the count with the leave: a leave with the same count as the blur is the blur's
-own. `an_inactive_window_keeps_the_hover_until_the_pointer_moves` and
-`a_pointer_that_leaves_the_window_ends_the_hover` in `rune-intui/showcase/src/showcase/mod.rs` check both
-cases.
-
-### PressSeen::text_offset and rune::text::word_at (TextContextMenu)
-
-Jewel's text field opens its menu on a right press without taking the focus, and selects the word
-under the pointer when the press lands outside the selection (measured with the headless oracle,
-`text_context_menu` fixture). Rune's own field menu (`field_menu`) focuses the field and moves the
-caret instead, and Rune exposes no way to find the text under a point. Two read-only primitives
-fill that, and the policy stays in Ruwel:
-
-- **`PressSeen::text_offset`.** When the topmost element under a press is, or is inside, a text
-  input that edits text (`text_input(...).on_edit`), the byte of its text where a click there puts
-  the caret: the click's own hit rule (`hit` in `rune-runtime/src/runtime/selection/click.rs`), with the field's
-  inset and horizontal scroll, as `field_menu` places its caret. `None` elsewhere.
-  `observe_press` already has the topmost hit target, so it finds the input from there
-  (`press_text_offset` in `rune-runtime/src/runtime/input/press_observer.rs`).
-- **`rune::text::word_at(text, offset)`.** The word a double-click selects: the range from the
-  word segmenter that `unit_at` in `rune-runtime/src/runtime/selection/selectable/units.rs` uses for `Unit::Word`.
-
-A field that wants its own menu keeps Rune's away with an `on_secondary_press` of its own: Rune then
-moves neither the focus nor the caret on a secondary press, as Jewel doesn't.
-
-The tests: `a_press_on_a_text_input_reports_the_caret_byte_there` in
-`crates/rune/src/runtime/input/press_observer_tests.rs` (a press before the text, past its end, inside it, where a primary
-click puts the caret, and off the field), and `word_at_takes_the_word_a_double_click_selects` in
-`text.rs`. All 1824 tests of Rune's library pass.
-
-### El::input_selection_unfocused (TextContextMenu)
-
-Compose's text field draws its selection while it is unfocused too, in the same colours: after a
-right press on a field that the press doesn't focus, Jewel's field shows the word the press selected
-(`text_context_menu` fixture, scenario `caret`). Rune draws an input's selection only while the input
-has the focus, as a browser's field does (`input_shows_selection` in `rune-runtime/src/runtime/input/focus/query.rs`). `El::input_selection_unfocused()`
-is an opt-in for a text input: its selection is drawn with or without the focus; the caret still
-shows only with it. Ruwel's `text_field` turns it on.
-
-The test, `an_unfocused_field_draws_its_selection_only_with_the_option` in `crates/rune/src/el/selection_unfocused_tests.rs`, paints an
-unfocused field with a selection in a colour of its own, and finds that colour's rects with the
-option and none without it. All 1825 tests of Rune's library pass.
-
-### El::key_layer (#225)
-
-`El::key_layer(f)` and `El::key_layer_up(f)` let an element hear the keys while another element
-keeps the keyboard focus, as Compose's focusable in-window popup does: the scene sends each key to
-the focused layer only, and to the content behind only when no layer has focus. Rune sends a key
-only to the focused element and its ancestors, so a popup heard keys only when its opener forwarded
-them, and not at all while the focus was on any other control behind it, a text field included.
-
-The prototype on branch `agent/proto-225` measured and checked this contract:
-
-- **Which layer is active.** At most one: the last element in tree order with either handler that
-  is mounted, not exiting, and that input may reach. A layer behind an open modal isn't.
-- **Focus outside the layer.** A key-down goes to `key_layer`, then, if the layer leaves it, to the
-  window's `on_key`, and nowhere else: no default button, no Tab traversal, no field editing, no
-  paste, no input method events for the focused element. The focused element keeps its focus, and
-  `on_focus_change` doesn't fire.
-- **Focus inside the layer.** A key goes to the focused element first, as before. A key a text
-  field inside the layer leaves comes to `key_layer`, and so does Escape, which the field doesn't
-  take. Tab stays among the layer's controls, and Return presses the default button only inside it.
-- **Releases.** A release goes to `key_layer_up` when its key-down went to the layer, and never to
-  the content behind. A key that went down inside the layer goes up through the chain inside it,
-  and, when nothing there takes the release and a field inside left its press to the layer, to
-  `key_layer_up` too, so a layer that tracks the keys it heard sees each come up (the prototype
-  stopped at the layer's root; `a_key_a_field_inside_the_layer_declines_goes_to_the_layer` checks
-  it).
-- **Keys held from before the layer.** Their repeats go to the layer like any key, and their
-  release to `key_layer_up`, while the focus is outside the layer. The prototype consumed both. Jewel
-  measures otherwise: on its split button (`scenarios/split_buttons/held_keys.json`), Down held
-  opens the menu and its repeats move the focus among the menu's items, as Compose sends every key
-  event, down, repeat and up, to the focused layer (`processKeyEvent` in
-  `scene/CanvasLayersComposeScene.skiko.kt:292-293`, ui-desktop 1.12.1). The scenario's `key_up` of
-  Down after the menu opens changes nothing in Jewel, and nothing in Ruwel, whose menu has no
-  release handler. `a_key_held_from_before_the_layer_goes_to_the_layer` in the patch's tests checks
-  both, and fails with the prototype's rule. A key held from another layer stays consumed.
-
-Ruwel's focusable popups (`popup_layer` in `rune-intui/src/ruwel/popup.rs`) are key layers that
-send every key to `forward_keys`. A popup that isn't focusable, as a combo box's list or a tooltip,
-isn't one, and leaves the keys where they go.
-
-Rune's own tests of it are in `crates/rune/src/runtime/input/key_layer_tests.rs`. In Ruwel, `keys_go_to_the_popup_while_a_control_behind_it_has_focus`,
-`keys_go_to_the_popup_while_a_text_field_behind_it_has_focus` and
-`escape_in_a_text_field_inside_the_popup_closes_it` in `rune-intui/src/ruwel/popup.rs` fail
-without the layer.
-
-### El::on_window_key (#560)
-
-`El::on_window_key(f)` lets an element hear every key-down of the window, wherever the focus is,
-before anything else, as AWT's `KeyEventDispatcher` sees a window's keys before its focus owner.
-The inspector takes Escape with it to cancel pick mode or close its More menu. Without it, with a
-control inside a modal of the inspected app focused, Rune dismissed the modal on Escape
-(`focus_key`) before the window's `on_key` ran, and `El::on_key_preview` on the inspector's wrapper
-did not help: the previews of a control inside a modal stop at the modal, because the elements
-around it are outside the modal's scope.
-
-The contract:
-
-- **Order.** On a key-down, the window key handlers run first, in tree order, before an active key
-  layer, the previews, the focused element and a modal's Escape. A handler that returns true
-  consumes the key, and no other handler sees it.
-- **Scope.** Every element that is mounted, not exiting and outside an `El::inert` subtree, behind
-  a modal or not. Ignoring the modal's scope is the point of the hook.
-- **Input methods.** Return and Escape during a composition stay the input method's.
-- **Releases.** Key-downs only, as `El::on_key_preview`.
-
-The handlers run in `el_window_key` (`crates/rune-runtime/src/runtime/input/keys.rs`). The patch's two
-Rune tests, `a_window_key_handler_takes_escape_before_a_modal` and
-`a_window_key_handler_comes_before_a_key_layer`, are not in the ported patch yet
-(`crates/rune/src/runtime/input/key_preview_tests.rs` has neither). In Ruwel,
-`escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `rune-intui/src/ruwel/inspector.rs`
-fails without the hook.
+**Why it stays** (tried on 2026-12-30). `El::a11y_clip` on the content makes it a group of its own, and Rune then keeps
+all that the group holds. A screen reader reaches every tab with it, but each scroll area gets one more level, a group with no
+name, that a screen reader may stop at. Rune lacks a way for a scroll viewport to keep its children that are out of view in the
+accessibility tree.
 
 ## rune-line-trim.patch
 
@@ -604,8 +260,7 @@ The helpers `trim_box`, `top_trim`, `text_height` and `height_to_line` are in
 `crates/rune-runtime/src/line_trim.rs` and take a `TextFlow`. They read `TextSpec` and so cannot
 live in `rune-text`. The setting is `TextCold::trim_lines` (`rune-el/src/el/text_spec/storage.rs`),
 compared in `rune-runtime/src/runtime/commit/apply/keep_epoch/text_eq.rs` and
-`rune-el/src/memo/verify/diff.rs`. Several of these files are changed by `rune-input-requests.patch`
-too, so this patch must go on after it. Without the trim a text lays out exactly as before.
+`rune-el/src/memo/verify/diff.rs`. Without the trim a text lays out exactly as before.
 
 Since Rune 58ba90da (its #12810), Rune has `El::text_box_trim`, which trims the same leading. The patch
 stays, because the heights differ. For Rune's default font in 8 pairs of size and line height at 1x, 1.25x, 1.5x and 2x, one line
@@ -883,34 +538,6 @@ an `App` option, because `text_width` has no runtime to ask. Ruwel calls it in
 `a_width_rounds_up_to_a_64th_or_to_a_whole_pixel` (in `whole_pixel_widths.rs`) checks the rounding; Ruwel's
 `settings_is_as_wide_as_in_compose` and the menu fixtures' tests fail without it.
 
-## rune-focus-fallback.patch
-
-This patch lets an app keep the focus nowhere when the focused element leaves the tree, as Compose
-does (#532). Since Rune 8e402e14, focus whose element leaves goes to a neighbour of it, so that
-a screen reader and the next Tab keep their place. Compose clears the focus of a node that leaves
-its composition. In Jewel, a click on a search field's Clear button empties the field and hides the
-button, and nothing has the focus after; with Rune's fallback the focus went to the next control.
-The on-screen gate measured it in the search_text_fields fixture: "search_history",
-"search_decorated" and "dark_search_disabled.clear" took the focus where Jewel reports none. The
-same happened after a context menu item's click, which closes the menu.
-
-`Runtime::set_focus_fallback(false)` (`crates/rune-runtime/src/runtime/input/focus/set.rs`) turns the
-fallback off, and `App::focus_fallback(false)` (`rune-host/src/app/options.rs`; also
-`WindowSpec::focus_fallback` in `window/spec.rs`, through `RuntimeConfig` in `runtime/api/config.rs`)
-does it for an app's windows. It is on by default, so Rune behaves as before. `focus_fallback` in
-`runtime/input/focus/set/fallback.rs` then returns nothing, and the flag is part of the focus state
-(`runtime/input/focus_machine.rs`). This also
-skips the fallback's search in the new tree for a focused node that only moved
-(`fallback_in_new`): Compose clears the focus of a node that leaves, moved or not. Ruwel turns it
-off in `ruwel::fonts::runtime` and `ruwel::fonts::app`, which every Ruwel app starts from.
-
-Rune's `focus_falls_back_to_a_neighbour_by_default` and
-`without_the_fallback_focus_goes_nowhere_as_in_compose` check both settings. Ruwel's
-`a_clear_button_that_goes_leaves_nothing_focused` (search_text_fields) and
-`the_context_menu_takes_the_steps_jewels_does` fail with the fallback on. Rune's tests are in
-`crates/rune/src/runtime/input/focus_fallback_tests.rs`. The patch changes `rune-host/src/app/options.rs`
-and `window/spec.rs`, which `rune-skia-pens.patch` changes too.
-
 ## rune-text-baselines.patch
 
 Since Rune 3c430c61 (its #4543), `El::items_baseline` and `El::self_baseline` are Rune's own. This
@@ -1009,53 +636,6 @@ changed by `rune-line-boxes.patch`, beside whose `line_boxes` the fields sit), `
 to declare its test, and `rune-layout`'s `flex/*.rs` and `scratch/mod.rs`, which no other patch
 changes; it goes on after those.
 
-## rune-keeps-motion.patch
-
-Every Ruwel handler that changes a control's state calls `tx.instant()`, so the control draws its
-new state in one frame, as Jewel's does. Rune applies `instant` to the whole commit: every layout
-change, every element that mounts or unmounts, and every colour lands at once. A press that toggles
-a checkbox and also opens a section of the app's own lands the section too, so an app could not
-animate it (#443). Rune's `Tx` has no way to snap only some keys, and `El::animated_changes` only
-stops an ancestor's `El::instant_changes`, not a commit's `instant`.
-
-The patch adds `El::keeps_motion()`. In a commit whose handlers asked for `instant`, and in no
-other, the elements in a `keeps_motion` subtree keep their motion:
-
-- their layout, opacity and offset move on their springs (`runtime/commit/apply.rs`, with
-  `apply/finalize.rs`);
-- the elements they gain enter with their transition, and the ones they lose exit with it (the
-  `enters_at_once` flag in `apply.rs`, and the unmount of old nodes in `apply/exits/retire.rs`).
-
-What stays as before:
-
-- Colours land with the commit, inside the subtree too. A Ruwel control inside it still draws its
-  hover and press in one frame.
-- `Tx::settle`, a commit that no input caused (`Commit::Unprompted`), the first frame, a commit
-  that hides a secure field's text, and growth stacks still land everything.
-- An `El::instant_changes` element inside the subtree still lands its own changes.
-- Outside the subtree, the commit is instant. Mark an element that holds both the section and what
-  the section pushes, or the elements below it jump while the section grows.
-
-The flag is inherited like `instant_changes`. `El::keeps_motion` (`crates/rune-el/src/el/motion.rs`) sets
-`keeps_motion` in the element's rare record (`el/rare/mod.rs`). `Node::keeps_motion` is a `bool` field
-of `Node` itself (`crates/rune-runtime/src/runtime/types.rs`), not a bit of `NodeFlags`: every bit of
-`NodeFlags` is taken, and the byte fits in the padding, so `Node` stays 104 bytes. It is set in
-`runtime/commit/flatten/enter.rs` (and `flatten/plain_reuse*`), and carried by
-`InheritedFlatten` in `runtime/commit/memo_reuse.rs` (and `memo_reuse/same.rs`), so a memoised subtree
-is rebuilt when its parent gains or loses it. Handler comparisons that decide whether a subtree is
-the same are in `rune-el/src/memo/verify/diff/props.rs`.
-
-Ruwel's tests are in `rune-intui/src/ruwel/scoped_motion_tests.rs`. Its `keeps_motion` module
-drives Rune alone: a section and a footer in a `keeps_motion` column animate in an `instant`
-commit while a control outside lands, colours land inside, a removed section plays its exit, and
-`settle` still lands everything. `a_press_snaps_the_control_and_the_section_it_opens_animates`
-does the same through Ruwel's checkbox and button. Both fail without the patch: `keeps_motion`
-does not exist. Rune's own test binary needs more memory than the cloud containers have, so the
-tests live in Ruwel.
-
-Rune's own test is `crates/rune/src/runtime/tests/keeps_motion.rs`. The patch changes
-`rune-runtime/src/runtime/commit/apply.rs` and `types.rs`, each in lines of its own.
-
 ## rune-keeps-enabled.patch
 
 Since Rune 4918969f, an element is disabled when it or any ancestor is `disabled` or
@@ -1101,6 +681,10 @@ allowances for `search_disabled.clear`.
 Rune's own test is `crates/rune/src/runtime/tests/keeps_enabled.rs`. The patch changes
 `rune-el/src/el/a11y.rs`, `a11y/properties.rs`, and `rune-runtime/src/runtime/input/secondary.rs`
 and `input/focus/query.rs`.
+
+**Why it stays** (tried on 2026-12-30). Ruwel put the disabled state on an empty element beside the slots. The clear button was
+then enabled, but the field's key named the empty element: it no longer had the field's fill, or the text and the button in it.
+Rune lacks an element that stays enabled inside an `aria_disabled` one.
 
 ## Updating Rune
 
@@ -1192,7 +776,7 @@ conflicting files, `git add` them and run `git rebase --continue`. Repeat at eac
 that Rune now contains, run `git rebase --skip`: the script then deletes the patch. Do not commit a
 change that a build made to `Cargo.lock`: the script ignores one that is not committed, as
 `setup.sh` does. A build only takes lines out of `Cargo.lock`, so when a patch that changes it
-(`rune-scroll-a11y.patch`) conflicts there, commit the resolution into that patch's commit: a
+conflicts there, commit the resolution into that patch's commit: a
 `Cargo.lock` with a line that is not committed stops `--continue` and lists the line, since the
 stack would lose it. When the rebase is done, run `tools/bump_rune.py --continue`. It takes each
 patch from its commit in `out/rune-stack` and carries on from step 4.
@@ -1234,6 +818,44 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
+- From `rune-input-requests.patch`, on 2026-12-30: all but `El::on_window_key`, `El::input_focus_empty_on_release` and the
+  press that ends an autoscroll. Ruwel does the rest with Rune's public API:
+
+  | The patch had | Ruwel now uses |
+  | --- | --- |
+  | `El::input_press_drags` (#285) | Rune's `El::on_pressing_change` on the field |
+  | `El::on_any_press_seen` (#234), `PressSeen::on_self`, `PressSeen::text_offset` | Rune's `El::on_any_press`, and its queries `Tx::element_at_with`, `Tx::elements_at` and `Tx::text_at_in` (`landed_press.rs`) |
+  | `rune::text::word_at` | `rune::runtime::selectable::unit_at` |
+  | `El::input_selection_unfocused` | Rune's `text_highlight` on the selected range |
+  | `rune::window_blur_generation` | `Tx::frame_id` |
+
+  One thing to know: when the pointer really leaves a control in the frame in which the window loses its focus, the control
+  keeps its hover until the pointer moves again.
+- `rune-focus-fallback.patch`: removed on 2026-12-30. It let focus go nowhere when its element leaves, as in
+  Compose (#532). Rune has `Cx::no_focus_rescue`, which a view calls each time it runs. `ruwel::fonts::app` and
+  `ruwel::fonts::runtime` give Rune the app's view inside a function that calls it (`app_view.rs`). With the
+  `hot` feature the view of an app's window goes to Rune as it is, so it calls `ruwel::app_view::run` itself. A runtime of
+  `ruwel::fonts::runtime` keeps its view itself. For the views of apps there is a table with 32 places for one type of state.
+  The view of an app past those goes to Rune as it is, and Ruwel prints a line that says so. That view has to call `run` too.
+  `run` does the setup in every build, and does nothing inside a view that has it already.
+- `rune-keeps-motion.patch`: removed on 2026-12-30. It added `El::keeps_motion`, for layout that moves on Rune's
+  springs in a commit that a Ruwel handler made instant (#443). Ruwel's own `animated_section` does not need it: it
+  steps its height itself, as Compose's tween does. Rune has no replacement for an app that wants Rune's springs there.
+- `rune-web-animated-images.patch`: removed on 2026-12-30. It froze animated images on frame 0 under reduced motion.
+  Rune has `Tx::set_animated_images_paused`, which Ruwel calls when the system setting changes (`app_view.rs`). Only a
+  handler can call it, so the view's root gets a layout handler for the one frame after a change, and no child. An
+  image that already plays now stops at the frame it shows, not at frame 0.
+- `rune-skip-dropped-decodes.patch`: removed on 2026-12-30. It had only `Image::wait_unless` left, a wait that a cancel can end
+  (#638). Ruwel's decoder now subscribes to the image's pixels, and parks its thread. Rune does not tell the subscriber of a
+  failed decode, so Ruwel also looks every 20 ms.
+- `rune-on_focus_change.patch`: removed on 2026-12-30. It made the hover, focus, window focus and pointer move
+  handlers of an element add up (#488, #561). In Rune, `El::on_*` replaces the handler and `El::chain_on_*`
+  adds one, so Ruwel now sets its handlers with `chain_on_*`. A handler that the app set before keeps
+  running. An app that adds a handler after Ruwel's must also use `chain_on_*`: `on_*` there replaces
+  Ruwel's. Rune has most of these setters only for handlers made beforehand, so `ruwel::ChainHandlers`
+  (`rune-intui/src/ruwel/chain.rs`) gives them the usual shape. Rune has no setter that chains
+  `on_window_focus`. `ChainHandlers` chains it through Rune's focus handlers, which have the same type, and
+  reads the handler from `El::handlers`, a public field that Rune's documentation leaves out.
 - `rune-menu-foreign-tail.patch`: removed on 2026-12-27. Rune a0965e85 keeps the app's items before the
   ones AppKit added when the menus are set again (its f62c79a06, #11983). That is read in the source; the menu
   was not opened on macOS with this Rune.
@@ -1375,14 +997,12 @@ that another element takes, and its hosts closed every popup on a press in the p
 patch adds both, for Ruwel's popups (#389). It goes on last, after `rune-popup-headless.patch`, and
 changes files that earlier patches change too, in lines of its own:
 
-- `El::on_any_release` (`rune-runtime/src/runtime/input/press_observer.rs`, `rune-el/src/el/focus.rs`,
-  `rune-runtime/src/runtime.rs`): an element
-  observes each release of a button that went down in the window, without taking it. The observers
-  run in the frame after the release, after that frame's input: after the click and the focus
-  change it made, as Jewel's `invokeLater`. A keyed observer is found again by its key, as an
-  unkeyed ancestor may have moved by then (a second popup opened by the click). `released_press` now
-  takes the release's point (`runtime/input/pointer/press.rs`, `gesture.rs`, `secondary.rs`), and
-  `runtime/frame/step.rs` runs the observers. `rune-input-requests.patch` owns these files. Test:
+- `El::on_any_release` (`rune-el/src/el/focus.rs`, `rune-runtime/src/runtime/input/release_observer.rs`):
+  an element observes each release of a button that went down in the window, without taking it. The
+  handler gets the button. The observers run in the frame after the release, after that frame's input:
+  after the click and the focus change it made, as Jewel's `invokeLater`. A keyed observer is found
+  again by its key, as an unkeyed ancestor may have moved by then (a second popup opened by the
+  click). `runtime/frame/step.rs` runs the observers. Test:
   `release_tests::an_observer_hears_a_release_after_its_click`.
 - `PopupInput::AfterClick` (`rune-runtime/src/runtime/popup_api.rs`, which `rune-popup-api.patch` owns, and its tests):
   `Runtime::popup_outside_press` leaves such a popup open and does not stop the press. A press in
@@ -1397,44 +1017,6 @@ changes files that earlier patches change too, in lines of its own:
 
 Ruwel's focusable popups ask for `AfterClick` and dismiss themselves with the release observer
 (`popup::outside_clicks`).
-
-## rune-web-animated-images.patch
-
-Since Rune 3c430c61 (its #3028), Rune decodes animated images on the web itself. This patch keeps
-only the freeze on frame 0 under reduced motion, in
-`crates/rune-runtime-paint/src/runtime/paint/content/shape.rs` and `content/text/deco.rs`, with the
-test `crates/rune/src/runtime/tests/animated_image_pause.rs`. The list below describes the patch
-before that, and none of it is in the patch any more (only the last two bullets are about what is
-left).
-
-On the web (`wasm32`), Rune decoded raster images through `createImageBitmap`, which reads only
-frame 0 of animated GIF, WebP, APNG and AVIF files. This patch adds multi-frame decoding through
-the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`, `from_url.rs`,
-`animated.rs`, `lib.rs` and tests in `from_url_tests.rs`), and updates
-`crates/rune/src/runtime/paint/content.rs` (in lines of its own, after `rune-input-requests.patch` and
-`rune-line-trim.patch`) to freeze animated images on frame 0 under reduced motion.
-
-- `decodeImageAnimated` in `from_url.js` copies the `wasm-bindgen` byte slice (`bytes.slice()`)
-  synchronously before the first `await` so WebAssembly linear memory growth cannot detach the
-  buffer view, then checks `ImageDecoder.isTypeSupported(mime)` for GIF, WebP, PNG and AVIF.
-  Single-frame images and unsupported browsers fall back to `createImageBitmap` unchanged.
-- Multi-frame images sum the exact per-level RGBA8 mip-chain footprint (`mipChainBytes` in JS and
-  `mip_chain_bytes` in Rust) against Rune's 256 MiB budget (`MAX_ALLOC`); animations that exceed
-  the budget degrade cleanly to frame 0 instead of running out of memory. Frame durations follow
-  GIF/WebP/APNG minimum-delay rules, and WebCodecs `repetitionCount` (`0` = 1 play, `Infinity` =
-  loop forever) maps to Rune's `Motion::plays`.
-- Decoding yields to the browser task queue every 4 ms (`nextTask()`), and `land_in_slices` builds
-  per-frame linear-premultiplied mip chains in slices while freeing each raw RGBA frame buffer as
-  its mip chain completes and checking handle liveness so dropped requests stop early.
-  `ImageCache::load_scaled` keeps frame-0-only behaviour.
-- `crates/rune/src/runtime/paint/content.rs` passes `(!self.reduced_motion).then_some(now)` to
-  `place_at_filtered` and `place_at` so animated images freeze on frame 0 (and schedule no wakes)
-  under `prefers-reduced-motion: reduce` on the web or `Runtime::set_system_reduced_motion(true)` on
-  desktop.
-- Native unit tests in `from_url_tests.rs` cover `Fetched::Animated` timing, loop counts, invalid
-  monotonicity guards, non-square mip-chain budgeting, and `load_scaled` degradation;
-  `rune-intui/showcase/tests/animated_images.rs` and Google Chrome 158 WebGPU verification check live
-  animated GIF and WebP frame transitions and reduced-motion freezing.
 
 ## rune-linux-video.patch
 
@@ -1478,8 +1060,14 @@ frame.
   decoded. It runs on the main thread. `cache/fetch.rs` passes it on.
 - `load_scaled` passes no function, so it does what it did.
 - `pixel_transform_tests.rs` is the patch's own test file (upstream has a `transform_tests.rs` of its
-  own). `decode.rs`, `from_url.rs` and `image.rs` change in lines that `rune-web-animated-images.patch`
-  sat next to, so the patch goes on after it.
+  own).
+
+**Why it stays** (tried on 2026-12-30). Ruwel decoded with Rune's public functions, ran the transformations, and gave the pixels
+to `ImageCache::rgba`. Four things were lost. A cancelled request held its worker until the decode and the transformation ended.
+A source of 12000 × 3000 pixels failed, where Rune scales it to 8192 × 2048. An SVG lost the size of its document. And a browser
+without JSPI could not decode a JPEG, GIF or WebP that has a transformation: `rune::decode_rgba_scaled` uses the browser's
+decoder, but its result comes later, and Ruwel has no image to give at once that the result can fill. Rune lacks an image that
+the app fills later, with a size of its own for the layout. `ImageCache::load_transformed` is the smallest form that Ruwel needs.
 
 ## rune-sequence-first-draw.patch
 
@@ -1522,6 +1110,10 @@ The patch changes `rune-motion/src/looping.rs` and `sequence.rs`,
 `runtime/tests/first_draw_sequence.rs` to `crates/rune/src/runtime/tests/mod.rs`. It goes on after
 `rune-image-loader.patch`.
 
+**Why it stays** (tried on 2026-12-30). Ruwel started the fade when `El::on_intersection_any` said that the image was in view. Rune
+measures the content of a native popup against the window there, so an image in a popup below the window never faded in. Rune
+lacks a sequence that starts when its element is first drawn.
+
 ## rune-sequence-end.patch
 
 Rune tells no one when a one-shot `El::sequence` has played out. Ruwel's crossfade (#635) holds
@@ -1562,51 +1154,8 @@ handler touches (`rune-el/src/el/handler_set.rs`, `layout_watch.rs`, `rune-runti
 `commit/memo_reuse/same/handlers.rs`). It goes on after
 `rune-sequence-first-draw.patch`.
 
-## rune-skip-dropped-decodes.patch
-
-Since Rune 3c430c61 (its #2779), Rune holds a job's image weakly and skips a dropped one itself.
-This patch keeps only `Image::wait_unless`, in `crates/rune-image/src/image.rs`.
-
-On the web, Rune 4918969f skips the fetch and decode of an image nobody holds any more (`wanted`).
-A native decode job held a strong `Image`, so every request queued on the decoders was decoded,
-even one dropped at once, as when a list scrolls past its rows. A request made after them waited
-for all of them. And `Image::wait` blocks until the decode ends, so a thread that waits for an image
-cannot let it go when the request it waits for is cancelled.
-
-The patch keeps `Image::wait_unless(stop)` (`crates/rune-image/src/image.rs`). It waits as `wait`
-does, unless `stop` turns true first: `None` then. The thread parks; the end of the decode unparks it
-(`WAITING`, a static list of waiting threads by image id, which the code that finishes a decode in
-`lib.rs` walks), and whoever sets `stop` unparks it too. The weak job and the skip of a dropped image
-were in this patch before Rune 3c430c61 and are Rune's now.
-
-Its tests are in a new file, `crates/rune-image/src/skip_tests.rs` (native only). The patch's test of skipped queued jobs went with the skip.
-`wait_unless_ends_on_the_decode_or_on_stop` checks both ends of the wait,
-`wait_unless_wakes_when_the_decode_ends` that the decode's end wakes a parked thread, and
-`a_panic_in_stop_leaves_no_waiter` that a drop guard takes the thread off the list.
-Measured on macOS, release, 20 runs, before Rune had the skip itself (the test, `skip_tests::measure`, is not in
-the patch any more): the time from a request for a
-2048 × 2048 PNG file (`ImageCache::file`) to its image.
-
-| | Before | After |
-| --- | --- | --- |
-| Alone | 28 ms | 28 ms |
-| After 64 such files requested and dropped | 516 ms | 33 ms |
-
-For bytes (`ImageCache::load`), the caller hashes each request's bytes before it queues, about
-10 ms for each of these files, and the patch does not change that.
-
-In Ruwel, the decoder waits with `wait_unless`, and the request's `CancelToken` unparks the threads
-that wait on it. A cancelled request frees its worker at once and lets its image go, and Rune skips
-the decode if it has not started (`a_request_cancelled_while_rune_decodes_frees_its_worker`). A
-parked worker costs no CPU: about 1.3 s of waiting behind 28 large decodes took the same CPU as a
-blocking `Image::wait` (`wait_cpu_measure`). A first version that checked the cancel every
-millisecond cost about 9 ms of CPU for each second a worker waited.
-
-Ruwel's dispatcher already ran at most 4 requests and never started a cancelled one, so few dropped
-decodes reached Rune. Scrolling a list of 500 rows (`skip_dropped_decodes_measure`), the last 10
-rows took 125 ms before and 113 ms after with 2048 × 2048 images, and the same, within noise, with
-1024 × 1024 ones.
-The upstream request is [SKIP_DROPPED_DECODES.md](rune-requests/SKIP_DROPPED_DECODES.md).
+**Why it stays** (tried on 2026-12-30). Ruwel ended the fade with a clock of its own that ran while the image was in view. A fade
+whose image left the window for a moment ended at once. Rune lacks a call when a one-shot sequence ends.
 
 ## rune-content-scales.patch
 
@@ -1636,7 +1185,6 @@ the first frame drew them as `Fit`. This patch is the prototype of
 - `fit_in_places_compose_content_scales_on_whole_pixels` in `place_tests.rs` fails without the
   patch. Its DOM export test is in `crates/rune/src/runtime/web/export/tests.rs`.
 
-`rune-sequence-first-draw.patch`, last.
 
 ## rune-popup-images.patch
 
@@ -1732,3 +1280,92 @@ Ruwel sets 0 for its text fields (#831) and for the text of a Markdown document.
 In Rune, `a_selection_style_sets_how_round_the_highlight_is_in_text_and_in_a_field`
 (`crates/rune/src/runtime/selection/overlap_tests.rs`) fails without the patch. The draft of the request is
 in [rune-requests/SELECTION_RADIUS.md](rune-requests/SELECTION_RADIUS.md), not filed.
+
+## rune-input-requests.patch
+
+The patch has three requests to Rune in one file. It goes on last. Its other parts are gone (see "Removed patches").
+
+### El::on_window_key (#560)
+
+`El::on_window_key(f)` lets an element hear every key-down of the window, wherever the focus is,
+before anything else, as AWT's `KeyEventDispatcher` sees a window's keys before its focus owner.
+The inspector takes Escape with it to cancel pick mode or close its More menu. Without it, with a
+control inside a modal of the inspected app focused, Rune dismissed the modal on Escape
+(`focus_key`) before the window's `on_key` ran, and `El::on_key_preview` on the inspector's wrapper
+did not help: the previews of a control inside a modal stop at the modal, because the elements
+around it are outside the modal's scope.
+
+The contract:
+
+- **Order.** On a key-down, the window key handlers run first, in tree order, before an active key
+  layer, the previews, the focused element and a modal's Escape. A handler that returns true
+  consumes the key, and no other handler sees it.
+- **Scope.** Every element that is mounted, not exiting and outside an `El::inert` subtree, behind
+  a modal or not. Ignoring the modal's scope is the point of the hook.
+- **Input methods.** Return and Escape during a composition stay the input method's.
+- **Releases.** Key-downs only, as `El::on_key_preview`.
+
+The handlers run in `el_window_key` (`crates/rune-runtime/src/runtime/input/keys.rs`), and `El::on_window_key` is in
+`rune-el/src/el/focus.rs`. The two comparisons of handlers change too (`rune-el/src/memo/verify/diff/handlers.rs` and
+`rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs`). Rune's test is
+`window_key_handlers_run_in_tree_order_before_the_focus_and_a_modal`. In Ruwel, `window_key_tests.rs` checks the contract, and
+`escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `inspector.rs` fails without the patch.
+
+**Why it stays** (tried on 2026-12-30). Rune has `App::on_key_capture`, which hears each key of a window first. It is one hook
+for the app, not for an element. Ruwel kept a list of its elements' handlers for it. The list did not know the order of the tree,
+or whether an element was inert or on its way out, and one runtime called the handlers of another. Rune lacks a key handler of an
+element that runs before the focused control and before a modal.
+
+### El::input_focus_empty_on_release (#292)
+
+Rune focuses a text field when a press goes down on it, because the same step places the caret and
+starts the selection (`input_down_impl` in `crates/rune-runtime/src/runtime/selection/click.rs`). Jewel's
+`TextField` does that only when the field has text. In an empty field, Compose's mouse selection has
+nothing to start on, so the field's tap focuses it, and a tap ends on the release.
+
+A press on an empty, unfocused field built with the flag holds the pointer without focusing it.
+`input_up_impl` in `click.rs`, called from the release in
+`crates/rune-runtime/src/runtime/input/pointer/press.rs`, focuses the field and places the caret when the press comes up inside the field's box. A press that
+leaves the field before it comes up does not focus it. A field with text focuses on the press as
+before, so a drag still selects. The flag is stored in `InputSpec` (`crates/rune-el/src/el/input/types.rs`), and
+the method is in `crates/rune-el/src/el/input.rs`.
+
+Four scenarios of the `tooltip_text_field` fixture, whose field is empty, measure when it takes the
+focus. The field is focused after these steps in Jewel, and in Ruwel with the flag. Without the
+flag, Ruwel focused the field from the Down step on in the first three:
+
+| Scenario | Press | Then | Release | Focused from |
+| --- | --- | --- | --- | --- |
+| `field_press` | in the field | holds 512 ms | in the field | the Up step |
+| `field_drag_inside` | in the field | moves inside it | in the field | the Up step |
+| `field_drag_out` | in the field | moves out of it | outside | never |
+| `field_drag_in` | outside | moves into it | in the field | never |
+
+With the text "Ada Lovelace" in the field on both sides, a measurement since taken out again, Jewel
+focused the field on the Down step in the first three scenarios, and its selection after every step
+matched Ruwel's: a caret at 7 for the click, 1 to 10 for the drag inside, and 1 to 12 for the drag
+out. So the difference is the empty field's alone.
+
+Rune's tests are `input_focus_empty_on_release_focuses_an_empty_field_when_a_press_comes_up_inside_it` and
+`input_focus_empty_on_release_looks_at_the_place_of_the_release_and_leaves_touch_alone`. In Ruwel, `text_field.rs` tests the
+mouse and the touch, and `the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does` in
+`rune-intui/parity/src/fixtures/tooltip_text_field.rs` plays the four scenarios and fails without the flag.
+
+**Why it stays** (tried on 2026-12-30). With Rune's `El::on_input_press` a field can take the press, and ask for the focus when the
+press ends. But then a touch does not focus the field and does not open the software keyboard, and the end of the press does not
+say where it was. Rune lacks a choice of when a press focuses a field.
+
+### The press that ends a middle-click autoscroll
+
+On Windows and Linux, a middle click on something that scrolls starts Rune's autoscroll, and the next press ends it. Rune
+takes that press, and tells no element of it. In Ruwel, a right click there closed the autoscroll and opened no context menu.
+
+With the patch, `El::on_any_press` hears that press too, for every button. The press still does nothing else: no click, no
+focus, no `El::on_secondary_press`. The change is one line in each of the three places that take the press:
+`secondary.rs`, `gesture.rs` and `pointer/press.rs`, in `crates/rune-runtime/src/runtime/input/`.
+
+Rune's test is `a_press_that_ends_an_autoscroll_reaches_on_any_press_and_nothing_else`. In Ruwel,
+`a_press_that_ends_an_autoscroll_opens_the_menu` in `context_menu.rs` fails without the patch.
+
+**Why it stays** (tried on 2026-12-31). `El::on_any_press` is the only observer of presses in the window, and Rune returns before
+it calls the observers. Rune lacks an observer that hears this press.

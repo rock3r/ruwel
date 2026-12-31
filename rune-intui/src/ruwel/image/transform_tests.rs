@@ -154,14 +154,80 @@ fn a_translucent_image_transforms_the_decoders_pixels() {
     assert_eq!(rig.load(request(&png(&pixels), &["grayscale"])).image.to_rgba(), want.to_rgba());
 }
 
+/// An SVG is transformed at the size it is drawn at, and keeps the size its document gives, also when its `viewBox` has
+/// another one.
 #[test]
 fn an_svg_keeps_its_document_size() {
-    const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8"><rect width="16" height="8" fill="#f00"/></svg>"##;
-    let svg = request(SVG.as_bytes(), &["grayscale"]).size(SizeSpec::Fixed(Size::new(64, 64)));
-    let image = Rig::new().load(svg).image;
-    assert_eq!(image.size(), Some([64, 32]));
-    assert_eq!(image.intrinsic_size(), Some([16.0, 8.0]));
-    assert_eq!(&image.to_rgba().unwrap().2[..4], &[53, 53, 53, 255]);
+    for view_box in ["", r#" viewBox="0 0 160 80""#] {
+        let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8"{view_box}><rect width="160" height="80" fill="#f00"/></svg>"##);
+        let image = Rig::new().load(request(svg.as_bytes(), &["grayscale"]).size(SizeSpec::Fixed(Size::new(64, 64)))).image;
+        assert_eq!(image.size(), Some([64, 32]), "{view_box}");
+        assert_eq!(image.intrinsic_size(), Some([16.0, 8.0]), "{view_box}");
+        assert_eq!(&image.to_rgba().unwrap().2[..4], &[53, 53, 53, 255], "{view_box}");
+    }
+}
+
+/// Changes nothing, and counts its runs. While `open` is false, it waits.
+struct Waits { open: Arc<(Mutex<bool>, std::sync::Condvar)>, runs: Arc<AtomicUsize> }
+impl Transformation for Waits {
+    fn cache_key(&self) -> String { "waits".into() }
+    fn transform(&self, input: Bitmap, _: Size) -> Bitmap {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        drop(self.open.1.wait_while(self.open.0.lock().unwrap(), |open| !*open).unwrap());
+        input
+    }
+}
+
+/// A source over 8192 pixels a side is scaled to 8192, as without a transformation, though the request allows more.
+#[test]
+fn a_large_source_is_scaled_to_runes_limit() {
+    let mut large = std::io::Cursor::new(Vec::new());
+    image::GrayImage::from_pixel(12_000, 3_000, image::Luma([90])).write_to(&mut large, image::ImageFormat::Png).unwrap();
+    let sized = |names: &[&'static str]| request(large.get_ref(), names).size(SizeSpec::Fixed(Size::ORIGINAL)).max_size(Size::new(20_000, 20_000));
+    for names in [&[][..], &["9000"]] {
+        assert_eq!(Rig::new().load(sized(names)).image.size(), Some([8192, 2048]), "{names:?}");
+    }
+}
+
+/// A cancelled request frees its worker at once, while its transformation runs.
+#[test]
+fn a_cancel_during_a_transformation_frees_the_worker() {
+    let (open, runs) = (Arc::<(Mutex<bool>, std::sync::Condvar)>::default(), Arc::<AtomicUsize>::default());
+    let components = ComponentRegistry::new().add_decoder_factory(RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {})))));
+    let loader = ImageLoader::builder().max_workers(1).components(components).build();
+    let slot = ImageSlot::new();
+    let waits: Arc<dyn Transformation> = Arc::new(Waits { open: open.clone(), runs: runs.clone() });
+    let start = loader.load_into(&slot, ImageRequest::new(source()).transformations([waits]));
+    super::dispatch::eventually("the transformation", || runs.load(Ordering::SeqCst) == 1);
+    start.handle().expect("it runs").cancel();
+    let next = ImageSlot::new();
+    let _next = loader.load_into(&next, ImageRequest::new(source()));
+    let free = (0..100).any(|_| { std::thread::sleep(std::time::Duration::from_millis(20)); matches!(next.state(), ImageState::Success { .. }) });
+    // First, so that a failure leaves no thread that waits.
+    *open.0.lock().unwrap() = true;
+    open.1.notify_all();
+    assert!(free, "the worker takes the next request while the transformation still runs");
+}
+
+/// A cancelled request frees its worker at once, while its source decodes.
+#[test]
+fn a_cancel_during_a_transformed_decode_frees_the_worker() {
+    // Few bytes to read, and many pixels to decode.
+    let mut slow = std::io::Cursor::new(Vec::new());
+    image::GrayImage::from_pixel(8000, 8000, image::Luma([90])).write_to(&mut slow, image::ImageFormat::Png).unwrap();
+    let slow = slow.into_inner();
+    let events = Arc::<Recorder>::default();
+    let components = ComponentRegistry::new().add_decoder_factory(RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {})))));
+    let loader = ImageLoader::builder().max_workers(1).components(components).event_listener(events.clone()).build();
+    let slot = ImageSlot::new();
+    // The same decode, which begins first: while it runs, so does the request's.
+    let other = ImageCache::new(Arc::new(|| {}));
+    let twin = other.load(slow.clone());
+    let start = loader.load_into(&slot, request(&slow, &["grayscale"]));
+    super::dispatch::eventually("the decode starts", || events.take().iter().any(|e| e.starts_with("decodeStart")));
+    start.handle().expect("it runs").cancel();
+    loader.execute(ImageRequest::new("https://example.com/next").fetcher_factory(Arc::new(DecodedFactory(image(5)))));
+    assert!(!twin.is_ready(), "the worker takes the next request while the source still decodes");
 }
 
 /// Transformations run in the list's order, each on the one before's result, at the request's size.

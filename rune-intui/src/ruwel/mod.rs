@@ -1,8 +1,10 @@
 mod activation;
+pub mod app_view;
 pub mod automation;
 pub mod badge;
 pub mod banner;
 pub mod button;
+pub mod chain;
 pub mod checkbox;
 pub mod content;
 pub mod ui_key;
@@ -20,6 +22,9 @@ pub mod field_keys;
 pub mod info_text;
 pub mod inspector;
 pub mod wrapping;
+#[cfg(test)]
+mod window_key_tests;
+mod landed_press;
 pub mod lazy_tree;
 pub mod a11y_audit;
 pub mod layout_lint;
@@ -78,6 +83,7 @@ pub mod tree;
 pub use button::{ButtonKind, button, button_with};
 pub use content::{Content, Label};
 pub use ui_key::UiKey;
+pub use chain::ChainHandlers;
 pub use chip::{chip, chip_with, radio_button_chip, radio_button_chip_with, toggleable_chip, toggleable_chip_with};
 pub use on_off_button::on_off_button;
 pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_checkbox, checkbox, checkbox_with, radio, radio_with, tri_state_checkbox, tri_state_checkbox_with};

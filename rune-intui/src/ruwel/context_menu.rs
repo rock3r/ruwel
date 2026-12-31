@@ -3,8 +3,7 @@
 //!
 //! - **Opening.** A secondary press in the area opens the menu at the press point, which the app
 //!   keeps in window points ([`context_menu_area`]), as the button goes down, as Compose's `contextMenuOpenDetector`
-//!   does (foundation-desktop 1.12.1): the area observes the press (`El::on_any_press_seen`,
-//!   rune-input-requests.patch), because Rune's `on_secondary_press` runs only as the button comes up.
+//!   does (foundation-desktop 1.12.1): the area hears the press (`landed_press`), because Rune's `on_secondary_press` runs only as the button comes up.
 //!   So no key opens it either, as in Compose, where Rune's would with the Menu key and Shift+F10.
 //!   While a popup is open the press is the popup's, so it only closes it (`popup::popup_layer`).
 //! - **Placement.** Compose's `PopupPositionProviderAtPosition` with `MenuMetrics.offset`, as J
@@ -17,6 +16,7 @@
 //! - **No items.** J closes a context menu that has none at once; an app opens no menu then.
 //!
 //! J is jewel-ui 0.42.0-263.7307.200, the version its line numbers are from.
+use super::landed_press::on_landed_press;
 use super::menu::{MenuEntry, MenuProps, MenuStateMut, MenuStateRef, popup_menu_placed};
 use super::menu_position::PopupPositionProviderAtPosition;
 use super::{HasIx, Icons, Theme};
@@ -36,17 +36,17 @@ const WINDOW_MARGIN: f32 = 4.0;
 /// outside it. A press that a popup took that way doesn't open the menu again, as Compose's layer
 /// above takes it before the area could see it.
 ///
-/// The press observer hears every press in the window, so the area counts only the presses that
-/// land on it by Rune's hit test (`PressSeen::on_self`): on its part a scrolling viewport's clip
+/// The area counts only the presses that land on it (`landed_press`): on its part a scrolling viewport's clip
 /// leaves visible, and not on something drawn over it.
 pub fn context_menu_area<S: HasIx>(_cx: &Cx<S>, s: &S, el: El, key: impl Into<super::UiKey>, open: impl Fn(&mut S, (f32, f32)) + 'static) -> El {
     let popup_open = s.ix().popup.is_some();
     // The window point, not one in the area: the area's rect as the view was built can be stale by
     // the press, as a viewport that scrolled without the view running again leaves it.
-    el.key(key.into().as_str()).on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
-        if seen.button != PointerButton::Secondary || !seen.on_self || popup_open { return }
+    let key = key.into();
+    on_landed_press(el.key(key.as_str()), key.as_str(), PointerButton::Secondary, move |s: &mut S, press, tx| {
+        if popup_open { return }
         tx.instant();
-        open(s, (seen.at[0], seen.at[1]));
+        open(s, press.at);
     })
 }
 
@@ -153,5 +153,22 @@ mod tests {
         assert!(rt.state.at.is_some(), "the area's visible part");
         let m = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("m")).expect("the menu").rect;
         assert_eq!((m[0], m[1]), (100.0, 92.0), "the menu at the press, 2 pt down");
+    }
+
+    /// A right press that ends a middle-click autoscroll, which Rune has on Windows and Linux, opens the menu too.
+    #[test]
+    fn a_press_that_ends_an_autoscroll_opens_the_menu() {
+        let mut rt = Runtime::new(St::default(), view, (200.0, 300.0), Env::new(true, 1.0));
+        rt.core_mut().set_autoscroll_enabled(true);
+        rt.frame(0.0);
+        rt.pointer_move(50.0, 90.0);
+        rt.button_down(50.0, 90.0, PointerButton::Middle);
+        rt.button_up(50.0, 90.0, PointerButton::Middle);
+        rt.frame(0.0);
+        assert!(rt.core().pointer.autoscroll_active(), "the middle click scrolls");
+        rt.button_down(50.0, 90.0, PointerButton::Secondary);
+        rt.frame(0.0);
+        assert!(!rt.core().pointer.autoscroll_active(), "the press ends it");
+        assert_eq!(rt.state.at, Some((50.0, 90.0)));
     }
 }

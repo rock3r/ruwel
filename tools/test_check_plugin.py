@@ -200,7 +200,7 @@ class CheckPluginTest(unittest.TestCase):
         # `pub use rune_host::render::*;`, `pub use rune_el::el::*;` and `pub use rune_runtime::runtime::*;`.
         path.write_text(
             text
-            + "\n`rune::render::{Offscreen, OFFSCREEN_FORMAT, Renderer}`, `rune::el::PressSeen`, "
+            + "\n`rune::render::{Offscreen, OFFSCREEN_FORMAT, Renderer}`, `rune::el::PointerEvent`, "
             + "`rune::runtime::{popup_surface, popup_api}`.\n"
         )
         self.assertEqual(cp.check(self.root), [])

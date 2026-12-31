@@ -248,7 +248,7 @@ pub(crate) fn column<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(
     let searching = search.is_some_and(|a| a.get(s).visible);
     col().key(key).role("group").w_full().h_full()
         .focusable(!searching).no_focus_ring()
-        .on_focus_change(move |s: &mut S, focused, tx| {
+        .chain_on_focus_change(move |s: &mut S, focused, tx| {
             tx.instant();
             // The focus goes to the search's input and back while the list keeps it in Jewel
             // (`speed_search`): the list's own focus rules don't run for that.
@@ -353,9 +353,10 @@ fn list_row<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, t:
     // A secondary press, which Rune reports only on its release, acts as it goes down, as Jewel's
     // row handles the press (0.43, `list_selection::secondary_press`), and focuses the list too.
     let secondary_key = row_key.clone();
-    let press = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
-        .on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
-            if !seen.on_self || seen.button != rune::PointerButton::Secondary || super::inspector::is_picking_active() { return }
+    let press_key = super::derived_keys::press_layer(&item.key);
+    let press = el().key(press_key.as_str()).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden();
+    let press = super::landed_press::on_landed_press(press, press_key, rune::PointerButton::Secondary, move |s: &mut S, _, tx| {
+            if super::inspector::is_picking_active() { return }
             tx.instant();
             if let Some(a) = search { super::speed_search::hide_on_focus_loss(s, Searched::<_, super::lazy_tree::TreeAccess<S>>::List(access), a) }
             tx.focus(list_key, false);

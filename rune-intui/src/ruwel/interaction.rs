@@ -4,13 +4,14 @@
 //! Rune keeps hover and press as paint overlays and draws a keyboard-only focus ring; Jewel
 //! resolves every colour from a state struct. So Ruwel components keep the flags in app state
 //! (`Ix`, reached through `HasIx`) and re-run the view when they change. Focus needs
-//! `El::on_focus_change`, from the Rune patch in this repository. Window activation comes from
+//! `El::on_focus_change`. Window activation comes from
 //! Rune's `El::on_window_focus` on the root (see [`track_window_activation`]).
 //!
 //! Int UI does not animate state changes, so every Ruwel handler commits with `Tx::instant()`:
 //! Rune would otherwise move layout on springs and cross-fade content that mounts or unmounts.
 //!
 //! See `docs/STATE.md` for the state model and how it maps to Jewel's.
+use super::ChainHandlers;
 use super::ui_key::UiKey;
 use rune::El;
 
@@ -166,9 +167,9 @@ pub struct Ix {
     /// sees the count change.
     pub presses: u32,
     /// The control the pointer left last, the commit it left in (`rune::commit_generation`), and
-    /// how many times the window had lost its focus by then (`rune::window_blur_generation`).
+    /// the frame of the window it left in (`Tx::frame_id`).
     /// Rune ends hover when the window loses its focus, and reports that leave before the focus
-    /// change; Compose keeps hover in an inactive window. [`track_window_activation`] reads this to
+    /// change, in the same frame; Compose keeps hover in an inactive window. [`track_window_activation`] reads this to
     /// give the hover back to a leave that the same blur caused.
     pub hover_left: Option<(UiKey, u64, u64)>,
     /// Whether `hovered` is a hover kept through the window's loss of focus. Rune hears no more of
@@ -332,35 +333,38 @@ pub fn in_popup_scope<R>(popup: impl Into<UiKey>, f: impl FnOnce() -> R) -> R {
 /// Jewel's `Modifier.trackWindowActivation`: put this on the root element, and `Ix::window_active`
 /// follows the native window's activation. Start the app's state with [`Ix::tracking_activation`],
 /// so its components are active before the window first reports its focus.
+///
+/// It runs after the app's own `on_window_focus` and `on_pointer_move_local`, when the element has them already. After this,
+/// the app adds its own with [`ChainHandlers`].
 pub fn track_window_activation<S: HasIx>(root: El) -> El {
-    root.on_window_focus(|s: &mut S, active, tx| {
+    root.chain_on_window_focus(|s: &mut S, active, tx| {
         tx.instant();
         let ix = s.ix_mut();
         ix.window_active = active;
         ix.tracks_activation = true;
-        keep_hover_on_blur(ix, active, rune::commit_generation(), rune::window_blur_generation());
+        keep_hover_on_blur(ix, active, rune::commit_generation(), tx.frame_id());
     })
     // A move ends a kept hover: Rune hovers what is under the pointer again from here on.
-    .on_pointer_move_local(|s: &mut S, _, tx| {
+    .chain_on_pointer_move_local(|s: &mut S, _, tx| {
         let ix = s.ix_mut();
         if ix.hover_kept { tx.instant(); ix.hover_kept = false; ix.hovered = None } else { tx.live_only() }
     })
 }
 
 /// Keeps the hover of an inactive window, as Compose does: the window lost its focus (`active`
-/// false) in the commit `now`, as its `blurs`th loss of focus, and Rune ended the hover of the
+/// false) in the commit `now` of its frame `frame`, and Rune ended the hover of the
 /// control under the pointer for that same loss, so that control stays hovered. As the window
 /// becomes active again, a kept hover ends; Rune hovers the control under the pointer again on its
 /// own.
-fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64, blurs: u64) {
+fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64, frame: u64) {
     if active {
         if ix.hover_kept { ix.hover_kept = false; ix.hovered = None }
     // Since Rune 4918969f, the blur ends the hover (`cancel_pointer`) in its own commit, the one
-    // just before the focus change reaches the view; before, both came in one commit. Rune counts
-    // the blur before it ends the hover, so a leave of the pointer a commit before the blur has a
-    // smaller count, and stays a leave.
+    // just before the focus change reaches the view; before, both came in one commit. The two
+    // commits are in one frame, so a leave of the pointer a commit before the blur is in an earlier
+    // frame, and stays a leave.
     } else if let Some((key, _, _)) = ix.hover_left.clone()
-        .filter(|(_, at, b)| (*at == now || *at + 1 == now) && *b == blurs && ix.hovered.is_none() && ix.popup.is_none())
+        .filter(|(_, at, f)| (*at == now || *at + 1 == now) && *f == frame && ix.hovered.is_none() && ix.popup.is_none())
     {
         ix.hovered = Some(key);
         ix.hover_kept = true;
@@ -374,9 +378,10 @@ fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64, blurs: u64) {
 /// still holds its hover or press (#443) drops both in the commit that disables it, through a child
 /// with a mount handler, and Rune takes the focus away, which `focus_change` hears.
 ///
-/// An app may set its own `on_hover_change` or `on_focus_change` on the same element, before or
-/// after this: with Ruwel's Rune patches the hover and focus handlers add up, in the order they
-/// were set (`rune-on_focus_change.patch`, #488). Other handlers, such as `on_drag`, replace.
+/// An app may set its own `on_hover_change` or `on_focus_change` on the same element before this:
+/// Ruwel's run after them (#488). After this, it adds its own with `chain_on_hover_change`
+/// ([`ChainHandlers`]) or `El::chain_on_focus_change`, as `on_hover_change` and `on_focus_change`
+/// replace Ruwel's. Other handlers, such as `on_drag`, replace too.
 ///
 /// As the element mounts again after it unmounted, `Ix` drops the focus, the hover and the press it
 /// still holds for `key`, as a Compose node coming back to the composition has none (#555). The
@@ -393,11 +398,11 @@ pub fn interactive<S: HasIx>(el: El, key: impl Into<UiKey>, enabled: bool) -> El
     let focus = move |s: &mut S, focused, tx: &mut rune::Tx| focus_change(s, &focus_key, popup.as_ref(), focused, tx);
     let held = take_held(&key);
     let el = forgets::<S>(el, &key, enabled, held);
-    if !enabled { return el.on_focus_change(focus) }
+    if !enabled { return el.chain_on_focus_change(focus) }
     let press_key = key.clone();
     track_hover::<S>(el, key)
         .on_drag(move |s: &mut S, d, tx| track_press(s, &press_key, d, tx))
-        .on_focus_change(focus)
+        .chain_on_focus_change(focus)
 }
 
 /// Whether `Ix` holds something for the control `key`, by the last [`Ix::state`] (see `HELD`). Ask before another control reads its
@@ -502,7 +507,7 @@ pub(crate) fn track_press<S: HasIx>(s: &mut S, key: &UiKey, d: &rune::Drag, tx: 
 pub fn track_hover<S: HasIx>(el: El, key: impl Into<UiKey>) -> El {
     let key = key.into();
     let popup = current_popup_scope();
-    el.on_hover_change(move |s: &mut S, inside, tx| {
+    el.chain_on_hover_change(move |s: &mut S, inside, tx| {
         tx.instant();
         let ix = s.ix_mut();
         let behind = ix.popup.is_some() && ix.popup != popup;
@@ -516,7 +521,7 @@ pub fn track_hover<S: HasIx>(el: El, key: impl Into<UiKey>) -> El {
         let slot = if behind { &mut ix.hover_behind } else { &mut ix.hovered };
         if inside { *slot = Some(key.clone()) } else if slot.as_ref() == Some(&key) {
             *slot = None;
-            if !behind { ix.hover_left = Some((key.clone(), rune::commit_generation(), rune::window_blur_generation())) }
+            if !behind { ix.hover_left = Some((key.clone(), rune::commit_generation(), tx.frame_id())) }
         }
     })
 }
@@ -641,7 +646,7 @@ mod tests {
     }
 
     /// An app's own hover and focus handlers on an element that `interactive` wires, set before
-    /// `interactive` (`app_first`) or after it. Both kinds of handler must run (#488).
+    /// `interactive` (`app_first`), or after it with `chain_on_*`. Both kinds of handler must run (#488).
     #[derive(Default)]
     struct Both { ix: Ix, app_first: bool, hovers: Vec<bool>, focuses: Vec<bool>, seen_hovered: Vec<bool> }
     impl HasIx for Both {
@@ -650,15 +655,18 @@ mod tests {
     }
 
     fn both_view(s: &Both, _: &mut rune::Cx<Both>) -> El {
-        let app = |e: El| e
-            .on_hover_change(|s: &mut Both, inside, _| {
-                s.hovers.push(inside);
-                let seen = s.ix.hovered.as_deref() == Some("b");
-                s.seen_hovered.push(seen);
-            })
-            .on_focus_change(|s: &mut Both, focused, _| s.focuses.push(focused));
+        let hover = |s: &mut Both, inside: bool, _: &mut rune::Tx| {
+            s.hovers.push(inside);
+            let seen = s.ix.hovered.as_deref() == Some("b");
+            s.seen_hovered.push(seen);
+        };
+        let focus = |s: &mut Both, focused: bool, _: &mut rune::Tx| s.focuses.push(focused);
         let b = rune::el().key("b").size(100.0, 24.0).focusable(true);
-        let b = if s.app_first { interactive::<Both>(app(b), "b", true) } else { app(interactive::<Both>(b, "b", true)) };
+        let b = if s.app_first {
+            interactive::<Both>(b.on_hover_change(hover).on_focus_change(focus), "b", true)
+        } else {
+            interactive::<Both>(b, "b", true).chain_on_hover_change(hover).chain_on_focus_change(focus)
+        };
         rune::col().w_full().h_full().items_start()
             .child(b)
             .child(rune::el().key("c").size(100.0, 24.0).focusable(true))

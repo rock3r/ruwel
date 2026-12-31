@@ -23,6 +23,7 @@ pub use window::InspectorWindow;
 pub use data::{Changes, Detail, DetailValue, Query, Section};
 use data::{fmt_num, human_lint_message, node_matches_query};
 
+use super::ChainHandlers;
 use super::icons::{Embedded, IconHints, IconKey};
 use super::search_text_field::{SearchKeys, SearchTextField};
 use super::layout_lint::{self, Violation};
@@ -2349,7 +2350,7 @@ fn render_pick_veil<S: HasInspector>() -> El {
         .preserve_focus_on_press(true)
         .cursor(Cursor::Crosshair)
         .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
-        .on_pointer_move_local(|s: &mut S, p: PointerEvent, tx: &mut Tx| {
+        .chain_on_pointer_move_local(|s: &mut S, p: PointerEvent, tx: &mut Tx| {
             tx.instant();
             s.inspector_mut().hover_point(p.window_x, p.window_y);
         })
@@ -3290,7 +3291,7 @@ fn render_visible_branch<S: HasInspector>(
         .w_full()
         .px(8.0)
         .child(inner)
-        .on_hover_change(move |s: &mut S, entered, tx| {
+        .chain_on_hover_change(move |s: &mut S, entered, tx| {
             tx.instant();
             let i = s.inspector_mut();
             if entered {

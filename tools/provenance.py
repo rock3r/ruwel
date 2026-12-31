@@ -45,7 +45,7 @@ ORACLE_INPUTS = [
     ("assets", None),
 ]
 
-PATCH = "rune-on_focus_change.patch"
+PATCH = "rune-pixel-centring.patch"
 
 
 def patches(root):

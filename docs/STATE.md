@@ -103,7 +103,7 @@ or it has the focus (#443). Each line is checked frame by frame in
 
 - Rune draws nothing of it from the frame of the commit that removes it: an instant commit plays no
   exit.
-- Rune ends its hover, and its focus goes nowhere (`rune-focus-fallback.patch`).
+- Rune ends its hover, and its focus goes nowhere (`Cx::no_focus_rescue`).
 - The release that follows clicks nothing, as in Compose, where a node that left the composition
   gets no more input.
 - `Ix` keeps the press and the focus of the removed key, as Rune tells no handler of the element
@@ -140,14 +140,14 @@ Every Ruwel handler that changes `Ix` or a control's value calls `tx.instant()`.
 the whole commit, the app's own changes in the same handler too. A section the press opens
 animates on its own with `animated_section`, which the app's poll steps on Compose's tween (see
 [A checkbox that opens an animated section](controls.md#a-checkbox-that-opens-an-animated-section)).
-An app that wants Rune's springs for the layout the press changes marks it with `El::keeps_motion`:
+Rune's own springs do not run in such a commit, and Rune has no way to except a part of the window:
 
 ```mermaid
 flowchart LR
     press["press on a checkbox"] --> h["Ruwel's handler:<br/>tx.instant(), Ix, on_toggle"]
     h --> c["one commit"]
-    c --> out["outside keeps_motion:<br/>layout, entrances and colours land"]
-    c --> keep["inside keeps_motion:<br/>layout and entrances move on springs,<br/>colours land"]
+    c --> out["layout, entrances<br/>and colours land"]
+    c --> keep["an animated_section<br/>moves on its own tween"]
 ```
 
 ## The two priority rules
@@ -282,6 +282,21 @@ This is not covered yet:
 - Compose hides a focused text field's caret while the window is inactive. Ruwel does not check
   this yet.
 
+## Your own handlers beside Ruwel's
+
+**After a Ruwel function has set up an element, add your handlers with Rune's `chain_on_*` setters.** Rune's `on_*` setters
+replace the handler that is there, and Ruwel's controls need theirs. This is for hover, focus, window focus, pointer
+moves and presses anywhere in the window. A handler that you set before the Ruwel function runs stays, so there `on_*` is fine.
+
+```rust
+use ruwel::ChainHandlers;
+
+let root = ruwel::track_window_activation(root)
+    .chain_on_window_focus(|s: &mut App, active, tx| s.note_window(active, tx));
+```
+
+`ruwel::ChainHandlers` adds the setters that Rune does not have in this form.
+
 ## Tests
 
 | Test | What it checks |
@@ -294,7 +309,7 @@ This is not covered yet:
 | `TitleBarFixtureTest` (oracle) | The Jewel fixture draws `background` in a focused window and `inactiveBackground` otherwise; the border stays. |
 | Parity scenario `title_bar/inactive_window` | Tree, behaviour and pixels against Jewel: an active, an inactive and an active again frame. |
 | Parity scenario `buttons/inactive_window` | Tree, behaviour and pixels against Jewel, headless and on screen: focus OK with a click, deactivate, capture, move to Cancel, capture, reactivate, capture. |
-| `scoped_motion_tests` | A press on a checkbox or button that opens a `keeps_motion` section: the control draws its end state in the first frame while the section animates. A control removed while pressed, disabled while hovered and focused, and disabled while pressed, frame by frame. |
+| `scoped_motion_tests` | A press on a checkbox or button that opens an `animated_section`: the control draws its end state in the first frame while the section animates. A control removed while pressed, disabled while hovered and focused, and disabled while pressed, frame by frame. |
 | `interaction::tests` | The two rules over all 32 combinations of enabled, focused, hovered, pressed and active, and how `Ix` reports window activation. |
 
 The table rows are Jewel's `when` blocks written out, not generated from Ruwel's code. A change to

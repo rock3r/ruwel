@@ -1,7 +1,8 @@
 //! The texts of a document that people can select: what copying them gives, and the menu that a right press
 //! opens on them.
+use crate::ruwel::landed_press::{on_landed_press, word_at};
 use crate::ruwel::text_context_menu::{HasTextMenu, OpenTextMenu, TextMenuKeys, TextMenuState, TextMenuTarget};
-use crate::ruwel::{Theme, UiKey, popup, theme::Texts as FixedTexts};
+use crate::ruwel::{ChainHandlers, Theme, UiKey, popup, theme::Texts as FixedTexts};
 use rune::{El, PointerButton, TextSelection, Tx};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -58,10 +59,10 @@ fn pressed_word(text: &str, at: usize, links: &[(String, Range<usize>)]) -> Rang
     let (before, after) = (text[..at].chars().next_back(), text[at..].chars().next());
     let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     let solid = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
-    if solid(after) && links.iter().any(|(_, link)| link.end == at) { return rune::text::word_at(text, at) }
-    if let Some(c) = before && solid(before) && links.iter().any(|(_, link)| link.start == at) { return rune::text::word_at(text, at - c.len_utf8()) }
-    if solid(after) && (word(after) || !word(before)) { return rune::text::word_at(text, at) }
-    match before { Some(c) if solid(before) => rune::text::word_at(text, at - c.len_utf8()), _ => at..at }
+    if solid(after) && links.iter().any(|(_, link)| link.end == at) { return word_at(text, at) }
+    if let Some(c) = before && solid(before) && links.iter().any(|(_, link)| link.start == at) { return word_at(text, at - c.len_utf8()) }
+    if solid(after) && (word(after) || !word(before)) { return word_at(text, at) }
+    match before { Some(c) if solid(before) => word_at(text, at - c.len_utf8()), _ => at..at }
 }
 
 /// What copying `selection` gives.
@@ -222,36 +223,39 @@ fn copied_parts(parts: &[Part], texts: &[Text]) -> String {
 pub(super) fn menu_area<S: HasTextMenu>(s: &S, t: &Theme, body: El, key: &UiKey, source: Source, as_markdown: bool) -> El {
     let popup_open = s.ix().popup.is_some();
     let (keys, source, fixed) = (TextMenuKeys::derived(key.clone()), Rc::new(source), Rc::new(t.texts.clone()));
-    body.on_any_press_seen(move |_: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
-        if seen.button != PointerButton::Secondary || !seen.on_self || popup_open { return }
-        tx.instant();
+    // Rune selects the word under a right press itself, before it says where the press landed. So this reads the selection
+    // and the hovered link as the button goes down.
+    let before: Rc<RefCell<(Option<String>, Option<Picked>)>> = Rc::default();
+    let (seen, texts) = (before.clone(), source.clone());
+    let body = body.chain_on_any_press(move |_: &mut S, button, _, tx: &mut Tx| {
         // Rune asks the boxes of the link. The caret position is also a link's end for a press beside the link.
-        let hovered = tx.hovered().map(str::to_owned);
-        let selection = source.selected(tx);
-        let (keys, source, fixed, at) = (keys.clone(), source.clone(), fixed.clone(), (seen.at[0], seen.at[1]));
-        tx.text_at_in(keys.field.as_str().to_owned(), at.0, at.1, false, move |s: &mut S, hit, tx| {
-            // A link takes the press as nothing to select, even one in the selection.
-            let hit = hit.and_then(|hit| {
-                let (text, n) = source.at(hit.path())?;
-                let on_link = text.texts[n].links.iter().any(|(key, _)| hovered.as_ref() == Some(key));
-                (!on_link).then_some((hit, text, n))
-            });
-            let picked = match (selection, hit) {
-                (Some(selection), Some((hit, text, n))) if selection.has(&text.texts[n].key, hit.offset()) => Some(selection),
-                (_, hit) => {
-                    let word = hit.and_then(|(hit, text, n)| {
-                        let range = pressed_word(&text.texts[n].content, hit.offset(), &text.texts[n].links);
-                        (!range.is_empty()).then(|| (hit.path().to_owned(), Picked { parts: vec![Part { n, range }], ..text }))
-                    });
-                    match &word { Some((path, word)) => tx.select_text(path.clone(), word.parts[0].range.clone()), None => tx.clear_text_selection() }
-                    word.map(|word| word.1)
-                }
-            };
-            let text = picked.as_ref().map_or(String::new(), |picked| copied_parts(&picked.parts, &picked.texts));
-            let markdown = as_markdown.then(|| picked.map_or(String::new(), |picked| picked.markdown(source.blocks(), &fixed)));
-            popup::opened(s, keys.menu.clone());
-            *s.text_menu_mut() = TextMenuState { open: Some(OpenTextMenu { keys, at, selected: !text.is_empty(), target: TextMenuTarget::Selection { text, markdown } }), ..Default::default() };
+        if button == PointerButton::Secondary { seen.replace((tx.hovered().map(str::to_owned), texts.selected(tx))); }
+    });
+    on_landed_press(body, key.as_str(), PointerButton::Secondary, move |s: &mut S, press, tx: &mut Tx| {
+        if popup_open { return }
+        tx.instant();
+        let (hovered, selection) = before.take();
+        // A link takes the press as nothing to select, even one in the selection.
+        let hit = press.text.and_then(|hit| {
+            let (text, n) = source.at(hit.path())?;
+            let on_link = text.texts[n].links.iter().any(|(key, _)| hovered.as_ref() == Some(key));
+            (!on_link).then_some((hit, text, n))
         });
+        let picked = match (selection, hit) {
+            (Some(selection), Some((hit, text, n))) if selection.has(&text.texts[n].key, hit.offset()) => Some(selection),
+            (_, hit) => {
+                let word = hit.and_then(|(hit, text, n)| {
+                    let range = pressed_word(&text.texts[n].content, hit.offset(), &text.texts[n].links);
+                    (!range.is_empty()).then(|| (hit.path().to_owned(), Picked { parts: vec![Part { n, range }], ..text }))
+                });
+                match &word { Some((path, word)) => tx.select_text(path.clone(), word.parts[0].range.clone()), None => tx.clear_text_selection() }
+                word.map(|word| word.1)
+            }
+        };
+        let text = picked.as_ref().map_or(String::new(), |picked| copied_parts(&picked.parts, &picked.texts));
+        let markdown = as_markdown.then(|| picked.map_or(String::new(), |picked| picked.markdown(source.blocks(), &fixed)));
+        popup::opened(s, keys.menu.clone());
+        *s.text_menu_mut() = TextMenuState { open: Some(OpenTextMenu { keys: keys.clone(), at: press.at, selected: !text.is_empty(), target: TextMenuTarget::Selection { text, markdown } }), ..Default::default() };
     })
 }
 

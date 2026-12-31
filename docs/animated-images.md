@@ -24,14 +24,15 @@ el().size(64.0, 64.0).pixels_fit(gif.pixels(), rune::SurfaceFit::Fit)
 - **Playback and visibility:** frames advance on Rune's frame clock only while the element is drawn
   in a visible window; hidden or scrolled-out animations schedule no wakes.
 - **Reduced motion:** when reduced motion is active (`prefers-reduced-motion: reduce` on the web or
-  `Runtime::set_system_reduced_motion(true)` on desktop), animated images freeze on frame 0 and
-  schedule no timer wakes.
+  `Runtime::set_system_reduced_motion(true)` on desktop), animated images stop at the frame they show and
+  schedule no timer wakes. An image that loads later stays on frame 0. `ruwel::fonts::app` does this with Rune's
+  `Tx::set_animated_images_paused`, so an app that calls it itself can change it.
 - **Scaled loads:** `ImageCache::load_scaled` always decodes frame 0 only, matching native Rune.
 
 ## Architecture on `wasm32`
 
-`rune-web-animated-images.patch` (see [RUNE_PATCHES.md](RUNE_PATCHES.md)) wires WebCodecs
-`ImageDecoder` into `rune-image` and reduced-motion freezing into `rune`:
+Rune wires the WebCodecs `ImageDecoder` into `rune-image`, and stops the animations that Ruwel pauses under reduced
+motion:
 
 ```mermaid
 flowchart LR
@@ -40,7 +41,7 @@ flowchart LR
     SNIFF -->|"still image or unsupported browser"| BMP["createImageBitmap (frame 0)"]
     DEC -->|"total footprint <= 256 MiB"| SLICES["land_in_slices: build mips + drop raw frame"]
     DEC -->|"over 256 MiB budget"| STILL["Degrade cleanly to frame 0"]
-    SLICES --> PAINT["content.rs: (!reduced_motion).then_some(now)"]
+    SLICES --> PAINT["content.rs: the frame for the image's clock"]
     STILL --> PAINT
     BMP --> PAINT
 ```

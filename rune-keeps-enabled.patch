@@ -59,7 +59,7 @@ index b55920442237736f3ad11cae6c4b65358c9dfa14..e791a44bc7f021b66bd03b6bdfd9b36e
          /// `tablist` (ARIA `aria-multiselectable`).
          ///
 diff --git a/crates/rune-runtime/src/runtime/input/focus/query.rs b/crates/rune-runtime/src/runtime/input/focus/query.rs
-index fd914cc42578e2df8b180856a818e44e1964e806..f469c17e70831df1b40c727bfd1cda880b07b535 100644
+index 9ef61da560c8b1108421356e770a67d41ed42fb5..052e0650545209dc4f073ac21333bad90108ced1 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/query.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/query.rs
 @@ -471,11 +471,15 @@ impl RuntimeCore {
@@ -82,7 +82,7 @@ index fd914cc42578e2df8b180856a818e44e1964e806..f469c17e70831df1b40c727bfd1cda88
  
      /// `El::focusable`, or under `Cx::web_focus` a pressable control that didn't opt out.
 diff --git a/crates/rune-runtime/src/runtime/input/secondary.rs b/crates/rune-runtime/src/runtime/input/secondary.rs
-index 8d9fd70e0d10511e25e78c2fa2ea52cb906d18e7..c9986130823479c93898d1821d8621a0cbced6a1 100644
+index 0a716930fb44a0dd42ad4817045e467bb9194dc1..5a7e763f70392addd2bbe136c57196ba8ada04e0 100644
 --- a/crates/rune-runtime/src/runtime/input/secondary.rs
 +++ b/crates/rune-runtime/src/runtime/input/secondary.rs
 @@ -73,10 +73,16 @@ impl capture::PointerState {
@@ -182,7 +182,7 @@ index 0000000000000000000000000000000000000000..75863f29fab2824bc6f1d6ab6a3fafc9
 +    assert!(press_disabled(&rt, "button"), "a hard disabled ancestor still stops presses");
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index bbe29df6c5b229162603a6a6d57d053cc9f0c66d..f6a4e84775726aa53683020539c9525100b5b372 100644
+index 8d0c16ac11a7a3e3da19d92653fb64f243768a49..a103c27a0734540a7ad2e56a14166ac56f7742ef 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
 @@ -44,6 +44,7 @@ mod input_clipboard;
@@ -190,6 +190,6 @@ index bbe29df6c5b229162603a6a6d57d053cc9f0c66d..f6a4e84775726aa53683020539c95251
  mod input_shift_delete;
  mod instant_entrances;
 +mod keeps_enabled;
- mod keeps_motion;
  mod lang;
  mod layout_hover;
+ mod layout_reads;

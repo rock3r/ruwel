@@ -73,7 +73,7 @@ pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>,
     let focus_row = if !enabled { focus_row } else {
         let focus_key = key.clone();
         focus_row
-            .on_focus_change(move |s: &mut S, focused, tx| {
+            .chain_on_focus_change(move |s: &mut S, focused, tx| {
                 tx.instant();
                 let ix = s.ix_mut();
                 let is = |k: &Option<UiKey>| k.as_ref() == Some(&focus_key);

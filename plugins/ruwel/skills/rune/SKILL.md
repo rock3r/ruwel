@@ -55,7 +55,7 @@ full list.
     in-flight springs and scroll glides immediately (for example, when switching sessions). To keep one subtree snappy
     inside an animated commit, set `El::instant_changes()` on that subtree (or `.motion(rune::Spring::NONE)` /
     `.transition(rune::Transition::none())` on one element). To keep one subtree animating inside an instant commit
-    (a section a Ruwel checkbox opens), set `El::keeps_motion()` on it (Ruwel's `rune-keeps-motion.patch`).
+    (a section a Ruwel checkbox opens), use Ruwel's `animated_section`: Rune has no setting for it.
 
 ## Layout Shapes Easy to Get Wrong
 
@@ -71,16 +71,16 @@ full list.
 
 ## Which Handlers Replace Earlier Ones (`#488`)
 
-- **Hover, focus, window focus and pointer move handlers add up:** With Ruwel's Rune patches, `on_hover_change`,
-  `on_hover_change_any`, `on_focus_change` **(Ruwel patch)**, `on_window_focus` and `on_pointer_move` /
-  `on_pointer_move_local` / `on_pointer_move_any` run a second handler on the same `El` after the first one, in the
-  order they were set (`#488`, `#561`). So an app handler on an element that `ruwel::interactive::<S>(el, key, enabled)`
-  or `ruwel::track_window_activation` wires runs together with Ruwel's, set before or after it, and `Ix` keeps tracking
-  hover, focus and window activation.
-- **Other handlers replace:** Calling `on_press`, `on_drag`, `on_key`, `on_key_preview`, `on_window_key` **(Ruwel patch)**, `key_layer`, `on_mount`, or `on_any_press_seen` **(Ruwel patch)** a second
+- **`on_*` replaces, `chain_on_*` adds:** A second `on_hover_change`, `on_focus_change`, `on_window_focus` or
+  `on_pointer_move_local` on the same `El` replaces the first one. `chain_on_focus_change` (Rune) and
+  `chain_on_hover_change`, `chain_on_window_focus` and `chain_on_pointer_move_local` (`ruwel::ChainHandlers`) run the new
+  handler after the one the element has. `ruwel::interactive::<S>(el, key, enabled)` and
+  `ruwel::track_window_activation` chain theirs, so an app handler set before them keeps running. After them, add yours
+  with `chain_on_*` only, or `Ix` stops tracking hover, focus or window activation.
+- **Other handlers replace:** Calling `on_press`, `on_drag`, `on_key`, `on_key_preview`, `on_window_key` **(Ruwel patch)**, `key_layer`, `on_mount`, or `on_any_press` a second
   time on the same `El` silently replaces the earlier closure. Run both effects inside one closure, and don't add your
   own `on_drag` to an `interactive` control.
-- **Focus fires only on the focused node:** Never put `on_focus_change` **(Ruwel patch)** on an unfocusable wrapper; it
+- **Focus fires only on the focused node:** Never put `on_focus_change` on an unfocusable wrapper; it
   fires only on the focused node itself (see [references/handlers-and-input.md](references/handlers-and-input.md)).
 
 ## Colour and Headless Testing (`#446`)

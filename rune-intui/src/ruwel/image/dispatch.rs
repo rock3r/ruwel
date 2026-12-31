@@ -87,7 +87,7 @@ impl CancelToken {
         }
     }
     /// Runs `wait` with the calling thread unparked by a cancel, for a wait that parks it, such
-    /// as Rune's `Image::wait_unless`.
+    /// as the decoder's wait for Rune's pixels.
     pub fn unparked_on_cancel<R>(&self, wait: impl FnOnce() -> R) -> R {
         /// Takes the thread off the list however `wait` ends, a panic included.
         struct Registered<'a>(&'a Mutex<Vec<std::thread::Thread>>, std::thread::ThreadId);

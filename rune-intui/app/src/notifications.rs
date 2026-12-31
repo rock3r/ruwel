@@ -5,7 +5,7 @@
 //! `BalloonLayoutConfiguration` and `NotificationBalloonActionProvider`. The metrics are theirs.
 use rune::{Color, Cx, El, Key, ScrollSpec, Tx, col, el, row};
 use ruwel::{
-    BannerKind, HasIx, IconButton, IconHints, Icons, Theme, UiKey,
+    BannerKind, ChainHandlers, HasIx, IconButton, IconHints, Icons, Theme, UiKey,
     icons::{AllIconsKeys, IconKey},
     link::link_with_style,
     menu::{MenuEntry, MenuItem, MenuProps, MenuState, menu_opener, menu_state, menu_state_mut, popup_menu},
@@ -241,7 +241,7 @@ fn balloon<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, entry: &Entry<
         .on_drag(|s: &mut S, drag, _| note_press(s, drag.phase));
     el().key(balloon_key(id)).role("group").label(format!("{}: {about}", entry.kind().name())).w(width)
         .fill(look.background).radius(6.0).border(1.0, look.border)
-        .on_hover_change(move |s: &mut S, inside, tx| {
+        .chain_on_hover_change(move |s: &mut S, inside, tx| {
             tx.instant();
             let hovered = &mut get_mut(s).hovered;
             if inside { *hovered = Some(id) } else if *hovered == Some(id) { *hovered = None }

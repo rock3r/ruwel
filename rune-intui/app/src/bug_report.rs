@@ -1036,7 +1036,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
         let get_mut = self.get_mut;
         let list = col().w_full().py(SPACE / 2.0).children((0..preview.shown.len()).map(|i| self.file(preview, i)));
         let list = col().key(FILES).role("listbox").label("Files in the report").focusable(true).no_focus_ring()
-            .on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); on_preview(s, get_mut, |preview| preview.list_focused = focused) })
+            .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); on_preview(s, get_mut, |preview| preview.list_focused = focused) })
             .on_key(move |s: &mut S, k, tx| {
                 let mut handled = false;
                 with(s, get_mut, |report| {
@@ -1096,7 +1096,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
             _ => note(format!("This file is not text, and not an image that can be shown here. It has {}.", size(entry.bytes().len() as u64))),
         };
         let contents = el().key(CONTENTS).role("group").label(format!("Contents of {}", entry.name())).focusable(true).no_focus_ring()
-            .on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); on_preview(s, get_mut, |preview| preview.contents_focused = focused) })
+            .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); on_preview(s, get_mut, |preview| preview.contents_focused = focused) })
             .on_key(move |s: &mut S, k: &KeyEvent, tx| {
                 let page = ((height / row_height).floor() - 1.0).max(1.0) * row_height;
                 let at = s.scrolls().offset(format!("{key}.view"));

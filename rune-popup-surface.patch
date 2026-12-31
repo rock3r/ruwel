@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
-index 09a5444c1c5ae77ac6aadb237c4cfb15ab31cf87..67b6d6d0f7f837718c942d2673e726a571243ca5 100644
+index 9018c541c83e0306c12009e00cf1a3e0b152e48a..fe84b844c581f72ff30d8c8987486c64be24984a 100644
 --- a/crates/rune-el/src/el.rs
 +++ b/crates/rune-el/src/el.rs
 @@ -43,6 +43,8 @@ mod isolates;
@@ -287,7 +287,7 @@ index 066d5d86094ef3bddf12795c156f2a4c8e478474..23f245db3f8c9f86d6972fc5fc379bb6
          let clip_edges = super::super::reclip::changed_edges(plan.old_outer_clip, plan.outer_clip, plan.old_outer_paint_clip, plan.outer_paint_clip);
          let (old_group_rect, old_fade_origin, old_paint_fade_origin, old_growth_bottom) = match k.inh.get(k.old[parent] as usize) {
 diff --git a/crates/rune-runtime/src/runtime.rs b/crates/rune-runtime/src/runtime.rs
-index 1fce4012c692a245292a2505c759881858895a7d..a44fb41504279f4b1a19601aa6e32f9d89b8f5fe 100644
+index 63d427fd5d9eaab4eafa208d9add251c07825ed0..d0831137d28018407bbfb3812de6d3813dc1e392 100644
 --- a/crates/rune-runtime/src/runtime.rs
 +++ b/crates/rune-runtime/src/runtime.rs
 @@ -121,6 +121,8 @@ pub use paint::ScaledPaint;
@@ -299,23 +299,23 @@ index 1fce4012c692a245292a2505c759881858895a7d..a44fb41504279f4b1a19601aa6e32f9d
  #[doc(hidden)] pub mod playground;
  #[doc(hidden)] pub mod rect;
  #[doc(hidden)] pub mod rest;
-@@ -427,6 +429,8 @@ runtime_core_fields! {
-     /// Each `El::on_any_press_seen` observer's rect, clipped by its ancestors as a hit target's is,
-     /// and the number of hit targets registered before it, drawn under it: whether a press lands on it.
-     #[doc(hidden)] pub press_observer_hits: Vec<(NodeId, [f32; 4], usize)>,
+@@ -421,6 +423,8 @@ runtime_core_fields! {
+     /// AppKit's own tooltips, unless the view sets its own look (`Cx::help_look`), whose delay
+     /// may replace this one.
+     pub help_delay: f64,
 +    /// Where this frame's popups (`El::native_popup`) are in `instances`.
 +    #[doc(hidden)] pub popup_runs: popup_surface::Split,
  }
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 9dcf3e24cc40b895c870242c6fa53d4598cbff34..cccb3db1228970732917976d2682c0eb3c0c9cc1 100644
+index db4b7ace046f42988e610c15f6764111dd0ae434..3164130eddd501c4f655effd524bf41f1bb584cf 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -90,6 +90,7 @@ impl RuntimeCore {
+@@ -88,6 +88,7 @@ impl RuntimeCore {
+             ambient: None,
+             double_click_interval: 0.5,
              help_delay: 0.5,
-             observed_presses: Vec::new(),
-             press_observer_hits: Vec::new(),
 +            popup_runs: Default::default(),
              _core_end: CoreEnd,
          }

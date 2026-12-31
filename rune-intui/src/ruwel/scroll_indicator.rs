@@ -12,7 +12,7 @@
 //! - The thumb's place and length are cut to whole device pixels, where the container's are rounded.
 use super::scrollable_container::{Expansion, Axis, SCROLL_ENDS, Showing, by_user, differ};
 use super::theme::{ScrollbarPlatform, ScrollbarStyle, TrackClickBehavior, Visibility};
-use super::{HasIx, HasScrolls, Orientation, ScrollKeys, Scrolls, UiKey};
+use super::{ChainHandlers, HasIx, HasScrolls, Orientation, ScrollKeys, Scrolls, UiKey};
 use rune::{Color, Curve, Cx, Easing, El, Live, Phase, ScrollPos, col, el};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -80,7 +80,7 @@ pub fn scroll_indicator<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, scale: f32, ke
     let Some(length) = thumb else { return container };
     if options.enabled && !always {
         let moved = kept.clone();
-        container = container.on_pointer_move_any(move |_, tx| {
+        container = container.chain_on_pointer_move_any(move |_, tx| {
             if tx.clock() < moved.until.get() {
                 moved.until.set(tx.clock() + linger.as_secs_f64());
                 moved.showing.linger(linger);
@@ -109,14 +109,14 @@ pub fn scroll_indicator<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, scale: f32, ke
         // The track goes back when the thumb goes, however long it would stay expanded.
         let collapse = millis(times.collapse_delay);
         track = track.hover_delays(millis(times.expand_delay), if always { collapse } else { collapse.min(linger) })
-            .on_hover_change_any(move |inside, tx| {
+            .chain_on_hover_change_any(move |inside, tx| {
                 tx.instant();
                 turned.expand(inside, &geometry, widths);
             });
     }
     let mut strip = el().key(keys.scrollbar.as_str()).a11y_hidden().no_focus_ring().wheel_passes_below().child(track.child(looks).child(handle));
     if options.enabled {
-        strip = strip.on_hover_change_any(move |inside, tx| {
+        strip = strip.chain_on_hover_change_any(move |inside, tx| {
             kept.until.set(tx.clock() + linger.as_secs_f64());
             kept.showing.hovered(inside, !always, linger);
             tx.live_only();

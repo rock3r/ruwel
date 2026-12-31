@@ -34,7 +34,7 @@
 
 - **A press shows its result in one frame,** because Ruwel's controls call `tx.instant()`. Keep it that way.
 - **To animate a part that opens,** use `animated_section` and not a trick in the handler. It takes 300 ms, as in Compose.
-  `El::keeps_motion()` (Ruwel patch) is for Rune's own springs inside a part of the window.
+  Rune's own springs do not run in a commit that a control's handler made instant.
 - **To do something later,** call `tx.wake_after(duration)`, keep the time in the state, and compare it with the clock in the poll. Never
   use a thread that sleeps.
 - **To show that something runs,** use the progress components, never a text with dots.

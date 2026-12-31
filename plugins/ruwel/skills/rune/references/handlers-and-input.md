@@ -14,19 +14,20 @@
 
 ## Handlers That Add Up and Handlers That Replace (`#488`)
 
-Hover, focus, window focus and pointer move handlers add up. With Ruwel's Rune patches, `on_hover_change`,
-`on_hover_change_any`, `on_focus_change` **(Ruwel patch)**, `on_window_focus`, `on_pointer_move`, `on_pointer_move_local`
-and `on_pointer_move_any` run a second handler on the same element after the first one, which keeps running. They run in
-the order they were set (`#488`, `#561`). So an app may set its own `on_window_focus` or `on_pointer_move_local` on the
-root that `ruwel::track_window_activation` wires, and `Ix::window_active` keeps following the window.
+`on_hover_change`, `on_hover_change_any`, `on_focus_change`, `on_window_focus` and the `on_pointer_move*` setters replace the
+handler the element has. To add one and keep the first, use `chain_on_focus_change` (Rune), or `chain_on_hover_change`,
+`chain_on_hover_change_any`, `chain_on_window_focus`, `chain_on_pointer_move_local` and `chain_on_pointer_move_any` from the
+trait `ruwel::ChainHandlers`. The handlers run in the order they were set (`#488`, `#561`). Ruwel sets its own this way. So an
+app may set its own `on_window_focus` or `on_pointer_move_local` on the root before `ruwel::track_window_activation` wires it,
+or add them after it with `chain_on_*`, and `Ix::window_active` keeps following the window.
 
 Every other `El` event builder stores a single `Option<Rc<...>>` callback on the element, and a second call replaces
 the first with no compiler warning:
 
 - Upstream `rune`: `on_press` / `on_press` (same press slot), `on_secondary_press`, `on_click`, `on_drag`, `on_key`,
   `on_key_up`, `on_layout`, `on_visible`, `on_scroll`
-- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_window_key` **(Ruwel patch)**, `on_key_preview`, `key_layer` /
-  `key_layer_up`, `on_mount`, `on_any_press_seen` **(Ruwel patch)**
+- Also upstream `rune`: `on_key_preview`, `key_layer` / `key_layer_up`, `on_mount`, `on_any_press`
+- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_window_key` **(Ruwel patch)**, `on_any_release` **(Ruwel patch)**
 
 For these, combine both actions inside one closure:
 
@@ -44,7 +45,7 @@ let item = rune::row()
 ## Combining Handlers with `ruwel::interactive`
 
 `ruwel::interactive::<S>(el, key, enabled)` attaches three handlers onto `el`: `on_hover_change`, `on_drag`, and
-`on_focus_change` **(Ruwel patch)**. Note that `ruwel::Ix` exposes public fields (`ix.hovered`, `ix.pressed`,
+`on_focus_change`. Note that `ruwel::Ix` exposes public fields (`ix.hovered`, `ix.pressed`,
 `ix.focused`, `ix.press_left`, `ix.focus_requested`) and `ix.state(key, enabled)` — it has **no** `set_hovered` or
 `set_focused` methods.
 
@@ -53,10 +54,10 @@ Follow these rules when you need custom hover or focus behaviour on a `ruwel::in
 1. **Read `Ix` in `view` first:** When you only need to show a preview or change styling while hovered or focused, read
    `let st = s.ix().state(key, enabled);` (`st.hovered`, `st.focused`) directly in `view` without adding another
    handler.
-2. **Add your own hover or focus handler to the control itself:** It runs together with `interactive`'s, whether you set
-   it before or after `interactive`, and `Ix` keeps tracking hover and focus. A handler set after `interactive` already
-   sees the new state in `Ix`.
-3. **Never put `on_focus_change` (Ruwel patch) on an unfocusable wrapper:** `on_focus_change` **(Ruwel patch)** fires
+2. **Add your own hover or focus handler to the control itself:** Set it before `interactive` with `on_*`, or
+   after it with `chain_on_*`. Both run together with `interactive`'s, and `Ix` keeps tracking hover and focus. A handler
+   added after `interactive` already sees the new state in `Ix`. A plain `on_*` after `interactive` replaces its handler.
+3. **Never put `on_focus_change` on an unfocusable wrapper:** `on_focus_change` fires
    **only** on the focused element itself, never on ancestor containers.
 4. **Don't add your own `on_drag`:** it replaces `interactive`'s press tracking.
 
@@ -69,7 +70,7 @@ let btn = rune::row()
         s.details_shown = inside;
     });
 let btn = interactive::<FormState>(btn, "save_btn", true)
-    .on_focus_change(|s: &mut FormState, focused, tx| { // (Ruwel patch)
+    .chain_on_focus_change(|s: &mut FormState, focused, tx| {
         if focused {
             tx.instant();
             s.focus_count += 1;
@@ -139,7 +140,8 @@ On each key-down, patched `rune` routes keys in this exact order:
 
 0. **Window pass — `El::on_window_key` (Ruwel patch):** Runs on every mounted element outside an `inert` subtree, in
    tree order, wherever the focus is and even behind a modal. Returning `true` consumes the key. The Layout Inspector
-   takes `Escape` with it to cancel pick mode before a modal of the app is dismissed (#560).
+   takes `Escape` with it to cancel pick mode before a modal of the app is dismissed (#560). Rune's own
+   `App::on_key_capture` runs before it, once for the window.
 
 1. **Active `El::key_layer`:** The last mounted, non-exiting, reachable `key_layer` in tree order
    intercepts keys while focus stays behind a focusable popup.

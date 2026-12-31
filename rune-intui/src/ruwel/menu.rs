@@ -74,7 +74,7 @@ use super::interaction::{focus_change, in_popup_scope, track_hover, track_press}
 use super::menu_position::{AnchorHorizontalMenuPositionProvider, AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin, VerticalAlignment};
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties};
 use super::theme::menu::MenuStyle;
-use super::{ComponentState, HasIx, Icons, Theme, UiKey};
+use super::{ChainHandlers, ComponentState, HasIx, Icons, Theme, UiKey};
 use super::icons::{BlendMode, IconKey, IconLayout, Tint};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 use std::rc::Rc;
@@ -746,7 +746,7 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
     let container = move || in_popup_scope(root, || {
         // The items' column, inside the menu's content padding. Its hover is the level's (519): the
         // padding is outside it, and the pointer leaving it gives the focus back.
-        let items = col().on_hover_change(clear_focus_on_leave::<S>(keys.clone(), depth, state))
+        let items = col().chain_on_hover_change(clear_focus_on_leave::<S>(keys.clone(), depth, state))
             .children(entries.iter().map(|e| match e {
                 MenuEntry::Item(i) => item(s, t, ms, icons, &ctx, Entry::Item(i)),
                 MenuEntry::Submenu(m) => item(s, t, ms, icons, &ctx, Entry::Submenu(m)),
@@ -907,7 +907,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     let moved = lv.state_mut;
     let focus_popup = popup.clone();
     let focus_key = key.clone();
-    let r = r.on_focus_change(move |s: &mut S, focused, tx| {
+    let r = r.chain_on_focus_change(move |s: &mut S, focused, tx| {
         // Any focus change of an item means the focus has landed where it was moving, or elsewhere.
         moved(s).moving = None;
         focus_change(s, &focus_key, focus_popup.as_ref(), focused, tx)
@@ -951,10 +951,10 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // hit only, so these handlers are on the same element as the press, after its own.
     let (leave_key, move_key) = (key.clone(), key.clone());
     let hover_focus = |el: El| el
-        .on_hover_change(move |s: &mut S, inside, tx| {
+        .chain_on_hover_change(move |s: &mut S, inside, tx| {
             if !inside && state(s).hover.as_ref() == Some(&leave_key) { tx.instant(); state_mut(s).hover = None }
         })
-        .on_pointer_move_local(move |s: &mut S, p, tx| {
+        .chain_on_pointer_move_local(move |s: &mut S, p, tx| {
             let key = &move_key;
             let covered = covers.iter().any(|r| p.window_x >= r[0] && p.window_x < r[0] + r[2] && p.window_y >= r[1] && p.window_y < r[1] + r[3]);
             if covered {

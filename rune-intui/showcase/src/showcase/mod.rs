@@ -795,7 +795,8 @@ fn title_bar(s: &App, t: &Theme, scale: f32, menu_bar: Option<El>) -> El {
 }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    crate::ruwel::inspector::wrap(s, cx, &theme(s.mode), |s, cx| view_pass(|| page(s, cx)))
+    // `run` is for hot.sh: in the other builds, `fonts::app` does what it does.
+    crate::ruwel::app_view::run(s, cx, |s, cx| crate::ruwel::inspector::wrap(s, cx, &theme(s.mode), |s, cx| view_pass(|| page(s, cx))))
 }
 
 /// Shows page `i`.

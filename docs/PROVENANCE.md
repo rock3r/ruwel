@@ -59,7 +59,7 @@ manifest. Under Gradle's `test` task, `java.class.path` may not list the depende
 class loader alone must find them. `ProvenanceTest` checks this with an empty `java.class.path`.
 
 The Rune record holds the same kind of facts: `git`, `rune.revision` (the `vendor/rune` commit),
-`rune.patch_applied` (whether `rune-on_focus_change.patch` is applied: `true`, `false` or `null` when
+`rune.patch_applied` (whether `rune-pixel-centring.patch` is applied: `true`, `false` or `null` when
 unknown), `rune.patches` (the same for every patch `setup.sh` applies, by file name), `rustc`, `os`, `gpu` (the adapter Rune's headless renderer picks, from `rune-intui
 --gpu-info`; `null` without a usable GPU), `display.scale` and `fonts` (Rune's bundled fonts in
 `vendor/rune/crates/rune/assets/`).

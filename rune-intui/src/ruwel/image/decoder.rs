@@ -121,14 +121,29 @@ fn may_be_sampled(decoded: Option<[u32; 2]>, side: u32) -> bool {
 
 /// Waits for Rune to decode `image`, unless the request is cancelled first: then it returns at
 /// once and lets the image go, so its worker takes the next request and Rune skips the decode if
-/// it has not started (#638). The thread parks until the decode ends or the cancel unparks it.
+/// it has not started (#638).
+///
+/// The thread parks. A cancel unparks it, and so does the decoded image, as it wakes a window that
+/// shows it. Rune wakes nothing for an image that fails, so the thread also looks every
+/// [`FAILURE_POLL`].
 #[cfg(not(target_arch = "wasm32"))]
 fn wait(image: &Image, cancel: &super::CancelToken) -> Result<(), LoadError> {
-    match cancel.unparked_on_cancel(|| image.wait_unless(|| cancel.is_cancelled())) {
-        None => Err(LoadError::Cancelled),
-        Some(decoded) => decoded.map(|_| ()).map_err(|e| LoadError::Decode(e.to_string())),
-    }
+    let me = std::thread::current();
+    let wake = rune::live::Wake::new(Arc::new(move || me.unpark()));
+    let _subscribed = image.pixels().source.subscribe(&wake);
+    cancel.unparked_on_cancel(|| {
+        // Both can come before the thread parks: then `park_timeout` returns at once.
+        while !image.is_ready() {
+            if cancel.is_cancelled() { return Err(LoadError::Cancelled) }
+            std::thread::park_timeout(FAILURE_POLL);
+        }
+        image.wait().map(|_| ()).map_err(|e| LoadError::Decode(e.to_string()))
+    })
 }
+
+/// How long an image that Rune can't decode can go unnoticed.
+#[cfg(not(target_arch = "wasm32"))]
+const FAILURE_POLL: std::time::Duration = std::time::Duration::from_millis(20);
 
 #[cfg(target_arch = "wasm32")]
 fn wait(image: &Image, _: &super::CancelToken) -> Result<(), LoadError> {

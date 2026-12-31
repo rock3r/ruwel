@@ -493,7 +493,7 @@ fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>,
             true
         })
         // `dismissOnLoseFocus`: the focus going elsewhere hides the search.
-        .on_focus_change(move |s: &mut S, focused, _| { if !focused { hide_on_focus_loss(s, target, search) } });
+        .chain_on_focus_change(move |s: &mut S, focused, _| { if !focused { hide_on_focus_loss(s, target, search) } });
     // Compose's `rememberComponentRectPositionProvider`, in the list's own coordinates. The popup is
     // a native popup window (#389), placed on the screen as Jewel's `JDialogRenderer` places it: it
     // moves in only at the screen's top and left edges, not the window's.

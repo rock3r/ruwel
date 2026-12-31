@@ -19,13 +19,10 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 
 | API | Patch | Purpose |
 |---|---|---|
-| `El::on_focus_change(f)` | `rune-on_focus_change.patch` | Calls `f(&mut S, focused: bool, &mut Tx)` when the focused node itself gains or loses focus; a second handler, and a second `on_hover_change`, `on_window_focus` or pointer move handler, runs after the first (#488, #561) |
 | `El::on_window_key(f)` | `rune-input-requests.patch` | Every key-down of the window, in tree order, before a key layer, a modal's Escape, previews and the focused element; ignores modal scope but not `inert` (#560) |
-| `El::on_any_press_seen(f)`, `rune::el::PressSeen` | `rune-input-requests.patch` | Observes every pointer button press (`on_self`, `text_offset`) before target routing without consuming it (Rune's own `on_any_press` gives a `PointerEvent` only) |
-| `El::input_press_drags()` | `rune-input-requests.patch` | Lets `text_input` also report primary `Down`/`Up` to `on_drag` |
-| `El::input_focus_empty_on_release()` | `rune-input-requests.patch` | Focuses an empty `text_input` on release inside the box rather than pointer-down |
-| `El::input_selection_unfocused()` | `rune-input-requests.patch` | Keeps `text_input` selection highlights visible while unfocused |
-| `rune::text::word_at(text, offset)` | `rune-input-requests.patch` | Returns the word byte range that double-click selects at `offset` |
+| `El::input_focus_empty_on_release()` | `rune-input-requests.patch` | Focuses an empty `text_input` on release inside the box rather than pointer-down; touch stays as in Rune |
+| `El::on_any_press(f)` (change) | `rune-input-requests.patch` | Also hears the press that ends a middle-click autoscroll (Windows, Linux). That press does nothing else |
+| `El::on_any_release(f)` | `rune-popup-outside-click.patch` | Observes every release of a button that went down in the window, after its click, without taking it |
 
 *(Common upstream `El` methods that are **not** patches: `on_press`, `on_press`, `on_hover_change`, `on_drag`,
 `on_key`, `on_key_up`, `on_edit`, `single_line`, `rounded_lines`, `focusable`, `autofocus`, `modal_tx`,
@@ -44,7 +41,6 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 | `El::compose_caret(line_height)` | `rune-compose-caret.patch` | Draws `1 dp` Compose-sized text cursor spans from font ascent/descent |
 | `App::skia_pens`, `WindowSpec::skia_pens`, `Runtime::set_skia_pens` | `rune-skia-pens.patch` | Rounds glyph pen X positions to Skia quarter-pixels instead of CoreText half-pixels |
 | `rune::text::set_whole_pixel_widths` | `rune-whole-pixel-widths.patch` | Rounds text widths up to whole device pixels, as Compose does, instead of a 64th of one (process-wide) |
-| `App::focus_fallback`, `WindowSpec::focus_fallback`, `Runtime::set_focus_fallback` | `rune-focus-fallback.patch` | With `false`, focus whose element leaves the tree goes nowhere, as in Compose, instead of to a neighbour |
 | `El::native_popup`, `rune::runtime::{popup_surface, popup_api}`, `rune::native_popup_probe` | `rune-popup-*.patch` | Multi-surface native OS popup host and probe |
 
 ## Behaviour-Only Patches
@@ -54,8 +50,6 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 - **`rune-scroll-a11y.patch`:** Keeps off-viewport children of scroll containers in the AccessKit tree for screen
   readers.
 - **`rune-underline.patch`:** Sizes and positions text and link underlines from the font's `post` table like Skia.
-- **`rune-web-animated-images.patch`:** Freezes animated images on frame 0 under reduced motion. Rune decodes
-  animated images on `wasm32` itself.
 - **`rune-linux-video.patch`:** Adds Linux `rune::Player` (video/audio) and `rune::Thumbnails` via runtime `dlopen`
   of system GStreamer 1.x with zero build-time C dependencies.
 - **`rune-image-loader.patch`:** `ImageCache::load_transformed` runs an app's function on a decoded image's

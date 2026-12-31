@@ -24,13 +24,15 @@ struct St {
     reduced: bool,
     /// The images draw their states with `content`.
     content: bool,
+    /// The images are in a native popup, which can be outside the window.
+    popup: bool,
     /// Where the frame drew the first image.
     drawn: rune::Live<[f32; 4]>,
 }
 
 fn view(s: &St, cx: &mut Cx<St>) -> El {
     cx.reduced_motion(s.reduced);
-    el().size(100.0, 100.0).children(s.items.iter().enumerate().map(|(i, item)| {
+    let images = s.items.iter().enumerate().map(|(i, item)| {
         let mut image = async_image(&s.loader, &item.presentation, &item.request).placeholder(text("placeholder"));
         if s.content {
             image = image.content(|state| text(if matches!(state, ImageState::Success { .. }) { "content image" } else { "content waiting" }));
@@ -39,11 +41,13 @@ fn view(s: &St, cx: &mut Cx<St>) -> El {
         // The container moves; the image inside it changes at once, as `async_image` does.
         let container = el().key(format!("image{i}")).absolute(0.0, 0.0).offset(0.0, item.top).size(20.0, 20.0).child(image);
         if i == 0 { container.drawn_rect_into(&s.drawn) } else { container }
-    }))
+    });
+    let window = el().size(100.0, 100.0);
+    if s.popup { window.child(el().native_popup("popup").absolute(0.0, 0.0).size(20.0, 20.0).children(images)) } else { window.children(images) }
 }
 
 fn window(rig: &Rig, items: Vec<Item>) -> Runtime<St> {
-    let mut rt = crate::ruwel::fonts::runtime(St { loader: rig.loader.clone(), items, reduced: false, content: false, drawn: rune::Live::new([0.0; 4]) }, view, (100.0, 100.0), Env::new(false, 1.0));
+    let mut rt = crate::ruwel::fonts::runtime(St { loader: rig.loader.clone(), items, reduced: false, content: false, popup: false, drawn: rune::Live::new([0.0; 4]) }, view, (100.0, 100.0), Env::new(false, 1.0));
     rt.frame(0.0);
     rt
 }
@@ -153,6 +157,47 @@ fn an_image_that_loads_off_screen_fades_when_it_is_drawn() {
     assert_eq!(layer(&rt, 0, ".to"), Some(0.0));
     run(&mut rt, 100);
     assert_eq!(layer(&rt, 0, ".to"), Some(0.5));
+}
+
+/// An image in a native popup that lies below the window fades in there.
+#[test]
+fn an_image_in_a_popup_outside_the_window_fades_in() {
+    let rig = Rig::new(2);
+    let slot = ImageSlot::new();
+    let reg = waker(&rig);
+    let mut rt = window(&rig, vec![item(&slot, &reg, 300.0)]);
+    rt.update(|s, tx| { tx.instant(); s.popup = true; });
+    rt.frame(0.0);
+    load(&rig, &slot, &mut [&mut rt]);
+    assert_eq!(rt.state.drawn.get()[1], 300.0, "it is below the window");
+    run(&mut rt, 100);
+    assert_eq!((layer(&rt, 0, ".to"), layer(&rt, 0, ".from")), (Some(0.5), Some(0.5)));
+    idle(&mut rt, 0.5);
+    assert_eq!(layer(&rt, 0, ".from"), None, "the placeholder is let go");
+}
+
+/// A fade goes on while its image is out of the window, and lets go of the placeholder at its end there too.
+#[test]
+fn a_fade_goes_on_while_the_image_is_out_of_the_window() {
+    let rig = Rig::new(2);
+    let slot = ImageSlot::new();
+    let reg = waker(&rig);
+    let (thumb, mut rt) = with_cached_placeholder(&rig, &slot, &reg);
+    rt.update(|s, tx| { tx.instant(); s.items[0].request = s.items[0].request.clone().crossfade_millis(500); });
+    load(&rig, &slot, &mut [&mut rt]);
+    run(&mut rt, 50);
+    assert_eq!(layer(&rt, 0, ".to"), Some(0.1));
+    move_to(&mut rt, 0, 500.0);
+    run(&mut rt, 50);
+    move_to(&mut rt, 0, 0.0);
+    run(&mut rt, 50);
+    assert_eq!((layer(&rt, 0, ".to"), layer(&rt, 0, ".from")), (Some(0.3), Some(1.0)), "back in the window");
+    move_to(&mut rt, 0, 500.0);
+    run(&mut rt, 500);
+    // The next frame that the window draws, whatever changes in it, tells of the end.
+    rt.update(|_, _| ());
+    run(&mut rt, 50);
+    assert!(!rt.state.items[0].presentation.fading_from(thumb.id()), "the end comes out of the window too");
 }
 
 /// An image that is only partly on screen fades from its first draw.

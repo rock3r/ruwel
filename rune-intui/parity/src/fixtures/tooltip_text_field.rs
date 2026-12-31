@@ -1,7 +1,7 @@
 //! Tooltip text field: a Ruwel text field in a tooltip area (#285), the same layout and keys as the
 //! Jewel oracle's `TooltipTextFieldFixture.kt`. A press in the field hides its tooltip, as a press on
 //! any other content of Jewel's tooltip area does. The field's text input takes its presses itself,
-//! so the field asks Rune for them (`input_press_drags`, rune-input-requests.patch). The field
+//! so the field notes them in `El::on_pressing_change`. The field
 //! has a fixture of its own, apart from `tooltips`, because Ruwel's text field does not yet match
 //! Jewel's (#6). The tooltip waits on the clock, so the fixture is timed (#282). Scenarios:
 //! `scenarios/tooltip_text_field/`.
@@ -87,7 +87,7 @@ mod tests {
     /// The steps Jewel 0.42 takes, measured with the headless oracle (#285): the press hides the
     /// tooltip, no wait starts while it is held or after the release alone, and the next move starts
     /// one. Jewel 0.43 shows it again after the release, which Ruwel does not copy (#482,
-    /// docs/JEWEL_FINDINGS.md). This fails without rune-input-requests.patch: the tooltip stays through the press.
+    /// docs/JEWEL_FINDINGS.md). This fails when the field doesn't note its press: the tooltip stays.
     #[test]
     fn a_press_in_the_text_field_hides_its_tooltip_as_jewels_does() {
         assert_eq!(shown("field_press"), vec![false, true, false, false, false, false, false, true]);
@@ -103,7 +103,7 @@ mod tests {
 
     /// When the empty field takes the focus, measured with the headless oracle (#292): on the
     /// release inside it, and never for a press that leaves it or starts outside it. This fails
-    /// without `input_focus_empty_on_release`: Rune focuses the field when the press goes down.
+    /// when the empty field leaves the press to Rune (`on_input_press`): Rune focuses the field when the press goes down.
     #[test]
     fn the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does() {
         let none = vec![false; 8];

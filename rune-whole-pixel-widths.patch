@@ -100,15 +100,12 @@ index 0000000000000000000000000000000000000000..68fdd1fbb2eef79cdfbf0e4ce6f67200
 +    }
 +}
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index fc43bf77e0d8347627bdedcfd26824f5a8afa2b3..83358f1584424fefc5d088a02028c1cbadea5a40 100644
+index 887886277f50eb2d171feeb389d172bfcbcb7c7d..88dab08e0684bc0b25f058fa397ccf0e9b0e7acd 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
-@@ -3,6 +3,8 @@
+@@ -3,3 +3,5 @@
  
  #[allow(unused_imports, ambiguous_glob_reexports)]
  pub use rune_host::text::*;
 +/// Named, not only through the glob above, so the tools that read Rune's sources find it.
 +pub use rune_host::text::set_whole_pixel_widths;
- 
- /// The word of `text` around byte `offset`, as a double-click selects it in a text input: Unicode
- /// word boundaries (ICU's word segmenter), so a click on a space or punctuation takes that run.
