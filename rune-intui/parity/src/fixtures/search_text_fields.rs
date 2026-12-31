@@ -96,7 +96,7 @@ mod tests {
     /// A click on a field's Clear button empties the field, which hides the button: nothing has the
     /// focus after, as Jewel's oracle measures (`focused` is null). Rune would hand the focus to a
     /// neighbour of the button that left; Ruwel's runtimes turn that off
-    /// (`Runtime::set_focus_fallback`, rune-focus-fallback.patch).
+    /// (`ruwel::app_view`).
     #[test]
     fn a_clear_button_that_goes_leaves_nothing_focused() {
         let path = format!("{}/../../scenarios/search_text_fields/clear_and_escape.json", env!("CARGO_MANIFEST_DIR"));

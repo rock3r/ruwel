@@ -389,10 +389,10 @@ index 22701107db5dbfcd4680bc6573704bac84b8f148..cbe87771ead4960f6740270e8f4ad4f6
      }
  
 diff --git a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
-index a12817f34501be9eb142c687f870fb511f173ea7..8cdab7802b8393f2f75c2b58e7f2e3fd7c399379 100644
+index e46cbe014c668526c9009e8a08b9d061fbb93cd8..bf2feb00f898e843f0ba10e86b5637107f311974 100644
 --- a/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
 +++ b/crates/rune-runtime/src/runtime/input/focus/set/fallback.rs
-@@ -473,7 +473,7 @@ mod tests {
+@@ -468,7 +468,7 @@ mod tests {
              motion_idx: types::NodeTables::DEFAULT_MOTION,
              geom_flags: types::NodeGeomFlags::ZERO,
              layout_flags: types::NodeLayoutFlags::default(),

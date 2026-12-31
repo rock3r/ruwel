@@ -17,7 +17,6 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes (#387). The X11 host adds `WindowExtX11::x11_timestamp` to `rune-window`. The Wayland host reads touches on its popups' surfaces (#436), and opens a popup from a touch without a grab when the seat has no keyboard, as GNOME Shell 50.1 crashes on that grab (#498). It asks for the keyboard after a press on a popup of a window that doesn't have it (#927) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
-| `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
 | `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
 | `rune-keeps-motion.patch` | `El::keeps_motion`: a subtree whose layout and entrances keep their motion in a commit a handler made instant with `Tx::instant()` (#443) |
 | `rune-keeps-enabled.patch` | `El::keeps_enabled`: a subtree that an ancestor's `El::aria_disabled` does not disable, as a disabled search field's clear button (#669) |
@@ -845,34 +844,6 @@ an `App` option, because `text_width` has no runtime to ask. Ruwel calls it in
 `a_width_rounds_up_to_a_64th_or_to_a_whole_pixel` (in `whole_pixel_widths.rs`) checks the rounding; Ruwel's
 `settings_is_as_wide_as_in_compose` and the menu fixtures' tests fail without it.
 
-## rune-focus-fallback.patch
-
-This patch lets an app keep the focus nowhere when the focused element leaves the tree, as Compose
-does (#532). Since Rune 8e402e14, focus whose element leaves goes to a neighbour of it, so that
-a screen reader and the next Tab keep their place. Compose clears the focus of a node that leaves
-its composition. In Jewel, a click on a search field's Clear button empties the field and hides the
-button, and nothing has the focus after; with Rune's fallback the focus went to the next control.
-The on-screen gate measured it in the search_text_fields fixture: "search_history",
-"search_decorated" and "dark_search_disabled.clear" took the focus where Jewel reports none. The
-same happened after a context menu item's click, which closes the menu.
-
-`Runtime::set_focus_fallback(false)` (`crates/rune-runtime/src/runtime/input/focus/set.rs`) turns the
-fallback off, and `App::focus_fallback(false)` (`rune-host/src/app/options.rs`; also
-`WindowSpec::focus_fallback` in `window/spec.rs`, through `RuntimeConfig` in `runtime/api/config.rs`)
-does it for an app's windows. It is on by default, so Rune behaves as before. `focus_fallback` in
-`runtime/input/focus/set/fallback.rs` then returns nothing, and the flag is part of the focus state
-(`runtime/input/focus_machine.rs`). This also
-skips the fallback's search in the new tree for a focused node that only moved
-(`fallback_in_new`): Compose clears the focus of a node that leaves, moved or not. Ruwel turns it
-off in `ruwel::fonts::runtime` and `ruwel::fonts::app`, which every Ruwel app starts from.
-
-Rune's `focus_falls_back_to_a_neighbour_by_default` and
-`without_the_fallback_focus_goes_nowhere_as_in_compose` check both settings. Ruwel's
-`a_clear_button_that_goes_leaves_nothing_focused` (search_text_fields) and
-`the_context_menu_takes_the_steps_jewels_does` fail with the fallback on. Rune's tests are in
-`crates/rune/src/runtime/input/focus_fallback_tests.rs`. The patch changes `rune-host/src/app/options.rs`
-and `window/spec.rs`, which `rune-skia-pens.patch` changes too.
-
 ## rune-text-baselines.patch
 
 Since Rune 3c430c61 (its #4543), `El::items_baseline` and `El::self_baseline` are Rune's own. This
@@ -1196,6 +1167,10 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
+- `rune-focus-fallback.patch`: removed on 2026-12-30. It let focus go nowhere when its element leaves, as in
+  Compose (#532). Rune has `Cx::no_focus_rescue`, which a view calls each time it runs. `ruwel::fonts::app` and
+  `ruwel::fonts::runtime` give Rune the app's view inside a function that calls it (`app_view.rs`). With the
+  `hot` feature the view goes to Rune as it is, so it calls `ruwel::app_view::run` itself.
 - `rune-on_focus_change.patch`: removed on 2026-12-30. It made the hover, focus, window focus and pointer move
   handlers of an element add up (#488, #561). In Rune, `El::on_*` replaces the handler and `El::chain_on_*`
   adds one, so Ruwel now sets its handlers with `chain_on_*`. A handler that the app set before keeps

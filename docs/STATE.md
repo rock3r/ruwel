@@ -103,7 +103,7 @@ or it has the focus (#443). Each line is checked frame by frame in
 
 - Rune draws nothing of it from the frame of the commit that removes it: an instant commit plays no
   exit.
-- Rune ends its hover, and its focus goes nowhere (`rune-focus-fallback.patch`).
+- Rune ends its hover, and its focus goes nowhere (`Cx::no_focus_rescue`).
 - The release that follows clicks nothing, as in Compose, where a node that left the composition
   gets no more input.
 - `Ix` keeps the press and the focus of the removed key, as Rune tells no handler of the element

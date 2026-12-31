@@ -1,4 +1,5 @@
 mod activation;
+pub mod app_view;
 pub mod automation;
 pub mod badge;
 pub mod banner;
