@@ -180,7 +180,8 @@ version.
 An app must keep the notices of the work inside it. Ruwel's come from three places:
 
 - [`NOTICE`](../NOTICE) in this repository names the work of others in Ruwel: JetBrains' icons, Coil, Skia and
-  autolink-java, and the fonts.
+  autolink-java, and the fonts. It sends to
+  [`GRAMMARS-LICENSES.txt`](../rune-intui/src/ruwel/code/GRAMMARS-LICENSES.txt) for the code highlighting rules: an app needs both files.
 - `python3 tools/licenses.py` writes a table of all crates that Ruwel ships, with their licenses. It needs `./setup.sh` first. An
   app has more crates than these. Tools such as `cargo-about` can collect the license texts for the whole app.
 - Rune has a list of its own, `THIRD_PARTY_NOTICES.md`, in its repository.

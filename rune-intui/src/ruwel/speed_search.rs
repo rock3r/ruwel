@@ -10,6 +10,8 @@
 //!   still takes the key (`handleDeleteKeyInput`).
 //! - Alt with Backspace or Delete clears the whole text.
 //! - Matches are kept by text (`allMatches`), so two rows with the same text share one result.
+//!
+//! Jewel is Copyright 2000-2026 JetBrains s.r.o. and contributors, under the Apache License 2.0.
 use std::marker::PhantomData;
 use super::popup::PopupPositionProvider;
 use rune::runtime::popup_api::{self, Anchor, PopupRequest};

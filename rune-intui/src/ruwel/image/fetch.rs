@@ -10,6 +10,8 @@
 //!
 //! On the web, a file path is a URL that the browser fetches (#637), so the file fetcher declines
 //! there.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::ImageLoader;
 use super::components::{FetchResult, Fetcher, FetcherFactory, ImageSource, SourceFetchResult, Vary};
 use super::request::{ExtraKey, Extras, ImageData, Options};

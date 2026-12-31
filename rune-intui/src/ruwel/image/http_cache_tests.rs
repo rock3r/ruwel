@@ -1,5 +1,7 @@
 //! The cases of Coil 3.2.0's `CacheControlCacheStrategyTest` and `CacheNetworkResponseTest`, under
 //! their names there, and then Ruwel's own.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::super::result::DataSource;
 use super::*;
 

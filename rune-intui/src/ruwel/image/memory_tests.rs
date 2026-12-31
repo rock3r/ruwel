@@ -4,6 +4,8 @@
 //! (`coil-core/src/androidUnitTest/kotlin/coil3/memory/MemoryCacheServiceTest.kt`) that applies to
 //! Ruwel. One case does not: `allowHardware=false`, because Ruwel has no hardware bitmaps. The other tests
 //! cover the cache's levels and the isolation rules of #625's "Request identity and isolation".
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::super::*;
 use super::{Recorder, RequestEvents, image, load};
 use rune::{Image, ImageCache};

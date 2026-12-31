@@ -3,6 +3,8 @@
 //!
 //! Each component checks the data itself and returns `None` when it does not apply. Coil filters
 //! by the data's class first; Rust has no such class, so the check is the component's own.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::ImageLoader;
 use super::request::{Dimension, ImageData, Options};
 use super::result::{DataSource, LoadError};

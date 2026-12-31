@@ -8,6 +8,8 @@
 //!   [`SuccessResult`](super::SuccessResult) or an [`ImageSlot`](super::ImageSlot), still holds it.
 //!   A value that only a Rune element still draws is not found: the element holds Rune's pixels,
 //!   not the value, and Rune keeps that link private.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::request::{ImageRequest, Precision, Scale, Size};
 use lru::LruCache;
 use rune::Image;

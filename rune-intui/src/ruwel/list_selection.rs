@@ -19,6 +19,8 @@
 //! - After the selection changes, an anchor that isn't selected moves to the first selected row, in
 //!   the order the rows were selected (Kotlin's sets keep it): see [`sync_anchor`]. The list
 //!   scrolls to the anchor before that.
+//!
+//! Jewel is Copyright 2000-2026 JetBrains s.r.o. and contributors, under the Apache License 2.0.
 
 /// The selected keys, in the order they were selected, as Kotlin's `Set` keeps them. Two sets are
 /// equal when they hold the same keys, whatever their order.

@@ -4,6 +4,8 @@
 //! Requests run on the loader's workers (`dispatch.rs`, #645): `enqueue` and `load_into` return at
 //! once, and `execute` waits for its result on a native task thread. `load_into` shows a memory
 //! cache hit at once on a narrow fast path (#627, `fast_hit`).
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::components::ComponentRegistry;
 use super::dispatch::{self, DEFAULT_MAX_WORKERS, Dispatcher, NetworkLimits, RequestHandle, Ticket, WakerRegistration};
 use super::flight::{Flights, InFlight};

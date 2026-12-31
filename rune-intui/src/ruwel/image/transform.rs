@@ -4,6 +4,8 @@
 //! The [`RuneDecoder`](super::RuneDecoder) runs a request's transformations inside Rune's decode,
 //! through `ImageCache::load_transformed` (`rune-image-loader.patch`): on the sRGB pixels, after
 //! EXIF orientation, ICC conversion and scaling, and before the mips.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::memory::{EXTRA_SIZE, size_text};
 use super::request::{ImageRequest, Size};
 use std::collections::BTreeMap;

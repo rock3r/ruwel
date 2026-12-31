@@ -8,6 +8,8 @@
 //! It follows Coil 3.2.0's `NetworkFetcher` (`coil-network-core/.../NetworkFetcher.kt`) for the
 //! status, the MIME type and the disk cache (#633): a stored response answers when the loader's
 //! [`HttpCachePolicy`] says so, and a new one is stored when it says so.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::components::{FetchResult, Fetcher, FetcherFactory, ImageSource, SourceFetchResult, Vary};
 use super::fetch::{mime_type, scheme};
 use super::http_cache::{CacheRead, CacheWrite, HttpCachePolicy, HttpHeaders, HttpMetadata, request_headers};

@@ -3,6 +3,8 @@
 //!
 //! The chain runs the loader's interceptors in the order they were added. The engine runs after
 //! the last one, so an interceptor wraps everything the engine does, memory cache hits included.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::ImageLoader;
 use super::components::{DecodeResult, FetchResult, ImageSource, SourceFetchResult, UNSEEN_HEADERS, Vary};
 use super::listener::EventListener;

@@ -9,6 +9,8 @@
 //! device pixels at its `scale`, decides there, and gives the position back in points.
 //!
 //! J is jewel-ui 0.42.0-263.7307.200, the version its line numbers are from.
+//!
+//! Jewel is Copyright 2000-2026 JetBrains s.r.o. and contributors, under the Apache License 2.0.
 use super::popup::PopupPositionProvider;
 
 /// Compose's `Dp.roundToPx`: `roundToInt`, which rounds half up.

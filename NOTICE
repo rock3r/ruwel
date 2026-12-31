@@ -21,14 +21,23 @@ https://www.jetbrains.com/idea/
   - the icons in rune-intui/embedded/icons/, unchanged. Some of these files have no
     copyright line of their own. This notice is for them too;
   - the icon keys in rune-intui/embedded/keys.rs;
-  - the code highlighting rules in rune-intui/src/ruwel/code/grammars.rs;
+  - the code highlighting rules in rune-intui/src/ruwel/code/grammars.rs. Jewel adapted them from
+    grammars of others, see "Other licenses";
+  - the rules of speed search, of lists and trees, and of where menus go, in search/, speed_search.rs,
+    list_selection.rs, tree.rs and menu_position.rs of rune-intui/src/ruwel/, and the gray filter in
+    icons/paint.rs there;
   - the alert icons in rune-intui/src/ruwel/markdown/alerts/. They are close to icons of
     Material Symbols, Copyright Google LLC, https://github.com/google/material-design-icons;
   - the theme values in parity/jewel_styling/.
 
 - Coil, Copyright Coil Contributors.
   https://github.com/coil-kt/coil
-  The image loader in rune-intui/src/ruwel/image/ follows Coil's code.
+  The image loader in rune-intui/src/ruwel/image/ follows Coil 3.2.0's code.
+
+- OkHttp, Copyright (C) 2013 and 2019 Square, Inc.
+  https://github.com/square/okhttp
+  The rules for stored responses in rune-intui/src/ruwel/image/http_cache.rs come from OkHttp,
+  through Coil.
 
 - Compose Multiplatform and Jetpack Compose, Copyright The Android Open Source Project
   and JetBrains s.r.o.
@@ -44,6 +53,13 @@ Other licenses
 
 - rune-intui/src/ruwel/markdown/autolink.rs is a port of parts of autolink-java, under the MIT
   License. The file has the license text.
+
+- The code highlighting rules in rune-intui/src/ruwel/code/grammars.rs come from TextMate grammars
+  under the MIT License and the license of TextMate's bundles. GRAMMARS-LICENSES.txt next to the
+  file names each grammar and has the license texts.
+
+- rune-intui/src/ruwel/markdown/html.rs has a list and a limit of jsoup, under the MIT License. The
+  file has the license text.
 
 - The Inter fonts in rune-intui/embedded/fonts/, Copyright (c) 2016 The Inter Project Authors,
   are under the SIL Open Font License 1.1 (rune-intui/fonts/Inter-LICENSE.txt).

@@ -108,6 +108,7 @@ pub fn paint(rgba: &mut [u8], tint: Option<Tint>, alpha: f32) {
 /// control's content, applied to straight-alpha sRGB RGBA8 pixels. It ports the runtime shader
 /// Jewel gives Skia, with its uniforms as Jewel computes them from the theme's
 /// `DisabledAppearanceValues`: brightness b^3 / 10000, contrast c / 100 and alpha a / 100.
+/// Jewel is Copyright 2000-2026 JetBrains s.r.o. and contributors, under the Apache License 2.0.
 pub fn disabled_appearance(rgba: &mut [u8], brightness: i32, contrast: i32, alpha: i32) {
     let b = ((brightness as f64).powi(3) / 10000.0) as f32;
     let c = contrast as f32 / 100.0;

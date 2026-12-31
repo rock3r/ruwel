@@ -3,11 +3,14 @@
 //!
 //! [`HttpCachePolicy::Default`] is `CacheStrategy.DEFAULT` of Coil 3.2.0's `coil-network-core`, and
 //! [`HttpCachePolicy::CacheControl`] is the `CacheControlCacheStrategy` of its
-//! `coil-network-cache-control`, which comes from OkHttp. Both are under the Apache License 2.0.
+//! `coil-network-cache-control`, which comes from OkHttp.
 //!
 //! The port differs from Coil where Coil fails the whole load: a date that it cannot parse counts
 //! as missing here, and a quoted directive with no closing quote ends with the header. Coil also
 //! adds `Warning` headers to a stale response, which nothing reads, so Ruwel does not.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0. OkHttp is
+//! Copyright (C) 2013 and 2019 Square, Inc., under the same license.
 use super::memory::VaryHashes;
 use std::collections::BTreeMap;
 

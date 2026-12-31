@@ -1,5 +1,7 @@
 //! [`EventListener`], which sees every step of every request, and [`RequestListener`], which sees
 //! one request's start and end. Mirrors Coil 3.2.0's `EventListener` and `ImageRequest.Listener`.
+//!
+//! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
 use super::components::{DecodeResult, Decoder, FetchResult, Fetcher};
 use super::request::{ImageData, ImageRequest, Options, Size, SizeSpec};
 use super::result::{ErrorResult, SuccessResult};
