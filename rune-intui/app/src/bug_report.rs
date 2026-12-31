@@ -1,10 +1,12 @@
 //! A dialog that writes a bug report with the user, shows all that is in it, and saves it in a zip on this computer. If the app
 //! has a server, the user can also send it there. See `docs/bug-report.md`.
 mod internal_error;
+mod problem;
 mod screenshot;
 pub use internal_error::{ERROR_PAGE, caught, error_page, notify_error};
 
 use std::{
+    borrow::Cow,
     cell::{Cell, RefCell},
     fs, io, mem,
     path::{Path, PathBuf},
@@ -27,6 +29,7 @@ use ruwel::{
     horizontal_progress_bar, indeterminate_horizontal_progress_bar, inline_banner, interaction,
     scrollable_container::{scrollbar_content_safe_padding, vertically_scrollable_container},
     text_field::TextArea,
+    theme::AppTexts,
     wrapping::wrapping_text,
 };
 use ruwel_app_core::{
@@ -37,6 +40,9 @@ use ruwel_app_core::{
     upload::UploadId,
 };
 
+use crate::texts::{fill, fill_count};
+use problem::{NotSent, Problem, delay, size, some_of, upload_error};
+use rune_i18n::LocaleFormats;
 use screenshot::{ADD, Shot, TOOLS};
 
 /// So little that no pixel changes. With 0, the dialog would lose the focus.
@@ -84,7 +90,7 @@ pub struct BugReport {
     /// The number of the screenshot that the window must still give. Until then, the user can't see the dialog.
     capturing: Option<u64>,
     /// Why the last thing didn't work, a line for each file.
-    problem: Vec<String>,
+    problem: Vec<Problem>,
     /// A file is over the dialog.
     drop: bool,
     /// There is input that is not in a saved report.
@@ -105,7 +111,7 @@ struct Unsent {
     /// The report that the user saves now. The banner can show another one before the save starts.
     saving: Option<(UploadId, Saving)>,
     /// Why it was not saved.
-    problem: Option<String>,
+    problem: Option<Problem>,
 }
 
 type Saving = Reply<(PathBuf, io::Result<()>)>;
@@ -217,26 +223,27 @@ impl BugReport {
     /// Whether the user would lose input if the window closed now.
     pub fn has_unsaved_input(&self) -> bool { self.unsaved && self.has_input() || matches!(self.step, Step::Mark(_)) }
 
-    /// Takes what the background work made. Returns whether to build the view again.
-    pub fn poll(&mut self, tx: &mut Tx) -> bool {
+    /// Takes what the background work made. Returns whether to build the view again. `app` are the texts of the theme, for what a screen
+    /// reader says.
+    pub fn poll(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
         // Not before the user could see it: the app can crash again before its first view.
         if self.crashes.shown.get() && !self.crashes.offered {
             self.crashes.offered = true;
             for report in &mut self.crashes.reports { report.offered() }
-            tx.announce(crash_text(self), LiveRegion::Polite);
+            tx.announce(crash_text(app, self), LiveRegion::Polite);
         }
-        let unsent = self.poll_unsent(tx);
+        let unsent = self.poll_unsent(tx, app);
         let done = match &mut self.step {
             Step::Write => return unsent,
-            Step::Mark(_) => return self.poll_shot(tx) | unsent,
-            Step::Send(..) => return self.poll_send(tx) | unsent,
+            Step::Mark(_) => return self.poll_shot(tx, app) | unsent,
+            Step::Send(..) => return self.poll_send(tx, app) | unsent,
             Step::Collect(reply) => reply.take(),
             Step::Check(preview) => {
                 if let Some((path, result)) = preview.saving.as_mut().and_then(Reply::take).map(|done| done.unwrap_or_else(|error| (PathBuf::new(), Err(io::Error::other(error))))) {
                     preview.saving = None;
                     match result {
                         Ok(()) => {
-                            tx.announce("The report is saved.", LiveRegion::Polite);
+                            tx.announce(app.bug_report.saved.clone(), LiveRegion::Polite);
                             preview.saved = Some(path);
                             let report = preview.report.clone();
                             // There is nothing left to lose, so there is nothing to ask.
@@ -245,8 +252,7 @@ impl BugReport {
                             tx.focus_when_shown(CANCEL, false);
                         }
                         Err(error) => {
-                            let error = not_there(error, &path);
-                            self.fail(format!("The report is not saved: {error}."), tx);
+                            self.fail(not_saved(error, &path), tx, app);
                             tx.focus_when_shown(SAVE, false);
                         }
                     }
@@ -263,12 +269,12 @@ impl BugReport {
             Some(Ok(mut preview)) => {
                 preview.id = self.new_id();
                 self.step = Step::Check(preview);
-                tx.announce("The report is ready. Check it before you save it.", LiveRegion::Polite);
+                tx.announce(app.bug_report.ready.clone(), LiveRegion::Polite);
                 tx.focus_when_shown(FILES, false);
             }
             Some(Err(error)) => {
                 self.step = Step::Write;
-                self.fail(format!("The report could not be made: {error}."), tx);
+                self.fail(Problem::NotMade(error.to_string()), tx, app);
                 tx.focus_when_shown(DESCRIPTION, false);
             }
         }
@@ -276,19 +282,18 @@ impl BugReport {
     }
 
     /// The outbox gives up when the server refuses a report, or after weeks. Then nobody has the dialog open.
-    fn poll_unsent(&mut self, tx: &mut Tx) -> bool {
+    fn poll_unsent(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
         let Some(outbox) = self.setup.outbox.clone() else { return false };
         if let Some((id, saving)) = &mut self.unsent.saving {
             // The banner stays with it until then.
             let Some(done) = saving.take() else { return false };
             let id = id.clone();
             self.unsent.saving = None;
-            let result = done.map_err(io::Error::other).and_then(|(path, result)| result.map_err(|error| not_there(error, &path)));
+            let result = done.map_err(|error| Problem::NotSaved(error.to_string())).and_then(|(path, result)| result.map_err(|error| not_saved(error, &path)));
             match result {
-                Ok(()) => { outbox.remove(&id); tx.announce("The report is saved.", LiveRegion::Polite) }
-                Err(error) => {
-                    let problem = format!("The report is not saved: {error}.");
-                    tx.announce(problem.clone(), LiveRegion::Assertive);
+                Ok(()) => { outbox.remove(&id); tx.announce(app.bug_report.saved.clone(), LiveRegion::Polite) }
+                Err(problem) => {
+                    tx.announce(problem.text(app), LiveRegion::Assertive);
                     self.unsent.problem = Some(problem);
                     tx.instant();
                     return true;
@@ -299,36 +304,36 @@ impl BugReport {
         let own = match &self.step { Step::Send(_, Sending::Kept(item)) => Some(&item.id), Step::Send(..) => return false, _ => None };
         let item = outbox.items().into_iter().find(|item| matches!(item.state, State::Failed(_)) && Some(&item.id) != own);
         if item == self.unsent.item { return false }
-        if item.is_some() { tx.announce(UNSENT, LiveRegion::Polite) }
+        if item.is_some() { tx.announce(app.bug_report.banner_unsent.clone(), LiveRegion::Polite) }
         (self.unsent.item, self.unsent.problem) = (item, None);
         // What is below the banner must not slide over it, and take a click for its links.
         tx.instant();
         true
     }
 
-    fn poll_send(&mut self, tx: &mut Tx) -> bool {
+    fn poll_send(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
         let (Step::Send(preview, sending), Some(outbox)) = (&mut self.step, &self.setup.outbox) else { return false };
         let (before, id) = match sending {
             Sending::Kept(item) => (Some(&item.state), item.id.clone()),
             Sending::Keeping(reply) => match reply.take() {
                 None => return false,
                 Some(Ok(Ok(item))) => (None, item.id),
-                Some(Ok(Err(error))) => { self.not_sent(error.to_string(), tx); return true }
-                Some(Err(error)) => { self.not_sent(error.to_string(), tx); return true }
+                Some(Ok(Err(error))) => { self.not_sent(NotSent::NotAdded(error), tx, app); return true }
+                Some(Err(error)) => { self.not_sent(NotSent::Other(error.to_string()), tx, app); return true }
             },
         };
-        let Some(item) = outbox.item(&id) else { self.not_sent("it is not in the outbox any more".to_owned(), tx); return true };
+        let Some(item) = outbox.item(&id) else { self.not_sent(NotSent::Gone, tx, app); return true };
         if before == Some(&item.state) { return false }
         match &item.state {
             State::Failed(error) => {
-                let why = error.as_ref().map_or("it waited for too long".to_owned(), ToString::to_string);
+                let why = error.clone().map_or(NotSent::TooOld, NotSent::Upload);
                 // The preview still has it, so the user can save it or try again.
                 outbox.remove(&id);
-                self.not_sent(why, tx);
+                self.not_sent(why, tx, app);
                 return true;
             }
-            State::Sent(_) => tx.announce("The report is sent.", LiveRegion::Polite),
-            State::Queued(Some(_)) => tx.announce("The report is not sent yet. The app will try again.", LiveRegion::Polite),
+            State::Sent(_) => tx.announce(app.bug_report.sent.clone(), LiveRegion::Polite),
+            State::Queued(Some(_)) => tx.announce(app.bug_report.waits_said.clone(), LiveRegion::Polite),
             _ => {}
         }
         let kept = before.is_none().then(|| preview.report.clone());
@@ -339,9 +344,9 @@ impl BugReport {
     }
 
     /// Goes back to the preview, which still has the report.
-    fn not_sent(&mut self, why: String, tx: &mut Tx) {
+    fn not_sent(&mut self, why: NotSent, tx: &mut Tx, app: &AppTexts) {
         self.check_again();
-        self.fail(format!("The report is not sent: {why}. You can save it."), tx);
+        self.fail(Problem::NotSent(why), tx, app);
         tx.focus_when_shown(SAVE, false);
     }
 
@@ -364,85 +369,82 @@ impl BugReport {
 
     fn ask(&mut self, tx: &mut Tx) { self.asking = true; tx.focus_when_shown(KEEP, tx.by_keys()) }
 
-    fn fail(&mut self, problem: String, tx: &mut Tx) {
-        tx.announce(problem.clone(), LiveRegion::Assertive);
+    fn fail(&mut self, problem: Problem, tx: &mut Tx, app: &AppTexts) {
+        tx.announce(problem.text(app), LiveRegion::Assertive);
         self.problem = vec![problem];
     }
 
-    fn attach(&mut self, name: String, bytes: u64, data: Data) -> Result<(), String> {
-        if bytes > MAX_ATTACHMENT { return Err(format!("{} is too large. A file can have at most {}.", short(&name), size(MAX_ATTACHMENT))) }
-        if bytes + self.attachments.iter().map(|attachment| attachment.bytes).sum::<u64>() > MAX_ATTACHMENTS {
-            return Err(format!("There is no room for {}. All files together can have at most {}.", short(&name), size(MAX_ATTACHMENTS)));
-        }
+    fn attach(&mut self, name: String, bytes: u64, data: Data) -> Result<(), Problem> {
+        if bytes > MAX_ATTACHMENT { return Err(Problem::TooLarge(name)) }
+        if bytes + self.attachments.iter().map(|attachment| attachment.bytes).sum::<u64>() > MAX_ATTACHMENTS { return Err(Problem::NoRoom(name)) }
         let id = self.new_id();
         self.attachments.push(Attachment { id, name, bytes, data });
         Ok(())
     }
 
-    fn attach_file(&mut self, path: &Path) -> Result<(), String> {
+    fn attach_file(&mut self, path: &Path) -> Result<(), Problem> {
         if self.attachments.iter().any(|attachment| matches!(&attachment.data, Data::File(other) if other == path)) { return Ok(()) }
         let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-        let shown = short(&name);
-        let about = fs::metadata(path).map_err(|error| format!("{shown} can't be read: {error}."))?;
-        if about.is_dir() { return Err(format!("{shown} is a folder. Make a zip of it, and attach that.")) }
-        if !about.is_file() { return Err(format!("{shown} is not a file.")) }
+        let about = fs::metadata(path).map_err(|error| Problem::NotRead(name.clone(), error.to_string()))?;
+        if about.is_dir() { return Err(Problem::Folder(name)) }
+        if !about.is_file() { return Err(Problem::NotAFile(name)) }
         self.attach(name, about.len(), Data::File(path.to_owned()))
     }
 
     /// The user has written nothing yet, so there is nothing to lose: the banner still offers these.
-    fn attach_reports(&mut self, reports: Vec<CrashReport>, tx: &mut Tx) {
+    fn attach_reports(&mut self, reports: Vec<CrashReport>, tx: &mut Tx, app: &AppTexts) {
         let mut refused = Vec::new();
         for report in reports {
-            let bytes = fs::metadata(report.path()).map(|about| about.len()).map_err(|error| format!("{} can't be read: {error}.", report.name()));
+            let bytes = fs::metadata(report.path()).map(|about| about.len()).map_err(|error| Problem::NotRead(report.name().to_owned(), error.to_string()));
             if let Err(error) = bytes.and_then(|bytes| self.attach(report.name().to_owned(), bytes, Data::File(report.path().to_owned()))) { refused.push(error) }
         }
-        self.attached(0, refused, tx);
+        self.attached(0, refused, tx, app);
         self.unsaved = false;
     }
 
-    fn attach_files(&mut self, paths: &[PathBuf], tx: &mut Tx) {
+    fn attach_files(&mut self, paths: &[PathBuf], tx: &mut Tx, app: &AppTexts) {
         let before = self.attachments.len();
         let refused = paths.iter().filter_map(|path| self.attach_file(path).err()).collect();
-        self.attached(before, refused, tx);
+        self.attached(before, refused, tx, app);
     }
 
     /// Says what is new after the first `before` attachments, and why the others are not there.
-    fn attached(&mut self, before: usize, refused: Vec<String>, tx: &mut Tx) {
+    fn attached(&mut self, before: usize, refused: Vec<Problem>, tx: &mut Tx, app: &AppTexts) {
         self.problem.clear();
         match &self.attachments[before..] {
             [] => {}
-            [one] => tx.announce(format!("{} is attached.", one.name), LiveRegion::Polite),
-            more => tx.announce(format!("{} files are attached.", more.len()), LiveRegion::Polite),
+            [one] => tx.announce(fill(&app.bug_report.attached, &[("file", &one.name)]), LiveRegion::Polite),
+            more => tx.announce(fill_count(app, &app.bug_report.attached_more, more.len() as u64, &[]), LiveRegion::Polite),
         }
         self.unsaved |= self.attachments.len() > before;
         if refused.is_empty() { return }
-        tx.announce(some_of(&refused, REASONS), LiveRegion::Assertive);
+        tx.announce(some_of(app, &refused, REASONS), LiveRegion::Assertive);
         self.problem = refused;
     }
 
     /// Takes files, or an image that comes without text. A word processor also gives an image of the text that it copies.
-    fn paste(&mut self, content: &ClipboardContent, tx: &mut Tx) -> bool {
+    fn paste(&mut self, content: &ClipboardContent, tx: &mut Tx, app: &AppTexts) -> bool {
         if !self.open || self.asking || !matches!(self.step, Step::Write) { return false }
-        if !content.files().is_empty() { self.attach_files(content.files(), tx); return true }
+        if !content.files().is_empty() { self.attach_files(content.files(), tx, app); return true }
         let Some(image) = content.image().filter(|_| content.text().trim().is_empty()) else { return false };
         let png: Arc<[u8]> = image.png().into();
         let before = self.attachments.len();
         let refused = self.attach("pasted image.png".to_owned(), png.len() as u64, Data::Png(png)).err();
-        self.attached(before, refused.into_iter().collect(), tx);
+        self.attached(before, refused.into_iter().collect(), tx, app);
         true
     }
 
-    fn remove(&mut self, id: u64, tx: &mut Tx) {
+    fn remove(&mut self, id: u64, tx: &mut Tx, app: &AppTexts) {
         let Some(i) = self.attachments.iter().position(|attachment| attachment.id == id) else { return };
         let removed = self.attachments.remove(i);
         (self.unsaved, self.problem) = (true, Vec::new());
-        tx.announce(format!("{} is removed.", removed.name), LiveRegion::Polite);
+        tx.announce(fill(&app.bug_report.removed, &[("file", &removed.name)]), LiveRegion::Polite);
         // The button that had the focus is gone. The next one is in its place.
         let next = self.attachments.get(i).or(self.attachments.last()).map_or(ATTACH.to_owned(), |attachment| remove_key(attachment.id));
         tx.focus_when_shown(next, tx.by_keys());
     }
 
-    fn collect(&mut self, tx: &mut Tx) {
+    fn collect(&mut self, tx: &mut Tx, app: &AppTexts) {
         if !matches!(self.step, Step::Write) || !self.has_input() { return }
         self.problem.clear();
         let mut collector = Collector::new();
@@ -461,10 +463,10 @@ impl BugReport {
         match spawn_reply("bug report", Some(self.setup.wake.clone()), move || Preview::new(collector.collect(), columns)) {
             Ok(reply) => {
                 self.step = Step::Collect(reply);
-                tx.announce("Collecting the files of the report.", LiveRegion::Polite);
+                tx.announce(app.bug_report.collecting.clone(), LiveRegion::Polite);
                 tx.focus_when_shown(CANCEL, tx.by_keys());
             }
-            Err(error) => self.fail(format!("The report could not be made: {error}."), tx),
+            Err(error) => self.fail(Problem::NotMade(error.to_string()), tx, app),
         }
     }
 
@@ -483,7 +485,7 @@ impl BugReport {
         tx.scroll_into_view_in(FILES, file_key(to));
     }
 
-    fn send(&mut self, tx: &mut Tx) {
+    fn send(&mut self, tx: &mut Tx, app: &AppTexts) {
         let Some(outbox) = self.setup.outbox.clone() else { return };
         let Step::Check(preview) = &mut self.step else { return };
         if preview.saving.is_some() { return }
@@ -497,10 +499,10 @@ impl BugReport {
         match spawn_reply("send the bug report", Some(self.setup.wake.clone()), work) {
             Ok(reply) => {
                 self.step = match mem::replace(&mut self.step, Step::Write) { Step::Check(preview) => Step::Send(preview, Sending::Keeping(reply)), step => step };
-                tx.announce("Sending the report.", LiveRegion::Polite);
+                tx.announce(app.bug_report.sending.clone(), LiveRegion::Polite);
                 tx.focus_when_shown(CANCEL, tx.by_keys());
             }
-            Err(error) => self.fail(format!("The report is not sent: {error}."), tx),
+            Err(error) => self.fail(Problem::NotSent(NotSent::Other(error.to_string())), tx, app),
         }
     }
 
@@ -510,12 +512,12 @@ impl BugReport {
         tx.focus_when_shown(CANCEL, tx.by_keys());
     }
 
-    fn stop(&mut self, tx: &mut Tx) {
+    fn stop(&mut self, tx: &mut Tx, app: &AppTexts) {
         let (Step::Send(preview, Sending::Kept(item)), Some(outbox)) = (&mut self.step, &self.setup.outbox) else { return };
         outbox.remove(&item.id);
         preview.stopped = true;
         self.check_again();
-        tx.announce(STOPPED, LiveRegion::Polite);
+        tx.announce(app.bug_report.stopped.clone(), LiveRegion::Polite);
         tx.focus_when_shown(SEND, tx.by_keys());
     }
 
@@ -535,11 +537,11 @@ impl BugReport {
         self.unsent.problem = None;
         match spawn_reply("save the bug report", Some(self.setup.wake.clone()), work) {
             Ok(reply) => self.unsent.saving = Some((id, reply)),
-            Err(error) => self.unsent.problem = Some(format!("The report is not saved: {error}.")),
+            Err(error) => self.unsent.problem = Some(Problem::NotSaved(error.to_string())),
         }
     }
 
-    fn save(&mut self, path: PathBuf, tx: &mut Tx) {
+    fn save(&mut self, path: PathBuf, tx: &mut Tx, app: &AppTexts) {
         let Step::Check(preview) = &mut self.step else { return };
         if preview.saving.is_some() { return }
         let (path, asked) = zip_path(path);
@@ -548,7 +550,7 @@ impl BugReport {
         (self.problem, preview.saved) = (Vec::new(), None);
         match spawn_reply("save the bug report", Some(self.setup.wake.clone()), work) {
             Ok(reply) => preview.saving = Some(reply),
-            Err(error) => self.fail(format!("The report is not saved: {error}."), tx),
+            Err(error) => self.fail(Problem::NotSaved(error.to_string()), tx, app),
         }
     }
 }
@@ -572,8 +574,8 @@ fn zip_path(mut path: PathBuf) -> (PathBuf, bool) {
     (path, asked)
 }
 
-fn not_there(error: io::Error, path: &Path) -> io::Error {
-    if error.kind() == io::ErrorKind::AlreadyExists { io::Error::other(format!("there is a file already with the name {}", short(&path.file_name().unwrap_or_default().to_string_lossy()))) } else { error }
+fn not_saved(error: io::Error, path: &Path) -> Problem {
+    if error.kind() == io::ErrorKind::AlreadyExists { Problem::NameTaken(path.file_name().unwrap_or_default().to_string_lossy().into_owned()) } else { Problem::NotSaved(error.to_string()) }
 }
 
 /// The room of a character in a font for code. Those of Chinese, Japanese and Korean, and emoji, are about two wide.
@@ -620,27 +622,6 @@ fn row_text(text: &[u8], starts: &[u32], i: usize) -> String {
     drawn
 }
 
-/// The first `most` reasons, and how many more there are.
-fn some_of(reasons: &[String], most: usize) -> String {
-    let more = reasons.len().saturating_sub(most);
-    let shown = reasons[..reasons.len() - more].join("\n");
-    if more == 0 { shown } else { format!("{shown}\n{more} more can't be attached.") }
-}
-
-/// A name for a message, which must not fill the dialog.
-fn short(name: &str) -> String { if name.chars().count() <= 28 { name.to_owned() } else { format!("{}…", name.chars().take(27).collect::<String>()) } }
-
-/// In the units of `report.txt` and of the limits, where a kilobyte is 1000 bytes.
-fn size(bytes: u64) -> String {
-    let amount = |unit: f64| format!("{:.1}", bytes as f64 / unit).trim_end_matches(".0").to_owned();
-    match bytes {
-        1 => "1 byte".to_owned(),
-        0..1000 => format!("{bytes} bytes"),
-        1000..999_950 => format!("{} KB", amount(1e3)),
-        _ => format!("{} MB", amount(1e6)),
-    }
-}
-
 fn remove_key(id: u64) -> String { format!("{BUG_REPORT}.attachment{id}.remove") }
 fn file_key(i: usize) -> String { format!("{BUG_REPORT}.file{i}") }
 
@@ -661,17 +642,18 @@ pub fn crash_banner<S: HasIx + 'static>(
     let report = get(s);
     if report.crashes.reports.is_empty() { return None }
     if !report.crashes.shown.replace(true) { (report.setup.wake)() }
-    let link = [BannerLink::new_tx("bug_report.crash.open", "See Details and Report", move |s: &mut S, tx: &mut Tx| {
+    let (texts, app) = (&t.texts.app.bug_report, t.texts.app.clone());
+    let link = [BannerLink::new_tx("bug_report.crash.open", texts.banner_details.clone(), move |s: &mut S, tx: &mut Tx| {
         if get_mut(s).open { return }
         open(s, get_mut);
         let report = get_mut(s);
-        report.attach_reports(report.crashes.reports.clone(), tx);
+        report.attach_reports(report.crashes.reports.clone(), tx, &app);
     })];
-    let dismiss = [BannerIcon::new_tx("bug_report.crash.dismiss", "Dismiss", AllIconsKeys::General::Close, move |s: &mut S, tx: &mut Tx| {
+    let dismiss = [BannerIcon::new_tx("bug_report.crash.dismiss", texts.dismiss.clone(), AllIconsKeys::General::Close, move |s: &mut S, tx: &mut Tx| {
         tx.instant();
         get_mut(s).crashes.reports.clear();
     })];
-    Some(default_banner(s, t, icons, scale, BannerKind::Error, crash_text(report), &link, None, &dismiss).key("bug_report.crash").w_full())
+    Some(default_banner(s, t, icons, scale, BannerKind::Error, crash_text(&t.texts.app, report), &link, None, &dismiss).key("bug_report.crash").w_full())
 }
 
 /// Says that the outbox gave up a report, and lets the user save or delete it, or `None` if there is none. For the top of the window,
@@ -681,24 +663,29 @@ pub fn unsent_banner<S: HasIx + 'static>(
 ) -> Option<El> {
     let unsent = &get(s).unsent;
     let item = unsent.item.as_ref()?;
-    let why = if let State::Failed(Some(error)) = &item.state { format!(" {}.", capital(&error.to_string())) } else { String::new() };
+    let app = Rc::new(t.texts.app.clone());
+    let (texts, asks) = (&t.texts.app.bug_report, app.clone());
     let links = [
-        BannerLink::new_tx("bug_report.unsent.save", "Save Report…", move |s: &mut S, tx: &mut Tx| {
+        BannerLink::new_tx("bug_report.unsent.save", texts.save_report.clone(), move |s: &mut S, tx: &mut Tx| {
             let Some(id) = get(s).unsent.item.as_ref().map(|item| item.id.clone()) else { return };
-            tx.save_file(save_options(get(s)), move |s: &mut S, answer, tx| match answer {
+            tx.save_file(save_options(&asks, get(s)), move |s: &mut S, answer, tx| match answer {
                 Ok(Some(path)) => get_mut(s).save_unsent(id, path),
                 Ok(None) => {}
-                Err(error) => { tx.instant(); get_mut(s).unsent.problem = Some(format!("The report is not saved: {error}.")) }
+                Err(error) => { tx.instant(); get_mut(s).unsent.problem = Some(Problem::NotSaved(error.to_string())) }
             });
         }),
-        BannerLink::new_tx("bug_report.unsent.delete", "Delete Report", move |s: &mut S, tx: &mut Tx| {
+        BannerLink::new_tx("bug_report.unsent.delete", texts.delete.clone(), move |s: &mut S, tx: &mut Tx| {
             let report = get_mut(s);
             if report.unsent.saving.is_some() { return }
             tx.instant();
             if let (Some(outbox), Some(item)) = (&report.setup.outbox, report.unsent.item.take()) { outbox.remove(&item.id) }
         }),
     ];
-    let text = unsent.problem.clone().unwrap_or_else(|| format!("{UNSENT}{why}"));
+    let text = match (&unsent.problem, &item.state) {
+        (Some(problem), _) => problem.text(&app),
+        (None, State::Failed(Some(error))) => fill(&texts.banner_unsent_why, &[("why", &capital(&upload_error(&app, error)))]),
+        _ => texts.banner_unsent.to_string(),
+    };
     Some(default_banner(s, t, icons, scale, BannerKind::Error, text, &links, None, &[]).key("bug_report.unsent").w_full())
 }
 
@@ -707,9 +694,9 @@ fn capital(text: &str) -> String {
     chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
-fn crash_text(report: &BugReport) -> String {
+fn crash_text(app: &AppTexts, report: &BugReport) -> String {
     let hung = report.crashes.reports.last().is_some_and(CrashReport::is_freeze);
-    format!("{} {} the last time.", report.setup.app, if hung { "stopped responding" } else { "closed unexpectedly" })
+    fill(if hung { &app.bug_report.banner_froze } else { &app.bug_report.banner_crashed }, &[("app", &report.setup.app)])
 }
 
 /// A function that gives the state of the dialog, in the app's state.
@@ -725,7 +712,7 @@ fn with<S>(s: &mut S, get_mut: impl GetMut<S>, change: impl FnOnce(&mut BugRepor
 }
 
 /// Leaves the question, the progress, or the dialog. It asks first if that would lose input.
-fn leave<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl GetMut<S>) {
+fn leave<S: HasIx>(s: &mut S, tx: &mut Tx, app: &AppTexts, get_mut: impl GetMut<S>) {
     let report = get_mut(s);
     if report.asking {
         report.asking = false;
@@ -733,7 +720,7 @@ fn leave<S: HasIx>(s: &mut S, tx: &mut Tx, get_mut: impl GetMut<S>) {
     } else if matches!(report.step, Step::Mark(_)) {
         report.drop_shot(tx);
     } else if matches!(report.step, Step::Collect(_)) {
-        tx.announce("Cancelled.", LiveRegion::Polite);
+        tx.announce(app.bug_report.cancelled.clone(), LiveRegion::Polite);
         report.back(tx);
     } else if matches!(report.step, Step::Send(_, Sending::Keeping(_))) {
         // This takes a moment. After it, there is nothing to lose, or the dialog says why it is not sent.
@@ -771,23 +758,26 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
 ) -> Option<El> {
     let report = get(s);
     if !report.open { return None }
-    let ui = Ui { s, cx, t, icons, scale: cx.env().scale, get, get_mut, report };
+    let app = Rc::new(t.texts.app.clone());
+    let texts = &t.texts.app.bug_report;
+    let ui = Ui { s, cx, t, icons, scale: cx.env().scale, get, get_mut, report, app: app.clone() };
     let window = cx.window_size();
     let width = if report.asking { QUESTION_WIDTH } else { (window.0 - 2.0 * PADDING).clamp(MIN_WIDTH, WIDTH) };
     let title = match &report.step {
-        _ if report.asking => "Discard the report?".to_owned(),
-        Step::Write => format!("Report a Bug in {}", report.setup.app),
+        _ if report.asking => texts.title_discard.to_string(),
+        Step::Write => fill(&texts.title, &[("app", &report.setup.app)]),
         Step::Mark(_) => "Mark the Screenshot".to_owned(),
-        Step::Collect(_) => "Collecting the Report".to_owned(),
-        Step::Check(_) => "Check the Report".to_owned(),
-        Step::Send(_, Sending::Kept(Item { state: State::Sent(_), .. })) => "Report Sent".to_owned(),
-        Step::Send(_, Sending::Kept(Item { state: State::Queued(Some(_)), .. })) => "Report Not Sent Yet".to_owned(),
-        Step::Send(..) => "Sending the Report".to_owned(),
+        Step::Collect(_) => texts.title_collecting.to_string(),
+        Step::Check(_) => texts.title_check.to_string(),
+        Step::Send(_, Sending::Kept(Item { state: State::Sent(_), .. })) => texts.title_sent.to_string(),
+        Step::Send(_, Sending::Kept(Item { state: State::Queued(Some(_)), .. })) => texts.title_waits.to_string(),
+        Step::Send(..) => texts.title_sending.to_string(),
     };
     let over = (report.drop && !report.asking && matches!(report.step, Step::Write)).then(|| ui.drop_target());
     let takes_files = !report.asking && matches!(report.step, Step::Write);
     let marks = !report.asking && matches!(report.step, Step::Mark(_));
     let hidden = report.capturing.is_some();
+    let (dropped, pasted) = (app.clone(), app.clone());
     let around = move |content: El| {
         let content = if hidden { content.opacity(UNSEEN) } else { content };
         if marks {
@@ -800,36 +790,41 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
         if !takes_files { return content }
         // The dialog doesn't tell the user about a drop yet: its popup window gets none.
         content.children(over)
-            .on_drop_files(move |s: &mut S, files, tx| with(s, get_mut, |report| { report.drop = false; report.attach_files(files, tx) }))
+            .on_drop_files(move |s: &mut S, files, tx| with(s, get_mut, |report| { report.drop = false; report.attach_files(files, tx, &dropped) }))
             .on_drop_hover(move |s: &mut S, over, tx| { tx.instant(); with(s, get_mut, |report| report.drop = over) })
             // The description pastes for itself. This is for a paste while a button has the focus.
             .on_key(move |_: &mut S, k, tx| {
                 let pastes = k.is_command('v') && !tx.focus_within(DESCRIPTION);
-                if pastes { tx.read_clipboard(move |s: &mut S, content, tx| with(s, get_mut, |report| { report.paste(content, tx); })) }
+                let app = pasted.clone();
+                if pastes { tx.read_clipboard(move |s: &mut S, content, tx| with(s, get_mut, |report| { report.paste(content, tx, &app); })) }
                 pastes
             })
     };
     // The dialog calls `body` and `buttons` itself: a control that is built before that is one behind the dialog.
-    Some(dialog(cx, t, DialogSpec::new(BUG_REPORT, title, width).around(around), move |s: &mut S, tx| leave(s, tx, get_mut),
+    Some(dialog(cx, t, DialogSpec::new(BUG_REPORT, title, width).around(around), move |s: &mut S, tx| leave(s, tx, &app, get_mut),
         || ui.body(window.1, width - 2.0 * PADDING), || vec![row().gap(BUTTON_GAP).children(ui.buttons())]))
 }
 
-fn save_options(report: &BugReport) -> FileDialogOptions {
-    let name: String = report.setup.app.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
-    FileDialogOptions { title: "Save Report".to_owned(), file_name: Some(format!("{name} bug report.zip")), ..FileDialogOptions::default() }.filter("Zip file", &["zip"])
+fn save_options(app: &AppTexts, report: &BugReport) -> FileDialogOptions {
+    let texts = &app.bug_report;
+    let name: String = fill(&texts.file_name, &[("app", &report.setup.app)]).chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
+    FileDialogOptions { title: texts.save_title.to_string(), file_name: Some(format!("{name}.zip")), ..FileDialogOptions::default() }.filter(&*texts.zip_file, &["zip"])
 }
 
 /// Opens the save dialog of the OS.
-fn ask_where<S: 'static>(s: &mut S, tx: &mut Tx, get: impl Get<S>, get_mut: impl GetMut<S>) {
-    tx.save_file(save_options(get(s)), move |s: &mut S, answer, tx| with(s, get_mut, |report| match answer {
-        Ok(Some(path)) => report.save(path, tx),
+fn ask_where<S: 'static>(s: &mut S, tx: &mut Tx, app: Texts, get: impl Get<S>, get_mut: impl GetMut<S>) {
+    tx.save_file(save_options(&app, get(s)), move |s: &mut S, answer, tx| with(s, get_mut, |report| match answer {
+        Ok(Some(path)) => report.save(path, tx, &app),
         Ok(None) => {}
-        Err(error) => report.fail(format!("The report is not saved: {error}."), tx),
+        Err(error) => report.fail(Problem::NotSaved(error.to_string()), tx, &app),
     }));
 }
 
+/// For the handlers, which stay after the view.
+type Texts = Rc<Cow<'static, AppTexts>>;
+
 /// What the parts of the view need.
-struct Ui<'a, S: 'static, G, M> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, icons: &'a Icons, scale: f32, get: G, get_mut: M, report: &'a BugReport }
+struct Ui<'a, S: 'static, G, M> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, icons: &'a Icons, scale: f32, get: G, get_mut: M, report: &'a BugReport, app: Texts }
 
 impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     fn info(&self, label: &str) -> El { wrapping_text(&self.t.default_text_style, self.scale, label).color(self.t.global_colors.text.info) }
@@ -844,22 +839,23 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     fn problem(&self, most: usize) -> Option<El> {
         if self.report.problem.is_empty() { return None }
         let get_mut = self.get_mut;
-        let close = [BannerIcon::new_tx("bug_report.problem.close", "Close the message", AllIconsKeys::General::Close, move |s: &mut S, tx: &mut Tx| with(s, get_mut, |report| {
+        let close = [BannerIcon::new_tx("bug_report.problem.close", self.app.bug_report.close_problem.clone(), AllIconsKeys::General::Close, move |s: &mut S, tx: &mut Tx| with(s, get_mut, |report| {
             report.problem.clear();
             tx.focus_when_shown(match report.step { Step::Write => DESCRIPTION, Step::Mark(_) => TOOLS, _ => SAVE }, false);
         }))];
         let kind = if matches!(self.report.step, Step::Write) { BannerKind::Warning } else { BannerKind::Error };
-        Some(inline_banner(self.s, self.t, self.icons, self.scale, kind, None, some_of(&self.report.problem, most), &[], None, &close).key("bug_report.problem").w_full())
+        Some(inline_banner(self.s, self.t, self.icons, self.scale, kind, None, some_of(&self.app, &self.report.problem, most), &[], None, &close).key("bug_report.problem").w_full())
     }
 
     fn body(&self, window: f32, width: f32) -> El {
+        let texts = &self.app.bug_report;
         match &self.report.step {
-            _ if self.report.asking => wrapping_text(&self.t.default_text_style, self.scale, "Your description and attachments are not saved. If you discard the report, they are lost.")
+            _ if self.report.asking => wrapping_text(&self.t.default_text_style, self.scale, &*texts.discard_question)
                 .key("bug_report.question").color(self.t.content_color),
             Step::Write => self.write(window, width),
             Step::Mark(shot) => self.mark(shot, window, width),
             Step::Collect(_) => col().key("bug_report.collecting").w_full().gap(8.0)
-                .child(self.info("Reading the files of the report. This can take a moment."))
+                .child(self.info(&texts.reading))
                 .child(indeterminate_horizontal_progress_bar(self.t, width, self.scale)),
             Step::Check(preview) => self.check(preview, window, width),
             Step::Send(preview, sending) => self.send(preview, sending, width),
@@ -867,56 +863,64 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     }
 
     fn send(&self, preview: &Preview, sending: &Sending, width: f32) -> El {
+        let (app, texts) = (&self.app, &self.app.bug_report);
         let host = self.report.setup.outbox.as_ref().map(|outbox| outbox.host()).unwrap_or_default();
+        let to_host = |text: &str| fill(text, &[("host", host)]);
         let content = col().key("bug_report.sending").w_full().gap(8.0);
-        let goes_on = "You can close this dialog. The app goes on with the report, also after a restart.";
         let banner = |kind, text: String, links: &[BannerLink<S>]| inline_banner(self.s, self.t, self.icons, self.scale, kind, None, text, links, None, &[]).key("bug_report.outcome").w_full();
         let (says, bar) = match sending {
             Sending::Kept(Item { state: State::Sent(receipt), .. }) => {
-                let Some(reference) = &receipt.reference else { return content.child(banner(BannerKind::Success, format!("The report is sent to {host}."), &[])) };
+                let Some(reference) = &receipt.reference else { return content.child(banner(BannerKind::Success, to_host(&texts.sent_to), &[])) };
                 let copied = reference.clone();
-                let copy = [BannerLink::new_tx("bug_report.copy", "Copy Reference", move |_: &mut S, tx: &mut Tx| tx.copy(copied.clone()))];
-                return content.child(banner(BannerKind::Success, format!("The report is sent to {host}. Its reference is {reference}."), &copy));
+                let copy = [BannerLink::new_tx("bug_report.copy", texts.copy_reference.clone(), move |_: &mut S, tx: &mut Tx| tx.copy(copied.clone()))];
+                return content.child(banner(BannerKind::Success, fill(&texts.sent_reference, &[("host", host), ("reference", reference)]), &copy));
             }
             Sending::Kept(Item { state: State::Queued(Some(why)), .. }) => {
-                return content.child(banner(BannerKind::Warning, format!("{}. The app will try again by itself.", capital(why)), &[])).child(self.info(goes_on));
+                return content.child(banner(BannerKind::Warning, fill(&texts.waits, &[("why", &capital(&delay(app, why)))]), &[])).child(self.info(&texts.goes_on));
             }
-            Sending::Kept(Item { state: State::Sending(sent), bytes, .. }) if sent < bytes => (format!("Sending the report to {host}: {} of {}.", size(*sent), size(*bytes)), horizontal_progress_bar(self.t, *sent as f32 / *bytes as f32).w(width)),
-            Sending::Kept(Item { state: State::Sending(_), .. }) => (format!("Waiting for {host} to confirm the report."), indeterminate_horizontal_progress_bar(self.t, width, self.scale)),
-            _ => (format!("Sending the {} of the report to {host}.", files(preview.shown.len())), indeterminate_horizontal_progress_bar(self.t, width, self.scale)),
+            Sending::Kept(Item { state: State::Sending(sent), bytes, .. }) if sent < bytes => (fill(&texts.progress, &[("host", host), ("done", &size(app, *sent)), ("total", &size(app, *bytes))]), horizontal_progress_bar(self.t, *sent as f32 / *bytes as f32).w(width)),
+            Sending::Kept(Item { state: State::Sending(_), .. }) => (to_host(&texts.confirming), indeterminate_horizontal_progress_bar(self.t, width, self.scale)),
+            _ => (fill_count(app, &texts.sending_files, preview.shown.len() as u64, &[("host", host)]), indeterminate_horizontal_progress_bar(self.t, width, self.scale)),
         };
-        content.child(self.info(&says).key("bug_report.progress")).child(bar).child(self.info(goes_on))
+        content.child(self.info(&says).key("bug_report.progress")).child(bar).child(self.info(&texts.goes_on))
     }
 
     fn buttons(&self) -> Vec<El> {
         let &Ui { s, t, get, get_mut, report, .. } = self;
         let (normal, main) = (ButtonKind::Outlined, ButtonKind::Default);
-        let button = |key: &'static str, label: &str, kind, enabled, press: fn(&mut BugReport, &mut Tx)|
-            button_tx(s, t, key, label.to_owned(), kind, enabled, move |s: &mut S, tx: &mut Tx| with(s, get_mut, |report| press(report, tx)));
-        let stop = |key: &'static str, label: &str, kind| button_tx(s, t, key, label.to_owned(), kind, true, move |s: &mut S, tx: &mut Tx| leave(s, tx, get_mut));
+        let texts = &self.app.bug_report;
+        let button = |key: &'static str, label: &str, kind, enabled, press: fn(&mut BugReport, &mut Tx, &AppTexts)| {
+            let app = self.app.clone();
+            button_tx(s, t, key, label.to_owned(), kind, enabled, move |s: &mut S, tx: &mut Tx| with(s, get_mut, |report| press(report, tx, &app)))
+        };
+        let stop = |key: &'static str, label: &str, kind| {
+            let app = self.app.clone();
+            button_tx(s, t, key, label.to_owned(), kind, true, move |s: &mut S, tx: &mut Tx| leave(s, tx, &app, get_mut))
+        };
         match &report.step {
-            _ if report.asking => vec![button_tx(s, t, "bug_report.discard", "Discard", normal, true, move |s: &mut S, tx: &mut Tx| close(s, tx, get_mut)), stop(KEEP, "Keep Editing", main).autofocus().default_button()],
-            Step::Write => vec![stop(CANCEL, "Cancel", normal), button(NEXT, "Next", main, report.has_input(), BugReport::collect).default_button()],
-            Step::Mark(shot) => vec![stop(CANCEL, "Cancel", normal), button(ADD, "Add", main, shot.free(), BugReport::add_shot).default_button()],
-            Step::Collect(_) => vec![stop(CANCEL, "Cancel", normal)],
-            Step::Send(_, Sending::Keeping(_)) => vec![stop(CANCEL, "Close", main).default_button()],
+            _ if report.asking => vec![button_tx(s, t, "bug_report.discard", texts.discard.to_string(), normal, true, move |s: &mut S, tx: &mut Tx| close(s, tx, get_mut)), stop(KEEP, &texts.keep_editing, main).autofocus().default_button()],
+            Step::Write => vec![stop(CANCEL, &texts.cancel, normal), button(NEXT, &texts.next, main, report.has_input(), BugReport::collect).default_button()],
+            Step::Mark(shot) => vec![stop(CANCEL, &texts.cancel, normal), button(ADD, "Add", main, shot.free(), BugReport::add_shot).default_button()],
+            Step::Collect(_) => vec![stop(CANCEL, &texts.cancel, normal)],
+            Step::Send(_, Sending::Keeping(_)) => vec![stop(CANCEL, &texts.close, main).default_button()],
             Step::Send(_, Sending::Kept(item)) => {
                 let not_yet = !matches!(item.state, State::Sent(_));
                 let waits = matches!(item.state, State::Queued(Some(_)));
-                not_yet.then(|| button("bug_report.stop", "Don't Send", normal, true, BugReport::stop)).into_iter()
-                    .chain(waits.then(|| button("bug_report.try", "Try Now", normal, true, BugReport::try_now)))
-                    .chain([stop(CANCEL, "Close", main).default_button()]).collect()
+                not_yet.then(|| button("bug_report.stop", &texts.do_not_send, normal, true, BugReport::stop)).into_iter()
+                    .chain(waits.then(|| button("bug_report.try", &texts.try_now, normal, true, |report, tx, _| report.try_now(tx))))
+                    .chain([stop(CANCEL, &texts.close, main).default_button()]).collect()
             }
             Step::Check(preview) => {
                 let (saving, saved, sends) = (preview.saving.is_some(), preview.saved.is_some(), report.setup.outbox.is_some());
-                let save = button_tx(s, t, SAVE, if saving { "Saving…" } else if sends { "Save…" } else { "Save Report…" }, if saved || sends { normal } else { main }, !saving, move |s: &mut S, tx: &mut Tx| ask_where(s, tx, get, get_mut));
-                let back = button(BACK, "Back", normal, !saving, BugReport::back);
-                let send = |kind| button(SEND, "Send", kind, !saving, BugReport::send);
+                let (app, label) = (self.app.clone(), if saving { &texts.saving } else if sends { &texts.save } else { &texts.save_report });
+                let save = button_tx(s, t, SAVE, label.to_string(), if saved || sends { normal } else { main }, !saving, move |s: &mut S, tx: &mut Tx| ask_where(s, tx, app.clone(), get, get_mut));
+                let back = button(BACK, &texts.back, normal, !saving, |report, tx, _| report.back(tx));
+                let send = |kind| button(SEND, &texts.send, kind, !saving, BugReport::send);
                 match (saved, sends) {
-                    (true, true) => vec![back, save, send(normal), stop(CANCEL, "Close", main).default_button()],
-                    (true, false) => vec![back, save, stop(CANCEL, "Close", main).default_button()],
-                    (false, true) => vec![back, stop(CANCEL, "Cancel", normal), save, send(main).default_button()],
-                    (false, false) => vec![back, stop(CANCEL, "Cancel", normal), save.default_button()],
+                    (true, true) => vec![back, save, send(normal), stop(CANCEL, &texts.close, main).default_button()],
+                    (true, false) => vec![back, save, stop(CANCEL, &texts.close, main).default_button()],
+                    (false, true) => vec![back, stop(CANCEL, &texts.cancel, normal), save, send(main).default_button()],
+                    (false, false) => vec![back, stop(CANCEL, &texts.cancel, normal), save.default_button()],
                 }
             }
         }
@@ -925,56 +929,59 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     fn write(&self, window: f32, width: f32) -> El {
         let &Ui { s, t, icons, scale, get_mut, report, .. } = self;
         self.columns(Self::widths(width).1);
+        let (texts, pastes, attaches) = (&self.app.bug_report, self.app.clone(), self.app.clone());
         // In a low window, a message takes the room of the other parts.
         let (low, message) = (window < 560.0, !report.problem.is_empty());
         let description = TextArea::new(ScrollKeys { container: DESCRIPTION.into(), content: "bug_report.description.content".into(), scrollbar: "bug_report.description.scrollbar".into() })
-            .placeholder("What did you do? What did you expect, and what happened?")
-            .label("Description")
+            .placeholder(texts.placeholder.to_string())
+            .label(texts.description.to_string())
             .on_edit(move |s: &mut S| &mut get_mut(s).description)
             .on_change(move |s: &mut S, _, _| with(s, get_mut, |report| report.unsaved = true))
-            .on_paste(move |s: &mut S, content, tx| get_mut(s).paste(content, tx))
+            .on_paste(move |s: &mut S, content, tx| get_mut(s).paste(content, tx, &pastes))
             // A tab in a description is of no use, and the user must get to the buttons.
             .on_key_preview(|_, k, tx| {
                 let tab = k.key == Key::Tab && !k.mods.shift && !k.mods.ctrl && !k.mods.alt && !k.mods.cmd;
                 if tab { tx.focus_next_in(BUG_REPORT, true) }
                 tab
             });
-        let attach = button_tx(s, t, ATTACH, "Attach Files…", ButtonKind::Outlined, true, move |_: &mut S, tx: &mut Tx| {
-            tx.open_files(FileDialogOptions { title: "Attach Files".to_owned(), ..FileDialogOptions::default() }, move |s: &mut S, answer, tx| with(s, get_mut, |report| match answer {
-                Ok(Some(files)) => report.attach_files(&files, tx),
+        let attach = button_tx(s, t, ATTACH, texts.attach_files.to_string(), ButtonKind::Outlined, true, move |_: &mut S, tx: &mut Tx| {
+            let app = attaches.clone();
+            tx.open_files(FileDialogOptions { title: app.bug_report.attach_title.to_string(), ..FileDialogOptions::default() }, move |s: &mut S, answer, tx| with(s, get_mut, |report| match answer {
+                Ok(Some(files)) => report.attach_files(&files, tx, &app),
                 Ok(None) => {}
-                Err(error) => report.fail(format!("Files can't be chosen: {error}. You can paste them."), tx),
+                Err(error) => report.fail(Problem::NotChosen(error.to_string()), tx, &app),
             }));
         });
         // Next to the buttons, it has many short lines in a narrow window.
         let hint = !(low && message && width < 460.0);
-        let hint = hint.then(|| self.info("You can also paste files or an image.").grow(1.0).min_w(0.0));
+        let hint = hint.then(|| self.info(&texts.paste_hint).grow(1.0).min_w(0.0));
         let attachments = (!report.attachments.is_empty()).then(|| {
             let list = col().w_full().pr(scrollbar_content_safe_padding(&t.scrollbar.system_style(self.cx))).children(report.attachments.iter().map(|attachment| self.attachment(attachment)));
             let most = match (low, message) { (true, true) => 1.0, (true, false) => 2.0, _ => 4.0 } * ATTACHMENT_HEIGHT;
-            self.scroll("bug_report.attachments", list).w_full().h((report.attachments.len() as f32 * ATTACHMENT_HEIGHT).min(most)).role("list").label("Attachments")
+            self.scroll("bug_report.attachments", list).w_full().h((report.attachments.len() as f32 * ATTACHMENT_HEIGHT).min(most)).role("list").label(texts.attachments.to_string())
         });
         let app_data = (!report.names.is_empty()).then(|| col().key("bug_report.data").w_full().gap(4.0).items_start()
-            .child(checkbox(s, t, icons, scale, "bug_report.app_data", format!("Add data from {}", report.setup.app), report.with_app_data, true, move |s: &mut S| with(s, get_mut, |report| report.with_app_data = !report.with_app_data)))
-            .child(self.info(&format!("This is {}. You can read all of it in the next step.", list_of(&report.names)))));
+            .child(checkbox(s, t, icons, scale, "bug_report.app_data", fill(&texts.app_data, &[("app", &report.setup.app)]), report.with_app_data, true, move |s: &mut S| with(s, get_mut, |report| report.with_app_data = !report.with_app_data)))
+            .child(self.info(&fill(&texts.app_data_files, &[("files", &LocaleFormats::new(&self.app.language).list(&report.names))]))));
         col().key("bug_report.write").w_full().gap(12.0).children(self.problem(if low { 1 } else { REASONS }))
             .child(col().key("bug_report.text").w_full().gap(6.0)
-                .child(self.line("Description").a11y_hidden())
+                .child(self.line(&texts.description).a11y_hidden())
                 .child(description.view(s, self.cx, t, &report.description).w_full().h(if low && message { 52.0 } else { (window - 440.0).clamp(72.0, 160.0) })))
             .child(col().key("bug_report.attached").w_full().gap(8.0)
                 .child(row().w_full().gap(8.0).center_y().child(attach).child(self.screenshot_button()).children(hint))
                 .children(attachments))
             .children(app_data)
-            .child(self.info(if report.setup.outbox.is_some() { NOTHING_IS_SENT_YET } else { NOTHING_IS_SENT }).key("bug_report.note"))
+            .child(self.info(if report.setup.outbox.is_some() { &texts.nothing_is_sent_yet } else { &texts.nothing_is_sent }).key("bug_report.note"))
     }
 
     fn attachment(&self, attachment: &Attachment) -> El {
-        let (get_mut, id) = (self.get_mut, attachment.id);
-        let remove = IconButton::new(remove_key(id), format!("Remove {}", attachment.name)).icon(AllIconsKeys::General::Close)
-            .on_click_tx(move |s: &mut S, tx| with(s, get_mut, |report| report.remove(id, tx)));
-        row().key(format!("{BUG_REPORT}.attachment{id}")).role("listitem").label(format!("{}, {}", attachment.name, size(attachment.bytes))).w_full().h(ATTACHMENT_HEIGHT).gap(8.0).center_y()
+        let (get_mut, id, app) = (self.get_mut, attachment.id, self.app.clone());
+        let bytes = size(&self.app, attachment.bytes);
+        let remove = IconButton::new(remove_key(id), fill(&self.app.bug_report.remove, &[("file", &attachment.name)])).icon(AllIconsKeys::General::Close)
+            .on_click_tx(move |s: &mut S, tx| with(s, get_mut, |report| report.remove(id, tx, &app)));
+        row().key(format!("{BUG_REPORT}.attachment{id}")).role("listitem").label(format!("{}, {bytes}", attachment.name)).w_full().h(ATTACHMENT_HEIGHT).gap(8.0).center_y()
             .child(self.line(&attachment.name).truncate().shrink().min_w(0.0))
-            .child(self.line(&size(attachment.bytes)).color(self.t.global_colors.text.info).grow(1.0))
+            .child(self.line(&bytes).color(self.t.global_colors.text.info).grow(1.0))
             .child(remove.view(self.s, self.t, self.icons, self.scale))
     }
 
@@ -983,7 +990,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
         let (colors, metrics) = (&self.t.popup_container.colors, &self.t.popup_container.metrics);
         el().key("bug_report.drop").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().fill(colors.background).radius(metrics.corner_size.resolve(WIDTH, 0.0))
             .border(self.t.global_metrics.outline_width, self.t.global_colors.outlines.focused)
-            .child(text("Drop the files to attach them").font(self.t.typography.h3_text_style.to_rune()).color(self.t.content_color))
+            .child(text(self.app.bug_report.drop.to_string()).font(self.t.typography.h3_text_style.to_rune()).color(self.t.content_color))
     }
 
     /// The width of the list of files in the preview, and the one of the contents. In a narrow dialog, the contents are
@@ -1000,7 +1007,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     }
 
     fn check(&self, preview: &Preview, window: f32, width: f32) -> El {
-        let get_mut = self.get_mut;
+        let (get_mut, texts) = (self.get_mut, &self.app.bug_report);
         let (files, contents) = Self::widths(width);
         let height = (window - 240.0).clamp(200.0, 400.0);
         let narrow = width < NARROW;
@@ -1008,17 +1015,17 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
         let contents_height = if narrow { height - files_height - SPACE } else { height };
         let boxes = if narrow { col() } else { row() };
         let saved = preview.saved.as_ref().map(|path| {
-            let shown = path.clone();
-            let show = [BannerLink::new_tx("bug_report.show", SHOW, move |s: &mut S, tx: &mut Tx| {
-                if let Err(error) = tx.reveal_path(&shown) { with(s, get_mut, |report| report.fail(format!("The file can't be shown: {error}."), tx)) }
+            let (shown, app) = (path.clone(), self.app.clone());
+            let show = [BannerLink::new_tx("bug_report.show", show_file(&self.app), move |s: &mut S, tx: &mut Tx| {
+                if let Err(error) = tx.reveal_path(&shown) { with(s, get_mut, |report| report.fail(Problem::NotShown(error.to_string()), tx, &app)) }
             })];
-            inline_banner(self.s, self.t, self.icons, self.scale, BannerKind::Success, None, format!("The report is saved in {}", path.display()), &show, None, &[]).key("bug_report.saved").w_full()
+            inline_banner(self.s, self.t, self.icons, self.scale, BannerKind::Success, None, fill(&texts.saved_in, &[("path", &path.display().to_string())]), &show, None, &[]).key("bug_report.saved").w_full()
         });
         let note = match &self.report.setup.outbox {
-            Some(_) if preview.stopped => Some(STOPPED.to_owned()),
+            Some(_) if preview.stopped => Some(texts.stopped.to_string()),
             _ if saved.is_some() => None,
-            Some(outbox) => Some(format!("These files go in the report. Send gives them to {}. Save makes a zip file on this computer.", outbox.host())),
-            None => Some(format!("These files go in the report. {NOTHING_IS_SENT}")),
+            Some(outbox) => Some(fill(&texts.goes_to, &[("host", outbox.host())])),
+            None => Some(texts.goes_in_zip.to_string()),
         }.map(|note| self.info(&note).key("bug_report.note"));
         col().key("bug_report.check").w_full().gap(12.0)
             .child(boxes.key("bug_report.preview").w_full().gap(SPACE).child(self.files(preview, files).h(files_height)).child(self.contents(preview, contents, contents_height).h(contents_height)))
@@ -1035,7 +1042,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     fn files(&self, preview: &Preview, width: f32) -> El {
         let get_mut = self.get_mut;
         let list = col().w_full().py(SPACE / 2.0).children((0..preview.shown.len()).map(|i| self.file(preview, i)));
-        let list = col().key(FILES).role("listbox").label("Files in the report").focusable(true).no_focus_ring()
+        let list = col().key(FILES).role("listbox").label(self.app.bug_report.files.to_string()).focusable(true).no_focus_ring()
             .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); on_preview(s, get_mut, |preview| preview.list_focused = focused) })
             .on_key(move |s: &mut S, k, tx| {
                 let mut handled = false;
@@ -1056,7 +1063,7 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
         // The colours of a tree, because a list's selection without the focus has the colour of the dialog in the dark theme.
         let (colors, metrics, selected, height) = (&t.lazy_tree.colors, &t.simple_list_item.metrics, i == preview.selected, t.global_metrics.row_height);
         let normal = colors.content_for(selected, preview.list_focused).unwrap_or(t.content_color);
-        let bytes = size(entry.bytes().len() as u64);
+        let bytes = size(&self.app, entry.bytes().len() as u64);
         let mut line = row().w_full().h_full().center_y().gap(8.0).pl(metrics.inner_padding.start).pr(metrics.inner_padding.end)
             .child(self.line(entry.name()).color(normal).truncate().grow(1.0).min_w(0.0))
             .child(self.line(&bytes).color(if selected { normal } else { t.global_colors.text.info }));
@@ -1078,24 +1085,24 @@ impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     }
 
     fn contents(&self, preview: &Preview, width: f32, height: f32) -> El {
-        let (get_mut, entry) = (self.get_mut, &preview.report.entries()[preview.selected]);
+        let (get_mut, entry, texts) = (self.get_mut, &preview.report.entries()[preview.selected], &self.app.bug_report);
         let note = |note: String| col().w_full().h_full().padding(SPACE).child(self.info(&note));
         let key = format!("{CONTENTS}{}.{}", preview.id, preview.selected);
         let row_height = self.t.editor_text_style.line_height.ceil();
         let shown = match (&preview.shown[preview.selected], &preview.image) {
             (Shown::Text(_), _) => self.scroll(&key, self.text(preview, width)).w_full().h_full(),
             (Shown::Image(_), Some((image, _))) => match (image.error(), image.size()) {
-                (Some(error), _) => note(format!("This image can't be shown: {error}.")),
-                (None, None) => note("Reading the image…".to_owned()),
+                (Some(error), _) => note(fill(&self.app.bug_report_errors.image_not_shown, &[("why", &error.to_string())])),
+                (None, None) => note(texts.reading_image.to_string()),
                 (None, Some([w, h])) => {
                     let ([w, h], [most_w, most_h]) = ([w, h].map(|side| side as f32 / self.scale), [width, height].map(|side| side - 2.0 * SPACE));
                     let fit = (most_w / w).min(most_h / h).min(1.0);
                     col().w_full().h_full().center().child(el().key("bug_report.image").size(w * fit, h * fit).pixels(image.pixels()).role("image").label(entry.name().to_owned()))
                 }
             },
-            _ => note(format!("This file is not text, and not an image that can be shown here. It has {}.", size(entry.bytes().len() as u64))),
+            _ => note(fill(&texts.not_shown, &[("size", &size(&self.app, entry.bytes().len() as u64))])),
         };
-        let contents = el().key(CONTENTS).role("group").label(format!("Contents of {}", entry.name())).focusable(true).no_focus_ring()
+        let contents = el().key(CONTENTS).role("group").label(fill(&texts.contents, &[("file", entry.name())])).focusable(true).no_focus_ring()
             .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); on_preview(s, get_mut, |preview| preview.contents_focused = focused) })
             .on_key(move |s: &mut S, k: &KeyEvent, tx| {
                 let page = ((height / row_height).floor() - 1.0).max(1.0) * row_height;
@@ -1132,20 +1139,13 @@ fn content_key(key: &str) -> String { format!("{key}.content") }
 
 fn on_preview<S>(s: &mut S, get_mut: impl GetMut<S>, change: impl FnOnce(&mut Preview)) { with(s, get_mut, |report| if let Step::Check(preview) = &mut report.step { change(preview) }) }
 
-fn files(count: usize) -> String { if count == 1 { "1 file".to_owned() } else { format!("{count} files") } }
-
-/// `a, b and c`.
-fn list_of(names: &[String]) -> String {
-    match names { [] => String::new(), [one] => one.clone(), [first @ .., last] => format!("{} and {last}", first.join(", ")) }
-}
-
 /// The space around the contents of a file, and between other small parts.
 const SPACE: f32 = 8.0;
 const ATTACHMENT_HEIGHT: f32 = 28.0;
 const FILES_WIDTH: f32 = 220.0;
 const NARROW: f32 = 480.0;
-const NOTHING_IS_SENT: &str = "Nothing is sent. You save the report as a zip file on this computer.";
-const NOTHING_IS_SENT_YET: &str = "Nothing is sent before you see all of it in the next step.";
-const STOPPED: &str = "You stopped the report. The server can have it all the same.";
-const UNSENT: &str = "A bug report could not be sent.";
-const SHOW: &str = if cfg!(target_os = "macos") { "Show in Finder" } else if cfg!(target_os = "windows") { "Show in Explorer" } else { "Show in Folder" };
+
+fn show_file(app: &AppTexts) -> String {
+    let texts = &app.bug_report;
+    if cfg!(target_os = "macos") { &texts.show_in_finder } else if cfg!(target_os = "windows") { &texts.show_in_explorer } else { &texts.show_in_folder }.to_string()
+}

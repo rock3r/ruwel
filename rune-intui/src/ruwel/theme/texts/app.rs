@@ -27,6 +27,8 @@ pub struct AppTexts {
     pub safe_mode: SafeModeTexts,
     pub updates: UpdateTexts,
     pub update_errors: UpdateErrorTexts,
+    pub bug_report: BugReportTexts,
+    pub bug_report_errors: BugReportErrorTexts,
 }
 
 /// The About dialog. The text that it copies stays in English, for the developer who reads a report.
@@ -480,6 +482,192 @@ pub struct UpdateErrorTexts {
     pub not_https: Label,
 }
 
+/// The dialog that writes a bug report, and the banners about a crash and about a report that could not be sent. In these texts, `{app}` is the
+/// name of the app. What goes into the report stays in English, for the developer who reads it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct BugReportTexts {
+    /// `{app}`
+    pub title: Label,
+    pub title_collecting: Label,
+    pub title_check: Label,
+    pub title_sending: Label,
+    pub title_sent: Label,
+    /// The server doesn't have it yet, and the app will try again.
+    pub title_waits: Label,
+    pub title_discard: Label,
+    /// Below that title.
+    pub discard_question: Label,
+    pub discard: Label,
+    pub keep_editing: Label,
+    pub cancel: Label,
+    pub close: Label,
+    pub next: Label,
+    pub back: Label,
+    /// The button when the user can also send the report.
+    pub save: Label,
+    /// The button when the user can only save it, and the link in the banner about a report that could not be sent.
+    pub save_report: Label,
+    /// The same button while the app writes the file.
+    pub saving: Label,
+    pub send: Label,
+    pub try_now: Label,
+    /// Stops the upload.
+    pub do_not_send: Label,
+    pub description: Label,
+    /// In the empty description.
+    pub placeholder: Label,
+    pub attach_files: Label,
+    /// The title of the system's dialog that chooses files.
+    pub attach_title: Label,
+    /// Next to the buttons that attach.
+    pub paste_hint: Label,
+    /// Over the dialog while files are over it.
+    pub drop: Label,
+    /// The list, for a screen reader.
+    pub attachments: Label,
+    /// The button of an attachment, for a screen reader. `{file}`
+    pub remove: Label,
+    /// For a screen reader. `{file}`
+    pub attached: Label,
+    /// The same for more than one. `{count}`
+    pub attached_more: Plural,
+    /// For a screen reader. `{file}`
+    pub removed: Label,
+    /// A checkbox. `{app}`
+    pub app_data: Label,
+    /// Below it. `{files}` are the names of the app's sources.
+    pub app_data_files: Label,
+    /// Below the first step when the user can only save.
+    pub nothing_is_sent: Label,
+    /// The same when the user can also send.
+    pub nothing_is_sent_yet: Label,
+    /// The button of a message about an error, for a screen reader.
+    pub close_problem: Label,
+    pub reading: Label,
+    /// The same, for a screen reader.
+    pub collecting: Label,
+    /// For a screen reader.
+    pub cancelled: Label,
+    /// For a screen reader.
+    pub ready: Label,
+    /// The list, for a screen reader.
+    pub files: Label,
+    /// The contents of a file, for a screen reader. `{file}`
+    pub contents: Label,
+    pub reading_image: Label,
+    /// In place of the contents. `{size}`
+    pub not_shown: Label,
+    /// Below the files when the user can only save.
+    pub goes_in_zip: Label,
+    /// The same when the user can also send. `{host}` is the name of the server.
+    pub goes_to: Label,
+    pub stopped: Label,
+    /// The title of the system's dialog that saves the report.
+    pub save_title: Label,
+    /// The name that it offers, without its end. `{app}`
+    pub file_name: Label,
+    /// The kind of the file in that dialog.
+    pub zip_file: Label,
+    /// For a screen reader.
+    pub saved: Label,
+    /// `{path}`
+    pub saved_in: Label,
+    /// The link that shows the file, on macOS.
+    pub show_in_finder: Label,
+    /// The same on Windows.
+    pub show_in_explorer: Label,
+    /// The same on Linux.
+    pub show_in_folder: Label,
+    /// For a screen reader.
+    pub sending: Label,
+    /// `{count}`, `{host}`
+    pub sending_files: Plural,
+    /// `{done}` and `{total}` are sizes. `{host}`, `{done}`, `{total}`
+    pub progress: Label,
+    /// All of it is out. `{host}`
+    pub confirming: Label,
+    /// Below these.
+    pub goes_on: Label,
+    /// `{why}` is one of [`BugReportErrorTexts`], with a capital letter.
+    pub waits: Label,
+    /// The same, for a screen reader.
+    pub waits_said: Label,
+    /// For a screen reader.
+    pub sent: Label,
+    /// `{host}`
+    pub sent_to: Label,
+    /// The server gave the report a name. `{host}`, `{reference}`
+    pub sent_reference: Label,
+    pub copy_reference: Label,
+    /// A size below 1000 bytes. `{count}`
+    pub bytes: Plural,
+    /// Thousands of bytes. `{size}`
+    pub kilobytes: Label,
+    /// Millions of bytes. `{size}`
+    pub megabytes: Label,
+    /// `{app}`
+    pub banner_crashed: Label,
+    /// `{app}`
+    pub banner_froze: Label,
+    /// The link that opens the dialog with the report of the crash.
+    pub banner_details: Label,
+    /// The button that closes the banner, for a screen reader.
+    pub dismiss: Label,
+    pub banner_unsent: Label,
+    /// `{why}` is one of [`BugReportErrorTexts`], with a capital letter.
+    pub banner_unsent_why: Label,
+    pub delete: Label,
+}
+
+/// What can go wrong with a bug report. In these texts, `{why}` is from the system or the network, in English, if the comment doesn't say
+/// something else.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct BugReportErrorTexts {
+    /// `{file}`, `{size}`
+    pub too_large: Label,
+    /// `{file}`, `{size}`
+    pub no_room: Label,
+    /// `{file}`, `{why}`
+    pub not_read: Label,
+    /// `{file}`
+    pub folder: Label,
+    /// `{file}`
+    pub not_a_file: Label,
+    /// Below the first of these. `{count}`
+    pub more: Plural,
+    /// The system's dialog for files doesn't open. `{why}`
+    pub not_chosen: Label,
+    /// `{why}`
+    pub not_made: Label,
+    /// `{why}`
+    pub image_not_shown: Label,
+    /// `{why}`
+    pub not_saved: Label,
+    /// The `{why}` of [`not_saved`](Self::not_saved). `{file}`
+    pub name_taken: Label,
+    /// The system can't show the saved file. `{why}`
+    pub file_not_shown: Label,
+    /// `{why}` is from the system, or one of the texts below.
+    pub not_sent: Label,
+    pub too_much_waits: Label,
+    /// `{why}`
+    pub not_kept: Label,
+    /// Another program took it.
+    pub gone: Label,
+    pub too_old: Label,
+    pub upload_cancelled: Label,
+    /// `{why}`
+    pub upload_failed: Label,
+    /// `{status}` is the HTTP status, a number.
+    pub refused: Label,
+    /// `{status}`
+    pub not_confirmed: Label,
+    /// `{size}`
+    pub too_large_to_send: Label,
+    /// The server can take it later. `{status}`
+    pub busy: Label,
+}
+
 /// A text with a count in it, in the forms that its language needs. The names are CLDR's, which has the
 /// [rules of each language](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html): English uses `one` and
 /// `other`, and Polish also `few` and `many`. For a form that is left out, `other` shows.
@@ -755,6 +943,109 @@ impl AppTexts {
             page_not_opened: Label::Borrowed("The page {url} can't be opened: {why}."),
             not_https: Label::Borrowed("only a link that starts with https is safe"),
         },
+        bug_report: BugReportTexts {
+            title: Label::Borrowed("Report a Bug in {app}"),
+            title_collecting: Label::Borrowed("Collecting the Report"),
+            title_check: Label::Borrowed("Check the Report"),
+            title_sending: Label::Borrowed("Sending the Report"),
+            title_sent: Label::Borrowed("Report Sent"),
+            title_waits: Label::Borrowed("Report Not Sent Yet"),
+            title_discard: Label::Borrowed("Discard the report?"),
+            discard_question: Label::Borrowed("Your description and attachments are not saved. If you discard the report, they are lost."),
+            discard: Label::Borrowed("Discard"),
+            keep_editing: Label::Borrowed("Keep Editing"),
+            cancel: Label::Borrowed("Cancel"),
+            close: Label::Borrowed("Close"),
+            next: Label::Borrowed("Next"),
+            back: Label::Borrowed("Back"),
+            save: Label::Borrowed("Save…"),
+            save_report: Label::Borrowed("Save Report…"),
+            saving: Label::Borrowed("Saving…"),
+            send: Label::Borrowed("Send"),
+            try_now: Label::Borrowed("Try Now"),
+            do_not_send: Label::Borrowed("Don't Send"),
+            description: Label::Borrowed("Description"),
+            placeholder: Label::Borrowed("What did you do? What did you expect, and what happened?"),
+            attach_files: Label::Borrowed("Attach Files…"),
+            attach_title: Label::Borrowed("Attach Files"),
+            paste_hint: Label::Borrowed("You can also paste files or an image."),
+            drop: Label::Borrowed("Drop the files to attach them"),
+            attachments: Label::Borrowed("Attachments"),
+            remove: Label::Borrowed("Remove {file}"),
+            attached: Label::Borrowed("{file} is attached."),
+            attached_more: english("1 file is attached.", "{count} files are attached."),
+            removed: Label::Borrowed("{file} is removed."),
+            app_data: Label::Borrowed("Add data from {app}"),
+            app_data_files: Label::Borrowed("This is {files}. You can read all of it in the next step."),
+            nothing_is_sent: Label::Borrowed("Nothing is sent. You save the report as a zip file on this computer."),
+            nothing_is_sent_yet: Label::Borrowed("Nothing is sent before you see all of it in the next step."),
+            close_problem: Label::Borrowed("Close the message"),
+            reading: Label::Borrowed("Reading the files of the report. This can take a moment."),
+            collecting: Label::Borrowed("Collecting the files of the report."),
+            cancelled: Label::Borrowed("Cancelled."),
+            ready: Label::Borrowed("The report is ready. Check it before you save it."),
+            files: Label::Borrowed("Files in the report"),
+            contents: Label::Borrowed("Contents of {file}"),
+            reading_image: Label::Borrowed("Reading the image…"),
+            not_shown: Label::Borrowed("This file is not text, and not an image that can be shown here. It has {size}."),
+            goes_in_zip: Label::Borrowed("These files go in the report. Nothing is sent. You save the report as a zip file on this computer."),
+            goes_to: Label::Borrowed("These files go in the report. Send gives them to {host}. Save makes a zip file on this computer."),
+            stopped: Label::Borrowed("You stopped the report. The server can have it all the same."),
+            save_title: Label::Borrowed("Save Report"),
+            file_name: Label::Borrowed("{app} bug report"),
+            zip_file: Label::Borrowed("Zip file"),
+            saved: Label::Borrowed("The report is saved."),
+            saved_in: Label::Borrowed("The report is saved in {path}"),
+            show_in_finder: Label::Borrowed("Show in Finder"),
+            show_in_explorer: Label::Borrowed("Show in Explorer"),
+            show_in_folder: Label::Borrowed("Show in Folder"),
+            sending: Label::Borrowed("Sending the report."),
+            sending_files: english("Sending the 1 file of the report to {host}.", "Sending the {count} files of the report to {host}."),
+            progress: Label::Borrowed("Sending the report to {host}: {done} of {total}."),
+            confirming: Label::Borrowed("Waiting for {host} to confirm the report."),
+            goes_on: Label::Borrowed("You can close this dialog. The app goes on with the report, also after a restart."),
+            waits: Label::Borrowed("{why}. The app will try again by itself."),
+            waits_said: Label::Borrowed("The report is not sent yet. The app will try again."),
+            sent: Label::Borrowed("The report is sent."),
+            sent_to: Label::Borrowed("The report is sent to {host}."),
+            sent_reference: Label::Borrowed("The report is sent to {host}. Its reference is {reference}."),
+            copy_reference: Label::Borrowed("Copy Reference"),
+            bytes: english("1 byte", "{count} bytes"),
+            kilobytes: Label::Borrowed("{size} KB"),
+            megabytes: Label::Borrowed("{size} MB"),
+            banner_crashed: Label::Borrowed("{app} closed unexpectedly the last time."),
+            banner_froze: Label::Borrowed("{app} stopped responding the last time."),
+            banner_details: Label::Borrowed("See Details and Report"),
+            dismiss: Label::Borrowed("Dismiss"),
+            banner_unsent: Label::Borrowed("A bug report could not be sent."),
+            banner_unsent_why: Label::Borrowed("A bug report could not be sent. {why}."),
+            delete: Label::Borrowed("Delete Report"),
+        },
+        bug_report_errors: BugReportErrorTexts {
+            too_large: Label::Borrowed("{file} is too large. A file can have at most {size}."),
+            no_room: Label::Borrowed("There is no room for {file}. All files together can have at most {size}."),
+            not_read: Label::Borrowed("{file} can't be read: {why}."),
+            folder: Label::Borrowed("{file} is a folder. Make a zip of it, and attach that."),
+            not_a_file: Label::Borrowed("{file} is not a file."),
+            more: english("1 more can't be attached.", "{count} more can't be attached."),
+            not_chosen: Label::Borrowed("Files can't be chosen: {why}. You can paste them."),
+            not_made: Label::Borrowed("The report could not be made: {why}."),
+            image_not_shown: Label::Borrowed("This image can't be shown: {why}."),
+            not_saved: Label::Borrowed("The report is not saved: {why}."),
+            name_taken: Label::Borrowed("there is a file already with the name {file}"),
+            file_not_shown: Label::Borrowed("The file can't be shown: {why}."),
+            not_sent: Label::Borrowed("The report is not sent: {why}. You can save it."),
+            too_much_waits: Label::Borrowed("too much waits to be sent"),
+            not_kept: Label::Borrowed("the file could not be kept: {why}"),
+            gone: Label::Borrowed("it is not in the outbox any more"),
+            too_old: Label::Borrowed("it waited for too long"),
+            upload_cancelled: Label::Borrowed("the upload was cancelled"),
+            upload_failed: Label::Borrowed("the upload failed: {why}"),
+            refused: Label::Borrowed("the server refused the upload, with status {status}"),
+            not_confirmed: Label::Borrowed("the server did not confirm the upload, with status {status}"),
+            too_large_to_send: Label::Borrowed("the file has more than {size}"),
+            busy: Label::Borrowed("the server answered with status {status}"),
+        },
     };
 }
 
@@ -809,4 +1100,10 @@ impl Default for UpdateTexts {
 }
 impl Default for UpdateErrorTexts {
     fn default() -> Self { AppTexts::ENGLISH.update_errors }
+}
+impl Default for BugReportTexts {
+    fn default() -> Self { AppTexts::ENGLISH.bug_report }
+}
+impl Default for BugReportErrorTexts {
+    fn default() -> Self { AppTexts::ENGLISH.bug_report_errors }
 }

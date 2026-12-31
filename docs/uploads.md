@@ -37,7 +37,7 @@ don't open it as a link.
 | Error | What it means | What the app can do |
 | --- | --- | --- |
 | `Cancelled` | The function returned false. The connection is closed | Nothing. The server can have the file if the cancel came late |
-| `TryLater` | There is no network, the server has a problem, or its answer was lost | Try again with **the same id**, and not before `after` |
+| `TryLater` | There is no network, the server has a problem, or its answer was lost | Try again with **the same id**, and not before `after`. `why` is a `Delay`: `Status` when the server is busy, and `Other` for the rest |
 | `Refused` | The server doesn't want the file | Say so, and keep the file for the user |
 | `NotConfirmed` | The address belongs to a server that doesn't follow the protocol | As above. The app or the server has a mistake |
 | `TooLarge` | The file has more bytes than `max_bytes`, which is 32 MB at first | Send less. Nothing went out |

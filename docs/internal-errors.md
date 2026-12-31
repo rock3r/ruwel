@@ -19,7 +19,7 @@ use ruwel_app::bug_report::{caught, error_page, notify_error};
 ruwel::fonts::app(spec)
     .recover_panics_with(|s, panic, cx| error_page(s, panic, cx, &theme(s), |s| &s.report, |s| &mut s.report))
     .on_panic(|s, panic, tx| if caught(s, panic, tx, |s| &mut s.report) {
-        notify_error(&mut s.balloons.notifications, "errors", tx, |s| &mut s.report);
+        notify_error(&mut s.balloons.notifications, "errors", tx, &theme(s).texts.app, |s| &mut s.report);
     })
 ```
 
