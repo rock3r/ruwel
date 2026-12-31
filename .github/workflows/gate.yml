@@ -1,4 +1,4 @@
-# The quality gate for one commit, run on the test Mac's desktop runner on request. By default it is a
+# The quality gate for one commit, run on request on the Mac runner that MACOS_RUNNER names. By default it is a
 # quick sanity check (target: under 10 minutes): Rust tests, Clippy, the oracle's tests, the tool
 # tests and the completeness check, with no parity run. The author's proof in the PR and the
 # reviewers are the real check, and the nightly run does the heavy on-screen work. With
@@ -7,8 +7,8 @@
 # merges. See docs/CI.md.
 #
 # Only people with write access to rock3r/ruwel can start it (workflow_dispatch), and it checks out
-# only commits that are on a branch of rock3r/ruwel itself, never a fork. The runner is a persistent
-# desktop session, so this is the one place where branch code runs on it.
+# only commits that are on a branch of rock3r/ruwel itself, never a fork. A self-hosted runner can be a
+# persistent desktop session, and this is the one place where branch code runs on it.
 name: Gate
 
 on:
@@ -52,6 +52,12 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      - name: There is a Mac runner
+        env:
+          MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
+        run: |
+          [ -n "$MACOS_RUNNER" ] || { echo "No Mac runner: the repository variable MACOS_RUNNER is not set. See docs/CI.md."; exit 1; }
+
       - name: The commit is on a branch of rock3r/ruwel
         env:
           GH_TOKEN: ${{ github.token }}
@@ -75,7 +81,7 @@ jobs:
 
   macos-gate:
     needs: check
-    runs-on: [self-hosted, macOS, ARM64, ruwel-gui]
+    runs-on: ${{ vars.MACOS_RUNNER }}
     # A full gate that recaptures every golden needs about 125 minutes, measured in runs
     # 51278610044 and 51301195516 (2026-12-23): 15 for setup, Clippy and the tests, 80 for two
     # captures of 80 fixtures, and 29 for the build, the unit tests and the comparison. 120 minutes

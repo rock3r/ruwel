@@ -10,15 +10,19 @@ The workflow is `.github/workflows/nightly.yml`. It starts at 01:00 UTC, or by h
 Actions tab. A scheduled run stops early when `main` is at the same commit as the last successful
 nightly run.
 
+The Mac job is slow, so a night runs it only when it has something new to check. `ci/mac_changes.py` looks at the files that
+changed since the last time the job passed. Most documents, most of the agent plugin, and Rune's patches for the other systems don't need
+a Mac. Any other file does. Someone who starts the workflow by hand gets the job too, unless they turn off `force`.
+
 | Job | Runner | Steps |
 | --- | --- | --- |
 | `gate` | GitHub-hosted Ubuntu | Decides whether to run, as above. |
+| `mac` | GitHub-hosted Ubuntu | Decides whether the Mac job runs, as above. |
 | `linux-and-web` | GitHub-hosted Ubuntu | Tests for the CI scripts, `tools/` and `scenarios/to_rune_script.py`. The Jewel oracle's own tests, headless. The web build, with its size in the summary. |
 | `linux-native` | GitHub-hosted Ubuntu | The native Linux build and unit tests, for information only until epic #15. It also runs the tests of `rune-linux-video.patch`, which live in `rune-media-av`, with GStreamer installed. The job has `continue-on-error`, so it does not fail the nightly. It is apart from `linux-and-web` because a lost runner fails its whole job: the runner was lost in this build on four nights from 2026-11-21, most likely out of memory. The job adds 8 GB of swap. Its limit is 90 minutes: with a cold cargo cache the build and tests took more than 49. |
-| `macos-parity` | the test Mac, in a logged-in desktop session | Its limit is 150 minutes: a night that recaptures every golden needs about 105. `cargo clippy --all-targets -- -D warnings`, which also rejects direct calls to Rune's memo (see `docs/memo.md`). Then `./run_parity.sh --focus-tests --yes`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice: once with no OS focus and once with real focus changes, which must agree), plus the on-screen focus tests. It runs Clippy again, builds Ruwel and runs its unit tests as part of the harness, and fails on unexpected Rune performance warnings in `out/rune/perf_warn.log` (see `docs/memo.md`). After it, `./gradlew renderJsvg` draws the patched icon cells through the IDE's Swing renderer, and `RUWEL_REQUIRE_JSVG=1 cargo test --test jsvg_patched` compares Ruwel's with them (#56). Then `cargo check --bin showcase --features hot`, and `tools/hot_smoke.py`, which runs `./hot.sh` headless and checks that a body edit patches with the state kept and an `impl` edit restarts (see `docs/HOT_RELOAD.md`). The next step tests that each value of a theme reaches the screen (see `docs/THEME.md`). Last, `markdown_stream_bench` measures Markdown that streams in. The summary shows its numbers, and `out/stream.json` in the artefacts has all of them. Only a crash fails it (see `docs/MARKDOWN_STREAM_BENCH.md`). |
+| `macos-parity` | the Mac runner, if there is one (see [Runners](#runners)), in a logged-in desktop session | Its limit is 150 minutes: a night that recaptures every golden needs about 105. `cargo clippy --all-targets -- -D warnings`, which also rejects direct calls to Rune's memo (see `docs/memo.md`). Then `./run_parity.sh --focus-tests --yes`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice: once with no OS focus and once with real focus changes, which must agree), plus the on-screen focus tests. It runs Clippy again, builds Ruwel and runs its unit tests as part of the harness, and fails on unexpected Rune performance warnings in `out/rune/perf_warn.log` (see `docs/memo.md`). After it, `./gradlew renderJsvg` draws the patched icon cells through the IDE's Swing renderer, and `RUWEL_REQUIRE_JSVG=1 cargo test --test jsvg_patched` compares Ruwel's with them (#56). Then `cargo check --bin showcase --features hot`, and `tools/hot_smoke.py`, which runs `./hot.sh` headless and checks that a body edit patches with the state kept and an `impl` edit restarts (see `docs/HOT_RELOAD.md`). The next step tests that each value of a theme reaches the screen (see `docs/THEME.md`). Last, `markdown_stream_bench` measures Markdown that streams in. The summary shows its numbers, and `out/stream.json` in the artefacts has all of them. Only a crash fails it (see `docs/MARKDOWN_STREAM_BENCH.md`). |
 
-The self-hosted Mac runner runs only what GitHub's runners cannot: the harness with on-screen Jewel
-goldens. Everything else runs on GitHub's hosted Ubuntu runners.
+The Mac runner runs only what Ubuntu cannot: the harness with on-screen Jewel goldens.
 
 The nightly run passes `--fresh`. A local run takes the on-screen goldens of most fixtures from
 a cache (see [GOLDEN_CACHE.md](GOLDEN_CACHE.md)). The nightly run captures every fixture instead,
@@ -50,7 +54,7 @@ change works: tests that fail without it, and screenshots, recordings, logs or m
 description. The reviewing agent and Codex check that proof. The nightly run on `main` does the
 heavy on-screen checks, and what it finds is fixed on `main`.
 
-The workflow is `.github/workflows/gate.yml`, on the test Mac's `ruwel-gui` runner. Start it with:
+The workflow is `.github/workflows/gate.yml`, on the Mac runner (see [Runners](#runners)). Start it with:
 
 ```sh
 gh workflow run gate.yml -R rock3r/ruwel -f sha=<full commit SHA> [-f merge_main=true] [-f full=true]
@@ -113,32 +117,49 @@ each failure, and the failures are fixed like any other issue.
 
 ## Runners
 
-Two kinds of runner run the nightly workflow:
+Every job that needs no Mac runs on GitHub's `ubuntu-latest`. The Mac jobs, `macos-parity` in the nightly run and the
+gate, run on the runner that the repository variable `MACOS_RUNNER` names. It holds one runner label.
 
-- **GitHub-hosted `ubuntu-latest`** for every job that does not need a desktop.
-- **One self-hosted Mac runner** with the labels `self-hosted, macOS, ARM64, ruwel-gui`, on
-  the test Mac. It is registered only for `rock3r/ruwel` and is separate from any runner that other
-  repositories use.
+| `MACOS_RUNNER` | What happens |
+| --- | --- |
+| not set | There is no Mac runner. The workflow skips `macos-parity`, and the gate stops at once with a message. A maintainer runs both checks by hand on a Mac, with the commands of the workflow |
+| a GitHub label, such as `macos-26` | GitHub's own Mac. It is new for each job, so code in a pull request can't harm anything |
+| `ruwel-gui` | A self-hosted Mac, only while the repository is private |
 
-**The Mac runner cannot be a background service.** The pixel goldens are captures of real Jewel
-windows, drawn by Metal. A launchd daemon has no window server session, so it can neither open those
-windows nor capture them. The runner runs as a LaunchAgent in the desktop session of a user who
-stays logged in, and that user's runner has the Screen Recording permission, granted once in System
-Settings.
+It is not set now.
 
-### Set up the Mac runner
+### The plan for a public repository
 
-1. On the Mac, logged in at the desktop as the user who stays logged in, run
-   `./ci/setup-mac-runner.sh` from a checkout of this repository. It needs `gh` with admin rights on
-   `rock3r/ruwel`. It installs the runner in `~/actions-runner-ruwel` and a LaunchAgent that starts
-   it with the desktop session.
-2. Start the Nightly workflow by hand from the Actions tab while you are at the Mac. The first
-   on-screen capture makes macOS ask for the Screen Recording permission. Allow it. If no prompt
-   appears and the capture fails, add the process that the capture log names in System Settings >
-   Privacy & Security > Screen & System Audio Recording, then run the workflow again.
+**A public repository uses only GitHub's runners.** They are free there. In a private repository, the Mac ones are
+expensive. **Never add a self-hosted runner to a public repository:** GitHub warns that a pull request from a fork can run
+its code on the machine.
 
-This has not been tried yet: which process macOS asks about (the runner, Java or the terminal) is
-not checked.
+These points are not measured yet, and decide which checks can move to GitHub's Mac:
 
-Only `main` runs on the Mac runner: the workflow has no `pull_request` trigger, so code from a PR
-never runs on it.
+- **Space, memory and time.** The [standard arm64 Mac](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+  has 3 cores, 7 GB of memory and 14 GB of storage. The gate builds Ruwel, the oracle and the parity harness.
+- **The screen.** The on-screen goldens are captures of real Jewel windows, drawn by Metal. They need the Screen Recording
+  permission and a display with the right scale.
+- **The golden cache** is empty for each job, so every run captures all fixtures. The instability log starts empty too.
+
+GitHub's standard Windows runners are free in a public repository too. All of Ruwel's tests pass on Windows since 2026-12-31, but
+only by hand so far, so a Windows job can follow.
+
+If the on-screen checks don't fit there, they stay a check that a maintainer runs by hand. Another way is a virtual machine
+that is made new for each job.
+
+### Set up a self-hosted Mac, for a private repository
+
+The runner can't be a background service. A launchd daemon has no window server session, so it can neither open Jewel's
+windows nor capture them. It runs as a LaunchAgent in the desktop session of a user who stays logged in, and that user has
+granted the Screen Recording permission once in System Settings.
+
+1. On the Mac, logged in at the desktop as that user, run `./ci/setup-mac-runner.sh` from a checkout of this repository. It
+   needs `gh` with admin rights on `rock3r/ruwel`. It installs the runner in `~/actions-runner-ruwel`, and a LaunchAgent that
+   starts it with the desktop session. It refuses a public repository.
+2. Set the variable: `gh variable set MACOS_RUNNER -R rock3r/ruwel -b ruwel-gui`.
+3. Start the Nightly workflow by hand from the Actions tab while you are at the Mac. The first on-screen capture makes macOS
+   ask for the Screen Recording permission. Allow it. If no prompt appears and the capture fails, add the process that the
+   capture log names in System Settings > Privacy & Security > Screen & System Audio Recording, then run the workflow again.
+
+Before the repository becomes public, remove the runner and delete the variable.

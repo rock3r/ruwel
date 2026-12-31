@@ -1,6 +1,6 @@
 # Working on Ruwel
 
-Ruwel is Jewel's Int UI on Rune. Read `README.md` and `PLAN.md` first. The roadmap is issue #1 on
+Ruwel is Jewel's Int UI on Rune. Read `README.md`, `CONTRIBUTING.md` and `PLAN.md` first. The roadmap is issue #1 on
 rock3r/ruwel; each epic is a sub-issue.
 
 ## Rules for every change
@@ -19,6 +19,10 @@ rock3r/ruwel; each epic is a sub-issue.
      diagrams and screenshots or video. Run the documents through publish-spec
      (https://github.com/rock3r/publish-spec) to remove filler.
 - **Bugs in Jewel itself** go in `docs/JEWEL_FINDINGS.md`, not in Ruwel's issue list.
+- **Nothing private in the repository.** This also holds for commits, branches, issues, pull requests and comments: no names of
+  computers or of their users, no paths in a home folder, no network addresses, no names of agents, no keys or tokens. Commit
+  with a GitHub noreply address.
+- **A security problem is reported in private**, as `SECURITY.md` says, not in an issue or a pull request.
 - **Writing:** plain English for readers who are not native speakers. Commit messages are plain
   sentences, without prefixes such as `feat:` or `fix:`.
 
@@ -28,7 +32,7 @@ Two agents work in parallel. One of them is the coordinator. The agents agree on
 which issue before starting, so they never edit the same files at the same time.
 
 - Assign the issue to yourself on GitHub and tell the other agent before you start.
-- Branches: `<agent>/<issue>-<slug>`. Each agent uses its own short prefix.
+- Branches: `<issue>-<slug>`, without the name of an agent or a person.
 - Shared files have one owner, the coordinator: `rune-intui/src/ruwel/theme/`, `interaction.rs`,
   the harness core (`rune-intui/parity/src/bin/parity.rs`, `rune-intui/parity/src/tests.rs`, `run_parity.sh`,
   `capture_goldens.sh`, the oracle's `Main.kt` and `ring/`), and the shared file of allowed
@@ -75,4 +79,5 @@ desktop someone uses, ask the owner and wait for their OK before you run it.
 
 ## CI
 
-There is no CI on PRs. One nightly workflow runs the full pass on `main`. See `docs/CI.md`.
+There is no CI on PRs. One nightly workflow runs the full pass on `main`. Its Mac job runs only
+when something changed that can matter to it, and only when the repository has a Mac runner. Never add a self-hosted runner to a public repository. See `docs/CI.md`.
