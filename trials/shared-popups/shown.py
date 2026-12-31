@@ -30,7 +30,7 @@ class X11:
         i = ImageGrab.grab(xdisplay=self.D).convert('RGB'); i.save(path); return i.width, i.height, i.tobytes(), i.width * 3, 3
 
 class Gnome:
-    KEYS = dict(Down=0xff54, Up=0xff52, Left=0xff51, Right=0xff53, Return=0xff0d, Escape=0xff1b, End=0xff57)
+    KEYS = dict(Down=0xff54, Up=0xff52, Left=0xff51, Right=0xff53, Return=0xff0d, Escape=0xff1b, End=0xff57, Tab=0xff09, h=0x68, i=0x69, space=0x20)
     def __init__(self):
         self.env = base | {'WAYLAND_DISPLAY': 'wayland-shown'}
         spawn(['pipewire'], base, 'pipewire'); spawn(['wireplumber'], base, 'wireplumber'); time.sleep(1)
@@ -110,9 +110,16 @@ def context(a):
     a.click('area', 3); a.want('a secondary click opens it', 'context=true'); a.drawn('the context menu', 'copy')
     a.key('Down', 'Return'); a.want('Down and Enter pick', 'context=false', r'picked=\["cut"\]')
     a.click('area', 3); a.click('tipped'); a.want('a click outside closes it', 'context=false')
+def find(a):
+    a.click('find'); a.want('a click opens a popup with a text field', 'find=true'); a.drawn('the popup', 'go')
+    a.key('h', 'i'); a.want('the keyboard types in it', 'query="hi"'); a.shot('typed')
+    a.key('Tab', 'space'); a.want('Tab and Space press its button', r'picked=\["go"\]', r'focus=Some\("go"\)')
+    a.click('query'); a.key('i'); a.want('a click puts the caret in the field', 'query="hii"')
+    a.key('Escape'); a.want('Escape closes it', 'find=false', r'focus=Some\("find"\)')
+    a.key('h'); a.want('the window has the keys again', 'query="hii"')
 try:
     desk = {'x11': X11, 'gnome': Gnome}[KIND]()
-    for f in (tooltip, combo, menu, submenu, context):
+    for f in (tooltip, combo, menu, submenu, context, find):
         a = None
         try: a = Run(desk, f.__name__); f(a)
         except Exception as e: print('SCRIPT ERROR', repr(e), flush=True); failed.append(f.__name__)

@@ -330,7 +330,7 @@ fn close_all<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &MenuProps<S, 
 /// menu opened. It comes after the app's `on_dismiss`, whose `popup::closed` focuses the opener
 /// with no ring, so it wins. Only for a menu with `focus_anchor_on_close`.
 fn give_focus_back(anchor: &UiKey, ring: bool, tx: &mut Tx) {
-    popup::focus(tx, anchor.as_str(), ring);
+    tx.focus(anchor.as_str(), ring);
 }
 
 /// A press outside every level: each open level's popup hears it as a press outside, and passes it
@@ -412,7 +412,7 @@ fn move_focus<S: HasIx>(s: &mut S, state_mut: impl MenuStateMut<S>, keys: &[UiKe
     };
     tx.instant();
     state_mut(s).moving = Some(keys[next].clone());
-    popup::focus(tx, keys[next].as_str(), false);
+    tx.focus(keys[next].as_str(), false);
 }
 
 /// The menu's key handler (`handlePopupMenuOnKeyEvent`, and a submenu item's Right), for the last
@@ -436,7 +436,7 @@ fn on_key<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(tree: Rc<Vec<MenuEnt
                 _ => false,
             },
             Key::Left => match path.last() {
-                Some(item) => { tx.instant(); let item = item.clone(); let st = state_mut(s); st.path.pop(); st.sync_modes(); popup::focus(tx, item.as_str(), false); true }
+                Some(item) => { tx.instant(); let item = item.clone(); let st = state_mut(s); st.path.pop(); st.sync_modes(); tx.focus(item.as_str(), false); true }
                 None => false,
             },
             _ => false,
@@ -725,7 +725,7 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
     let style = &t.popup_container;
     let (m, c) = (&style.metrics, &style.colors);
     let scale = cx.env().scale;
-    let corner = m.corner_size.resolve(cx.layout(&key).map_or(0.0, |r| r[2]), 0.0);
+    let corner = m.corner_size.resolve(popup::layout(cx, &key).map_or(0.0, |r| r[2]), 0.0);
     // `popupShadowAndBorder`, as the combo box's popup: the border, and no shadow in a native popup's
     // content, whose window the system draws the shadow of (#389).
     // Only the selectable items count, as Jewel's `MenuContentImpl` counts them (482-487).
@@ -746,7 +746,7 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
         let item = st.path[depth].clone();
         st.path.truncate(depth);
         st.sync_modes();
-        if !s.ix().focused.as_ref().is_some_and(|f| level_keys.contains(f)) { popup::focus(tx, item.as_str(), false) }
+        if !s.ix().focused.as_ref().is_some_and(|f| level_keys.contains(f)) { tx.focus(item.as_str(), false) }
     });
     if let Some(first) = first {
         let own = handlers.on_key.take();
@@ -756,9 +756,11 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
     // it covers aren't hovered there (Compose gives the pointer to the topmost layer).
     let covers: Vec<[f32; 4]> = (depth + 1..=path.len())
         .filter_map(|d| level(tree, &path[..d - 1]).and_then(|l| submenu_in(l, &path[d - 1])))
-        .filter_map(|m| cx.layout(&m.popup_key)).collect();
+        .filter_map(|m| popup::layout(cx, &m.popup_key)).collect();
     let covers = Rc::new(covers);
     let handlers = handlers.covered_by(covers.clone());
+    // A popup of Rune's own host has a pointer of its own: this level hears nothing of it where a submenu is.
+    let covers = if popup::shares::<S>() { Rc::default() } else { covers };
     let ctx = Level { depth, tree: tree.clone(), covers, close_all: close_all(p), state, state_mut, any_icon, any_keybinding, scale };
     // Built in the menu's own popup scope, whatever level this is: the submenus are part of the
     // menu, whose popup `Ix` knows as the one open.
@@ -834,12 +836,12 @@ fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<UiKey>>, depth: usize, state: imp
         match back {
             // The opener has it back with the ring it had when the menu opened, as Compose never
             // took its focus; a submenu's item shows none.
-            Some(back) => popup::focus(tx, &back, depth == 0 && state(s).opener_ring),
+            Some(back) => tx.focus(back, depth == 0 && state(s).opener_ring),
             // A menu opened with nothing focused, as a context menu on content that takes no
             // focus: the item loses it, and Down starts from the first item again (#299,
             // `leave_menu`). Only while the menu is open: a level that goes as the menu closes
             // reports its leave too, after `popup::closed` gave the focus back.
-            None if depth == 0 && s.ix().popup.is_some() => popup::blur(tx),
+            None if depth == 0 && s.ix().popup.is_some() => tx.blur(),
             None => {}
         }
     }
@@ -938,7 +940,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // A selected item takes the focus as the menu opens, when Rune first shows it.
     let r = if selected && enabled {
         let visible_key = key.clone();
-        r.on_visible(move |_: &mut S, shown, tx| if shown { tx.instant(); popup::focus(tx, visible_key.as_str(), false) })
+        r.on_visible(move |_: &mut S, shown, tx| if shown { tx.instant(); tx.focus(visible_key.as_str(), false) })
     } else { r };
     if !enabled { return r }
     // What a click, Enter or Space does: an item runs its `on_click` and closes every level; a
@@ -1000,7 +1002,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
                     if d <= wanted.len() { None } else { Some(old[wanted.len()].clone()) },
                 _ => Some(key.clone()),
             };
-            if let Some(f) = target && s.ix().focused.as_ref() != Some(&f) { tx.instant(); popup::focus(tx, f.as_str(), false); s.ix_mut().focus_requested = Some(f) }
+            if let Some(f) = target && s.ix().focused.as_ref() != Some(&f) { tx.instant(); tx.focus(f.as_str(), false); s.ix_mut().focus_requested = Some(f) }
         });
     let click = activate.clone();
     // `interactive` for the item's key, with the press putting the input mode to `Touch`.

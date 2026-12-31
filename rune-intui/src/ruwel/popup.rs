@@ -248,7 +248,7 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     ix.on_popup = 0;
     let requested = ix.focus_requested.take();
     let back = ix.focused_behind.take();
-    if let Some(k) = back.clone() && (ix.focused.as_ref() != Some(&k) || requested.is_some_and(|r| r != k)) { focus(tx, &k, false) }
+    if let Some(k) = back.clone() && (ix.focused.as_ref() != Some(&k) || requested.is_some_and(|r| r != k)) { tx.focus(k, false) }
     let Some(closing) = closing else { return };
     if MODALS.with(|m| m.borrow_mut().remove(&closing)) {
         OUTER.with(|o| o.borrow_mut().retain(|r| r.key != closing));
@@ -264,7 +264,7 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     // after the focused control of the closed popup, such as a submenu's item, reports its loss:
     // that control must not read as a control of the modal that lost the focus to a popup
     // (`interaction::focus_change`), so `Ix` holds the new focus already.
-    if back.is_some() { ix.focused = back }
+    if back.is_some() { ix.focused = back; ix.focus_scope = ix.popup.clone() }
     ix.hover_in_popup = ix.hovered.clone();
     ix.hover_behind = outer.hover_behind;
     // Nothing behind a modal takes the hover, so the hover is the modal's own wherever the pointer
@@ -288,7 +288,8 @@ pub(crate) fn switched<S: HasIx>(s: &mut S, key: impl Into<UiKey>, controls: &[U
     ix.focus_requested = None;
     if !ix.focused.as_ref().is_some_and(|f| controls.contains(f)) { return }
     ix.focused = ix.focused_behind.clone();
-    match ix.focused.clone() { Some(k) => focus(tx, &k, false), None => blur(tx) }
+    ix.focus_scope = None;
+    match ix.focused.clone() { Some(k) => tx.focus(k, false), None => tx.blur() }
 }
 
 /// Whether `key` is the control that had the focus when a modal popup under the open popup opened,
@@ -478,22 +479,42 @@ pub(crate) fn shield<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, 
 /// is, and is placed on the screen by `placement` ([`place`]).
 pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
                                placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
-    layer(cx, key.into(), props, handlers, placement, content, None)
+    layer(cx, key.into(), props, handlers, placement, content, None, None)
+}
+
+/// What builds the content of a popup from the app's state.
+type Content<S> = Rc<dyn Fn(&S, &Cx<S>) -> El>;
+
+/// [`popup_layer`] with content that can be built at any time, also after the window's view ran. In an app that
+/// `ruwel::shared_popup::connect` got, Rune's own host shows the popup, unless it is modal or a modal popup opens it.
+///
+/// There the popup runs a view of its own. Rune keeps the focus and the text of a field in the app's state, so a popup with a
+/// text field has to build its content from the state of that moment. `cx` is then the popup's own.
+pub fn popup_view<S: HasIx>(s: &S, cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
+                              placement: PopupPlacement, content: impl Fn(&S, &Cx<S>) -> El + 'static) -> El {
+    if props.modal || !shares::<S>() { return popup_layer(cx, key, props, handlers, placement, || content(s, cx)) }
+    let content: Content<S> = Rc::new(content);
+    let own = super::shared_popup::of::<S>().map(super::shared_popup::Opener);
+    layer(cx, key.into(), props, handlers, placement, || content(s, cx), own, Some(content.clone()))
 }
 
 /// [`popup_layer`] for a popup without a text field: in an app that `ruwel::shared_popup::connect` got, Rune's own host shows it.
 pub(crate) fn shared_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
                                      placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
-    // Rune's host has no modal popup over a window (`El::modal`), so what a modal popup opens stays with it.
-    let own = if MODAL_PARENT.with(|m| m.borrow().is_some()) { None } else { super::shared_popup::of::<S>().map(super::shared_popup::Opener) };
-    layer(cx, key.into(), props, handlers, placement, content, own)
+    let own = shares::<S>().then(super::shared_popup::of::<S>).flatten().map(super::shared_popup::Opener);
+    layer(cx, key.into(), props, handlers, placement, content, own, None)
 }
 
-fn layer<S: HasIx>(cx: &Cx<S>, key: UiKey, props: PopupProperties, handlers: PopupHandlers<S>,
-                   placement: PopupPlacement, content: impl FnOnce() -> El, own: Option<super::shared_popup::Opener>) -> El {
+/// Whether Rune's own host shows what the view opens now with [`shared_layer`]. Rune's host has no modal popup over a window
+/// (`El::modal`), so what a modal popup opens stays with it.
+pub(crate) fn shares<S: HasIx>() -> bool { MODAL_PARENT.with(|m| m.borrow().is_none()) && super::shared_popup::of::<S>().is_some() }
+
+#[allow(clippy::too_many_arguments)]
+fn layer<S: HasIx>(cx: &Cx<S>, key: UiKey, props: PopupProperties, handlers: PopupHandlers<S>, placement: PopupPlacement,
+                   content: impl FnOnce() -> El, own: Option<super::shared_popup::Opener>, later: Option<Content<S>>) -> El {
     register_preview(&key, &handlers);
     let screen = match &own { Some(own) => own.0.borrow().screen(cx.env().scale), None => screen(cx) };
-    let size = cx.layout(&key).map_or([0.0, 0.0], |r| [r[2], r[3]]);
+    let size = match &own { Some(own) => own.0.borrow().size(cx, &key), None => cx.layout(&key).map(|r| [r[2], r[3]]) }.unwrap_or([0.0, 0.0]);
     let anchor = match &placement { PopupPlacement::Anchored { anchor, .. } | PopupPlacement::Provider { anchor, .. } => anchor };
     let anchor_rect = cx.window_layout(anchor);
     // Until the anchor is laid out, the popup waits at the window's origin, unmeasured; the view runs
@@ -510,15 +531,15 @@ fn layer<S: HasIx>(cx: &Cx<S>, key: UiKey, props: PopupProperties, handlers: Pop
         (_, None) => (PopupRequest::new(Anchor::Rect([0.0; 4]), exactly(), size), work_area(&screen, [0.0; 4])),
     };
     let request = request.input(input(props));
-    native_root(cx, &key, props, handlers, &request, (work[2], work[3]), content, own)
+    native_root(cx, &key, props, handlers, &request, (work[2], work[3]), content, own, later)
 }
 
 /// The native popup keyed `key` at the place `request` asks for, with the content `content` builds
 /// in the popup's scope, its panel at most `max` points large: the layer [`popup_layer`] builds,
-/// or, with `own`, as a popup of Rune's own host.
+/// or, with `own`, as a popup of Rune's own host. That one builds its content again with `later`, if there is one.
 #[allow(clippy::too_many_arguments)]
 fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handlers: PopupHandlers<S>,
-                  request: &PopupRequest, max: (f32, f32), content: impl FnOnce() -> El, own: Option<super::shared_popup::Opener>) -> El {
+                  request: &PopupRequest, max: (f32, f32), content: impl FnOnce() -> El, own: Option<super::shared_popup::Opener>, later: Option<Content<S>>) -> El {
     register_preview(key, &handlers);
     DISMISSALS.with(|d| d.borrow_mut().insert(key.to_string(), (Rc::new(handlers.on_dismiss.clone()) as Rc<dyn std::any::Any>, props)));
     // Jewel's `JDialogRenderer` rounds the popup window's position down to whole points
@@ -535,23 +556,18 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
         Some(modal) if !props.focusable => modal,
         _ => key.clone(),
     };
-    let content = super::interaction::in_popup_scope(scope, content).max_w(max.0).max_h(max.1);
-    // The pointer on the panel takes the hover from the content behind (`Ix::on_popup`). A modal
-    // popup under another popup is content behind that one, and its panel counts for nothing then.
-    let me = key.clone();
-    let panel = panel(key, props, &handlers, content).max_w(max.0).max_h(max.1)
-        .chain_on_hover_change(move |s: &mut S, inside, tx| {
-            let ix = s.ix_mut();
-            if ix.popup.is_none() || ix.popup_in_window { return }
-            if props.modal && ix.popup.as_ref() != Some(&me) { return }
-            tx.instant();
-            ix.on_popup = if inside { ix.on_popup.saturating_add(1) } else { ix.on_popup.saturating_sub(1) };
-            super::interaction::settle_native_hover(ix);
-        });
+    let panel = native_panel(key, props, &handlers, max, scope.clone(), content);
+    let later = later.map(|content| {
+        let (key, handlers) = (key.clone(), handlers.clone());
+        Rc::new(move |s: &S, cx: &Cx<S>| native_panel(&key, props, &handlers, max, scope.clone(), || content(s, cx))) as Content<S>
+    });
     if let Some(own) = own {
+        let (scope, shown) = (key.clone(), handlers.clone());
+        let keys = props.focusable.then(|| el().key(format!("{key}__keys")).absolute(0.0, 0.0).size(0.0, 0.0).a11y_hidden()
+            .key_layer(move |s: &mut S, k, tx| outer_keys(s, k, tx, props, &handlers, &scope)));
         let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(rune::Transition::none());
-        let native = own.root(cx, key, request, max, panel);
-        return match outside_clicks(cx, key, props, &handlers, Some(&own)) { Some(observer) => layer.child(observer).child(native), None => layer.child(native) };
+        let native = own.root(cx, key, request, max, panel, keys, later);
+        return match outside_clicks(cx, key, props, &shown, Some(&own)) { Some(observer) => layer.child(observer).child(native), None => layer.child(native) };
     }
     // Jewel rounds the window's size down too, and the window cuts the content (#550). So the root is
     // cut to whole points, and the panel lies in a box that draws nothing and is as large as the
@@ -575,6 +591,23 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
         Some(observer) => layer.child(observer).child(root),
         None => layer.child(root),
     }
+}
+
+/// The panel of the native popup keyed `key`, at most `max` points large, with what `content` builds in the popup scope `scope`.
+fn native_panel<S: HasIx>(key: &UiKey, props: PopupProperties, handlers: &PopupHandlers<S>, max: (f32, f32), scope: UiKey, content: impl FnOnce() -> El) -> El {
+    let content = super::interaction::in_popup_scope(scope, content).max_w(max.0).max_h(max.1);
+    // The pointer on the panel takes the hover from the content behind (`Ix::on_popup`). A modal
+    // popup under another popup is content behind that one, and its panel counts for nothing then.
+    let me = key.clone();
+    panel(key, props, handlers, content).max_w(max.0).max_h(max.1)
+        .chain_on_hover_change(move |s: &mut S, inside, tx| {
+            let ix = s.ix_mut();
+            if ix.popup.is_none() || ix.popup_in_window { return }
+            if props.modal && ix.popup.as_ref() != Some(&me) { return }
+            tx.instant();
+            ix.on_popup = if inside { ix.on_popup.saturating_add(1) } else { ix.on_popup.saturating_sub(1) };
+            super::interaction::settle_native_hover(ix);
+        })
 }
 
 /// The popups that controls inside the open modal popup keyed `modal` open, such as a dialog's
@@ -633,7 +666,7 @@ fn button_bit(button: PointerButton) -> u8 {
 fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handlers: &PopupHandlers<S>,
                             own: Option<&super::shared_popup::Opener>) -> Option<El> {
     if !(props.focusable && props.consume_pointer_input_outside && props.dismiss_on_click_outside) { return None }
-    let (dismiss, panel_rect, covered_by) = (handlers.on_dismiss.clone(), cx.layout(key), handlers.covered_by.clone());
+    let (dismiss, panel_rect, covered_by) = (handlers.on_dismiss.clone(), layout(cx, key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     let (press_key, key) = (key.clone(), key.clone());
     let pressed: Rc<dyn Fn(PointerButton, [f32; 2])> = Rc::new(move |button, at| {
@@ -682,19 +715,16 @@ pub(super) fn released<S: HasIx>(s: &mut S, button: PointerButton, tx: &mut Tx) 
     any
 }
 
-/// Moves the window's focus to `key`, also from a handler that runs in a native popup of `ruwel::shared_popup`.
-pub(crate) fn focus(tx: &mut Tx, key: &str, ring: bool) {
-    if !super::shared_popup::wants_focus(Some((key.to_owned(), ring))) { tx.focus(key, ring) }
+/// Runs `f` in the tree that shows the popup keyed `popup`: a native popup of `ruwel::shared_popup` has a tree of its own, which
+/// a scroll and `Tx::focus_next_in` of a handler in the window don't reach.
+pub(crate) fn in_tree_of<S: 'static>(popup: &str, tx: &mut Tx, f: impl Fn(&mut Tx) + 'static) {
+    let f = Rc::new(f);
+    let told = f.clone();
+    if !super::shared_popup::tell::<S>(popup, move |tx| told(tx)) { f(tx) }
 }
 
-/// `Tx::scroll_to_y` for an element that a native popup of `ruwel::shared_popup` may show.
-pub(crate) fn scroll_to_y<S: 'static>(tx: &mut Tx, key: String, y: f32) {
-    super::shared_popup::scroll_to_y::<S>(&key, y);
-    tx.scroll_to_y(key, y);
-}
-
-/// Takes the window's focus away, also from a handler that runs in a native popup of `ruwel::shared_popup`.
-pub(crate) fn blur(tx: &mut Tx) { if !super::shared_popup::wants_focus(None) { tx.blur() } }
+/// Where the popup keyed `popup` is in the window's points, wherever it is shown.
+pub(crate) fn layout<S: 'static>(cx: &Cx<S>, popup: &UiKey) -> Option<[f32; 4]> { super::shared_popup::rect::<S>(popup).or_else(|| cx.layout(popup)) }
 
 /// The screen Rune places popups against now ([`popup_api::screen`]), or the window alone outside a
 /// commit.
@@ -852,10 +882,11 @@ fn moves_focus(ev: &KeyEvent) -> bool { ev.key == Key::Tab && !(ev.mods.cmd || e
 /// [`forward_keys`] for a focusable popup keyed `popup`, with the focus outside it: Tab that the
 /// popup's handlers leave moves the focus to the popup's first control, and Shift+Tab to its last,
 /// as in Jewel's popup, which has a focus of its own (#982).
-fn outer_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, handlers: &PopupHandlers<S>, popup: &UiKey) -> bool {
+fn outer_keys<S: 'static>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, handlers: &PopupHandlers<S>, popup: &UiKey) -> bool {
     if !moves_focus(ev) { return forward_keys(s, ev, tx, props, handlers) }
     if took(s, ev, tx, handlers) { return true }
-    if ev.mods.shift { tx.focus_previous_in(popup.as_str(), true) } else { tx.focus_next_in(popup.as_str(), true) }
+    let (scope, back) = (popup.clone(), ev.mods.shift);
+    in_tree_of::<S>(popup, tx, move |tx| if back { tx.focus_previous_in(scope.as_str(), true) } else { tx.focus_next_in(scope.as_str(), true) });
     true
 }
 

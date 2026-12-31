@@ -4,7 +4,7 @@
 mod shown;
 
 use rune::{Env, Key, KeyEvent, Mods, PointerButton, PopupId, Runtime};
-use ruwel::{AccessibilityValue as _, HasIx};
+use ruwel::{AccessibilityValue as _, HasIx, popup};
 use shown::{SIZE, State};
 
 struct Ui { rt: Runtime<State> }
@@ -42,7 +42,17 @@ impl Ui {
         let id = self.open(popup);
         self.rt.state.ix_mut().popups.host().popup_elements(id).into_iter().filter_map(|e| e.text.map(|t| t.to_string())).collect()
     }
-    fn focused(&self) -> Option<String> { self.rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key.map(|k| k.to_string())) }
+    /// The one element with the focus, and the popup that it is in, if it is in one.
+    fn focus(&mut self) -> Option<(Option<&'static str>, String)> {
+        let mut all: Vec<_> = self.rt.elements().into_iter().filter(|e| e.focused).map(|e| (None, e.key.unwrap_or_default())).collect();
+        for popup in ["tip", "city_popup", "menu.menu", "more_popup", "context", "bar_0_menu", "bar_1_menu", "find_popup"] {
+            let Some(id) = self.id(popup) else { continue };
+            all.extend(self.rt.state.ix_mut().popups.host().popup_elements(id).into_iter().filter(|e| e.focused).map(|e| (Some(popup), e.key.unwrap_or_default())));
+        }
+        assert!(all.len() < 2, "one focus: {all:?}");
+        all.pop()
+    }
+    fn focused(&mut self) -> Option<String> { self.focus().map(|f| f.1) }
 }
 
 #[test]
@@ -85,14 +95,16 @@ fn a_menu_takes_the_keys_and_the_pointer() {
     let mut ui = Ui::new();
     ui.click("menu");
     assert!(ui.texts("menu.menu").contains(&"Copy".to_owned()));
-    assert!(ui.rt.accessibility_value().to_string().contains("Copy"), "a screen reader reads the menu in the window");
+    assert!(!ui.rt.accessibility_value().to_string().contains("Copy"), "the window has no copy of the menu");
+    assert_eq!(ui.focus(), Some((None, "menu".into())), "the control that opens a menu keeps the focus, as in Jewel");
     ui.key(Key::Down);
-    assert_eq!(ui.focused().as_deref(), Some("cut"));
-    // Hovering an item in the native popup moves the window's focus, so the keys go on from there.
+    assert_eq!(ui.focus(), Some((Some("menu.menu"), "cut".into())));
+    // Hovering an item moves the focus, so the keys go on from there.
     ui.point("menu.menu", "copy", false);
     assert_eq!(ui.focused().as_deref(), Some("copy"));
     ui.key(Key::Enter);
-    assert_eq!((ui.rt.state.picked.as_slice(), ui.id("menu.menu"), ui.focused().as_deref()), (["copy"].as_slice(), None, Some("menu")));
+    assert_eq!((ui.rt.state.picked.as_slice(), ui.id("menu.menu")), (["copy"].as_slice(), None));
+    assert_eq!(ui.focus(), Some((None, "menu".into())), "the focus is back in the window");
     ui.click("menu");
     ui.point("menu.menu", "paste", true);
     assert_eq!((ui.rt.state.picked.as_slice(), ui.id("menu.menu")), (["copy", "paste"].as_slice(), None));
@@ -180,4 +192,126 @@ fn a_menu_bar_opens_native_popups_and_moves_between_them() {
     assert_eq!(ui.focused().as_deref(), Some("open"));
     ui.point("bar_0_menu", "save", true);
     assert_eq!((ui.rt.state.picked.as_slice(), ui.rt.state.bar.open, ui.id("bar_0_menu")), (&["save"][..], None, None));
+}
+
+/// The popup's content is only in the popup's own tree, where a screen reader finds it.
+#[test]
+fn a_screen_reader_finds_the_content_of_a_popup_once() {
+    let mut ui = Ui::new();
+    for (opener, popup, part) in [("menu", "menu.menu", "Copy"), ("city", "city_popup", "Berlin"), ("find", "find_popup", "Go")] {
+        ui.click(opener);
+        assert!(!ui.rt.accessibility_value().to_string().contains(part), "{popup}: not in the window");
+        let id = ui.open(popup);
+        let all = ui.rt.state.ix_mut().popups.host().popup_elements(id);
+        let named: Vec<_> = all.iter().filter(|e| e.key.is_some() && e.accessible_name.as_deref() == Some(part)).collect();
+        assert!(named.len() == 1 && !named[0].inert, "{popup}: {named:?}");
+        ui.key(Key::Escape);
+        assert_eq!(ui.id(popup), None);
+    }
+}
+
+#[test]
+fn a_text_field_in_a_popup_takes_the_text_and_the_input_method() {
+    let mut ui = Ui::new();
+    ui.click("find");
+    assert_eq!(ui.focus().map(|f| f.0), Some(Some("find_popup")), "the window's handler gave the field the focus");
+    for c in ["a", "b"] { ui.key(Key::Text(c.into())); }
+    assert_eq!(ui.rt.state.query.text.to_string(), "ab");
+    ui.rt.ime(rune::Ime::Preedit("n".into(), Some((1, 1)), Vec::new()));
+    ui.settle();
+    assert!(ui.rt.state.query.preedit().is_some());
+    ui.rt.ime(rune::Ime::Commit("\u{4f60}".into()));
+    ui.settle();
+    assert_eq!(ui.rt.state.query.text.to_string(), "ab\u{4f60}");
+    ui.key(Key::Tab);
+    assert_eq!(ui.focus(), Some((Some("find_popup"), "go".into())));
+    ui.key(Key::Text(" ".into()));
+    assert_eq!(ui.rt.state.picked, ["go"]);
+    ui.key(Key::Tab);
+    assert_ne!(ui.focused().as_deref(), Some("go"), "Tab goes round in the popup");
+    ui.key(Key::Escape);
+    assert_eq!((ui.id("find_popup"), ui.focus()), (None, Some((None, "find".into()))));
+    ui.key(Key::Text("c".into()));
+    assert_eq!(ui.rt.state.query.text.to_string(), "ab\u{4f60}", "the popup is gone");
+}
+
+/// The focus is in the window, and the key goes to the popup.
+#[test]
+fn tab_goes_from_the_window_into_a_popup() {
+    let mut ui = Ui::new();
+    for (mods, want) in [(Mods::default(), None), (Mods { shift: true, ..Mods::default() }, Some("go"))] {
+        ui.click("find");
+        ui.rt.update(|_, tx| tx.focus("find", false));
+        ui.settle();
+        assert_eq!(ui.focus(), Some((None, "find".into())));
+        ui.rt.key(KeyEvent { key: Key::Tab, mods });
+        ui.settle();
+        let focus = ui.focus().expect("a focus");
+        assert_eq!(focus.0, Some("find_popup"));
+        if let Some(want) = want { assert_eq!(focus.1, want) } else { assert_ne!(focus.1, "go") }
+        ui.key(Key::Escape);
+    }
+}
+
+/// The focus goes from the opener to an item, back, and to an item again. Rune reports the item's gain before the opener's loss.
+#[test]
+fn the_focus_comes_back_after_it_went_there_twice() {
+    let mut ui = Ui::new();
+    ui.click("menu");
+    for _ in 0..2 {
+        ui.point("menu.menu", "copy", false);
+        assert_eq!(ui.focus(), Some((Some("menu.menu"), "copy".into())));
+        assert!(ui.rt.state.ix().state("menu", true).focused, "the opener keeps its look");
+        let id = ui.open("menu.menu");
+        ui.rt.state.ix_mut().popups.host().simulate_pointer_leave(id);
+        ui.settle();
+        assert_eq!(ui.focus(), Some((None, "menu".into())));
+    }
+    ui.point("menu.menu", "copy", false);
+    ui.key(Key::Escape);
+    assert_eq!(ui.focus(), Some((None, "menu".into())));
+    assert_eq!(ui.rt.state.ix().focused.as_deref(), Some("menu"));
+}
+
+/// The size of the popup is that of its own content, also when the content changes.
+#[test]
+fn a_popup_follows_the_size_of_its_content() {
+    let mut ui = Ui::new();
+    ui.click("find");
+    let id = ui.open("find_popup");
+    let size = |ui: &mut Ui| { let r = ui.rt.state.ix_mut().popups.host().configured_rect(id).unwrap(); (r.width(), r.height()) };
+    let before = size(&mut ui);
+    ui.rt.update(|s, _| s.more = true);
+    ui.settle();
+    assert_eq!((ui.open("find_popup"), size(&mut ui)), (id, (before.0, before.1 + 36.0)));
+    ui.point("find_popup", "query", true);
+    ui.point("find_popup", "space", true);
+    assert_eq!(ui.focus().map(|f| f.0), Some(Some("find_popup")), "a press on what takes no focus leaves it where it is");
+}
+
+/// A press in the window, outside the list, closes the list. The list has no copy in the window that hears it.
+#[test]
+fn a_press_in_the_window_closes_a_combo_box_list() {
+    let mut ui = Ui::new();
+    ui.click("city");
+    assert_eq!(ui.focus(), Some((None, "city".into())), "the field keeps the focus");
+    ui.click("corner");
+    assert_eq!((ui.rt.state.city.open, ui.id("city_popup")), (false, None));
+    ui.click("city");
+    let (x, y) = ui.rt.find("corner").unwrap();
+    ui.rt.button_down(x, y, PointerButton::Secondary); ui.rt.button_up(x, y, PointerButton::Secondary);
+    ui.settle();
+    assert_eq!((ui.rt.state.city.open, ui.id("city_popup")), (false, None), "also a press that leaves the focus in the field");
+}
+
+/// The focus is in one popup, and a menu opens over it.
+#[test]
+fn a_menu_over_a_popup_with_the_focus_takes_the_keys() {
+    let mut ui = Ui::new();
+    ui.click("find");
+    ui.rt.update(|s, _| { s.menu.open = true; popup::opened(s, "menu.menu") });
+    ui.settle();
+    assert_eq!(ui.focus().map(|f| f.0), Some(Some("find_popup")));
+    ui.key(Key::Down);
+    assert_eq!(ui.focus(), Some((Some("menu.menu"), "cut".into())));
 }
