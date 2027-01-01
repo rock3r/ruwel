@@ -224,7 +224,7 @@ If that popup is a dialog, the window and the dialogs under it stay usable, and 
 `tests/shared_popups.rs` runs these popups with Rune's simulated host. `trials/shared-popups/shown.py`
 drives the same app with a real pointer and keyboard: on X11 and on GNOME, each on a desktop of its own,
 and on the desktop of macOS and Windows.
-`tests/dialog_windows.rs` and the example `dialog_windows` do the same for dialogs. `shown.py` doesn't drive that example yet.
+`tests/dialog_windows.rs` and the example `dialog_windows` do the same for dialogs. `shown.py` chooses the steps for dialogs when the app's name contains "dialog".
 `trials/shared-popups/screen_reader.py` prints what a screen reader finds on X11.
 
 **These popups behave as the patched ones, which the parity run compares with Jewel.** The test

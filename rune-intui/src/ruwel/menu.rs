@@ -975,11 +975,14 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // that part is the item's hover, as Compose's. Rune gives pointer moves to the topmost element
     // hit only, so these handlers are on the same element as the press, after its own.
     let (leave_key, move_key) = (key.clone(), key.clone());
+    let own_popup = popup.clone();
     let hover_focus = |el: El| el
         .chain_on_hover_change(move |s: &mut S, inside, tx| {
             if !inside && state(s).hover.as_ref() == Some(&leave_key) { tx.instant(); state_mut(s).hover = None }
         })
         .chain_on_pointer_move_local(move |s: &mut S, p, tx| {
+            // The pointer can move once more over a menu that a click has closed. It must not take the focus back from the opener.
+            if own_popup.as_ref().is_some_and(super::shared_popup::is_closed::<S>) { return }
             let key = &move_key;
             let covered = covers.iter().any(|r| p.window_x >= r[0] && p.window_x < r[0] + r[2] && p.window_y >= r[1] && p.window_y < r[1] + r[3]);
             if covered {

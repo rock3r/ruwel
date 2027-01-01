@@ -119,7 +119,7 @@ const KEYS: [&[&str]; 4] = [&["Ctrl", "X"], &["Ctrl", "C"], &["Ctrl", "V"], &["C
 /// press point. `field` must keep Rune's field menu away, as `text_field_with_menu`'s does. Its input
 /// can be an app's own `rune::text_input`.
 pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextMenuKeys, enabled: bool, edit: EditAccess<S>) -> El {
-    let popup_open = s.ix().popup.is_some();
+    let popup_open = super::popup::another_open(s);
     let field_key = keys.field.as_str().to_owned();
     on_landed_press_in_field(field, field_key, PointerButton::Secondary, move |s: &mut S, press, tx: &mut Tx| {
         if popup_open || !enabled { return }

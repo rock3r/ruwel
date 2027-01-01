@@ -39,7 +39,7 @@ const WINDOW_MARGIN: f32 = 4.0;
 /// The area counts only the presses that land on it (`landed_press`): on its part a scrolling viewport's clip
 /// leaves visible, and not on something drawn over it.
 pub fn context_menu_area<S: HasIx>(_cx: &Cx<S>, s: &S, el: El, key: impl Into<super::UiKey>, open: impl Fn(&mut S, (f32, f32)) + 'static) -> El {
-    let popup_open = s.ix().popup.is_some();
+    let popup_open = super::popup::another_open(s);
     // The window point, not one in the area: the area's rect as the view was built can be stale by
     // the press, as a viewport that scrolled without the view running again leaves it.
     let key = key.into();

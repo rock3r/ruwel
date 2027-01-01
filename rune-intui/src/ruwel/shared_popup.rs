@@ -61,6 +61,8 @@ struct Popup {
     keys: Option<El>,
     /// Whether it is a modal popup.
     modal: bool,
+    /// Whether the app closed it. Its native popup stays until the next turn, and can still hear the pointer.
+    closed: bool,
     /// Which popup it is, counted as they open: a later one is over it.
     order: u64,
     /// Whether the popup goes when the window is no longer the active one.
@@ -339,6 +341,17 @@ pub(super) fn of<S: 'static>() -> Option<Rc<RefCell<Shared>>> { CONNECTED.with_b
 /// The box of the element keyed `key` in the popup that it is in, in that popup's points. See [`Shared::anchor`].
 pub(super) fn in_own_popup<S: 'static>(key: &UiKey) -> Option<[f32; 4]> { of::<S>()?.borrow().anchors.get(key)?.at.as_ref().map(|at| at.1) }
 
+/// Records that the app closed the popup keyed `key`, and with it what opened over it.
+pub(super) fn note_closed<S: 'static>(key: &UiKey) {
+    let Some(shared) = of::<S>() else { return };
+    let mut shared = shared.borrow_mut();
+    let Some(order) = shared.slots.iter().flatten().find(|p| p.key == *key).map(|p| p.order) else { return };
+    for p in shared.slots.iter_mut().flatten().filter(|p| p.order >= order) { p.closed = true }
+}
+
+/// Whether the app closed the popup keyed `key`, while Rune's own host still shows it.
+pub(super) fn is_closed<S: 'static>(key: &UiKey) -> bool { of::<S>().is_some_and(|shared| shared.borrow().slots.iter().flatten().any(|p| p.key == *key && p.closed)) }
+
 /// Whether Rune's own host shows the popup keyed `key`, or is asked to.
 pub(super) fn shows<S: 'static>(key: &UiKey) -> bool { of::<S>().is_some_and(|shared| shared.borrow().slots.iter().flatten().any(|p| p.key == *key)) }
 
@@ -435,11 +448,11 @@ impl Opener {
             let mut shared = shared.borrow_mut();
             let with_window = request.input != PopupInput::None && !modal;
             match shared.slots.iter_mut().flatten().find(|p| p.key == *key) {
-                Some(p) => { p.content = content.clone(); p.later = later; p.with_window = with_window; p.wanted = wanted.or(p.wanted); p.keys = keys.clone(); p.known = p.size }
+                Some(p) => { p.content = content.clone(); p.later = later; p.with_window = with_window; p.wanted = wanted.or(p.wanted); p.keys = keys.clone(); p.known = p.size; p.closed = false }
                 None => {
                     shared.opened += 1;
                     let order = shared.opened;
-                    let popup = Some(Popup { key: key.clone(), content: content.clone(), later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false });
+                    let popup = Some(Popup { key: key.clone(), content: content.clone(), later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false });
                     match shared.slots.iter().position(Option::is_none) {
                         Some(free) => shared.slots[free] = popup,
                         None if shared.slots.len() < SLOTS => shared.slots.push(popup),

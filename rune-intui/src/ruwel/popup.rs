@@ -254,6 +254,7 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     }
     if let Some(k) = back.clone() && (ix.focused.as_ref() != Some(&k) || requested.is_some_and(|r| r != k)) { tx.focus(k, false) }
     let Some(closing) = closing else { return };
+    super::shared_popup::note_closed::<S>(&closing);
     let was_modal = MODALS.with(|m| m.borrow_mut().remove(&closing));
     if was_modal { OUTER.with(|o| o.borrow_mut().retain(|r| r.key != closing)) }
     // A popup over a modal popup closed: the modal is the open popup again. The pointer can only be
@@ -745,6 +746,9 @@ pub(super) fn released<S: HasIx>(s: &mut S, button: PointerButton, tx: &mut Tx) 
 
 /// Where the popup keyed `popup` is in the window's points, wherever it is shown.
 pub(crate) fn layout<S: 'static>(cx: &Cx<S>, popup: &UiKey) -> Option<[f32; 4]> { super::shared_popup::rect::<S>(popup).or_else(|| cx.layout(popup)) }
+
+/// Whether a popup is open other than the one whose content is built now. A context menu opens in a dialog, and not behind one.
+pub(crate) fn another_open<S: HasIx>(s: &S) -> bool { s.ix().popup.as_ref().is_some_and(|open| super::interaction::current_popup_scope().as_ref() != Some(open)) }
 
 /// Where the control keyed `key` is in the window's points, also when it is in a popup of Rune's own host.
 pub(crate) fn control<S: HasIx>(cx: &Cx<S>, key: &UiKey) -> Option<[f32; 4]> {
