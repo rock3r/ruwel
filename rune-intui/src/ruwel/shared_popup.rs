@@ -481,9 +481,9 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let mut shared = shared.borrow_mut();
     let Some(p) = shared.slots.get_mut(N).and_then(Option::as_mut) else { return el() };
     if let Some(r) = cx.layout(&p.key) { p.size = Some([r[2], r[3]]) }
-    let (me, me_key) = (p.key.clone(), p.key.clone());
+    let me = p.key.clone();
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
-    let (at, order, content, modal) = (p.at.unwrap_or_default(), p.order, p.content.clone(), p.modal);
+    let (at, order, content) = (p.at.unwrap_or_default(), p.order, p.content.clone());
     // While this popup has the focus, the keys come here also when a later popup is over it.
     let mut over: Vec<_> = shared.slots.iter().flatten().filter(|p| p.order > order && p.id.is_some()).filter_map(|p| Some((p.order, p.keys.clone()?))).collect();
     over.sort_by_key(|o| o.0);
@@ -493,13 +493,18 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
             None => { a.at.take_if(|(popup, _)| *popup == me); }
         }
     }
+    // Each popup is a tree of its own, so a modal one that opened later makes this tree inert, as it does the window's.
+    let covered = shared.slots.iter().flatten().any(|p| p.modal && p.order > order && p.mounted > 0);
     drop(shared);
     let content = later.map_or(content, |build| build(s, cx));
     // A press on what takes no focus leaves it where it is, as in the app's root (`ruwel::popup`).
     // Int UI animates no change of state. Rune builds this view after a change in the window without the `Tx::instant` of the
-    // handler, so the popup says it itself. Content that animates on its own account uses `El::animated_changes`.
-    el().key(format!("{me_key}__tree")).w_full().h_full().instant_changes().preserve_focus_on_press(true).child(content)
-        .child(if modal { el().anchored(me_key.as_str(), rune::Side::Top, rune::Align::Start, 0.0).absolute(0.0, 0.0).size(0.0, 0.0).children(over.into_iter().map(|o| o.1)) } else { el().size(0.0, 0.0).absolute(0.0, 0.0).children(over.into_iter().map(|o| o.1)) })
+    // handler, so the popup says it itself: `instant_changes` for places and sizes, and no spring for colours. Content that animates
+    // on its own account uses `El::animated_changes` and `El::motion`.
+    let root = el().w_full().h_full().instant_changes().motion(rune::Spring::NONE).preserve_focus_on_press(true);
+    let root = if covered { root.inert() } else { root };
+    root.child(content)
+        .children(over.into_iter().map(|o| o.1))
         // A press here is outside the other popups.
         .on_any_press(move |_: &mut S, button, e: rune::PointerEvent, _| {
             let hear: Vec<Observer> = of::<S>().map_or_else(Vec::new, |p| p.borrow().observers.values().cloned().collect());

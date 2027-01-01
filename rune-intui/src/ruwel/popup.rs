@@ -248,6 +248,10 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     ix.on_popup = 0;
     let requested = ix.focus_requested.take();
     let back = ix.focused_behind.take();
+    // The tree of a popup that Rune's own host shows goes with the popup, and nothing in it hears that it lost the focus.
+    if back.is_none() && closing.is_some() && ix.focus_scope == closing && super::shared_popup::of::<S>().is_some() {
+        (ix.focused, ix.focused_in, ix.focus_scope) = (None, None, None);
+    }
     if let Some(k) = back.clone() && (ix.focused.as_ref() != Some(&k) || requested.is_some_and(|r| r != k)) { tx.focus(k, false) }
     let Some(closing) = closing else { return };
     if MODALS.with(|m| m.borrow_mut().remove(&closing)) {

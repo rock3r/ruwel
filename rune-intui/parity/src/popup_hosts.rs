@@ -3,7 +3,9 @@
 use super::{SCENARIOS, all_scenarios, on_all_cores, play_in, point};
 use crate::fixtures::{self, Spec};
 use rune::{ElementInfo, Env, PointerButton, PopupAnchorRect, PopupId, Runtime};
+use rune::render::cpu_boot::{CpuPainter, Scene, Target};
 use rune::runtime::popup_api::{Monitor, ScreenGeometry};
+use rune::runtime::popup_surface::{shift_into, surface_pixels};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -81,12 +83,53 @@ type Shown = ([f32; 4], String);
 fn shown(all: &[ElementInfo]) -> BTreeMap<String, Shown> {
     all.iter().filter_map(|e| {
         let key = e.key.as_deref()?;
-        let own = key.starts_with("rune.native_popup/") || key.ends_with("__native") || key.ends_with("__layer") || key.ends_with("__keys") || key.ends_with("__popups") || key.ends_with("__tree") || key.ends_with("__dialog");
+        let own = key.starts_with("rune.native_popup/") || key.ends_with("__native") || key.ends_with("__layer") || key.ends_with("__keys") || key.ends_with("__popups") || key.ends_with("__dialog");
         (!own && e.rect[2] > 0.0 && e.rect[3] > 0.0).then(|| (key.to_owned(), (e.rect, format!("{} {:?} focused={}", e.role, e.text, e.focused))))
     }).collect()
 }
 
 fn native_popups(all: &[ElementInfo]) -> bool { all.iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("rune.native_popup/"))) }
+
+/// The pixels of an open popup: its width, its height, and straight sRGB RGBA8.
+type Picture = (u32, u32, Vec<u8>);
+
+/// The popups that the patches show, each on a surface of its own as `--popup-screen` draws it, but with Rune's CPU
+/// painter: `PopupHost::capture_popup` has no other.
+fn patched_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
+    let paints: Vec<_> = rt.popup_paints().iter().filter(|p| !p.exiting).map(|p| (p.name.clone(), p.rect, p.range.clone())).collect();
+    paints.into_iter().map(|(name, rect, range)| {
+        let ([x, y], (w, h)) = surface_pixels(rect, 2.0);
+        let mut own = Vec::new();
+        shift_into(&rt.instances[range], (-x, -y), &mut own);
+        let mut painter = CpuPainter::new(1);
+        if rt.text.atlas.has_pending_fills() { painter.fill_masks(&mut rt.text.atlas); }
+        let mut px = vec![0; (w * h * 4) as usize];
+        let scene = Scene::new(&own, &rt.text.atlas, &rt.images, (w, h), [0.0; 4]).lcd(false).srgb_blend(rt.srgb_blend()).dither(rt.dither())
+            .fade_stops(rt.fade_stops()).compositor(false).font_smoothing(rt.font_smoothing());
+        painter.paint(&scene, &mut Target::new(&mut px, w, h)).unwrap_or_else(|e| panic!("the CPU painter cannot draw {name}: {}", e.name()));
+        rune::render::surface_alpha::premul_to_straight_rgba(&mut px, true, false);
+        (name, (w, h, px))
+    }).collect()
+}
+
+/// The popups of Rune's host, at rest. Its clock is the real one, and a scroll bar fades there as in the window.
+fn shared_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
+    for _ in 0..200 {
+        if rt.state.ix_mut().popups.host().next_motion_delay().is_none() { break }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rt.frame(0.0);
+    }
+    ruwel::shared_popup::open::<S>().into_iter().map(|(key, id)| {
+        let f = rt.state.ix_mut().popups.host().capture_popup(id).unwrap_or_else(|e| panic!("{key}: {e}"));
+        (key.to_string(), (f.width, f.height, f.rgba.to_vec()))
+    }).collect()
+}
+
+fn pixels_apart(a: &Picture, b: &Picture) -> Option<String> {
+    if (a.0, a.1) != (b.0, b.1) { return Some(format!("{} x {} px, and not {} x {}", b.0, b.1, a.0, a.1)) }
+    let apart: Vec<u8> = a.2.chunks(4).zip(b.2.chunks(4)).filter(|(p, q)| p != q).map(|(p, q)| p.iter().zip(q).map(|(x, y)| x.abs_diff(*y)).max().unwrap()).collect();
+    (!apart.is_empty()).then(|| format!("{} of {} pixels differ, by up to {}", apart.len(), a.0 * a.1, apart.iter().max().unwrap()))
+}
 
 /// What the two ways to play a scenario gave.
 pub struct Compared {
@@ -95,17 +138,18 @@ pub struct Compared {
     differences: Vec<String>,
 }
 
-/// A step: what the scenario observes, what is shown, and whether a popup is open through the patches and through Rune's host.
-type Steps = Vec<(Value, BTreeMap<String, Shown>, [bool; 2])>;
+/// A step: what the scenario observes, what is shown, whether a popup is open through the patches and through Rune's host, and
+/// the pixels of the popups of each.
+type Steps = Vec<(Value, BTreeMap<String, Shown>, [bool; 2], [BTreeMap<String, Picture>; 2])>;
 
 fn steps<S: Spec>(rt: Runtime<S>, sc: &Value) -> Steps {
     let mut seen = Vec::new();
     let (obs, _) = play_in::<S>(rt, &mut Hand::default(), sc, |_, _, rt| {
         let shared = !ruwel::shared_popup::open::<S>().is_empty();
         let all = elements(rt);
-        seen.push((shown(&all), [native_popups(&all), shared]));
+        seen.push((shown(&all), [native_popups(&all), shared], [patched_pictures(rt), shared_pictures(rt)]));
     });
-    obs.into_iter().zip(seen).map(|(o, (e, p))| (o, e, p)).collect()
+    obs.into_iter().zip(seen).map(|(o, (e, p, x))| (o, e, p, x)).collect()
 }
 
 /// An app of the fixture whose popups Rune's own host shows, on the same virtual screen as [`super::runtime`].
@@ -140,6 +184,12 @@ pub fn both<S: Spec>(sc: &Value) -> Option<Compared> {
                 Some((to, _)) if at.iter().zip(to).any(|(p, q)| (p - q).abs() > 0.01) => out.push(format!("step {n}: {k} is at {to:?} and not {at:?}")),
                 Some((_, is)) if is != what => out.push(format!("step {n}: {k} is {is} and not {what}")),
                 _ => {}
+            }
+        }
+        for (name, picture) in &b.3[1] {
+            match a.3[0].get(name) {
+                None => out.push(format!("step {n}: the popup {name} is not one of {:?}", a.3[0].keys().collect::<Vec<_>>())),
+                Some(p) => if let Some(d) = pixels_apart(p, picture) { out.push(format!("step {n}: the pixels of {name}: {d}")) }
             }
         }
         out.extend(b.1.keys().filter(|k| !a.1.contains_key(*k)).map(|k| format!("step {n}: {k} is only in Rune's host")));
