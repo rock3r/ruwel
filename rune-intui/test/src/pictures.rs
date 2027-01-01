@@ -11,11 +11,8 @@ use std::collections::BTreeMap;
 pub type Picture = (u32, u32, Vec<u8>);
 
 impl<S: 'static> Ui<S> {
-    /// [`popup_pictures`] of this window, with a caret that doesn't blink. Take it at the end of a test.
-    pub fn popup_pictures(&mut self) -> BTreeMap<String, Picture> {
-        self.keep_caret();
-        popup_pictures(&mut self.rt)
-    }
+    /// [`popup_pictures`] of this window.
+    pub fn popup_pictures(&mut self) -> BTreeMap<String, Picture> { popup_pictures(&mut self.rt) }
 }
 
 /// What each open popup draws on its own surface, by its key. Rune's CPU painter draws them all, because
