@@ -10,8 +10,8 @@
   `popup::closed(s, tx)`, which gives the focus back. `MenuButton`, the combo boxes and the text menu do this themselves. For a dialog,
   use `dialog::opened` and `dialog::closed`.
 - **At the root, last.** An element that comes later is in front.
-- **A popup of your own** is `ruwel::popup::popup_layer`, with `PopupHandlers::dismiss(..)`. Build its content in the closure that it
-  takes. Read the place of the anchor with `cx.window_layout(key)`, never from a position that you kept, because the content can
+- **A popup of your own** is `ruwel::popup::popup_view`, with `PopupHandlers::dismiss(..)`. Build its content in the closure that it
+  takes, from the state that the closure gets: Ruwel can call it again later. Read the place of the anchor with `cx.window_layout(key)`, never from a position that you kept, because the content can
   scroll.
 
 ## Dialogs and Escape

@@ -2,7 +2,7 @@
 //! Ruwel's patches to Rune (#915).
 //!
 //! An app asks for it with [`connect`]. Then its tooltips, combo box lists, menus and dialogs come this way, and so does what
-//! the app opens with `popup::popup_view`, such as the Got It tooltips, and the input of the speed search. What it opens with `popup::popup_layer`, and all popups of an app that isn't connected, still take the way of the patches (`popup::native_root`).
+//! the app opens with `popup::popup_view`, such as the Got It tooltips, and the input of the speed search. All popups of an app that isn't connected still take the way of the patches (`popup::native_root`).
 //!
 //! A popup is a tree of its own, with its own layout, focus, text input and accessibility. The window's tree has no copy of it.
 //! It has these parts for it:

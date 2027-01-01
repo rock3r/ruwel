@@ -150,7 +150,7 @@ makes a popup modal; a dialog is the only Ruwel component that sets it.
 
 ## How the shell works
 
-`dialog` is a thin layer over `popup::popup_layer`:
+`dialog` is a thin layer over `popup::popup_view`:
 
 - **Placement:** `dialog::CentredInAnchor` is a position provider that centres the popup in its
   anchor. The anchor is the popup's own layer, which fills the window (`<key>__layer`). The layer is
