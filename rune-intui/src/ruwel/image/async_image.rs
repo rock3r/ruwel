@@ -341,6 +341,7 @@ impl Presentation {
         if view.released {
             return ImageState::Empty;
         }
+        let before_generation = view.last.as_ref().map(|(generation, _)| *generation);
         // Nothing of another user's, not even while the slot is locked.
         view.last.take_if(|(_, s)| s.partition != *request.full_partition() && !loads_the_same(s.request.as_ref(), request));
         if view.partition != *request.full_partition() {
@@ -349,9 +350,8 @@ impl Presentation {
             view.seen = None;
             view.fade = None;
         }
-        // What it showed before, if it showed anything yet, and of which request.
+        // What it showed before, if it showed anything yet of this user's.
         let before = view.last.as_ref().map(|_| view.state());
-        let before_generation = view.last.as_ref().map(|(generation, _)| *generation);
         view.from_layout = matches!(request.size, SizeSpec::FromLayout(_));
         if !view.from_layout {
             // The element measures nothing while its size is not the request's: the next request

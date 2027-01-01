@@ -593,8 +593,9 @@ the slot.
 Give the partition with the request if you can. An interceptor can also set it, but then the view
 knows the partition only after the image loads:
 
-- The app's request stays equal when the account changes, so it starts nothing. Call the slot's
-  `restart()`.
+- The app's request stays equal when the account changes, so it starts nothing. For an `async_image`,
+  call the slot's `restart()`. A slot that the app fills with `load_into` has no restart (it returns
+  false): load the request into a new `ImageSlot`.
 - A slot drops such an image at its next request or restart, also when the account is the same. So
   `last_good` is empty while that request loads, and `use_existing_image_as_placeholder` shows the
   builder's placeholder.
