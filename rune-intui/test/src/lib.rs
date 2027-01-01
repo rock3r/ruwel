@@ -22,7 +22,6 @@
 //! ```
 mod find;
 mod keys;
-#[cfg(feature = "shared-popups")]
 pub mod pictures;
 mod popups;
 mod snapshot;
@@ -31,7 +30,7 @@ pub use find::{Element, Find, key, role, text};
 
 use rune::clipboard::MemoryClipboard;
 use rune::{App, Cx, El, ElementInfo, Env, KeyEvent, Mods, PhysicalInput, PointerButton, Runtime, Tx};
-use ruwel::layout_lint::{AllowEntry, LintLedger, Scope, Violation, lint_core, lint_runtime, load_allowances};
+use ruwel::layout_lint::{AllowEntry, LintLedger, Scope, Violation, lint_runtime, lint_tree, load_allowances};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -241,9 +240,9 @@ impl<S: 'static> Ui<S> {
     #[track_caller]
     pub fn drop_files(&mut self, find: impl Into<Find>, files: impl IntoIterator<Item = impl Into<PathBuf>>) {
         let (at, files) = (self.point(&find.into()), files.into_iter().map(Into::into).collect::<Vec<_>>());
-        self.files_at(at, |tree, at| tree.drag_files(files.clone(), at));
+        self.files_over(at, files.clone());
         self.frame(FRAME);
-        self.files_at(at, |tree, at| tree.drop_files(files.clone(), at));
+        self.files_dropped(at, files);
         self.settle();
     }
 
@@ -378,7 +377,7 @@ impl<S: 'static> Ui<S> {
     fn lint(&mut self) {
         if self.allowed.is_none() { return }
         let mut problems = lint_runtime(&self.rt, self.rt.viewport());
-        problems.extend(self.popup_problems(|popup| lint_core(popup, popup.viewport)));
+        problems.extend(self.popup_problems(lint_tree));
         self.judge(problems, "the layout has problems (docs/LAYOUT_LINT.md in Ruwel explains the rules)")
     }
 

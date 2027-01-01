@@ -1,8 +1,7 @@
 //! The accessibility check of `ruwel-test` (#410): what a window gives to people who use a screen reader or a keyboard,
 //! or who need a good contrast. `docs/testing-apps.md` has the rules.
-use super::layout_lint::{A11yNode, Violation, a11y_nodes, contrasts, violation_for};
+use super::layout_lint::{A11yNode, Tree, Violation, a11y_nodes, contrasts, violation_for};
 use rune::{A11yAuditOptions, A11yAuditRule, A11yIssue, Color, ElementInfo, Key, KeyEvent, Mods, Runtime};
-use rune_host::runtime::RuntimeCore;
 
 /// Colours of Jewel's own components that have less contrast than the rule asks for. Ruwel draws what Jewel draws, so an
 /// app can't do anything about them. The values are fixed: a change in a theme needs a new look at its contrast.
@@ -41,10 +40,10 @@ pub const KNOWN_CONTRASTS: &[KnownContrast] = &[
 pub fn audit<S: 'static>(rt: &mut Runtime<S>) -> Vec<Violation> {
     // A popup that takes the focus keeps the keyboard until it closes, so what is behind it waits.
     const POPUP: &str = "#!rune.native_popup";
-    let mut found = audit_core(rt.core());
+    let mut found = audit_tree(Tree::Window(rt.core()));
     // At the window's end the focus goes away, as to the rest of a web page, instead of back to the first control. So a
     // window with one control isn't the same as one whose control keeps Tab.
-    let has_dialog = has_dialog(rt.core());
+    let has_dialog = has_dialog(Tree::Window(rt.core()));
     rt.core_mut().set_preserve_host_focus(true);
     found.extend(tab_order(rt, has_dialog, |rt| rt.elements(), |rt, key| { rt.key(key); rt.frame(1.0 / 60.0); }, |path| path.rfind(POPUP).map(|at| &path[..at])));
     rt.core_mut().set_preserve_host_focus(false);
@@ -52,18 +51,18 @@ pub fn audit<S: 'static>(rt: &mut Runtime<S>) -> Vec<Violation> {
 }
 
 /// The rules of [`audit`] that don't need the keyboard, for one tree: a window, or a popup that Rune's own host shows.
-pub fn audit_core(rt: &RuntimeCore) -> Vec<Violation> {
-    let els = rt.elements();
-    let nodes = a11y_nodes(rt, &els);
-    let mut found = names(rt, &nodes);
+pub fn audit_tree(tree: Tree<'_>) -> Vec<Violation> {
+    let els = tree.elements();
+    let nodes = a11y_nodes(tree, &els);
+    let mut found = names(tree, &nodes);
     found.extend(nodes.iter().filter(|node| node.pressable && node.role == "group")
         .map(|node| problem("pressable-group", Some(node), "group", "it can be pressed, but a screen reader calls it a group: give it a role, such as \"button\"".into())));
-    found.extend(low_contrasts(rt, &els).into_iter().filter(|(_, known)| known.is_none()).map(|(problem, _)| problem));
+    found.extend(low_contrasts(tree, &els).into_iter().filter(|(_, known)| known.is_none()).map(|(problem, _)| problem));
     found
 }
 
 /// Rune's rules about names. The others are off: `docs/testing-apps.md` says why.
-fn names(rt: &RuntimeCore, nodes: &[A11yNode<'_>]) -> Vec<Violation> {
+fn names(tree: Tree<'_>, nodes: &[A11yNode<'_>]) -> Vec<Violation> {
     let rules = A11yAuditOptions::new().disable(A11yAuditRule::FocusRoleMismatch).disable(A11yAuditRule::SmallTarget)
         .disable(A11yAuditRule::DuplicateSiblingName);
     // Rune names no place for an element without a key. It reports them in the order of the tree, so each problem is of the
@@ -75,7 +74,7 @@ fn names(rt: &RuntimeCore, nodes: &[A11yNode<'_>]) -> Vec<Violation> {
         let name = node.name.as_deref().unwrap_or_default();
         if issue.rule == A11yAuditRule::LabelInNameMismatch { issue.detail.starts_with(&format!("label {name:?} ")) } else { name.trim().is_empty() }
     };
-    rt.a11y_audit_with(&rules).into_iter().map(|issue| {
+    tree.issues(&rules).into_iter().map(|issue| {
         let node = match &issue.key {
             Some(key) => nodes.iter().find(|node| node.key.as_ref() == Some(key)),
             None => unkeyed.iter().position(|node| node.role == issue.role && has(node, &issue)).map(|at| unkeyed.remove(at)),
@@ -92,9 +91,9 @@ fn problem(rule: &str, node: Option<&A11yNode<'_>>, role: &str, detail: String) 
 
 /// WCAG 2.2, 1.4.3 (AA): 4.5:1, and 3:1 for large text, which is 24 pixels, or 18.66 pixels in bold. With each text that
 /// has less, the entry of [`KNOWN_CONTRASTS`] for its colours. `els` are the elements of the frame.
-pub fn low_contrasts(rt: &RuntimeCore, els: &[ElementInfo]) -> Vec<(Violation, Option<&'static KnownContrast>)> {
+pub fn low_contrasts(tree: Tree<'_>, els: &[ElementInfo]) -> Vec<(Violation, Option<&'static KnownContrast>)> {
     let hex = |c: Color| { let hex = c.hex(); hex.strip_suffix("ff").map_or(hex.clone(), str::to_owned) };
-    contrasts(rt, els).into_iter().filter_map(|it| {
+    contrasts(tree, els).into_iter().filter_map(|it| {
         let large = it.element.text_style.as_ref().is_some_and(|style| style.size >= 24.0 || style.size >= 18.66 && style.weight >= 700.0);
         let least = if large { 3.0 } else { 4.5 };
         if it.ratio >= least { return None }
@@ -137,8 +136,8 @@ pub fn tab_order<W>(window: &mut W, has_dialog: bool, elements: fn(&W) -> Vec<El
 }
 
 /// Whether a screen reader gets a dialog in this tree: Tab goes round in it.
-pub fn has_dialog(rt: &RuntimeCore) -> bool {
-    a11y_nodes(rt, &rt.elements()).iter().any(|node| matches!(node.role.as_str(), "dialog" | "alertdialog"))
+pub fn has_dialog(tree: Tree<'_>) -> bool {
+    a11y_nodes(tree, &tree.elements()).iter().any(|node| matches!(node.role.as_str(), "dialog" | "alertdialog"))
 }
 
 fn id(e: &ElementInfo) -> &str { e.key.as_deref().unwrap_or(&e.path) }

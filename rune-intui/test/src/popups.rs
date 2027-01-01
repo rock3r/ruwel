@@ -1,22 +1,19 @@
 //! The popups that Rune's own host shows (`ruwel::shared_popup`): each is a tree of its own, with its own points. Here they are
 //! part of the window, in the window's points, as the popups of Rune's patches are.
 use crate::Ui;
-use ruwel::{AccessibilityValue, a11y_audit, layout_lint::Violation, shared_popup};
+use ruwel::layout_lint::{Tree, Violation};
+use ruwel::{AccessibilityValue, a11y_audit, popup::HEADLESS_SCREEN_MARGIN, shared_popup};
 use rune::clipboard::MemoryClipboard;
-use rune::{ElementInfo, PointerButton, PopupHost, PopupId, Runtime};
-use rune_host::runtime::RuntimeCore;
+use rune::runtime::popup_api::{Monitor, ScreenGeometry};
+use rune::{ElementInfo, PointerButton, PopupAnchorRect, PopupHost, PopupId, Runtime};
 use serde_json::{Value, json};
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "shared-popups")]
-mod hooks;
-
 /// What the driver keeps of the popups.
 pub(crate) struct Popups {
-    seen: Rc<Seen>,
     /// The popups' clock. It goes with the window's.
     clock: Rc<Cell<Instant>>,
     start: Instant,
@@ -24,20 +21,6 @@ pub(crate) struct Popups {
     over: Option<PopupId>,
     held: Option<Option<PopupId>>,
 }
-
-/// What a popup's tree says at the end of its frame.
-#[derive(Default)]
-struct Seen {
-    trees: RefCell<HashMap<PopupId, Value>>,
-    /// The problems that a check finds, while the driver asks for them.
-    /// Rune can read a tree twice in a frame, so the last answer of each popup counts.
-    problems: RefCell<Option<(Check, Found)>>,
-}
-
-/// A check of one popup's tree.
-type Check = fn(&RuntimeCore) -> Vec<Violation>;
-/// What it finds in each popup.
-type Found = HashMap<PopupId, Vec<Violation>>;
 
 /// An open popup, and its place in the window's points.
 struct Open { key: String, id: PopupId, rect: [f32; 4] }
@@ -64,14 +47,22 @@ fn open<S: 'static>(rt: &Runtime<S>) -> Vec<Open> {
 }
 
 impl Popups {
+    /// Gives the host of a headless run the driver's clock and clipboard, and the same screen as `ruwel::popup::headless_host`.
     pub(crate) fn new<S: 'static>(rt: &Runtime<S>, clipboard: &MemoryClipboard) -> Self {
+        let ((w, h), m, scale) = (rt.viewport, HEADLESS_SCREEN_MARGIN, rt.env.scale);
+        let (w, h) = (w + 2.0 * m, h + 2.0 * m);
+        shared_popup::headless_screen(rt, ScreenGeometry { origin: [m, m], monitors: vec![Monitor::new([0.0, 0.0, w, h], scale)] });
         let start = Instant::now();
-        let new = Self { seen: Rc::default(), clock: Rc::new(Cell::new(start)), start, over: None, held: None };
-        #[cfg(feature = "shared-popups")]
-        hooks::set_up(&new, rt, clipboard);
-        #[cfg(not(feature = "shared-popups"))]
-        { let _ = (rt, clipboard); assert!(!shared_popup::connected::<S>(), "the app calls ruwel::shared_popup::connect: turn on the feature \"shared-popups\" of ruwel-test") }
-        new
+        let clock = Rc::new(Cell::new(start));
+        let (own, clipboard) = (clock.clone(), clipboard.clone());
+        shared_popup::on_headless_host(rt, move |host| {
+            host.bind_simulated(PopupAnchorRect::new(-m, -m, w, h));
+            host.set_clock(own);
+            host.set_scale_factor(scale);
+            // Without it, a copy in a popup goes to the clipboard of the computer.
+            host.use_memory_clipboard(&clipboard);
+        });
+        Self { clock, start, over: None, held: None }
     }
 }
 
@@ -108,8 +99,7 @@ impl<S: 'static> Ui<S> {
     pub(crate) fn accessibility(&self) -> Value {
         let mut window = self.rt.accessibility_value();
         let popups = open(&self.rt).into_iter().map(|popup| {
-            let mut tree = self.popups.seen.trees.borrow().get(&popup.id).cloned().unwrap_or_default();
-            shift(&mut tree, popup.rect);
+            let mut tree = self.popup_tree(&popup);
             // Ruwel's own name for the frame around a dialog. With the patches it has none.
             let frame = format!("{}__dialog", popup.key);
             for child in tree["children"].as_array_mut().into_iter().flatten() {
@@ -126,27 +116,28 @@ impl<S: 'static> Ui<S> {
     /// The part of [`Ui::accessibility`] with the element at this path.
     pub(crate) fn accessibility_around(&self, path: &str) -> Value {
         let Some(popup) = open(&self.rt).into_iter().find(|popup| path.starts_with(&popup.prefix())) else { return self.rt.accessibility_value() };
-        let mut tree = self.popups.seen.trees.borrow().get(&popup.id).cloned().unwrap_or_default();
+        self.popup_tree(&popup)
+    }
+
+    /// What a screen reader gets of this popup, in the window's points.
+    fn popup_tree(&self, popup: &Open) -> Value {
+        let mut tree = shared_popup::accessibility(&self.rt.state, &popup.key).unwrap_or_default();
         shift(&mut tree, popup.rect);
         tree
     }
 
-    /// What `check` finds in the popups.
-    pub(crate) fn popup_problems(&mut self, check: Check) -> Vec<Violation> {
-        let open = open(&self.rt);
-        if open.is_empty() { return Vec::new() }
-        *self.popups.seen.problems.borrow_mut() = Some((check, Found::new()));
-        self.frame(0.0);
-        let mut found = self.popups.seen.problems.take().map_or_else(Found::new, |(_, found)| found);
-        open.iter().filter_map(|popup| found.remove(&popup.id)).flatten().collect()
+    /// What `check` finds in the popups. It gets the tree and the size of each.
+    pub(crate) fn popup_problems(&self, check: impl Fn(Tree<'_>, (f32, f32)) -> Vec<Violation>) -> Vec<Violation> {
+        let Some(host) = shared_popup::host_in(&self.rt.state) else { return Vec::new() };
+        open(&self.rt).iter().flat_map(|popup| check(Tree::Popup(host, popup.id), (popup.rect[2], popup.rect[3]))).collect()
     }
 
     /// The accessibility problems of the window and of its popups.
     pub(crate) fn accessibility_problems(&mut self) -> Vec<Violation> {
         if open(&self.rt).is_empty() { return a11y_audit::audit(&mut self.rt) }
-        let mut problems = a11y_audit::audit_core(self.rt.core());
-        problems.extend(self.popup_problems(a11y_audit::audit_core));
-        let has_dialog = a11y_audit::has_dialog(self.rt.core());
+        let mut problems = a11y_audit::audit_tree(Tree::Window(self.rt.core()));
+        problems.extend(self.popup_problems(|tree, _| a11y_audit::audit_tree(tree)));
+        let has_dialog = a11y_audit::has_dialog(Tree::Window(self.rt.core()));
         // As `a11y_audit::audit` does for the window.
         self.rt.core_mut().set_preserve_host_focus(true);
         fn passes(e: &ElementInfo) -> bool { e.key.as_deref().is_some_and(shared_popup::passes_tab) }
@@ -211,14 +202,16 @@ impl<S: 'static> Ui<S> {
         }
     }
 
-    /// Files of another app are at this place: `event` tells the tree of the popup there, or the window's.
-    pub(crate) fn files_at(&mut self, at: (f32, f32), event: impl FnOnce(&mut RuntimeCore, Option<(f32, f32)>)) {
+    /// Files of another app are over this place.
+    pub(crate) fn files_over(&mut self, at: (f32, f32), files: Vec<PathBuf>) {
         let (popup, x, y) = self.surface(at);
-        #[cfg(feature = "shared-popups")]
-        if let Some(tree) = popup.and_then(|id| hooks::tree(self.host()?, id)) { return event(tree, Some((x, y))) }
-        #[cfg(not(feature = "shared-popups"))]
-        let _ = popup;
-        event(self.rt.core_mut(), Some((x, y)));
+        match (popup, self.host()) { (Some(id), Some(host)) => { host.simulate_drag_files(id, files, Some((x, y))); } _ => self.rt.drag_files(files, Some((x, y))) }
+    }
+
+    /// Files of another app are dropped at this place.
+    pub(crate) fn files_dropped(&mut self, at: (f32, f32), files: Vec<PathBuf>) {
+        let (popup, x, y) = self.surface(at);
+        match (popup, self.host()) { (Some(id), Some(host)) => { host.simulate_drop_files(id, files, Some((x, y))); } _ => self.rt.drop_files(files, Some((x, y))) }
     }
 
     pub(crate) fn pointer_wheel(&mut self, at: (f32, f32), dx: f32, dy: f32) {

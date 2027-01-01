@@ -4125,7 +4125,7 @@ mod tests {
             let mut problems = lint_runtime(&rt, size);
             let mut seen = vec![];
             if size == (720.0, 420.0) && scale == 2.0 {
-                let (theirs, new): (Vec<_>, Vec<_>) = crate::ruwel::a11y_audit::low_contrasts(rt.core(), &rt.elements()).into_iter().partition(|(_, known)| known.is_some());
+                let (theirs, new): (Vec<_>, Vec<_>) = crate::ruwel::a11y_audit::low_contrasts(crate::ruwel::layout_lint::Tree::Window(rt.core()), &rt.elements()).into_iter().partition(|(_, known)| known.is_some());
                 seen.extend(theirs.into_iter().filter_map(|(_, known)| known.map(|k| k.what)));
                 // Another theme changes the contrast, but no name and no way of the Tab key, which take most of the time.
                 if rt.state.mode == Mode::Light { problems.extend(crate::ruwel::a11y_audit::audit(&mut rt)) } else { problems.extend(new.into_iter().map(|(problem, _)| problem)) }

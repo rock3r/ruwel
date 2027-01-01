@@ -2641,11 +2641,8 @@ name = "ruwel-test"
 version = "0.0.1"
 dependencies = [
  "rune",
- "rune-devtools",
  "rune-host",
- "rune-shell",
  "ruwel",
- "ruwel-test",
  "serde_json",
 ]
 

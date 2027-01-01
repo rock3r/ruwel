@@ -314,7 +314,7 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
     let mut input = input
         .color(content).caret(caret, t.extras.text_selection_background)
         .selection_style(rune::SelectionStyle::new(t.extras.text_selection_background).radius(0.0))
-        .compose_caret(t.default_text_style.line_height)
+        .compose_caret(t.default_text_style.line_height).caret_blink(super::caret::blinks())
         .disabled(!enabled).w_full()
         .data(super::landed_press::TextInput);
     // Compose's text field draws its selection without the focus too, as after a right press on a field that doesn't take

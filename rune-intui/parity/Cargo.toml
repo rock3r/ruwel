@@ -21,7 +21,7 @@ ruwel-showcase = { path = "../showcase" }
 wasm-bindgen = "0.2"
 
 [dev-dependencies]
-ruwel-test = { path = "../test", features = ["shared-popups"] }
+ruwel-test = { path = "../test" }
 # Draws a small SVG for a test of the comparator (src/bin/parity/edges.rs).
 resvg = { version = "0.45", default-features = false }
 
