@@ -17,7 +17,8 @@ It needs no secret and can only read the repository, so it is safe for a PR from
   the Ubuntu runner, and with it about 4. With our own crates optimized too, compiling took 25 minutes and not 11.
 - **The cache makes a PR fast.** It has the compiled dependencies. A PR can use only its own caches and those of `main`, so the
   checks run on `main` too. A new Rune or a changed patch compiles all of it again.
-- **macOS and Windows take longer,** so a PR doesn't wait for them: 42 and 34 minutes with an empty cache.
+- **macOS and Windows take longer,** so a PR doesn't wait for them: 51 and 43 minutes with an empty cache, measured on 2027-01-01. The
+  tests pass on both.
 
 ## What the nightly run does
 

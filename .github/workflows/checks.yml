@@ -88,7 +88,7 @@ jobs:
         with:
           workspaces: rune-intui
           shared-key: checks-${{ matrix.what }}
-          save-if: true # only to measure a run with a cache
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Clippy
         if: matrix.what == 'clippy'
