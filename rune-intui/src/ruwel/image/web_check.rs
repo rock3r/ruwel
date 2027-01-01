@@ -31,6 +31,7 @@ export function ruwelImages() {
     const images = new URLSearchParams(location.search).get('images') ?? '';
     return URL.canParse(images) && new URL(images).hostname === '127.0.0.1' ? new URL(images).origin : '';
 }
+export function ruwelSession(colour) { document.cookie = `session=${colour}; path=/; SameSite=Lax`; }
 ")]
 extern "C" {
     #[wasm_bindgen(js_name = ruwelLog)]
@@ -43,6 +44,9 @@ extern "C" {
     fn runners() -> bool;
     #[wasm_bindgen(js_name = ruwelOrigin)]
     fn page_origin() -> String;
+    /// Sets the page's `session` cookie. A cookie's host has no port, so the image server gets it too.
+    #[wasm_bindgen(js_name = ruwelSession)]
+    fn set_session(colour: &str);
     #[wasm_bindgen(js_name = ruwelImages)]
     fn images_origin() -> String;
 }
@@ -65,10 +69,13 @@ struct Check {
     started: f64,
     /// A request to load in a new slot once this one succeeds, with the same expectation.
     then: Option<ImageRequest>,
+    /// A request to load once this many milliseconds have passed since `started`, after the page's
+    /// `session` cookie changes to this colour.
+    later: Option<(f64, &'static str, ImageRequest)>,
 }
 
 impl Check {
-    fn new(name: &'static str, slot: ImageSlot, expect: Expect) -> Self { Check { name, slot, expect, reported: false, cancel_after: None, started: now(), then: None } }
+    fn new(name: &'static str, slot: ImageSlot, expect: Expect) -> Self { Check { name, slot, expect, reported: false, cancel_after: None, started: now(), then: None, later: None } }
 }
 
 enum Expect {
@@ -76,6 +83,8 @@ enum Expect {
     Size([u32; 2]),
     /// A loaded image of this size, whose first pixel is nearly this.
     Pixel([u32; 2], [u8; 4]),
+    /// A loaded image whose first pixel no earlier check with this name had: a response of its own.
+    Own(&'static str),
     /// An error.
     Error,
     /// An error whose debug form starts with this, such as `HttpStatus(404)`.
@@ -89,6 +98,10 @@ struct St {
     loader: Option<ImageLoader>,
     /// The loader of the network checks, with workers enough that a slow response holds up no other.
     network: Option<ImageLoader>,
+    /// The loader of the checks whose requests must overlap: nothing else takes its workers.
+    overlapping: Option<ImageLoader>,
+    /// The pixels that the [`Expect::Own`] checks got so far.
+    seen: Vec<(&'static str, [u8; 4])>,
     registrations: Vec<WakerRegistration>,
     checks: Vec<Check>,
     done: bool,
@@ -97,6 +110,8 @@ struct St {
     shown: Option<Image>,
     /// The images of `#image-loader-draw`.
     drawn: Vec<(ImagePresentation, ImageRequest)>,
+    /// The session change of `#image-loader-draw`: the slot, and when its first image was there.
+    session: Option<(ImageSlot, Option<f64>)>,
     theme: Option<crate::ruwel::Theme>,
 }
 
@@ -217,6 +232,11 @@ impl St {
         self.theme = Some(crate::ruwel::Theme::light());
         if hash() == "image-loader-draw" {
             self.drawn = draw_requests().into_iter().map(|request| (ImageSlot::new().presentation(&self.registrations[0]), request)).collect();
+            // One slot in two places, whose session changes after its first image shows.
+            set_session("ff0000");
+            let slot = ImageSlot::new();
+            self.drawn.extend([(); 2].map(|()| (slot.presentation(&self.registrations[0]), session_request(&images_origin(), "session-draw", "red"))));
+            self.session = Some((slot, None));
             self.loader = Some(loader);
             return;
         }
@@ -228,6 +248,9 @@ impl St {
             ("png_bytes_fit", ImageRequest::new(png(400, 200, [200, 40, 40])).size(fit(100, 100)).scale(Scale::Fit), Expect::Size([100, 50])),
             ("svg_data_url_at_target", ImageRequest::new(svg_url).size(fit(128, 128)), Expect::Size([128, 128])),
             ("resource_original", ImageRequest::new(ImageData::Resource("icon".into())), Expect::Size([64, 32])),
+            // Bytes and resources need no network, so a policy that forbids it changes nothing.
+            ("bytes_with_network_forbidden", ImageRequest::new(png(12, 6, [1, 2, 3])).network_cache_policy(CachePolicy::Disabled), Expect::Size([12, 6])),
+            ("resource_with_network_forbidden", ImageRequest::new(ImageData::Resource("icon".into())).network_cache_policy(CachePolicy::Disabled), Expect::Size([64, 32])),
             // On the web a path is not a file: the file fetcher declines, and the request fails.
             ("path_fails_on_the_web", ImageRequest::new(std::path::PathBuf::from("/tmp/ruwel-none.png")), Expect::Error),
         ]
@@ -251,11 +274,16 @@ impl St {
         checks.push(Check::new("newer_request_wins", slot, Expect::Size([20, 10])));
         let origin = images_origin();
         if !origin.is_empty() {
-            let components = ComponentRegistry::new().add_decoder_factory(RuneDecoderFactory::new(images));
-            let network = ImageLoader::builder().components(components).max_workers(4).build();
-            self.registrations.push(network.register_waker(waker.clone()));
+            let [network, overlapping] = [(); 2].map(|()| {
+                let components = ComponentRegistry::new().add_decoder_factory(RuneDecoderFactory::new(images.clone()));
+                let loader = ImageLoader::builder().components(components).max_workers(4).build();
+                self.registrations.push(loader.register_waker(waker.clone()));
+                loader
+            });
+            checks.extend(overlapping_checks(&overlapping, &origin));
             checks.extend(network_checks(&network, &origin));
             self.network = Some(network);
+            self.overlapping = Some(overlapping);
         }
         self.checks = checks;
         self.loader = Some(loader);
@@ -271,7 +299,7 @@ impl St {
 
     /// Reports each check whose slot ended, and `done` once all have.
     fn report(&mut self) {
-        let network = self.network.as_ref();
+        let (network, overlapping) = (self.network.as_ref(), self.overlapping.as_ref());
         for check in self.checks.iter_mut().filter(|c| !c.reported) {
             if let Some(after) = check.cancel_after
                 && now() - check.started >= after
@@ -279,7 +307,25 @@ impl St {
                 check.cancel_after = None;
                 check.slot.cancel();
             }
+            if let (Some((after, ..)), Some(overlapping)) = (&check.later, overlapping) {
+                if now() - check.started < *after {
+                    continue;
+                }
+                let (_, colour, request) = check.later.take().expect("just seen");
+                set_session(colour);
+                overlapping.load_into(&check.slot, request);
+            }
             let verdict = match (check.slot.state(), &check.expect) {
+                (ImageState::Success { image, .. }, Expect::Own(name)) => match (image.to_rgba(), image.error()) {
+                    (_, Some(e)) => Some(Err(format!("decode failed: {e}"))),
+                    (None, None) => None,
+                    (Some((_, _, rgba)), None) => {
+                        let pixel = (*name, [rgba[0], rgba[1], rgba[2], rgba[3]]);
+                        let own = !self.seen.contains(&pixel);
+                        self.seen.push(pixel);
+                        Some(if own { Ok(()) } else { Err(format!("{:?} is another request's image", pixel.1)) })
+                    }
+                },
                 (ImageState::Success { image, .. }, Expect::Size(want)) => match (image.size(), image.error()) {
                     (_, Some(e)) => Some(Err(format!("decode failed: {e}"))),
                     (None, None) => None,
@@ -317,6 +363,22 @@ impl St {
         if !self.done && self.checks.iter().all(|c| c.reported) {
             self.done = true;
             log("RUWEL-CHECK done");
+        }
+    }
+
+    /// Changes the session of `#image-loader-draw` one second after its first image is there.
+    fn switch_session(&mut self) {
+        let Some((slot, shown)) = &mut self.session else { return };
+        match shown {
+            None if matches!(slot.state(), ImageState::Success { .. }) => *shown = Some(now()),
+            Some(at) if now() - *at > 1000.0 => {
+                set_session("0000ff");
+                for (_, request) in self.drawn.iter_mut().rev().take(2) {
+                    *request = session_request(&images_origin(), "session-draw", "blue");
+                }
+                self.session = None;
+            }
+            _ => {}
         }
     }
 
@@ -400,6 +462,29 @@ impl FetcherFactory for Wrapping {
 /// `value` for a URL's query.
 fn encode(value: &str) -> String { value.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 
+/// A request for the image in the colour of the `session` cookie, which the server holds back for a
+/// second. Only the partition tells two sessions apart.
+fn session_request(origin: &str, tag: &str, session: &str) -> ImageRequest {
+    ImageRequest::new(format!("{origin}/png?cookie=session&cred=1&delay=1000&tag={tag}")).web_credentials(WebCredentials::Include).partition(session)
+}
+
+/// Requests that run at the same time. Each must get its own response.
+fn overlapping_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
+    let start = |name, request: ImageRequest, expect| {
+        let slot = ImageSlot::new();
+        loader.load_into(&slot, request);
+        Check::new(name, slot, expect)
+    };
+    // The server varies on everything, and the page cannot see it.
+    let hidden = ImageRequest::new(format!("{origin}/png?serial=1&vary=*&delay=1000&tag=vary-any-overlapping"));
+    // One URL for two sessions. The second starts while the server still holds the first back.
+    set_session("ff0000");
+    let red = start("network_overlapping_session_1", session_request(origin, "session-overlapping", "red"), Expect::Pixel([8, 8], [255, 0, 0, 255]));
+    let mut blue = Check::new("network_overlapping_session_2", ImageSlot::new(), Expect::Pixel([8, 8], [0, 0, 255, 255]));
+    blue.later = Some((500.0, "0000ff", session_request(origin, "session-overlapping", "blue")));
+    vec![start("network_vary_any_overlapping_1", hidden.clone(), Expect::Own("overlapping")), start("network_vary_any_overlapping_2", hidden, Expect::Own("overlapping")), red, blue]
+}
+
 /// The checks against the image server at `origin`. `image_loader.mjs` checks what reached the
 /// server for each tag.
 fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
@@ -470,6 +555,21 @@ fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
     let mut check = start("network_redirect_vary_not_reused", request.clone(), Expect::Size([8, 8]));
     check.then = Some(request);
     checks.push(check);
+    // Twice, one after the other, with the memory cache. Each request must get its own response: one
+    // that varies on `*`, which the page cannot see, and one that varies on the cookie, which it can.
+    let same = |query: &str| [(); 2].map(|()| ImageRequest::new(url(query)));
+    // Two sessions, with a response that caches may keep and that names no `Vary`.
+    let cached = |tag: &str| ImageRequest::new(url(&format!("serial=1&cache=max-age%3D600&tag={tag}")));
+    for (name, [first, second]) in [
+        ("network_vary_any_hidden", same("serial=1&vary=*&tag=vary-any")),
+        ("network_vary_cookie", same("serial=1&vary=Cookie&expose=Vary&tag=vary-cookie")),
+        ("network_session_by_partition", ["a", "b"].map(|session| cached("session-partition").partition(session))),
+        ("network_session_by_authorization", ["a", "b"].map(|token| cached("session-authorization").header("authorization", token))),
+    ] {
+        let mut check = start(name, first, Expect::Own(name));
+        check.then = Some(second);
+        checks.push(check);
+    }
     // A list of widths (#637): at 16 px the 16 px source loads, with the request's headers, and the
     // other two are never fetched.
     let widths = |sources: &[(u32, &str)]| ImageData::Widths(sources.iter().map(|(w, query)| (*w, url(query))).collect());
@@ -521,6 +621,7 @@ pub fn run() {
         poll: Some(|s, _, _| {
             s.report();
             s.frames();
+            s.switch_session();
             true
         }),
         ..AppSpec::new("web_image_loader", (400.0, 300.0), St::default, view)

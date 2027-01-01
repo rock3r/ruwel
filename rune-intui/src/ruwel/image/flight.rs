@@ -125,7 +125,8 @@ impl Drop for Lead<'_> {
 
 /// Runs `work` for the request with this execution `key`, or waits for an equal request's result.
 pub(super) fn run(loader: &ImageLoader, key: ExecutionKey, options: &Options, work: impl Fn(&Options) -> Result<Executed, LoadError>) -> Result<Executed, LoadError> {
-    // On the web, one job ends before the next starts, so there is nothing to wait for.
+    // On the web nothing may block, and this waits by blocking. Requests can overlap there, while one
+    // waits for the network, and each then does its own work.
     if cfg!(target_arch = "wasm32") || LEADS.get() || super::dispatch::is_nested() {
         return work(options);
     }

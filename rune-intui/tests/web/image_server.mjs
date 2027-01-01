@@ -13,7 +13,7 @@
 //   /png        a PNG, w × h pixels (8 × 8 by default) of the colour c (RRGGBB, ff0000 by default).
 //               serial=1 gives each request its own colour instead, from the request count, so a
 //               test sees whether two requests shared a response. cookie=1 takes the colour from
-//               the request's `colour` cookie.
+//               the request's `colour` cookie, and cookie=NAME from the cookie NAME.
 //   /status/N   an empty response with status N.
 //   /login      sets the cookie `colour` to c, for 1 hour, SameSite=Lax.
 //   /redirect   a 302 to the query's `to`.
@@ -68,8 +68,8 @@ function cookies(header) {
     return Object.fromEntries((header ?? '').split(';').map((c) => c.trim().split('=')).filter(([k]) => k));
 }
 
-/** The colour of a `Cookie` header's `colour` cookie, black without one. */
-export function cookieColour(header) { return rgb(cookies(header).colour ?? '000000'); }
+/** The colour in a `Cookie` header's cookie `name`, black without one. */
+export function cookieColour(header, name = 'colour') { return rgb(cookies(header)[name] ?? '000000'); }
 
 export async function startImageServer() {
     let log = [];
@@ -106,7 +106,7 @@ export async function startImageServer() {
         const answer = () => {
             if (url.pathname === '/png') {
                 const colour = q.get('serial') === '1' ? serialColour(serial++)
-                    : q.get('cookie') === '1' ? cookieColour(req.headers.cookie)
+                    : q.has('cookie') ? cookieColour(req.headers.cookie, q.get('cookie') === '1' ? 'colour' : q.get('cookie'))
                     : rgb(q.get('c') ?? 'ff0000');
                 const body = png(Number(q.get('w') ?? 8), Number(q.get('h') ?? 8), colour);
                 return res.writeHead(200, { ...headers, 'content-type': 'image/png', 'content-length': body.length }).end(body);

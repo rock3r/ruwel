@@ -83,13 +83,19 @@ const SERVER_CHECKS = {
     png: (r) => r.length === 1 || `${r.length} requests`,
     headers: (r) => r[0]?.headers['x-ruwel'] === '1' || `x-ruwel: ${r[0]?.headers['x-ruwel']}`,
     cookie: (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
-    'cookie-include': (r) => r[0]?.headers.cookie === 'colour=00ff00' || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-include': (r) => r[0]?.headers.cookie?.includes('colour=00ff00') || `cookie: ${r[0]?.headers.cookie}`,
     'cookie-same-origin': (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
     'cookie-header': (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
     'cookie-wrapped': (r) => r.length === 0 || `${r.length} requests`,
     'cookie-redirected': (r) => r[0]?.headers.cookie === 'colour=0000ff' || `cookie: ${r[0]?.headers.cookie}`,
     'cookie-redirected-refused': (r) => r[0]?.headers.cookie === 'colour=0000ff' || `cookie: ${r[0]?.headers.cookie}`,
     'cookie-no-partition': (r) => r.length === 0 || `${r.length} requests`,
+    'vary-any': (r) => r.length === 2 || `${r.length} requests, not 2: a hidden Vary was reused`,
+    'vary-any-overlapping': (r) => r.length === 2 || `${r.length} requests, not 2: overlapping requests merged`,
+    'vary-cookie': (r) => r.length === 2 || `${r.length} requests, not 2: a response that varies on the cookie was reused`,
+    'session-partition': (r) => r.length === 2 || `${r.length} requests, not 2, for two partitions`,
+    'session-authorization': (r) => r.length === 2 || `${r.length} requests, not 2, for two users`,
+    'session-overlapping': (r) => r.length === 2 || `${r.length} requests, not 2, for two sessions`,
     forbidden: (r) => r.length === 0 || `${r.length} requests`,
     shared: (r) => r.length === 1 || `${r.length} requests, not 1: the browser's cache did not answer the second`,
     partitioned: (r) => r.length === 2 || `${r.length} requests, not 2: the browser's cache answered a request with a partition`,
@@ -157,36 +163,46 @@ const DRAWN = [
     { name: '6000 px, right half', at: [300, 40], colours: ['red'] },
 ];
 
+// The two places of one slot on that page whose session changes. Each must show the first user's red, then
+// neither colour while the server holds the second user's image back, then only blue.
+const SESSION = [{ name: 'session, first place', at: [360, 40] }, { name: 'session, second place', at: [440, 40] }];
+
+function sessionVerdict({ name }, shown) {
+    const steps = shown.map((c) => (c === 'red' || c === 'blue' ? c : 'neither')).filter((c, i, all) => c !== all[i - 1]);
+    return steps.join(', ') === 'red, neither, blue' ? `RUWEL-DRAW ok ${name}` : `RUWEL-DRAW fail ${name}: showed ${steps.join(', ')}`;
+}
+
 function colourName(rgb) {
     const [high, ...rest] = rgb.map((v, i) => [v, ['red', 'green', 'blue'][i]]).sort((a, b) => b[0] - a[0]);
     return high[0] > 200 && rest.every(([v]) => v < 60) ? high[1] : `rgb(${rgb})`;
 }
 
 // Opens the draw page, waits up to 20 s for every image, then watches them for 3 s.
-async function drawPage(browser, origin) {
-    const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+async function drawPage(browser, origin, images) {
+    const page = await browser.newPage({ viewport: { width: 500, height: 300 } });
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
-    await page.goto(`${origin}/#image-loader-draw`);
-    const look = async () => (await coloursAt(page, DRAWN.map((d) => d.at))).map(colourName);
+    await page.goto(`${origin}/?images=${encodeURIComponent(images.origin)}#image-loader-draw`);
+    const look = async () => (await coloursAt(page, [...DRAWN, ...SESSION].map((d) => d.at))).map(colourName);
     const loadEnd = Date.now() + 20_000;
     let names = await look();
     while (names.some((n) => n.startsWith('rgb')) && Date.now() < loadEnd) {
         await page.waitForTimeout(100);
         names = await look();
     }
-    const seen = names.map((n) => new Set([n]));
+    const seen = names.map((n) => [n]);
     const end = Date.now() + 3000;
     while (Date.now() < end) {
         await page.waitForTimeout(50);
-        (await look()).forEach((n, i) => seen[i].add(n));
+        (await look()).forEach((n, i) => seen[i].push(n));
     }
     await page.close();
     return [
         ...DRAWN.map(({ name, colours }, i) => {
-            const got = [...seen[i]].sort().join(', ');
+            const got = [...new Set(seen[i])].sort().join(', ');
             return got === colours.join(', ') ? `RUWEL-DRAW ok ${name}` : `RUWEL-DRAW fail ${name}: showed ${got}, not ${colours.join(', ')}`;
         }),
+        ...SESSION.map((place, i) => sessionVerdict(place, seen[DRAWN.length + i])),
         ...errors.map((e) => `RUWEL-DRAW fail page error: ${e}`),
     ];
 }
@@ -249,7 +265,7 @@ try {
         console.log(line);
         if (line.includes(' fail ')) failed = true;
     }
-    for (const line of await drawPage(browser, origin)) {
+    for (const line of await drawPage(browser, origin, images)) {
         console.log(line);
         if (line.includes(' fail ')) failed = true;
     }
