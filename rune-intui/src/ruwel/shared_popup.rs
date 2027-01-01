@@ -505,11 +505,11 @@ fn bare(mut e: El) -> El {
     e.focusable(false)
 }
 
-/// The element around the panel of the dialog keyed `key`, in the dialog's own tree. The first control in it gets the focus when the
+/// The element around the panel of the dialog keyed `key`, in the dialog's own tree. A screen reader hears that it is modal. The first control in it gets the focus when the
 /// dialog opens and no control asks for it, as Rune's `El::modal` gives it.
 pub(super) fn dialog<S: HasIx>(key: &UiKey) -> El {
     let me = format!("{key}__dialog");
-    el().key(me.clone()).role("dialog")
+    el().key(me.clone()).role("dialog").a11y_modal()
         .on_mount(move |_: &mut S, _| if let Some(shared) = of::<S>() { shared.borrow_mut().focus_first = Some((me.clone(), 1)) })
         .on_focus_within_change(|_: &mut S, within, _| if within && let Some(shared) = of::<S>() { shared.borrow_mut().focus_first = None })
 }

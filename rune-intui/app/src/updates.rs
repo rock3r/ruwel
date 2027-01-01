@@ -10,7 +10,7 @@ use ruwel::{
     ButtonKind, HasIx, HasScrolls, Icons, Label, MarkdownDocument, ScrollKeys, Theme,
     banner::{BannerIcon, BannerKind, BannerLink, default_banner},
     button::button_tx,
-    dialog::{self, BUTTON_GAP, DialogSpec, PADDING, dialog},
+    dialog::{self, BUTTON_GAP, DialogSpec, PADDING, dialog_view},
     icons::AllIconsKeys,
     horizontal_progress_bar, indeterminate_horizontal_progress_bar, markdown,
     scrollable_container::{scrollbar_content_safe_padding, vertically_scrollable_container},
@@ -480,14 +480,9 @@ pub fn updates_banner<S: HasIx + 'static>(
 
 /// The dialog, for the root of the window, or `None` while it is closed.
 pub fn updates_dialog<S: HasIx + HasScrolls + 'static>(
-    s: &S, cx: &Cx<S>, t: &Theme, get: impl Fn(&S) -> &Updates, get_mut: impl Fn(&mut S) -> &mut Updates + Copy + 'static,
+    s: &S, cx: &Cx<S>, t: &Theme, get: impl Fn(&S) -> &Updates + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut Updates + Copy + 'static,
 ) -> Option<El> {
-    let updates = get(s);
-    let view = updates.view.as_ref()?;
-    let scale = cx.env().scale;
-    let texts = &t.texts.app.updates;
-    let app = t.texts.app.clone();
-    let line = |text: String, color| wrapping_text(&t.default_text_style, scale, text).color(color);
+    get(s).view.as_ref()?;
     // Escape is as the button that changes nothing.
     let leave = move |s: &mut S, tx: &mut Tx| {
         let updates = get_mut(s);
@@ -499,7 +494,12 @@ pub fn updates_dialog<S: HasIx + HasScrolls + 'static>(
         }
         close(s, tx, get_mut);
     };
-    let body = || {
+    let (for_body, for_buttons) = (t.clone(), t.clone());
+    let body = move |s: &S, cx: &Cx<S>| {
+        let (t, scale, updates) = (&for_body, cx.env().scale, get(s));
+        // It can be closed already: Rune's own host builds this after the window's view.
+        let Some(view) = &updates.view else { return col() };
+        let line = |text: String, color| wrapping_text(&t.default_text_style, scale, text).color(color);
         let head = match view {
             View::New(_) => wrapping_text(&TextStyle { font_weight: 700.0, ..t.default_text_style }, scale, updates.says(&t.texts.app, view)).color(t.content_color),
             _ => line(updates.says(&t.texts.app, view), t.content_color),
@@ -510,53 +510,58 @@ pub fn updates_dialog<S: HasIx + HasScrolls + 'static>(
             .children(if let View::New(new) = view { Some(notes(s, cx, t, updates, new, get_mut)) } else { None })
             .children(updates.problem.as_ref().map(|problem| line(problem.text(&t.texts.app), t.global_colors.text.error).key("updates.problem")))
     };
-    let button = |key: &'static str, label: &Label, kind, run: fn(&mut Updates, &mut Tx, &AppTexts) -> bool| {
-        let app = app.clone();
-        button_tx(s, t, key, label.clone(), kind, true, move |s: &mut S, tx: &mut Tx| if run(get_mut(s), tx, &app) { close(s, tx, get_mut) })
-    };
-    let buttons = || vec![match view {
-        View::New(new) => row().w_full().gap(BUTTON_GAP)
-            .child(button(SKIP, &texts.skip, ButtonKind::Outlined, |updates, _, _| { if let Some(version) = updates.newest() { updates.skip(&version) } true }))
-            .child(row().grow(1.0))
-            .child(button_tx(s, t, LATER, texts.not_now.clone(), ButtonKind::Outlined, true, leave))
-            .child(if updates.can_install(&new[0].0) { button(INSTALL, &texts.update, ButtonKind::Default, |updates, tx, app| { updates.install(tx, app); false }).autofocus().default_button() }
-                else { button(DOWNLOAD, &texts.open_page, ButtonKind::Default, |updates, tx, app| {
-                let Some(View::New(new)) = &updates.view else { return true };
-                let (page, version) = (new[0].0.page.clone(), new[0].0.version.clone());
-                if updates.open(&page, tx, app) { return false }
-                updates.not_now(&version);
-                true
-            }).autofocus().default_button() }),
-        View::Installing => match updates.step() {
-            Step::Ready => row().gap(BUTTON_GAP)
-                .child(button_tx(s, t, RESTART, texts.restart.clone(), ButtonKind::Outlined, true, { let app = app.clone(); move |s: &mut S, tx: &mut Tx| restart(s, tx, &app, get_mut) }))
-                // In the place of "Continue in Background", which does the same.
-                .child(button_tx(s, t, HIDE, texts.later.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
-            Step::Failed(_) => row().w_full().gap(BUTTON_GAP)
-                .child(button(DOWNLOAD, &texts.open_page, ButtonKind::Outlined, |updates, tx, app| {
-                    let page = updates.installing.as_ref().map(|release| release.page.clone());
-                    if page.is_some_and(|page| updates.open(&page, tx, app)) { return false }
-                    updates.seen = Some(updates.step());
-                    true
-                }))
+    let buttons = move |s: &S, _: &Cx<S>| {
+        let (t, updates) = (&for_buttons, get(s));
+        let Some(view) = &updates.view else { return Vec::new() };
+        let (texts, app) = (&t.texts.app.updates, t.texts.app.clone());
+        let button = |key: &'static str, label: &Label, kind, run: fn(&mut Updates, &mut Tx, &AppTexts) -> bool| {
+            let app = app.clone();
+            button_tx(s, t, key, label.clone(), kind, true, move |s: &mut S, tx: &mut Tx| if run(get_mut(s), tx, &app) { close(s, tx, get_mut) })
+        };
+        vec![match view {
+            View::New(new) => row().w_full().gap(BUTTON_GAP)
+                .child(button(SKIP, &texts.skip, ButtonKind::Outlined, |updates, _, _| { if let Some(version) = updates.newest() { updates.skip(&version) } true }))
                 .child(row().grow(1.0))
-                .child(button(RETRY, &texts.try_again, ButtonKind::Outlined, |updates, tx, app| { updates.install(tx, app); false }))
-                .child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
-            Step::Idle | Step::Restarting | Step::Reverted(_) => row().child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
-            Step::Downloading { .. } | Step::Preparing => row().gap(BUTTON_GAP)
-                .child(button(CANCEL, &texts.cancel, ButtonKind::Outlined, |updates, _, _| {
-                    updates.cancel();
+                .child(button_tx(s, t, LATER, texts.not_now.clone(), ButtonKind::Outlined, true, leave))
+                .child(if updates.can_install(&new[0].0) { button(INSTALL, &texts.update, ButtonKind::Default, |updates, tx, app| { updates.install(tx, app); false }).autofocus().default_button() }
+                    else { button(DOWNLOAD, &texts.open_page, ButtonKind::Default, |updates, tx, app| {
+                    let Some(View::New(new)) = &updates.view else { return true };
+                    let (page, version) = (new[0].0.page.clone(), new[0].0.version.clone());
+                    if updates.open(&page, tx, app) { return false }
+                    updates.not_now(&version);
                     true
-                }))
-                .child(button_tx(s, t, HIDE, texts.in_background.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
-        },
-        View::Failed(_) => row().gap(BUTTON_GAP)
-            .child(button(RETRY, &texts.try_again, ButtonKind::Outlined, |updates, tx, app| { updates.look(tx, app); false }))
-            .child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
-        View::Checking => row().child(button_tx(s, t, CLOSE, texts.cancel.clone(), ButtonKind::Outlined, true, leave).autofocus()),
-        View::Current => row().child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
-    }];
-    Some(dialog(cx, t, DialogSpec::new(UPDATES, texts.title.clone(), WIDTH), leave, body, buttons))
+                }).autofocus().default_button() }),
+            View::Installing => match updates.step() {
+                Step::Ready => row().gap(BUTTON_GAP)
+                    .child(button_tx(s, t, RESTART, texts.restart.clone(), ButtonKind::Outlined, true, { let app = app.clone(); move |s: &mut S, tx: &mut Tx| restart(s, tx, &app, get_mut) }))
+                    // In the place of "Continue in Background", which does the same.
+                    .child(button_tx(s, t, HIDE, texts.later.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
+                Step::Failed(_) => row().w_full().gap(BUTTON_GAP)
+                    .child(button(DOWNLOAD, &texts.open_page, ButtonKind::Outlined, |updates, tx, app| {
+                        let page = updates.installing.as_ref().map(|release| release.page.clone());
+                        if page.is_some_and(|page| updates.open(&page, tx, app)) { return false }
+                        updates.seen = Some(updates.step());
+                        true
+                    }))
+                    .child(row().grow(1.0))
+                    .child(button(RETRY, &texts.try_again, ButtonKind::Outlined, |updates, tx, app| { updates.install(tx, app); false }))
+                    .child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
+                Step::Idle | Step::Restarting | Step::Reverted(_) => row().child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
+                Step::Downloading { .. } | Step::Preparing => row().gap(BUTTON_GAP)
+                    .child(button(CANCEL, &texts.cancel, ButtonKind::Outlined, |updates, _, _| {
+                        updates.cancel();
+                        true
+                    }))
+                    .child(button_tx(s, t, HIDE, texts.in_background.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
+            },
+            View::Failed(_) => row().gap(BUTTON_GAP)
+                .child(button(RETRY, &texts.try_again, ButtonKind::Outlined, |updates, tx, app| { updates.look(tx, app); false }))
+                .child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
+            View::Checking => row().child(button_tx(s, t, CLOSE, texts.cancel.clone(), ButtonKind::Outlined, true, leave).autofocus()),
+            View::Current => row().child(button_tx(s, t, CLOSE, texts.close.clone(), ButtonKind::Default, true, leave).autofocus().default_button()),
+        }]
+    };
+    Some(dialog_view(s, cx, t, DialogSpec::new(UPDATES, t.texts.app.updates.title.clone(), WIDTH), leave, body, buttons))
 }
 
 /// As the system does it: 1 MB is a million bytes.

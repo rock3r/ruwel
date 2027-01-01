@@ -76,12 +76,13 @@ impl Popups {
         let ((w, h), m) = (rt.viewport, HEADLESS_SCREEN_MARGIN);
         let screen = [w + 2.0 * m, h + 2.0 * m];
         shared_popup::headless_screen::<S>(ScreenGeometry { origin: [m, m], monitors: vec![Monitor::new([0.0, 0.0, screen[0], screen[1]], rt.env.scale)] });
-        let (seen, clock, clipboard) = (new.seen.clone(), new.clock.clone(), clipboard.clone());
+        let (seen, clock, clipboard, scale) = (new.seen.clone(), new.clock.clone(), clipboard.clone(), rt.env.scale);
         shared_popup::on_headless_host::<S>(move |host| {
             let bounds = PopupAnchorRect::new(-m, -m, screen[0], screen[1]);
             *host = PopupHost::with_mock_backend_and_clock(Box::new(SimulatedBackend::new(0, bounds)), clock);
             // It keeps the clock, and takes the input of `simulate_*`.
             host.bind_simulated(bounds);
+            host.set_scale_factor(scale);
             // Without it, a copy in a popup goes to the clipboard of the computer.
             host.use_memory_clipboard(&clipboard);
             host.set_a11y_factory_for_test(move |id, _| Some(Box::new(Reader { id, seen: seen.clone() })));
@@ -138,6 +139,11 @@ impl<S: 'static> Ui<S> {
         let popups = open(&self.rt).into_iter().map(|popup| {
             let mut tree = self.popups.seen.trees.borrow().get(&popup.id).cloned().unwrap_or_default();
             shift(&mut tree, popup.rect);
+            // Ruwel's own name for the frame around a dialog. With the patches it has none.
+            let frame = format!("{}__dialog", popup.key);
+            for child in tree["children"].as_array_mut().into_iter().flatten() {
+                if child["key"] == frame.as_str() && let Some(child) = child.as_object_mut() { child.remove("key"); }
+            }
             json!({"role": "group", "key": format!("rune.native_popup/{}", popup.key), "children": tree["children"].take()})
         }).collect::<Vec<_>>();
         if !popups.is_empty() {

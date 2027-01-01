@@ -1,0 +1,168 @@
+//! The dialogs are the same with both ways to show a popup: Rune's patches, and Rune's own host (`ruwel::shared_popup`), where
+//! each dialog is a tree of its own.
+use rune::{AppSpec, Cx, El, TextEdit, col, el};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, icons::Embedded, text_field::TextField};
+use ruwel_app::about::{self, ABOUT, About, ICON, about_dialog, system_info};
+use ruwel_app::bug_report::{self, BUG_REPORT, BugReport, bug_report_dialog};
+use ruwel_app::registry::{RESET_ALL, RESET_ALL_NOW, Registry, registry, registry_popup, toggle_key};
+use ruwel_app::settings::{self, APPLY, OwnPage, PageUi, SEARCH, SETTINGS, Settings, TREE, choices_key, option_key, settings_dialog, settings_popups};
+use ruwel_app::updates::{self, LATER, NOTES, UPDATES, Updates, updates_dialog};
+use ruwel_app_core::{flags::{Flag, Flags, Info, Sources}, redact::Redactor, report::Source, settings::{Page, PageOption, Pages}};
+use ruwel_test::{TestWindow, Ui, role, text};
+use ruwel_update::{Checker, PrivateKey, Release, Version};
+use std::{fmt::Debug, sync::Arc};
+
+const SIZE: (f32, f32) = (900.0, 700.0);
+const WRAP: Flag<bool> = Flag::bool("editor.wrap", true).title("Wrap long lines");
+const FONT: Flag<str> = Flag::choice("editor.font", "Inter", &["Inter", "JetBrains Mono"]).title("Font");
+const SERVER: Flag<str> = Flag::text("sync.server", "a.example").title("Server");
+const FLAGS: &[Info] = &[WRAP.info(), FONT.info(), SERVER.info()];
+
+struct App { ix: Ix, icons: Icons, scrolls: Scrolls, about: Option<About>, registry: Registry, flags: bool, updates: Updates, settings: Settings<App>, name: TextEdit, saved: String, report: BugReport }
+impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
+impl HasIx for App {
+    fn ix(&self) -> &Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+}
+
+fn app() -> App {
+    let key = PrivateKey::random().unwrap().public().to_string();
+    let file = std::env::temp_dir().join(format!("ruwel-native-dialogs-{}-{key}.json", std::process::id()));
+    let pages = Pages::new([
+        Page::new("editor", "Editor").option(WRAP.info()).option(FONT.info()),
+        Page::new("sync", "Sync").option(SERVER.info()),
+        Page::new("own", "Names").option(PageOption::new("own.name", "Name")),
+    ]);
+    let own = OwnPage { is_changed: |s: &App| s.name.text != s.saved, apply: |s| { s.saved = s.name.text.clone(); Ok(()) }, reset: |s| s.name.replace_text(s.saved.clone()) };
+    App {
+        ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), scrolls: Scrolls::default(), about: None,
+        registry: Registry::new(Flags::load(FLAGS, Sources::default()).0), flags: false,
+        // Nobody listens there.
+        updates: Updates::new("Notes", Checker::new("dev.notes", "1.4.0", "http://127.0.0.1:1/", &[&key], file).unwrap()),
+        settings: Settings::new(Flags::load(FLAGS, Sources::default()).0, pages).own_page("own", own), name: TextEdit::default(), saved: "Ada".to_owned(),
+        report: BugReport::new("Notes", || vec![Source::new("app.log", || Ok("one\ntwo\n"))]).redactor(Redactor::none()),
+    }
+}
+
+fn view(s: &App, cx: &mut Cx<App>) -> El {
+    let t = &Theme::light();
+    let open = |key: &'static str, open: fn(&mut App)| button(s, t, key, key, ButtonKind::Outlined, true, open);
+    col().w_full().h_full().fill(t.global_colors.panel_background)
+        .child(open("open about", |s| about::open(s, About::new(system_info("Notes", "1.4")).link("Website", "https://example.com/notes"), |s| &mut s.about)))
+        .child(open("open settings", |s| settings::open(s, |s| &mut s.settings)))
+        .child(open("open report", |s| bug_report::open(s, |s| &mut s.report)))
+        .child(open("open updates", |s| {
+            let notes = (1..=40).map(|i| format!("Change {i}\n\n")).collect();
+            let release = Release { page: "https://notes.example/1.5.0".to_owned(), version: Version::parse("1.5.0").unwrap(), date: "2026-12-30".to_owned(), notes, systems: vec![], packages: Default::default() };
+            updates::open(s, Ok(vec![release]), |s| &mut s.updates)
+        }))
+        .children(s.flags.then(|| registry(s, cx, t, &s.icons, |s| &s.registry, |s| &mut s.registry).grow(1.0).min_h(0.0)))
+        .children(about_dialog(s, cx, t, &s.icons, Some(el().size(ICON, ICON).key("icon").label("Logo")), |s| &s.about, |s| &mut s.about))
+        .children(registry_popup(s, cx, t, |s| &s.registry, |s| &mut s.registry))
+        .children(updates_dialog(s, cx, t, |s| &s.updates, |s| &mut s.updates))
+        .children(settings_dialog(s, cx, t, &s.icons, |s| &s.settings, |s| &mut s.settings, page))
+        .children(settings_popups(s, cx, t, |s| &s.settings, |s| &mut s.settings, Vec::new))
+        .children(bug_report_dialog(s, cx, t, &s.icons, |s| &s.report, |s| &mut s.report))
+}
+
+fn page(ui: &PageUi<App>, id: &str) -> El {
+    if id != "own" { return ui.options(id) }
+    ui.mark("own.name", TextField::new("own.name").label("Name").on_edit(|s: &mut App| &mut s.name).view(ui.state(), ui.theme(), &ui.state().name).w(200.0))
+}
+
+/// Runs `steps` with the patches and then with Rune's host (the thread stays connected). Both give the same.
+#[track_caller]
+fn same<T: PartialEq + Debug>(steps: impl Fn(&mut Ui<App>) -> T) -> T {
+    let open = |connect: bool| {
+        let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, app, view));
+        TestWindow::new(SIZE.0, SIZE.1).open_app(if connect { ruwel::shared_popup::connect(app) } else { app })
+    };
+    let patched = steps(&mut open(false));
+    assert_eq!(steps(&mut open(true)), patched, "Rune's host on the left, and the patches on the right");
+    patched
+}
+
+/// What a screen reader finds. What it says without the focus is part of the window where a key was pressed.
+fn tree(ui: &Ui<App>) -> String { ui.tree().lines().map(|line| if line.trim_start().starts_with("status ") { line.trim_start() } else { line }).collect::<Vec<_>>().join("\n") }
+
+/// What a dialog is for a person: its tree, and where its parts are.
+fn looks(ui: &Ui<App>, parts: &[&str]) -> (String, Vec<[f32; 4]>) { (tree(ui), parts.iter().map(|part| ui.get(*part).bounds).collect()) }
+
+#[test]
+fn about_is_as_high_as_its_text() {
+    same(|ui| {
+        ui.click("open about");
+        let looks = looks(ui, &[ABOUT, "icon", "about.name", "about.scroll", "about.link0", "about.copy"]);
+        ui.press("mod+c");
+        (looks, ui.clipboard().is_some(), ui.has(ABOUT), ui.focused())
+    });
+}
+
+#[test]
+fn the_question_of_the_registry_resets_the_flags() {
+    let changed = same(|ui| {
+        ui.update(|s, _| s.flags = true);
+        ui.click(toggle_key("editor.wrap").as_str());
+        ui.click(RESET_ALL);
+        let looks = looks(ui, &["registry.question", RESET_ALL_NOW]);
+        ui.press("enter");
+        (looks, ui.rt.state.registry.flags.iter().filter(|flag| flag.is_changed()).count(), ui.focused())
+    });
+    assert_eq!(changed.1, 0);
+}
+
+#[test]
+fn the_notes_of_an_update_scroll_with_the_keys() {
+    let (.., read, _, _) = same(|ui| {
+        ui.click("open updates");
+        let looks = looks(ui, &[UPDATES, NOTES, "updates.version0", LATER]);
+        ui.click("updates.version0");
+        ui.press("end");
+        let read = ui.rt.state.scrolls.offset("updates.scroll");
+        ui.press("escape");
+        (looks, read, ui.has(UPDATES), ui.focused())
+    });
+    assert!(read > 100.0, "{read}");
+}
+
+#[test]
+fn the_settings_take_text_and_a_choice_and_apply_them() {
+    let (_, saved, font, server, ..) = same(|ui| {
+        ui.click("open settings");
+        let first = looks(ui, &[SETTINGS, SEARCH, TREE, option_key("editor.font").as_str(), APPLY]);
+        ui.click(option_key("editor.font").as_str());
+        let list = ui.get(choices_key("editor.font").as_str()).bounds;
+        ui.click(text("JetBrains Mono"));
+        ui.click(SEARCH);
+        ui.type_text("server");
+        let found = tree(ui);
+        ui.click(role("textbox", "Server"));
+        ui.press("end");
+        ui.type_text(".org");
+        ui.press("escape");
+        ui.click(text("Names"));
+        ui.click("own.name");
+        ui.press("mod+a");
+        ui.type_text("Grace");
+        ui.click(APPLY);
+        let s = &ui.rt.state;
+        ((first, list, found, tree(ui)), s.saved.clone(), FONT.get(&s.settings.flags).to_owned(), SERVER.get(&s.settings.flags).to_owned(), ui.focused())
+    });
+    assert_eq!((saved.as_str(), font.as_str(), server.as_str()), ("Grace", "JetBrains Mono", "a.example.org"));
+}
+
+#[test]
+fn a_bug_report_takes_a_description_and_asks_before_it_goes() {
+    let ((.., after), _) = same(|ui| {
+        ui.click("open report");
+        let first = looks(ui, &[BUG_REPORT, "bug_report.description", "bug_report.next"]);
+        ui.type_text("It is slow");
+        let written = tree(ui);
+        ui.press("escape");
+        let question = looks(ui, &[BUG_REPORT, "bug_report.keep"]);
+        ui.press("enter");
+        ui.type_text("!");
+        ((first, written, question, tree(ui)), ui.focused())
+    });
+    assert!(after.contains(r#"value="It is slow!""#), "{after}");
+}

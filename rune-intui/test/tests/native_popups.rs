@@ -81,9 +81,8 @@ fn a_dialog_and_its_menu_are_found_at_the_same_place_and_read_the_same() {
         ui.click("menu");
         let field = ui.get(role("textbox", "Name"));
         assert_eq!((field.value.as_str(), field.is("focused")), ("Ada", false));
-        // Only Rune's patches make the dialog itself modal. With Rune's host, what is behind it is inert.
-        let tree = ui.tree().replace(" key=\"one__dialog\"\n", " [modal]\n");
-        let now = (tree, ["one", "name", "menu", "menu.item_1", "more"].iter().filter(|k| ui.has(**k)).map(|k| ui.get(*k).bounds).collect::<Vec<_>>());
+        assert!(ui.tree().contains("dialog \"One\" [modal]"), "{}", ui.tree());
+        let now = (ui.tree(), ["one", "name", "menu", "menu.item_1", "more"].iter().filter(|k| ui.has(**k)).map(|k| ui.get(*k).bounds).collect::<Vec<_>>());
         ui.click(text("Item 1"));
         assert_eq!((ui.rt.state.log.last().map(String::as_str), ui.focused().as_deref()), (Some("item 1"), Some("menu")));
         FIRST.with_borrow_mut(|first| match first.take() {
