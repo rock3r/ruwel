@@ -620,7 +620,8 @@ Some requests never merge:
 - those that [do not use the memory cache](#cache-keys), such as a `POST`. A request with another
   method than `GET`, or with a body, does not merge even with its own key;
 - one that a fetcher, a decoder or an interceptor runs with `execute`, inside another request;
-- any request on the web, where one ends before the next starts.
+- any request on the web. Two can overlap there while they wait for the network, and each then fetches
+  on its own.
 
 A response that [varies on `*`](#vary), or on a header that Ruwel cannot see, goes only to the
 request that fetched it. The others then fetch on their own.
@@ -1122,7 +1123,8 @@ frame times above. It also opens the showcase's Images page (`#images`) and fail
 `async_image` there shows its image, or its stand-in for the image that fails and the one with no
 data. On `#image-loader-draw` it watches the pixels of four images for 3 seconds: an APNG stays on its
 first frame with animation off and plays with it on, one over the maximum size stays on its first
-frame, and a 6000 px PNG shows whole:
+frame, and a 6000 px PNG shows whole. A fifth image, in two places, changes its session: both drop the
+old user's image before the new one arrives:
 
 ```sh
 ./web.sh --features web-checks
