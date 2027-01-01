@@ -223,8 +223,10 @@ drives the same app with a real pointer and keyboard: on X11 and on GNOME, each 
 and on the desktop of macOS and Windows.
 `trials/shared-popups/screen_reader.py` prints what a screen reader finds on X11.
 
-**These popups are not compared with Jewel yet.** The parity harness still runs all fixtures with the
-patches. That comes before this host can be the default (#1076).
+**These popups behave as the patched ones, which the parity run compares with Jewel.** The test
+`rune_host_shows_the_popups_as_the_patches_do` plays each parity scenario that opens a popup in both ways, with Rune's
+simulated host. After each step, the state, the focus, and the place and text of each element must be the same. The
+pixels are not compared yet. That comes before this host can be the default (#1076).
 
 A screen reader finds each item of such a popup once, and hears which one has the focus.
 

@@ -26,7 +26,7 @@ pub struct State {
     pub picked: Vec<&'static str>,
     pub find: bool,
     pub query: rune::TextEdit,
-    /// Makes the popup with the text field higher.
+    /// Makes the popup with the text field higher, and gives the menu one more item, at the top.
     pub more: bool,
 }
 
@@ -114,7 +114,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     for name in PARTS {
         if let Some(r) = cx.window_layout(name) { say_place(name, r) }
     }
-    let menu = MenuButton::new("menu", "Menu", |s: &State| &s.menu, |s: &mut State| &mut s.menu).entries(entries()).icons(&s.icons).view(s, cx, t);
+    let mut items = entries();
+    if s.more { items.insert(0, MenuEntry::Item(MenuItem::new("new", "New", |s: &mut State| s.picked.push("new")))) }
+    let menu = MenuButton::new("menu", "Menu", |s: &State| &s.menu, |s: &mut State| &mut s.menu).entries(items).icons(&s.icons).view(s, cx, t);
     let bar = ruwel::menu_bar::window_bar(cx, s, t, &s.icons, "bar", |s| &s.bar, |s| &mut s.bar, bar_menus());
     let area = ruwel::context_menu::context_menu_area(cx, s, el().w_full().h(60.0).fill(t.global_colors.borders.normal), "area", |s: &mut State, at| { s.context = Some(at); popup::opened(s, "context") });
     let tipped = ruwel::tooltip_area(&t.tooltip, |s: &mut State| &mut s.tip, el().key("tipped").size(90.0, 24.0).fill(t.global_colors.borders.normal));

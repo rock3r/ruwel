@@ -10,6 +10,9 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
+#[path = "popup_hosts.rs"]
+pub mod popup_hosts;
+
 const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/rune");
 pub(crate) const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios");
 
@@ -49,11 +52,12 @@ fn focused_key(els: &[rune::ElementInfo]) -> Option<String> {
 /// A role that leaves the element out of the accessibility tree.
 fn presentational(role: &str) -> bool { matches!(role, "presentation" | "none") }
 
-fn observe<S: Spec>(rt: &Runtime<S>) -> Value {
+fn observe<S: Spec>(rt: &mut Runtime<S>) -> Value {
+    let elements = popup_hosts::elements(rt);
     let mut o = Map::new();
     rt.state.observe(&mut o);
     let ix = rt.state.ix();
-    o.insert("focused".into(), json!(focused_key(&rt.elements())));
+    o.insert("focused".into(), json!(focused_key(&elements)));
     o.insert("pressed".into(), json!(ix.pressed.as_deref()));
     // Hover as the component draws it: a press that has left its element does not hover it.
     o.insert("hovered".into(), json!(ix.hovered.as_deref().filter(|k| ix.press_left.as_deref() != Some(*k))));
@@ -264,11 +268,15 @@ pub fn timed_steps(fixture: &str, clocked: bool, timed: bool, steps: &[Value]) -
 
 pub fn run<S: Spec>(sc: &Value) -> Vec<Value> { play::<S>(sc).0 }
 
-pub(crate) fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usize, &mut Runtime<S>)) -> (Vec<Value>, Runtime<S>) {
+pub(crate) fn play_with<S: Spec>(sc: &Value, on_step: impl FnMut(&Value, usize, &mut Runtime<S>)) -> (Vec<Value>, Runtime<S>) {
+    play_in(runtime::<S>(), &mut popup_hosts::Hand::default(), sc, on_step)
+}
+
+/// [`play_with`] in `rt`, with the pointer in `hand`.
+pub(crate) fn play_in<S: Spec>(mut rt: Runtime<S>, hand: &mut popup_hosts::Hand, sc: &Value, mut on_step: impl FnMut(&Value, usize, &mut Runtime<S>)) -> (Vec<Value>, Runtime<S>) {
     check_held_keys(sc["steps"].as_array().unwrap());
     check_held_buttons(sc["steps"].as_array().unwrap());
     let clock = timed_steps(S::NAME, S::CLOCKED, S::TIMED, sc["steps"].as_array().unwrap());
-    let mut rt = runtime::<S>();
     let mut obs = vec![];
     let mut last_click: Option<f64> = None;
     for (step, ms) in sc["steps"].as_array().unwrap().iter().zip(clock) {
@@ -281,40 +289,30 @@ pub(crate) fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usi
         // A timed fixture's input goes in one frame after the step's start, as in the oracle.
         if S::TIMED && op != "clock" { rt.frame(0.016); }
         match op {
-            "move" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); }
-            "down" => {
-                let (x, y) = point(&rt, step);
-                rt.pointer_move(x, y);
-                match click_button(step) { rune::PointerButton::Primary => rt.pointer_down(x, y), b => rt.button_down(x, y, b) }
-            }
-            "up" => {
-                let (x, y) = point(&rt, step);
-                rt.pointer_move(x, y);
-                match click_button(step) { rune::PointerButton::Primary => rt.pointer_up(x, y), b => rt.button_up(x, y, b) }
-            }
+            "move" => { let at = hand.point(&mut rt, step); hand.move_to(&mut rt, at); }
+            "down" => { let at = hand.point(&mut rt, step); hand.move_to(&mut rt, at); hand.button(&mut rt, at, click_button(step), true); }
+            "up" => { let at = hand.point(&mut rt, step); hand.move_to(&mut rt, at); hand.button(&mut rt, at, click_button(step), false); }
             "click" => {
-                let (x, y) = point(&rt, step);
+                let at = hand.point(&mut rt, step);
                 // The step's modifiers are held around the press, as the window reports them
                 // (Tx::mods reads them), and let go after it.
                 let mods = step_mods(step);
                 if mods != Mods::default() { rt.physical_input(rune::PhysicalInput::Modifiers(mods)); }
-                rt.pointer_move(x, y);
-                match click_button(step) {
-                    rune::PointerButton::Primary => { rt.pointer_down(x, y); rt.pointer_up(x, y); }
-                    b => { rt.button_down(x, y, b); rt.button_up(x, y, b); }
-                }
+                hand.move_to(&mut rt, at);
+                hand.button(&mut rt, at, click_button(step), true);
+                hand.button(&mut rt, at, click_button(step), false);
                 // The press is handled at the next frame, which must still see the modifiers.
                 if mods != Mods::default() { settle(&mut rt); rt.physical_input(rune::PhysicalInput::Modifiers(Mods::default())); }
                 last_click = Some(rt.clock);
             }
             // Two primary taps at one point, `DOUBLE_CLICK_GAP` apart on the virtual clock.
             "double_click" => {
-                let (x, y) = point(&rt, step);
-                rt.pointer_move(x, y);
-                rt.pointer_down(x, y); rt.pointer_up(x, y);
+                let at = hand.point(&mut rt, step);
+                hand.move_to(&mut rt, at);
+                for down in [true, false] { hand.button(&mut rt, at, rune::PointerButton::Primary, down); }
                 let second = rt.clock + DOUBLE_CLICK_GAP;
                 while rt.clock < second { rt.frame(1.0 / 60.0); }
-                rt.pointer_down(x, y); rt.pointer_up(x, y);
+                for down in [true, false] { hand.button(&mut rt, at, rune::PointerButton::Primary, down); }
                 last_click = Some(rt.clock);
             }
             // A tap, and the held-key steps (#116): down, `count` auto-repeats, up.
@@ -338,10 +336,10 @@ pub(crate) fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usi
             }
             // Rune's positive delta moves the content down and right: toward the start.
             "wheel" => {
-                let (x, y) = point(&rt, step);
+                let at = hand.point(&mut rt, step);
                 let (dx, dy) = wheel_notches(step);
-                rt.pointer_move(x, y);
-                rt.wheel_xy(x, y, -WHEEL_NOTCH_PT * dx as f32, -WHEEL_NOTCH_PT * dy as f32);
+                hand.move_to(&mut rt, at);
+                hand.wheel(&mut rt, at, -WHEEL_NOTCH_PT * dx as f32, -WHEEL_NOTCH_PT * dy as f32);
             }
             // The step's ms on the frame clock, in 16 ms frames as a clocked fixture draws them.
             "clock" => for _ in 0..ms / 16 { rt.frame(0.016); },
@@ -351,7 +349,7 @@ pub(crate) fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usi
         // input in after one frame, and one more frame shows it.
         if S::TIMED && op != "clock" { rt.frame(0.016); }
         else if op != "clock" { settle(&mut rt); }
-        obs.push(observe(&rt));
+        obs.push(observe(&mut rt));
         on_step(step, obs.len(), &mut rt);
     }
     (obs, rt)
