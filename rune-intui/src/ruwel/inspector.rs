@@ -4367,7 +4367,9 @@ mod tests {
             }
 
             if s.popup_open {
-                let pop = popup::popup_layer(
+                let theme = t.clone();
+                let pop = popup::popup_view(
+                    s,
                     cx,
                     "demo_popup",
                     PopupProperties::FOCUSABLE,
@@ -4381,16 +4383,16 @@ mod tests {
                         align: Align::Start,
                         gap: 2.0,
                     },
-                    || {
+                    move |s, _| {
                         col()
                             .w(130.0)
                             .padding(8.0)
-                            .fill(t.palette.gray(14))
-                            .border(1.0, t.global_colors.borders.normal)
+                            .fill(theme.palette.gray(14))
+                            .border(1.0, theme.global_colors.borders.normal)
                             .radius(6.0)
                             .child(button(
                                 s,
-                                &t,
+                                &theme,
                                 "pop_item",
                                 "Inspect Me",
                                 ButtonKind::Outlined,

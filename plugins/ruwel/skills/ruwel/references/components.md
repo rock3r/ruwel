@@ -509,6 +509,5 @@ First look for a variant:
 | The found letters of a search in a label | `search::matched_text` |
 | A scrollbar over a list that scrolls by itself | `scroll_indicator` |
 
-For a new control, see [interaction-and-state.md](interaction-and-state.md). For a new popup, use `popup::popup_layer`, or
-`popup::popup_view` in an app that uses Rune's own popup host (`ruwel::shared_popup::connect`), and see
+For a new control, see [interaction-and-state.md](interaction-and-state.md). For a new popup, use `popup::popup_view`, and see
 [overlays-and-motion.md](overlays-and-motion.md). **`memo_pure`** keeps an expensive part until its props change.

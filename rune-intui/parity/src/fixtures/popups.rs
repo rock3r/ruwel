@@ -12,7 +12,7 @@
 //! the theme, because only this fixture uses them until the popup container lands (#205).
 use super::Spec;
 use rune::{Align, Cx, El, Side, col, row};
-use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, button_opener, closed, opened, popup_layer};
+use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, button_opener, closed, opened, popup_view};
 use ruwel::{ButtonKind, HasIx, Ix, Theme, button, track_window_activation};
 use serde_json::{Map, Value};
 
@@ -46,12 +46,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(row().child(button_opener(open, "popup_open", |s| s.open, PopupProperties::FOCUSABLE, handlers())));
     if s.open {
         // Jewel's light popup background: gray 14.
-        let panel = || col().padding(8.0).fill(t.palette.gray(14)).border(ruwel::popup::native_border(t).0, ruwel::popup::native_border(t).1).radius(CORNER)
-            .gap(4.0).items_start()
-            .child(button(s, t, "popup_item", "Item", ButtonKind::Outlined, true, |s| s.item_clicks += 1))
-            .child(button(s, t, "popup_second", "Second", ButtonKind::Outlined, true, |_| {}))
-            .child(button(s, t, "popup_third", "Third", ButtonKind::Outlined, true, |_| {}));
-        root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
+        let panel = |s: &State, _: &Cx<State>| {
+            let t = &Theme::light();
+            let (width, colour) = ruwel::popup::native_border(t);
+            col().padding(8.0).fill(t.palette.gray(14)).border(width, colour).radius(CORNER).gap(4.0).items_start()
+                .child(button(s, t, "popup_item", "Item", ButtonKind::Outlined, true, |s| s.item_clicks += 1))
+                .child(button(s, t, "popup_second", "Second", ButtonKind::Outlined, true, |_| {}))
+                .child(button(s, t, "popup_third", "Third", ButtonKind::Outlined, true, |_| {}))
+        };
+        root = root.child(popup_view(s, cx, "popup", PopupProperties::FOCUSABLE, handlers(),
             PopupPlacement::Anchored { anchor: "popup_open".into(), side: Side::Bottom, align: Align::Start, gap: OFFSET_Y }, panel));
     }
     root

@@ -479,7 +479,7 @@ the window, and a step could then not reach it. So the oracle checks this for ev
 declares popups, in every scene and scenario, and fails the run with a message that names the
 fixture and the size it found. Give the content `Modifier.fillMaxSize()`.
 
-**Rune side.** Open the popup with `ruwel::popup::popup_layer`, which keys its panel with the
+**Rune side.** Open the popup with `ruwel::popup::popup_view`, which keys its panel with the
 popup's key, with no role, inside the popup's native root (`rune.native_popup/<key>`, which the
 comparator does not count as a control). Rune's tree then has the same shape as the oracle's tree.
 Each run writes the popup as a frame of its own, listed in `<snap>.popups.json`, and the comparator
