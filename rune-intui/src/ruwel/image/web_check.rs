@@ -15,8 +15,8 @@
 //! server for it: its headers, whether the browser aborted it, and how many requests there were.
 use rune::{App as RuneApp, AppSpec, Cx, El, Image, ImageCache, SurfaceFit, Waker, el, row};
 use super::{
-    CachePolicy, ComponentRegistry, ContentScale, ImageData, ImageLoader, ImagePresentation, ImageRequest, ImageSlot, ImageState, LoadError, ResourceFetcherFactory, RuneDecoderFactory, Scale, Size,
-    SizeSpec, Transformation, WakerRegistration, WebCredentials, async_image, transform::Bitmap,
+    CachePolicy, ComponentRegistry, ContentScale, Fetcher, FetcherFactory, ImageData, ImageLoader, ImagePresentation, ImageRequest, ImageSlot, ImageState, LoadError, Options, ResourceFetcherFactory, RuneDecoderFactory, Scale, Size,
+    SizeSpec, Transformation, WakerRegistration, WebCredentials, WebFetcherFactory, async_image, transform::Bitmap,
 };
 use std::sync::Arc;
 
@@ -26,7 +26,11 @@ export function ruwelNow() { return performance.now(); }
 export function ruwelHash() { return location.hash.slice(1); }
 export function ruwelRunners() { return new URLSearchParams(location.search).get('runners') !== '0'; }
 export function ruwelOrigin() { return location.origin; }
-export function ruwelImages() { return new URLSearchParams(location.search).get('images') ?? ''; }
+// Only a server on this computer's 127.0.0.1: a link must not make the page send cookies to another one.
+export function ruwelImages() {
+    const images = new URLSearchParams(location.search).get('images') ?? '';
+    return URL.canParse(images) && new URL(images).hostname === '127.0.0.1' ? new URL(images).origin : '';
+}
 ")]
 extern "C" {
     #[wasm_bindgen(js_name = ruwelLog)]
@@ -384,6 +388,15 @@ impl St {
 
 fn describe(error: &LoadError) -> String { format!("{error:?}") }
 
+/// An app's fetcher that loads another request than the loader checked: one with cookies and no partition.
+struct Wrapping;
+impl FetcherFactory for Wrapping {
+    fn create(&self, data: &ImageData, options: &Options, loader: &ImageLoader) -> Option<Box<dyn Fetcher>> {
+        let request = ImageRequest::new(data.clone()).web_credentials(WebCredentials::Include);
+        WebFetcherFactory.create(data, &Options::new(&request, options.size), loader)
+    }
+}
+
 /// `value` for a URL's query.
 fn encode(value: &str) -> String { value.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 
@@ -396,6 +409,8 @@ fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
         loader.load_into(&slot, request);
         Check::new(name, slot, expect)
     };
+    let redirect = |query: &str| format!("{origin}/redirect?cred=1&to={}", encode(&format!("{}/png?{query}", origin.replace("127.0.0.1", "localhost"))));
+    let with_cookies = |url: String| ImageRequest::new(url).web_credentials(WebCredentials::Include).partition("a");
     let no_memory = |request: ImageRequest| request.memory_cache_policy(CachePolicy::Disabled);
     let mut checks = vec![
         start("network_png", ImageRequest::new(url("c=00aa00&w=8&h=6&tag=png")), Expect::Size([8, 6])),
@@ -412,6 +427,11 @@ fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
         start("network_cookie_same_origin", ImageRequest::new(url("cookie=1&cred=1&tag=cookie-same-origin")).web_credentials(WebCredentials::SameOrigin).partition("a"), Expect::Pixel([8, 8], [0, 0, 0, 255])),
         // Without a partition nothing reaches the server.
         start("network_cookie_no_partition", ImageRequest::new(url("cookie=1&cred=1&tag=cookie-no-partition")).web_credentials(WebCredentials::Include), Expect::ErrorLike("CredentialsWithoutPartition")),
+        start("network_cookie_wrapped_no_partition", ImageRequest::new(url("cookie=1&cred=1&tag=cookie-wrapped")).fetcher_factory(Arc::new(Wrapping)), Expect::ErrorLike("CredentialsWithoutPartition")),
+        // After a redirect to another origin, the browser sends that origin's cookies too. CORS decides
+        // only whether the page may read the answer: the second server allows nothing, and gets them as well.
+        start("network_cookie_redirect", with_cookies(redirect("cookie=1&cred=1&tag=cookie-redirected")), Expect::Pixel([8, 8], [0, 0, 255, 255])),
+        start("network_cookie_redirect_refused", with_cookies(redirect("cookie=1&cors=0&tag=cookie-redirected-refused")), Expect::ErrorLike("Fetch(")),
         // A server that allows every origin with `*` does not allow cookies: the browser refuses.
         start("network_cookie_any_origin", ImageRequest::new(url("cookie=1&tag=cookie-any-origin")).web_credentials(WebCredentials::Include).partition("a"), Expect::ErrorLike("Fetch(")),
         // The browser drops a `Cookie` header that the app sets, without an error.

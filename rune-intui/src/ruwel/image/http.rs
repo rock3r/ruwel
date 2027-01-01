@@ -441,9 +441,9 @@ pub struct HttpFetcher {
 pub(super) fn disk_key(url: &str, options: &Options) -> Option<String> {
     let plain = options.method.eq_ignore_ascii_case("GET") && options.body.is_none();
     let mut key = options.disk_cache_key.clone().or_else(|| plain.then(|| url.to_owned()))?;
-    if let Some(partition) = &options.partition {
+    if !options.partition.is_shared() {
         key += "\0partition=";
-        key += partition;
+        key += &options.partition.encoded();
     }
     if let Some(identity) = &options.own_fetcher {
         key += "\0fetcher=";

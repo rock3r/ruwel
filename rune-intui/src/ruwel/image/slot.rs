@@ -16,7 +16,7 @@
 use super::async_image::{ImagePresentation, Shown};
 use super::dispatch::{RequestHandle, WakerRegistration};
 use super::memory::MemoryCacheValue;
-use super::request::{ImageRequest, Size};
+use super::request::{ImageRequest, Partition, Size};
 use super::result::{DataSource, ImageResult, LoadError};
 use rune::Image;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,7 +46,7 @@ pub struct SlotSnapshot {
     /// The current request, if any.
     pub request: Option<ImageRequest>,
     /// The current request's partition.
-    pub partition: Option<String>,
+    pub partition: Partition,
     /// Goes up by 1 for each request that is not equal to the one before.
     pub generation: u64,
     /// Goes up by 1 for each change to the record. A memoized view takes it as an input.
@@ -207,7 +207,7 @@ impl ImageSlot {
         if !again && record.request.as_ref() == Some(request) {
             return None;
         }
-        if record.partition != request.partition {
+        if record.partition != *request.full_partition() {
             record.last_good = None;
             record.cache_hold = None;
             record.state = ImageState::Empty;
@@ -215,7 +215,7 @@ impl ImageSlot {
         record.generation += 1;
         record.revision += 1;
         record.request = Some(request.clone());
-        record.partition = request.partition.clone();
+        record.partition = request.full_partition().clone();
         Some(record.generation)
     }
 

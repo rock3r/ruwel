@@ -47,6 +47,8 @@ async function run(browser, origin, images, hash, last, timeoutMs, runners = tru
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
     // A cookie for the image server, which only a fetch with credentials sends. A cookie's host has no port, so the page's own server gets it too.
     await page.context().addCookies([{ name: 'colour', value: '00ff00', url: images.origin }]);
+    // And one for the same server as `localhost`, another site, which a redirect leads to. It allows use from other sites.
+    await page.context().addCookies([{ name: 'colour', value: '0000ff', url: 'https://localhost', secure: true, sameSite: 'None' }]);
     // Every frame's start time, from the first script on.
     await page.addInitScript(() => {
         window.__frames = [];
@@ -84,6 +86,9 @@ const SERVER_CHECKS = {
     'cookie-include': (r) => r[0]?.headers.cookie === 'colour=00ff00' || `cookie: ${r[0]?.headers.cookie}`,
     'cookie-same-origin': (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
     'cookie-header': (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-wrapped': (r) => r.length === 0 || `${r.length} requests`,
+    'cookie-redirected': (r) => r[0]?.headers.cookie === 'colour=0000ff' || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-redirected-refused': (r) => r[0]?.headers.cookie === 'colour=0000ff' || `cookie: ${r[0]?.headers.cookie}`,
     'cookie-no-partition': (r) => r.length === 0 || `${r.length} requests`,
     forbidden: (r) => r.length === 0 || `${r.length} requests`,
     shared: (r) => r.length === 1 || `${r.length} requests, not 1: the browser's cache did not answer the second`,
@@ -224,6 +229,13 @@ try {
         console.log(line);
         if (line.includes(' fail ')) failed = true;
     }
+    // A link can name any server as `images`. The page uses only one on this computer's 127.0.0.1, so no link makes it
+    // send cookies to a server of somebody else's.
+    images.reset();
+    await run(browser, origin, { origin: images.origin.replace('127.0.0.1', 'localhost') }, 'image-loader-check', 'RUWEL-CHECK done', 60_000);
+    const other = images.requests().length;
+    console.log(other === 0 ? 'RUWEL-SERVER ok another server' : `RUWEL-SERVER fail another server: ${other} requests`);
+    if (other !== 0) failed = true;
     // A transformed image also loads in a page where nothing may wait. The network needs the task runners, so its checks fail there.
     const waitless = await run(browser, origin, images, 'image-loader-check', 'RUWEL-CHECK done', 60_000, false);
     const transformed = waitless.lines.filter((l) => l.includes(' transformed_'));

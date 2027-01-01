@@ -10,7 +10,7 @@
 //!   not the value, and Rune keeps that link private.
 //!
 //! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
-use super::request::{ImageRequest, Precision, Scale, Size};
+use super::request::{ImageRequest, Partition, Precision, Scale, Size};
 use lru::LruCache;
 use rune::Image;
 use sha2::{Digest, Sha256};
@@ -42,16 +42,16 @@ pub struct MemoryCacheKey {
     pub extras: BTreeMap<String, String>,
     /// The request's partition. The loader always sets it from the request, also for a request's
     /// own memory cache key and for its placeholder key.
-    pub partition: Option<String>,
+    pub partition: Partition,
 }
 
 impl MemoryCacheKey {
     /// A key with no extras and no partition.
-    pub fn new(key: impl Into<String>) -> Self { MemoryCacheKey { key: key.into(), extras: BTreeMap::new(), partition: None } }
+    pub fn new(key: impl Into<String>) -> Self { MemoryCacheKey { key: key.into(), extras: BTreeMap::new(), partition: Partition::default() } }
 
-    /// This key in `partition`.
-    pub fn in_partition(mut self, partition: impl Into<String>) -> Self {
-        self.partition = Some(partition.into());
+    /// This key in `partition`: the app's own, or a request's [`full_partition`](super::ImageRequest::full_partition).
+    pub fn in_partition(mut self, partition: impl Into<Partition>) -> Self {
+        self.partition = partition.into();
         self
     }
 

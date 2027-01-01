@@ -179,7 +179,7 @@ fn keys_hold_extras_partition_animation_and_factory_identities() {
     // `newCacheKey - params only`, with Ruwel's partition, animation setting and factory identity.
     let s = loader.execute(ImageRequest::new("u").memory_cache_key_extra("k1", "v1").partition("p").animate(true).fetcher_factory(red())).into_success();
     let key = s.memory_cache_key.expect("stored");
-    assert_eq!((key.key.as_str(), key.partition.as_deref()), ("u", Some("p")));
+    assert_eq!((key.key.as_str(), key.partition.app()), ("u", Some("p")));
     let extras: Vec<_> = key.extras.iter().map(|(k, v)| format!("{k}={v}")).collect();
     assert_eq!(extras, ["k1=v1", "ruwel#animated=true", "ruwel#fetcher=red"]);
 }
@@ -554,9 +554,9 @@ fn different_authorization_headers_never_share_an_entry() {
     let bob = loader.execute(request("Bearer bob-secret")).into_success();
     assert_eq!((alice.data_source, bob.data_source), (DataSource::Network, DataSource::Network));
     assert_eq!(loader.execute(request("Bearer alice-secret")).into_success().data_source, DataSource::MemoryCache);
-    let (pa, pb) = (alice.request.partition.clone().unwrap(), bob.request.partition.clone().unwrap());
+    let (pa, pb) = (alice.request.full_partition().clone(), bob.request.full_partition().clone());
     assert_ne!(pa, pb);
-    assert!(!pa.contains("alice") && !format!("{:?}", rig.cache.keys()).contains("secret"));
+    assert!(!format!("{pa:?}").contains("alice") && !format!("{:?}", rig.cache.keys()).contains("secret"));
     // No header, no partition: a third user without credentials gets neither entry.
     assert_eq!(loader.execute(ImageRequest::new("https://example.com/a.png").fetcher_factory(Arc::new(rig.red.clone()))).into_success().data_source, DataSource::Network);
 }
@@ -567,18 +567,18 @@ fn different_authorization_headers_never_share_an_entry() {
 fn private_headers_derive_the_partition() {
     let a = ImageRequest::new("u").header("authorization", "t");
     let b = ImageRequest::new("u").header("AUTHORIZATION", "t");
-    assert_eq!(a.partition, b.partition);
-    assert!(a.partition.as_deref().unwrap().starts_with("private-headers:sha256:"));
-    assert_eq!(ImageRequest::new("u").header("X-Tenant", "1").partition, None);
-    let tenant = |v: &str| ImageRequest::new("u").private_header("x-tenant").header("X-Tenant", v).partition;
-    assert!(tenant("1").is_some() && tenant("1") != tenant("2"));
+    assert_eq!(a.full_partition(), b.full_partition());
+    assert!(!a.full_partition().is_shared() && a.full_partition().app().is_none());
+    assert!(ImageRequest::new("u").header("X-Tenant", "1").full_partition().is_shared());
+    let tenant = |v: &str| ImageRequest::new("u").private_header("x-tenant").header("X-Tenant", v).full_partition().clone();
+    assert!(!tenant("1").is_shared() && tenant("1") != tenant("2"));
     // A repeated private header: the order of its values decides the effective one, so it counts.
-    let twice = |a: &str, b: &str| ImageRequest::new("u").header("Authorization", a).header("Authorization", b).partition;
+    let twice = |a: &str, b: &str| ImageRequest::new("u").header("Authorization", a).header("Authorization", b).full_partition().clone();
     assert_ne!(twice("alice", "bob"), twice("bob", "alice"));
-    assert_eq!(ImageRequest::new("u").header("Cookie", "c").header("Authorization", "t").partition, ImageRequest::new("u").header("Authorization", "t").header("Cookie", "c").partition);
-    let both = ImageRequest::new("u").partition("session-1").header("Cookie", "c").partition.unwrap();
-    assert!(both.starts_with("session-1+private-headers:sha256:"));
-    assert_eq!(ImageRequest::new("u").partition("session-1").partition.as_deref(), Some("session-1"));
+    assert_eq!(ImageRequest::new("u").header("Cookie", "c").header("Authorization", "t").full_partition(), ImageRequest::new("u").header("Authorization", "t").header("Cookie", "c").full_partition());
+    let both = ImageRequest::new("u").partition("session-1").header("Cookie", "c").full_partition().clone();
+    assert!(both.app() == Some("session-1") && both != "session-1".into());
+    assert_eq!(*ImageRequest::new("u").partition("session-1").full_partition(), "session-1".into());
 }
 
 /// A request that sends the browser's cookies needs the app's partition (#637): Ruwel cannot see the
@@ -600,14 +600,28 @@ fn credentials_need_a_partition_from_the_app() {
         }
         assert_eq!(rig.red.fetches(), 0);
     }
-    let alice = loader.execute(request(WebCredentials::Include).partition("alice")).into_success().request;
+    loader.execute(request(WebCredentials::Include).partition("alice")).into_success();
     assert_eq!(rig.red.fetches(), 1);
-    // The fast path keeps the rule too: the field alone, with no partition from the app, gets no hit.
-    let mut unnamed = request(WebCredentials::Include);
-    unnamed.partition = alice.partition;
+    // Nor does such a request show what the cache holds for it, on the fast path or as a placeholder.
+    let unnamed = request(WebCredentials::Include).memory_cache_key("a");
+    for key in ["a", "thumb"] {
+        rig.cache.set(MemoryCacheKey::new(key).in_partition(unnamed.full_partition().clone()), Arc::new(MemoryCacheValue::new(image(9))));
+    }
     let slot = ImageSlot::new();
-    load(&loader, &slot, unnamed);
+    load(&loader, &slot, unnamed.clone());
     assert!(matches!(slot.state(), ImageState::Error { error: LoadError::CredentialsWithoutPartition }), "{:?}", slot.state());
+    struct Look(ImageSlot, Arc<Mutex<Option<ImageState>>>);
+    impl Interceptor for Look {
+        fn intercept(&self, chain: Chain<'_>) -> ImageResult {
+            *self.1.lock().unwrap() = Some(self.0.state());
+            chain.proceed()
+        }
+    }
+    let (slot, seen) = (ImageSlot::new(), Arc::new(Mutex::default()));
+    let loader = rig.loader(ImageLoader::builder().interceptor(Look(slot.clone(), seen.clone())));
+    load(&loader, &slot, unnamed.placeholder_memory_cache_key(MemoryCacheKey::new("thumb")));
+    let seen = seen.lock().unwrap().take();
+    assert!(matches!(seen, Some(ImageState::Loading { placeholder: None })), "{seen:?}");
 }
 
 /// An image that loaded with the browser's cookies answers only a request that sends them in the
@@ -624,6 +638,18 @@ fn an_image_loaded_with_cookies_stays_in_its_session() {
         assert_eq!(source(credentials, session), DataSource::Network, "{credentials:?} {session}");
     }
     assert_eq!(source(WebCredentials::Include, "alice"), DataSource::MemoryCache);
+}
+
+/// The parts of a partition never stand in for each other: an app's partition that reads like
+/// another request's parts is still only a name (#637).
+#[test]
+fn a_partitions_parts_are_never_mistaken_for_each_other() {
+    let rig = Rig::new();
+    let loader = rig.loader(ImageLoader::builder());
+    let request = || ImageRequest::new("https://example.com/a.png").fetcher_factory(Arc::new(rig.red.clone()));
+    loader.execute(request().partition("alice").web_credentials(WebCredentials::Include)).into_success();
+    let named = loader.execute(request().partition("alice+web-credentials:include")).into_success();
+    assert_eq!(named.data_source, DataSource::Network);
 }
 
 /// A placeholder key is read in the request's partition, so another user's image never shows.

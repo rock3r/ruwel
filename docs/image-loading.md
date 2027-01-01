@@ -569,8 +569,8 @@ The partition keeps users apart in every cache. A request gets one in two ways:
   values. The private headers are `Authorization`, `Cookie` and `Proxy-Authorization`, and any
   header that the app marks with `private_header(name)`.
 
-When both apply, the partition holds both: `session-42+private-headers:sha256:<hash>`. A request that
-sends the browser's cookies also has them in its partition, as `web-credentials:include`. Header names
+A request's `full_partition()` holds both parts, and a third for a request that sends the browser's
+cookies ([below](#cookies-on-the-web)). Two partitions are equal only when every part is. Header names
 are not case-sensitive. The partition and the caches keep only the hash, never a header's value.
 
 ```rust
@@ -1035,9 +1035,9 @@ Some servers know the user by a cookie. A request can ask the browser to send it
 ```rust
 use ruwel::image::{ImageRequest, WebCredentials};
 
-let avatar = ImageRequest::new("https://api.example.com/me/avatar.png")
-    .web_credentials(WebCredentials::Include)
-    .partition(format!("session-{session_id}"));
+let avatar = ImageRequest::new("/me/avatar.png")
+    .web_credentials(WebCredentials::SameOrigin)
+    .partition(format!("account-{account_id}"));
 ```
 
 | `WebCredentials` | The browser sends its cookies |
@@ -1046,22 +1046,32 @@ let avatar = ImageRequest::new("https://api.example.com/me/avatar.png")
 | `SameOrigin` | only to the page's own origin |
 | `Include` | to every origin |
 
-**The partition is required.** Ruwel cannot see these cookies, so it cannot tell two users apart. The
-app names the session, and changes the partition when the user signs in, signs out or changes account.
-Without a partition, or with an empty one, the request fails with
-`LoadError::CredentialsWithoutPartition` and nothing is fetched. This also holds for a preload, and for
-a request with an `Authorization` header: the cookies can change while that header stays the same.
+Use `SameOrigin` if the images come from the page's own origin. With `Include`, a redirect can lead to
+another server, and the browser then sends that server's cookies too. It does so even if that server does
+not let the page read the answer: CORS decides who reads an answer, not whether the request is sent.
 
-The rule is the same on the desktop, so you see the error there too. Otherwise the setting does nothing
-on the desktop, where there is no browser to hold cookies.
+**The partition is required.** Ruwel cannot see these cookies, so it cannot tell two users apart. Without
+a partition, or with an empty one, the request fails with `LoadError::CredentialsWithoutPartition` and
+nothing is fetched. This also holds for a preload, and for a request with an `Authorization` header: the
+cookies can change while that header stays the same. Name the account with an identifier that is not
+secret, and never with a session token: the partition shows in a request's `Debug` text.
 
-**Cancel the old session's requests before its cookies change.** The browser reads the cookies when the
-fetch starts, not when the app makes the request. A request that still waits in the queue would get the
-new user's image, and the cache would keep it under the old session's partition. Loading a slot again
-with the new partition cancels its old request. Cancel a preload through its handle.
+The rule is the same on the desktop, so you see the error there too. The desktop has no browser cookies
+to send, but the setting is still part of the partition there: an image that loaded with `Include` does
+not answer a request with `Omit`, also when they share a `memory_cache_key`. On the web the browser's
+HTTP cache is not used either.
 
-An image that loaded with cookies answers only requests with the same setting and partition, also when
-they share a `memory_cache_key`. The browser's HTTP cache is not used.
+**When the account changes**, do these steps in this order:
+
+1. Stop making requests for the old account, and cancel those that have not ended. Cancel a preload
+   through its handle.
+2. Change the cookies, by signing out or in.
+3. Make the new requests, with the new account's partition.
+
+The browser reads the cookies when a fetch starts, not when the app makes the request. Without the first
+step, a request that still waits in the queue gets the new user's image, and the cache keeps it under the
+old account's partition. Another tab can also change the cookies. Ruwel does not notice, so the app must
+find out and then do steps 1 and 3.
 
 **What the server must send** for `Include` to another origin:
 
@@ -1072,6 +1082,10 @@ they share a `memory_cache_key`. The browser's HTTP cache is not used.
 The browser still decides which cookies it sends. A cookie's `SameSite` attribute, or a browser setting
 that blocks third-party cookies, can hold one back. The server then sees a request without it. A response
 to a request with cookies can also set new ones.
+
+The showcase's Image loading page has a row with the three modes, with and without a partition:
+
+![The cookie row, with Include selected: the request with a partition loads, and the one without fails](img/image-cookies.png)
 
 #### Decoding on the web
 
@@ -1106,7 +1120,8 @@ node rune-intui/tests/web/image_loader.mjs
 ```
 
 The script also starts `rune-intui/tests/web/image_server.mjs` on a second origin and gives it to
-the page as `?images=ORIGIN`, so the network checks fetch cross-origin, under CORS. The server
+the page as `?images=ORIGIN`, so the network checks fetch cross-origin, under CORS. The page takes only
+an origin on `127.0.0.1`, so that no link can make it send cookies elsewhere. The server
 answers with PNGs of a given size and colour, statuses, redirects and a login cookie. Each request
 can be delayed, and can carry or leave out CORS, `Vary` and `Cache-Control` headers. The server
 records every request it gets, with its headers, and marks a request the client aborted. After the

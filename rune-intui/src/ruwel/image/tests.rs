@@ -731,7 +731,7 @@ fn a_partition_change_clears_the_last_good_image() {
 
     slot.begin(&ImageRequest::new("https://example.com/a.png").partition("bob"));
     let snapshot = slot.snapshot();
-    assert_eq!(snapshot.partition.as_deref(), Some("bob"));
+    assert_eq!(snapshot.partition, "bob".into());
     assert!(snapshot.last_good.is_none());
     assert!(matches!(snapshot.state, ImageState::Empty));
 }
@@ -753,7 +753,7 @@ fn the_memory_cache_never_answers_across_partitions() {
         let ImageResult::Success(bob) = loader.execute(request("bob")) else { panic!("expected success") };
         assert_eq!(bob.data_source, DataSource::Network, "own key: {own_key}");
         assert_eq!(bench.fetches.load(Ordering::SeqCst), fetches + 2, "own key: {own_key}");
-        assert_eq!(bob.memory_cache_key.and_then(|k| k.partition).as_deref(), Some("bob"));
+        assert_eq!(bob.memory_cache_key.map(|k| k.partition), Some("bob".into()));
         let ImageResult::Success(alice) = loader.execute(request("alice")) else { panic!("expected success") };
         assert_eq!(alice.data_source, DataSource::MemoryCache, "the same partition still hits; own key: {own_key}");
     }

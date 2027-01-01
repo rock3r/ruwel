@@ -12,7 +12,7 @@
 //!   slot, as Coil does: a resize loads nothing; a new request or a restart takes the size of now.
 use super::dispatch::WakerRegistration;
 use super::loader::ImageLoader;
-use super::request::{Dimension, ImageRequest, Scale, Size, SizeSpec};
+use super::request::{Dimension, ImageRequest, Partition, Scale, Size, SizeSpec};
 use super::result::{DataSource, LoadError};
 use super::slot::{ImageSlot, ImageState, SlotInner, SlotSnapshot};
 use rune::{Align, AnimExt, Curve, El, Easing, Image, ImageId, LayoutBound, Live, StepPosition, SurfaceFit, Tx, col, el, row};
@@ -287,7 +287,7 @@ struct View {
     last: Option<(u64, SlotSnapshot)>,
     released: bool,
     /// The partition of what it shows. Nothing of another one's stays.
-    partition: Option<String>,
+    partition: Partition,
     /// The last image that it showed, which a new request with
     /// `use_existing_image_as_placeholder` shows while it loads.
     last_image: Option<Image>,
@@ -342,9 +342,9 @@ impl Presentation {
             return ImageState::Empty;
         }
         // Nothing of another user's, not even while the slot is locked.
-        view.last.take_if(|(_, s)| s.partition != request.partition);
-        if view.partition != request.partition {
-            view.partition.clone_from(&request.partition);
+        view.last.take_if(|(_, s)| s.partition != *request.full_partition());
+        if view.partition != *request.full_partition() {
+            view.partition.clone_from(request.full_partition());
             view.last_image = None;
             view.seen = None;
             view.fade = None;

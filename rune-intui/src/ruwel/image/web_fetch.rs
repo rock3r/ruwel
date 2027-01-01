@@ -78,6 +78,10 @@ impl Fetcher for WebFetcher {
         if !o.network_cache_policy.read_enabled() {
             return Err(LoadError::NetworkDisabled);
         }
+        // The loader checks this too, but a fetcher of the app's can call this one with options of its own.
+        if !o.partition.names_its_session() {
+            return Err(LoadError::CredentialsWithoutPartition);
+        }
         if !rune::task::can_wait() {
             return Err(LoadError::Fetch("the network needs the loader's tasks on JSPI fibers: a browser with JS Promise Integration, and rune::task::start_runners from a #[wasm_bindgen(jspi)] entry".into()));
         }
@@ -87,12 +91,12 @@ impl Fetcher for WebFetcher {
         }
         let body = o.body.as_ref().map(|b| js_sys::Uint8Array::from(&b[..]));
         let follow = o.private_headers.iter().all(|p| DEFAULT_PRIVATE_HEADERS.iter().any(|d| d.eq_ignore_ascii_case(p)));
-        let credentials = match o.web_credentials {
+        let credentials = match o.partition.web_credentials() {
             WebCredentials::Omit => "omit",
             WebCredentials::SameOrigin => "same-origin",
             WebCredentials::Include => "include",
         };
-        let started = start_fetch(&self.url, &o.method, headers, body, credentials, o.partition.is_some(), follow);
+        let started = start_fetch(&self.url, &o.method, headers, body, credentials, !o.partition.is_shared(), follow);
         let id = NEXT.replace(NEXT.get() + 1);
         RUNNING.with(|r| r.borrow_mut().insert(id, started.get(0)));
         o.cancel.on_cancel(move || RUNNING.with(|r| r.borrow().get(&id).map(abort)).unwrap_or_default());
