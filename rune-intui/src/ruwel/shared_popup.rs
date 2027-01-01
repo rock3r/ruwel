@@ -156,6 +156,8 @@ thread_local! {
     static WINDOWS: RefCell<HashMap<TypeId, WindowHandle>> = RefCell::default();
     /// What wakes the window of each app. A wake that a window event handler asks for is lost when the handler changes nothing.
     static WAKES: RefCell<HashMap<TypeId, Rc<dyn Fn()>>> = RefCell::default();
+    /// The [`Cover`] of each type of state that has one.
+    static COVERS: RefCell<HashMap<TypeId, Cover>> = RefCell::default();
     /// The popups of each app that [`connect`] got, by its type of state.
     static CONNECTED: RefCell<HashMap<TypeId, Rc<RefCell<Shared>>>> = RefCell::default();
     /// The buttons that went up in the window, and how many turns each still waits.
@@ -428,6 +430,14 @@ pub(super) fn shows<S: 'static>(key: &UiKey) -> bool { of::<S>().is_some_and(|sh
 /// The native popup keyed `key` of the app whose state is an `S`, if it is open. Tests use it with [`Popups::host`].
 pub fn id<S: 'static>(key: &str) -> Option<PopupId> { of::<S>()?.borrow().slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
 
+/// What the Layout Inspector puts over the content of a popup, from the popup's key and its place in the window's points.
+pub(super) type Cover = Rc<dyn Fn(&str, [f32; 4]) -> Vec<El>>;
+
+/// Puts `over` over the content of each popup of the app whose state is an `S`, until the next call.
+pub(super) fn cover<S: 'static>(over: Option<Cover>) {
+    COVERS.with_borrow_mut(|c| match over { Some(over) => { c.insert(TypeId::of::<S>(), over); } None => { c.remove(&TypeId::of::<S>()); } });
+}
+
 /// What the path of each element of the popup keyed `key` begins with in [`elements`].
 pub fn path_prefix(key: &str) -> String { format!("popup {key}/") }
 
@@ -647,7 +657,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
     // It stays on the screen until the next turn after it closed, and the app's state has nothing to show in it any more.
     let closed = p.closed || p.left && p.mounted <= 0;
-    let (at, order, tab, dialog) = (p.at.unwrap_or_default(), p.order, p.tab, p.dialog.clone());
+    let (at, size, order, tab, dialog) = (p.at.unwrap_or_default(), p.size.unwrap_or_default(), p.order, p.tab, p.dialog.clone());
     let drawn = if closed { p.drawn.clone() } else { None };
     let content = (drawn.is_none() && later.is_none()).then(|| p.content.clone());
     // While this popup has the focus, the keys come here also when a later popup is over it.
@@ -674,6 +684,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     // handler, so the popup says it itself: `instant_changes` for places and sizes, and no spring for colours. Content that animates
     // on its own account uses `El::animated_changes` and `El::motion`.
     let root = el().w_full().h_full().instant_changes().motion(rune::Spring::NONE).preserve_focus_on_press(true);
+    let cover = COVERS.with_borrow(|c| c.get(&TypeId::of::<S>()).cloned());
     let root = if covered { root.inert() } else { root };
     let content = if tab { tab::around::<S>(&key, content).into() } else { vec![content] };
     let root = match dialog { Some(dialog) => root.on_key(tab::to_dialog::<S>(dialog)), None => root };
@@ -689,6 +700,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
         })
         // The window hears no button of a popup, so what the press was outside of hears here that it ended.
         .on_any_release(|_: &mut S, button, _| note_release(button))
+        .children(cover.map(|over| over(me.as_str(), [at[0], at[1], size[0], size[1]])).unwrap_or_default())
 }
 
 type View<S> = fn(&S, &mut Cx<S>) -> El;

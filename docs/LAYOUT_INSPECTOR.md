@@ -269,7 +269,10 @@ flowchart LR
 8. **Popups of Rune's own host.** In an app that uses `shared_popup::connect` ([popups.md](popups.md)), each popup is a tree of its
    own. `build_snapshot` adds these trees after the window's, at their places in the window. Their paths begin with `popup <key>/`.
    `layout_lint::lint` checks each popup in its own points. The rules that need what Rune drew, or the accessibility tree, run only for
-   the window. `Ctrl+Alt+Click` doesn't pick in these popups yet (#1104).
+   the window (#1104). `wrap` gives the popup host a cover (`shared_popup::cover`), which goes over the content of each popup: the
+   veil that takes the pick, and the outlines. The name tag can be wider than a popup, so it is in the window, beside the popup.
+   While a control in such a popup has the focus, `Ctrl+Alt+Click` doesn't pick, and a click outside closes the popup as usual: Rune
+   calls `App::on_modifiers` one event late then (anomalyco/rune#13969, #1104).
 
 ## Tool window layout
 
