@@ -1,8 +1,8 @@
 //! The driver gives the same answers for both ways to show a popup: Rune's patches, and Rune's own host (`ruwel::shared_popup`).
-use rune::{AppSpec, Cx, El, Phase, Tx, col, el};
+use rune::{AppSpec, Color, Cx, El, Phase, Tx, col, el};
 use ruwel::dialog::{DialogSpec, closed, dialog_popups, dialog_view, opened};
 use ruwel::menu::{MenuButton, MenuButtonState, MenuButtonView, MenuEntry, MenuItem};
-use ruwel::{ButtonKind, HasIx, Ix, TextField, Theme, button, button::button_tx};
+use ruwel::{ButtonKind, HasIx, Ix, ListComboBoxProps, ListComboState, TextField, Theme, TooltipState, button, button::button_tx};
 use ruwel_test::{TestWindow, Ui, role, text};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -11,6 +11,7 @@ struct App {
     ix: Ix, open: Vec<&'static str>, name: rune::TextEdit, menu: MenuButtonState, log: Vec<String>, moved: f32, hovered: bool,
     /// A text too long for its place shows in the dialog.
     broken: bool,
+    list: ListComboState, tip: TooltipState,
 }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -47,7 +48,7 @@ fn view(app: &App, cx: &mut Cx<App>) -> El {
     if app.open.contains(&"one") {
         root = root.child(dialog_view(app, cx, t, DialogSpec::new("one", "One", 300.0), close, body, |app, cx| vec![
             menu(app, cx).button,
-            button_tx(app, &Theme::light(), "more", "More", ButtonKind::Default, true, |app: &mut App, _: &mut Tx| show(app, "two"))]))
+            button_tx(app, &Theme::light(), "more", "Reset All", ButtonKind::Default, true, |app: &mut App, _: &mut Tx| show(app, "two"))]))
             .child(dialog_popups(cx, "one", || menu(app, cx).menu.into_iter().collect()));
     }
     if app.open.contains(&"two") {
@@ -127,6 +128,18 @@ fn a_click_goes_to_what_is_on_top() {
 }
 
 #[test]
+fn a_click_elsewhere_in_a_dialog_closes_its_menu() {
+    with_both_hosts(|mut ui| {
+        ui.click("open");
+        ui.click("menu");
+        assert!(ui.rt.state.menu.open);
+        ui.click("pad");
+        assert!(!ui.rt.state.menu.open);
+        assert_eq!(ui.rt.state.open, ["one"], "the dialog stays");
+    });
+}
+
+#[test]
 fn a_key_in_two_dialogs_is_an_error_that_says_where_they_are() {
     // The layout check finds the two keys as well, where both are in one tree.
     in_window(TestWindow::new(SIZE.0, SIZE.1).without_lint(), |mut ui| {
@@ -148,13 +161,61 @@ fn the_layout_of_a_dialog_is_checked() {
     });
 }
 
+/// A dialog with one problem for each rule of the accessibility check. The button behind it isn't a problem: it waits.
+fn hard_to_use(app: &App, cx: &mut Cx<App>) -> El {
+    let t = &Theme::light();
+    let root = col().w_full().h_full().fill(Color::WHITE).child(button_tx(app, t, "open", "Open", ButtonKind::Default, true, |app: &mut App, _: &mut Tx| show(app, "one")));
+    if app.open.is_empty() { return root }
+    root.child(dialog_view(app, cx, t, DialogSpec::new("one", "One", 300.0), |app: &mut App, _: &mut Tx| { app.open.clear() }, |_, _| {
+        col().gap(8.0)
+            .child(rune::text("Pale").key("pale").color(rune::color::hex("#8c8c8c").unwrap()))
+            .child(col().key("save").role("button").label("Confirm").on_press(|_: &mut App| {}).child(rune::text("Save").color(Color::BLACK)))
+            .child(col().key("grouped").on_press(|_: &mut App| {}).role("group").child(rune::text("Grouped").color(Color::BLACK)))
+            .child(col().key("skipped").role("button").on_press(|_: &mut App| {}).focusable(true).tab_index(-1).child(rune::text("Skipped").color(Color::BLACK)))
+    }, |app, _| vec![button_tx(app, &Theme::light(), "fine", "Fine", ButtonKind::Default, true, |_: &mut App, _: &mut Tx| {})]))
+}
+
 #[test]
-fn the_accessibility_check_says_that_it_does_not_look_into_a_popup_of_runes_host() {
-    let app = ruwel::shared_popup::connect(ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, view)));
-    let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(app);
-    ui.click("open");
-    let why = panics(|| ui.check_accessibility());
-    assert!(why.contains("doesn't look into the popups of Rune's own host"), "{why}");
+fn the_accessibility_check_finds_the_same_problems_in_a_dialog() {
+    let found = [false, true].map(|shared| {
+        let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, hard_to_use));
+        let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if shared { ruwel::shared_popup::connect(app) } else { app });
+        ui.click("open");
+        let why = panics(|| ui.check_accessibility());
+        // The path of an element is another in a tree of its own.
+        why.lines().skip(1).map(|line| format!("{}{}", line.trim().split(" (path").next().unwrap(), line.split("pt)").nth(1).unwrap())).collect::<Vec<_>>()
+    });
+    let rules: Vec<&str> = found[0].iter().map(|line| line.split(':').next().unwrap()).collect();
+    assert_eq!(rules, ["label-in-name-mismatch", "pressable-group", "low-text-contrast", "unreachable-control"], "{found:#?}");
+    assert_eq!(found[0], found[1]);
+}
+
+const LIST: ListComboBoxProps<App> = ListComboBoxProps::new("list", "list_popup", true, &["Red", "Green"], |app| &app.list, |app| &mut app.list);
+
+/// A list and a tooltip, which leave the focus in the window.
+fn without_the_focus(app: &App, cx: &mut Cx<App>) -> El {
+    let (t, scale) = (&Theme::light(), cx.env().scale);
+    col().w_full().h_full().padding(12.0).gap(8.0).fill(Color::WHITE)
+        .child(button(app, t, "first", "First", ButtonKind::Outlined, true, |_: &mut App| {}))
+        .child(ruwel::list_combo_box(app, t, None, scale, LIST).label("Colour").w(120.0))
+        .child(ruwel::tooltip_area(&t.tooltip, |app: &mut App| &mut app.tip, el().key("tipped").size(60.0, 20.0)))
+        .child(button(app, t, "last", "Last", ButtonKind::Outlined, true, |_: &mut App| {}))
+        .children(app.list.open.then(|| ruwel::list_combo_box_popup(app, cx, t, LIST)))
+        .children(ruwel::tooltip_popup(app, cx, &t.tooltip, &t.tooltip.metrics.placement, "tipped", "tip", &app.tip, || ruwel::tooltip_text(t, &t.tooltip, scale, "A tooltip")))
+}
+
+#[test]
+fn tab_stays_in_the_window_while_a_list_or_a_tooltip_is_open() {
+    for shared in [false, true] {
+        let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, without_the_focus));
+        let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if shared { ruwel::shared_popup::connect(app) } else { app });
+        ui.update(|app, _| app.tip = TooltipState::showing((20.0, 90.0)));
+        assert!(ui.has(text("A tooltip")), "shared={shared}: the tooltip shows");
+        ui.check_accessibility();
+        ui.click("list");
+        assert!(ui.has(text("Green")), "shared={shared}: the list is open");
+        ui.check_accessibility();
+    }
 }
 
 #[test]

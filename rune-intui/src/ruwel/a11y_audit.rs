@@ -2,6 +2,7 @@
 //! or who need a good contrast. `docs/testing-apps.md` has the rules.
 use super::layout_lint::{A11yNode, Violation, a11y_nodes, contrasts, violation_for};
 use rune::{A11yAuditOptions, A11yAuditRule, A11yIssue, Color, ElementInfo, Key, KeyEvent, Mods, Runtime};
+use rune_host::runtime::RuntimeCore;
 
 /// Colours of Jewel's own components that have less contrast than the rule asks for. Ruwel draws what Jewel draws, so an
 /// app can't do anything about them. The values are fixed: a change in a theme needs a new look at its contrast.
@@ -38,18 +39,31 @@ pub const KNOWN_CONTRASTS: &[KnownContrast] = &[
 /// The problems in the frame that is on screen. To check the keyboard it presses Tab until the focus comes round, so the
 /// focus can be elsewhere afterwards.
 pub fn audit<S: 'static>(rt: &mut Runtime<S>) -> Vec<Violation> {
+    // A popup that takes the focus keeps the keyboard until it closes, so what is behind it waits.
+    const POPUP: &str = "#!rune.native_popup";
+    let mut found = audit_core(rt.core());
+    // At the window's end the focus goes away, as to the rest of a web page, instead of back to the first control. So a
+    // window with one control isn't the same as one whose control keeps Tab.
+    let has_dialog = has_dialog(rt.core());
+    rt.core_mut().set_preserve_host_focus(true);
+    found.extend(tab_order(rt, has_dialog, |rt| rt.elements(), |rt, key| { rt.key(key); rt.frame(1.0 / 60.0); }, |path| path.rfind(POPUP).map(|at| &path[..at])));
+    rt.core_mut().set_preserve_host_focus(false);
+    found
+}
+
+/// The rules of [`audit`] that don't need the keyboard, for one tree: a window, or a popup that Rune's own host shows.
+pub fn audit_core(rt: &RuntimeCore) -> Vec<Violation> {
     let els = rt.elements();
     let nodes = a11y_nodes(rt, &els);
     let mut found = names(rt, &nodes);
     found.extend(nodes.iter().filter(|node| node.pressable && node.role == "group")
         .map(|node| problem("pressable-group", Some(node), "group", "it can be pressed, but a screen reader calls it a group: give it a role, such as \"button\"".into())));
     found.extend(low_contrasts(rt, &els).into_iter().filter(|(_, known)| known.is_none()).map(|(problem, _)| problem));
-    found.extend(tab_order(rt, &els, &nodes));
     found
 }
 
 /// Rune's rules about names. The others are off: `docs/testing-apps.md` says why.
-fn names<S: 'static>(rt: &Runtime<S>, nodes: &[A11yNode<'_>]) -> Vec<Violation> {
+fn names(rt: &RuntimeCore, nodes: &[A11yNode<'_>]) -> Vec<Violation> {
     let rules = A11yAuditOptions::new().disable(A11yAuditRule::FocusRoleMismatch).disable(A11yAuditRule::SmallTarget)
         .disable(A11yAuditRule::DuplicateSiblingName);
     // Rune names no place for an element without a key. It reports them in the order of the tree, so each problem is of the
@@ -78,7 +92,7 @@ fn problem(rule: &str, node: Option<&A11yNode<'_>>, role: &str, detail: String) 
 
 /// WCAG 2.2, 1.4.3 (AA): 4.5:1, and 3:1 for large text, which is 24 pixels, or 18.66 pixels in bold. With each text that
 /// has less, the entry of [`KNOWN_CONTRASTS`] for its colours. `els` are the elements of the frame.
-pub fn low_contrasts<S: 'static>(rt: &Runtime<S>, els: &[ElementInfo]) -> Vec<(Violation, Option<&'static KnownContrast>)> {
+pub fn low_contrasts(rt: &RuntimeCore, els: &[ElementInfo]) -> Vec<(Violation, Option<&'static KnownContrast>)> {
     let hex = |c: Color| { let hex = c.hex(); hex.strip_suffix("ff").map_or(hex.clone(), str::to_owned) };
     contrasts(rt, els).into_iter().filter_map(|it| {
         let large = it.element.text_style.as_ref().is_some_and(|style| style.size >= 24.0 || style.size >= 18.66 && style.weight >= 700.0);
@@ -91,25 +105,21 @@ pub fn low_contrasts<S: 'static>(rt: &Runtime<S>, els: &[ElementInfo]) -> Vec<(V
 }
 
 /// WCAG 2.2, 2.1.1 and 2.1.2 (A): Tab gets to each control, and leaves it. Shift+Tab counts too: a text area types a tab, and
-/// Shift+Tab leaves it.
-fn tab_order<S: 'static>(rt: &mut Runtime<S>, els: &[ElementInfo], nodes: &[A11yNode<'_>]) -> Vec<Violation> {
-    // A popup that takes the focus keeps the keyboard until it closes, so what is behind it waits.
-    const POPUP: &str = "#!rune.native_popup";
+/// Shift+Tab leaves it. `has_dialog` is that of the window's tree, `elements` are those on screen, `press` presses a key, and
+/// `popup` gives what the path of an element in a popup begins with.
+pub fn tab_order<W>(window: &mut W, has_dialog: bool, elements: fn(&W) -> Vec<ElementInfo>, press: fn(&mut W, KeyEvent), popup: fn(&str) -> Option<&str>) -> Vec<Violation> {
+    let els = &elements(window);
     let takes_focus = |e: &&ElementInfo| e.focusable && !e.disabled && !e.inert && !e.exiting && !e.virtual_extent && e.rect[2] > 0.0 && e.rect[3] > 0.0;
-    let popup = els.iter().filter(takes_focus).filter_map(|e| e.path.rfind(POPUP).map(|at| &e.path[..at])).next_back();
+    let popup = els.iter().filter(takes_focus).filter_map(|e| popup(&e.path)).next_back();
     let controls: Vec<&ElementInfo> = els.iter().filter(takes_focus).filter(|e| popup.is_none_or(|popup| e.path.starts_with(popup)))
         // The arrows move in a menu.
         .filter(|e| !e.role.starts_with("menuitem")).collect();
     if controls.is_empty() { return Vec::new() }
 
-    // At the window's end the focus goes away, as to the rest of a web page, instead of back to the first control. So a
-    // window with one control isn't the same as one whose control keeps Tab.
-    rt.core_mut().set_preserve_host_focus(true);
-    let forward = round(rt, Mods::NONE);
-    let back = round(rt, Mods { shift: true, ..Mods::NONE });
-    rt.core_mut().set_preserve_host_focus(false);
+    let forward = round(window, elements, press, Mods::NONE);
+    let back = round(window, elements, press, Mods { shift: true, ..Mods::NONE });
     // In a popup or a dialog, Tab always goes round.
-    let goes_round = popup.is_some() || nodes.iter().any(|node| matches!(node.role.as_str(), "dialog" | "alertdialog"));
+    let goes_round = popup.is_some() || has_dialog;
     let mut found = Vec::new();
     // Where Tab ends up, when it doesn't get back to where it began, or stays on the first control.
     if let Some(start) = forward.1.filter(|&start| start > 0 || forward.0.len() == 1 && !forward.2 && !back.2 && !goes_round)
@@ -126,18 +136,22 @@ fn tab_order<S: 'static>(rt: &mut Runtime<S>, els: &[ElementInfo], nodes: &[A11y
     found
 }
 
+/// Whether a screen reader gets a dialog in this tree: Tab goes round in it.
+pub fn has_dialog(rt: &RuntimeCore) -> bool {
+    a11y_nodes(rt, &rt.elements()).iter().any(|node| matches!(node.role.as_str(), "dialog" | "alertdialog"))
+}
+
 fn id(e: &ElementInfo) -> &str { e.key.as_deref().unwrap_or(&e.path) }
 
 /// What gets the focus, in turn, until something gets it again: that is at the second value. The third says whether the focus
 /// got to the end of the window.
-fn round<S: 'static>(rt: &mut Runtime<S>, mods: Mods) -> (Vec<ElementInfo>, Option<usize>, bool) {
+fn round<W>(window: &mut W, elements: fn(&W) -> Vec<ElementInfo>, press: fn(&mut W, KeyEvent), mods: Mods) -> (Vec<ElementInfo>, Option<usize>, bool) {
     let mut order: Vec<ElementInfo> = Vec::new();
     // The focus may leave the controls once, at the end of the window.
     let mut outside = false;
     loop {
-        rt.key(KeyEvent { key: Key::Tab, mods });
-        rt.frame(1.0 / 60.0);
-        match rt.elements().into_iter().find(|e| e.focused && !e.exiting) {
+        press(window, KeyEvent { key: Key::Tab, mods });
+        match elements(window).into_iter().find(|e| e.focused && !e.exiting) {
             Some(now) => match order.iter().position(|e| id(e) == id(&now)) {
                 Some(again) => return (order, Some(again), outside),
                 None => order.push(now),
