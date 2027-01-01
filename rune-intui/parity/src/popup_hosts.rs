@@ -174,8 +174,7 @@ pub fn both<S: Spec>(sc: &Value) -> Option<Compared> {
 }
 
 /// The fixtures whose popups still take the way of the patches in every scenario (docs/popups.md, "Rune's own popup host").
-const PATCHES_ONLY: &[&str] = &["got_it_balloon", "got_it_body", "got_it_content", "got_it_image", "got_it_inline", "got_it_timeout", "popups",
-    "speed_search_lists", "speed_search_trees"];
+const PATCHES_ONLY: &[&str] = &["popups", "speed_search_lists", "speed_search_trees"];
 
 #[test]
 fn rune_host_shows_the_popups_as_the_patches_do() {
