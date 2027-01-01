@@ -822,6 +822,13 @@ fn build_snapshot<S: HasIx>(rt: &Runtime<S>, bridge: &mut BridgeInner) -> Inspec
         }
     }
 
+    // Each popup of Rune's own host is a tree of its own.
+    for (key, rect, tree) in super::shared_popup::trees(&rt.state) {
+        let prefix = super::shared_popup::path_prefix(key.as_str());
+        violations.extend(layout_lint::lint(&tree, (rect[2], rect[3])).into_iter().map(|v| Violation { path: format!("{prefix}{}", v.path), ..v }));
+        super::shared_popup::add_to_window(&mut clean_els, key.as_str(), rect, tree);
+    }
+
     let mut lints_by_path: HashMap<String, Vec<Violation>> = HashMap::new();
     let mut lints_by_key: HashMap<String, Vec<Violation>> = HashMap::new();
     for v in &violations {

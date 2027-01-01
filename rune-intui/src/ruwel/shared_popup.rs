@@ -20,7 +20,7 @@
 use super::popup;
 use super::{HasIx, UiKey};
 use rune::runtime::popup_api::{Adjust, DismissReason, Edge, Monitor, Anchor, PopupInput, PopupPosition, PopupRequest, ScreenGeometry, place_in_window};
-use rune::{Cx, El, PointerButton, PopupAnchorEdge, PopupAnchorRect, PopupDismissReason, PopupFallbackReason, PopupGravity, PopupHost, PopupId, PopupNotification, PopupOutcome, PopupPlacement, PopupSpec, Tx, WindowHandle, el};
+use rune::{Cx, El, ElementInfo, PointerButton, PopupAnchorEdge, PopupAnchorRect, PopupDismissReason, PopupFallbackReason, PopupGravity, PopupHost, PopupId, PopupNotification, PopupOutcome, PopupPlacement, PopupSpec, Tx, WindowHandle, el};
 #[cfg(not(target_arch = "wasm32"))]
 use rune_host::runtime::api::shared_popup::{SharedPopupOp, SharedPopupOutcome};
 use std::any::{Any, TypeId};
@@ -427,6 +427,34 @@ pub(super) fn shows<S: 'static>(key: &UiKey) -> bool { of::<S>().is_some_and(|sh
 
 /// The native popup keyed `key` of the app whose state is an `S`, if it is open. Tests use it with [`Popups::host`].
 pub fn id<S: 'static>(key: &str) -> Option<PopupId> { of::<S>()?.borrow().slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
+
+/// What the path of each element of the popup keyed `key` begins with in [`elements`].
+pub fn path_prefix(key: &str) -> String { format!("popup {key}/") }
+
+/// `e` of the popup keyed `popup`, which is at `at` in the window's points, as an element of the window.
+pub fn element_in_window(mut e: ElementInfo, popup: &str, at: [f32; 2]) -> ElementInfo {
+    for rect in [&mut e.rect, &mut e.target, &mut e.visible].into_iter().chain(&mut e.caret) {
+        rect[0] += at[0];
+        rect[1] += at[1];
+    }
+    e.path.insert_str(0, &path_prefix(popup));
+    e
+}
+
+/// Each open native popup, the lowest first: its key, its place in the window's points, and its elements in its own points.
+pub fn trees<S: 'static>(state: &S) -> Vec<(UiKey, [f32; 4], Vec<ElementInfo>)> {
+    let Some(host) = host_in(state) else { return Vec::new() };
+    open::<S>().into_iter().filter_map(|(key, id)| {
+        let r = host.root_relative_rect(id)?;
+        Some((key, [r.x(), r.y(), r.width(), r.height()], host.popup_elements(id)))
+    }).collect()
+}
+
+/// Adds the popup keyed `popup`, whose elements are `tree`, to the elements of the window in `all`.
+pub fn add_to_window(all: &mut Vec<ElementInfo>, popup: &str, [x, y, ..]: [f32; 4], tree: Vec<ElementInfo>) {
+    let first = all.len();
+    all.extend(tree.into_iter().map(|e| ElementInfo { parent: e.parent.map(|at| first + at), ..element_in_window(e, popup, [x, y]) }));
+}
 
 /// Places the native popups of the app whose state is an `S` on `screen`, for a headless run, which has no display.
 pub fn headless_screen<S: 'static>(screen: ScreenGeometry) { if let Some(shared) = of::<S>() { shared.borrow_mut().headless = Some(screen) } }

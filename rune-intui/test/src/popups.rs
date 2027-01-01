@@ -51,7 +51,7 @@ impl Open {
         x >= left && y >= top && x < left + width && y < top + height
     }
     /// What the paths of its elements begin with.
-    fn prefix(&self) -> String { format!("popup {}/", self.key) }
+    fn prefix(&self) -> String { shared_popup::path_prefix(&self.key) }
 }
 
 /// The [`Open::prefix`] of an element's path.
@@ -81,22 +81,11 @@ impl Popups {
 /// The elements of the window and of its popups, in the window's points.
 pub(crate) fn elements<S: 'static>(rt: &Runtime<S>) -> Vec<ElementInfo> {
     let mut all = rt.elements();
-    for popup in open(rt) {
-        let first = all.len();
-        let Some(host) = shared_popup::host_in(&rt.state) else { continue };
-        all.extend(host.popup_elements(popup.id).into_iter().map(|e| ElementInfo { parent: e.parent.map(|at| first + at), ..in_window(e, &popup) }));
-    }
+    for (key, rect, tree) in shared_popup::trees(&rt.state) { shared_popup::add_to_window(&mut all, key.as_str(), rect, tree) }
     all
 }
 
-fn in_window(mut e: ElementInfo, popup: &Open) -> ElementInfo {
-    for rect in [&mut e.rect, &mut e.target, &mut e.visible].into_iter().chain(&mut e.caret) {
-        rect[0] += popup.rect[0];
-        rect[1] += popup.rect[1];
-    }
-    e.path.insert_str(0, &popup.prefix());
-    e
-}
+fn in_window(e: ElementInfo, popup: &Open) -> ElementInfo { shared_popup::element_in_window(e, &popup.key, [popup.rect[0], popup.rect[1]]) }
 
 pub(crate) fn all_by_role<S: 'static>(rt: &Runtime<S>, role: &str, name: &str) -> Vec<ElementInfo> {
     let mut all = rt.find_all_by_role(role, name);
