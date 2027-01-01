@@ -232,6 +232,22 @@ fn a_right_click_in_a_dialog_opens_the_menu_at_the_pointer_with_both_hosts() {
     }
 }
 
+#[test]
+fn a_click_elsewhere_in_a_dialog_closes_its_menu_after_the_release_with_both_hosts() {
+    use rune::PointerButton::{Primary, Secondary};
+    for shared in [false, true] {
+        let app = ruwel::fonts::app(AppSpec::new("menus", SIZE, State::default, menus_view));
+        let mut rt = if shared { ruwel::shared_popup::connect(app) } else { app }.headless_runtime(SIZE, Env::new(false, 2.0));
+        if !shared { ruwel::popup::headless_host(&mut rt) }
+        for _ in 0..12 { rt.frame(1.0 / 60.0); }
+        rt.click("open"); for _ in 0..12 { rt.frame(1.0 / 60.0); }
+        press(&mut rt, "one", "area", Secondary);
+        assert!(rt.state.context.is_some(), "shared={shared}: the release that opened the menu leaves it open");
+        press(&mut rt, "one", "name", Primary);
+        assert_eq!((rt.state.context, rt.state.open.as_slice()), (None, ["one"].as_slice()), "shared={shared}");
+    }
+}
+
 /// A click closes the menu, and the pointer moves once more over it before its native popup goes.
 #[test]
 fn a_late_move_over_a_closed_menu_leaves_the_focus_at_its_button() {
