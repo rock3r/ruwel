@@ -9,11 +9,16 @@ publish = false
 
 [dependencies]
 ruwel = { path = ".." }
-# Two fixtures draw a page or an icon of the showcase.
-ruwel-showcase = { path = "../showcase" }
 rune = { workspace = true }
 png = "0.17"
 serde_json = "1"
+
+# Two fixtures draw a page or an icon of the showcase. Not in a browser, where the showcase starts itself.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ruwel-showcase = { path = "../showcase" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
 
 [dev-dependencies]
 # Draws a small SVG for a test of the comparator (src/bin/parity/edges.rs).

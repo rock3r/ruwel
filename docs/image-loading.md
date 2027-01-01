@@ -1143,6 +1143,9 @@ only when the request asks for it, two requests for a partition, an abort on a c
 forbids or that was cancelled before it ran. Its own
 tests run with `node --test rune-intui/tests/web/`.
 
+Another script compares the pixels of two `async_image` fixtures in a browser with the desktop's. See
+[PARITY_HARNESS.md](PARITY_HARNESS.md#in-a-browser).
+
 ### The showcase page
 
 The showcase's Image loading page loads three images from a fetcher that waits 0.6, 1.2 and 1.8 s.

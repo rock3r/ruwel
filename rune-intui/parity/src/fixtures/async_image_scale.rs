@@ -66,21 +66,31 @@ pub struct State {
     images: Vec<ImagePresentation>,
     _registration: WakerRegistration,
 }
-impl Default for State {
-    fn default() -> Self {
-        let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))));
+impl State {
+    fn new(waker: rune::Waker) -> Self {
+        let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(waker.clone())));
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_decoder_factory(decoder)).build();
-        let registration = loader.register_waker(Arc::new(|| {}));
+        let registration = loader.register_waker(waker);
         let images: Vec<_> = cells().iter().map(|_| ImageSlot::new().presentation(&registration)).collect();
         for image in &images {
             drop(async_image(&loader, image, &request()));
         }
+        State { ix: Ix::default(), loader, images, _registration: registration }
+    }
+}
+impl Default for State {
+    fn default() -> Self {
+        let state = State::new(Arc::new(|| {}));
+        if cfg!(target_arch = "wasm32") {
+            return state;
+        }
+        let images = &state.images;
         let end = Instant::now() + Duration::from_secs(10);
         let loaded = |p: &ImagePresentation| matches!(p.slot().state(), ImageState::Success { .. });
         while !images.iter().all(loaded) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
-        State { ix: Ix::default(), loader, images, _registration: registration }
+        state
     }
 }
 impl HasIx for State {
@@ -106,5 +116,6 @@ impl Spec for State {
     const SIZE: (f32, f32) = (760.0, 328.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
+    fn start_web(&mut self, waker: rune::Waker) { *self = State::new(waker) }
     fn observe(&self, _: &mut Map<String, Value>) {}
 }

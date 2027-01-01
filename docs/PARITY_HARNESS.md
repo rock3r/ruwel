@@ -45,6 +45,30 @@ conversion (see [ON_SCREEN_CAPTURE.md](ON_SCREEN_CAPTURE.md)).
 The on-screen goldens come from a cache, so a change to Ruwel alone captures nothing. See
 [GOLDEN_CACHE.md](GOLDEN_CACHE.md).
 
+## In a browser
+
+Two fixtures also run in a browser: `async_image` and `async_image_scale`. The script opens each in headless
+Chromium with WebGPU, plays its scenarios with the browser's mouse, and fails if one pixel differs from the
+frame that Ruwel draws on the desktop:
+
+```sh
+./web.sh --fixtures
+node rune-intui/tests/web/fixtures.mjs
+```
+
+It does not read Jewel's goldens. `./run_parity.sh` compares the desktop's frames with them, so a browser
+frame that equals the desktop's has the same differences from Jewel, and no others. Measured on macOS with
+headless Chrome 159 at a display scale of 2: no pixel differs. On another system the two can draw text
+differently, and these fixtures have no text.
+
+The script needs Playwright, cargo and a GPU. A page where Rune draws on the CPU fails, as that is another
+renderer. A failed frame is kept in `out/web_fixtures_<fixture>_<frame>.png`.
+
+To add a fixture, add its name to `rune-intui/parity/examples/web_fixtures.rs` and to the script. The script
+plays only `move` steps and the `normal` scene so far. A browser's first frame cannot wait for a load, so a
+fixture that loads something starts again with the window's waker, in `Spec::start_web`. The fixtures `icons`
+and `typography` are not in the browser build: they use the showcase, which starts itself there.
+
 ## How pixels are judged
 
 The comparator judges each keyed control in each scene by the metrics below. All of them are in
