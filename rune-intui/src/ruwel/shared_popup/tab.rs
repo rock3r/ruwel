@@ -80,13 +80,9 @@ pub(super) fn around<S: 'static>(popup: &UiKey, content: El) -> [El; 3] {
 pub(super) fn turn(shared: &mut Shared, tx: &mut Tx) -> bool {
     let gone = shared.tab.as_ref().is_some_and(|p| !shared.slots.iter().flatten().any(|s| s.key == p.popup));
     let Some(p) = &mut shared.tab else { return false };
-    // The popup closed meanwhile, and its element went with it. It was after the controls of the window.
-    if gone {
-        let (here, back) = (p.here, p.back);
-        shared.tab = None;
-        if here { shared.go_on(back, tx) }
-        return true;
-    }
+    // The popup closed meanwhile, and its element went with the focus. So the next Tab starts at the window's first control, as with the
+    // patches.
+    if gone { shared.tab = None; return true }
     match &mut p.turns {
         Some(0) if !p.here => { shared.tab = None; return false }
         Some(turns) if *turns > 0 => { *turns -= 1; return true }

@@ -2,7 +2,7 @@
 //! Ruwel's patches to Rune (#915).
 //!
 //! An app asks for it with [`connect`]. Then its tooltips, combo box lists, menus and dialogs come this way, and so does what
-//! the app opens with `popup::popup_view`. What it opens with `popup::popup_layer`, the Got It tooltips and the speed search, and all popups of an app that isn't connected, still take the way of the patches (`popup::native_root`).
+//! the app opens with `popup::popup_view`, such as the Got It tooltips. What it opens with `popup::popup_layer`, the speed search, and all popups of an app that isn't connected, still take the way of the patches (`popup::native_root`).
 //!
 //! A popup is a tree of its own, with its own layout, focus, text input and accessibility. The window's tree has no copy of it.
 //! It has these parts for it:
@@ -392,9 +392,9 @@ pub(super) fn of<S: 'static>() -> Option<Rc<RefCell<Shared>>> { CONNECTED.with_b
 /// The box of the element keyed `key` in the popup that it is in, in that popup's points. See [`Shared::anchor`].
 pub(super) fn in_own_popup<S: 'static>(key: &UiKey) -> Option<[f32; 4]> { of::<S>()?.borrow().anchors.get(key)?.at.as_ref().map(|at| at.1) }
 
-/// Lets Tab get to the controls of the popup keyed `key`, with [`tab_stop`] in the window.
-pub(super) fn takes_tab<S: 'static>(key: &UiKey) {
-    if let Some(shared) = of::<S>() && let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.key == *key) { p.tab = true }
+/// Lets Tab get to the controls of the popup keyed `key`, with [`tab_stop`] in the window. Returns whether there is such a popup.
+pub(super) fn takes_tab<S: 'static>(key: &UiKey) -> bool {
+    of::<S>().is_some_and(|shared| shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.key == *key).map(|p| p.tab = true).is_some())
 }
 
 /// Records that the app closed the popup keyed `key`, and with it what opened over it.

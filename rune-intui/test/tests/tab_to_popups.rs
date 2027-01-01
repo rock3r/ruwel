@@ -1,11 +1,11 @@
 //! Tab goes from the window to the controls of its popups that aren't focusable, and back, in the same order with both ways to show a popup.
-use rune::{Align, AppSpec, Cx, El, Key, KeyEvent, Mods, Side, col};
+use rune::{Align, AppSpec, Cx, El, Key, KeyEvent, Side, col};
 use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, popup_view};
 use ruwel::{ButtonKind, HasIx, Ix, Theme, button};
 use ruwel_test::{TestWindow, Ui};
 
 /// How many controls the window and each open popup have.
-struct App { ix: Ix, window: usize, popups: Vec<Option<usize>> }
+struct App { ix: Ix, window: usize, popups: Vec<Option<usize>>, closes_on_tab: bool }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -23,6 +23,7 @@ fn controls(s: &App, of: &str, n: usize) -> El {
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
     let mut root = col().w_full().h_full().fill(Theme::light().global_colors.panel_background)
+        .on_key(|s: &mut App, e: &KeyEvent, _| { if s.closes_on_tab && e.key == Key::Tab { s.popups.clear() } false })
         .child(col().key("anchor").child(controls(s, "window", s.window)).w(90.0).h(70.0));
     for (i, name) in ["a", "b"].into_iter().enumerate() {
         let Some(n) = s.popups.get(i).copied().flatten() else { continue };
@@ -36,7 +37,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 
 fn open(connect: bool, window: usize, popups: &[Option<usize>]) -> Ui<App> {
     let popups = popups.to_vec();
-    let start = || App { ix: Ix::default(), window: 0, popups: Vec::new() };
+    let start = || App { ix: Ix::default(), window: 0, popups: Vec::new(), closes_on_tab: false };
     let app = ruwel::fonts::app(AppSpec::new("Test", (300.0, 260.0), start, view));
     let mut ui = TestWindow::new(300.0, 260.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
     ui.update(move |s, _| (s.window, s.popups) = (window, popups));
@@ -59,20 +60,15 @@ fn tab_stops_at_the_same_controls_in_the_same_order() {
     for ((case, patched), shared) in cases.iter().zip(patched).zip(shared) { assert_eq!(shared, patched, "controls of the window and of the popups: {case:?}") }
 }
 
-/// The popup closes after the key, before the focus got to its control.
+/// The app closes the popup with the same Tab that goes to it. The focus is nowhere then, so the next Tab starts again.
 #[test]
-fn tab_goes_on_in_the_window_when_the_popup_closes_meanwhile() {
-    for frames in 0..6 {
-        for (shift, last, first) in [(false, "window1", "window0"), (true, "window0", "window1")] {
-            let mut ui = open(true, 2, &[Some(2)]);
-            ui.update(move |_, tx| tx.focus(last, true));
-            ui.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift, ..Mods::default() } });
-            for _ in 0..frames { ui.rt.frame(1.0 / 60.0); }
-            ui.update(|s, _| s.popups.clear());
-            let now = ui.focused();
-            // In the popup already, the focus goes with it. So the next Tab starts at the window's first control.
-            if now.is_none() { ui.press(if shift { "shift+tab" } else { "tab" }) }
-            assert_eq!(ui.focused().as_deref(), Some(first), "after {frames} frames, shift: {shift}, the focus was on {now:?}");
+fn tab_starts_again_when_the_popup_closes_meanwhile() {
+    for connect in [false, true] {
+        for (keys, last, first) in [("tab", "window1", "window0"), ("shift+tab", "window0", "window1")] {
+            let mut ui = open(connect, 2, &[Some(2)]);
+            ui.update(move |s, tx| { s.closes_on_tab = true; tx.focus(last, true) });
+            let stops = [keys; 2].map(|keys| { ui.press(keys); ui.focused() });
+            assert_eq!(stops, [None, Some(first.to_owned())], "{keys}, connected: {connect}");
         }
     }
 }

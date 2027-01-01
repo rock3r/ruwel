@@ -591,9 +591,9 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
         // The dialog is in a tree of its own, so nothing in the window's tree may take input while it is there. Not before: Rune
         // can still refuse it, and what is inert loses the focus.
         if props.modal && super::shared_popup::id::<S>(key).is_some() { super::app_view::note_modal() }
-        let tab = later.is_some() && !props.focusable && !props.modal;
+        let takes_tab = later.is_some() && !props.focusable && !props.modal;
         let native = own.root(cx, key, request, max, panel, keys, props.modal, later);
-        if tab { super::shared_popup::takes_tab::<S>(key) }
+        let tab = takes_tab && super::shared_popup::takes_tab::<S>(key);
         return match outside_clicks(cx, key, props, &shown, Some(&own)) { Some(observer) => layer.child(observer).child(native), None => layer.child(native) }
             .children(tab.then(|| super::shared_popup::tab_stop::<S>(key)));
     }
