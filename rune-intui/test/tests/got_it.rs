@@ -1,11 +1,12 @@
 //! A Got It tooltip works the same with both ways to show a popup: Rune's patches, and Rune's own host (`ruwel::shared_popup`).
-use rune::{AppSpec, Cx, El, col, el};
+use rune::{Align, AppSpec, Cx, El, Side, col, el};
 use ruwel::got_it::{GotItBalloonPosition, GotItBody, GotItButton, GotItContent, GotItIconOrStep, GotItLink, GotItTooltip, got_it_tooltip};
+use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, popup_view};
 use ruwel::{ButtonKind, HasIx, Icons, Ix, Theme, button};
 use ruwel_test::{TestWindow, Ui};
 use std::rc::Rc;
 
-struct App { ix: Ix, icons: Icons, open: bool, log: Vec<&'static str> }
+struct App { ix: Ix, icons: Icons, open: bool, log: Vec<&'static str>, hint: bool }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -28,19 +29,23 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
         on_escape: Some(Rc::new(|s: &mut App| s.log.push("escape"))), on_show: Some(Rc::new(|s: &mut App| s.log.push("show"))),
     };
     let (anchor, balloon) = got_it_tooltip(s, cx, t, &s.icons, cx.env().scale, s.open, &tip, |s: &mut App| s.open = false, button("anchor"));
-    col().w_full().h_full().fill(t.global_colors.panel_background).padding(8.0).gap(8.0).items_start().child(anchor).child(button("second")).child(button("third")).children(balloon)
+    let hint = s.hint.then(|| popup_view(s, cx, "hint", PopupProperties { focusable: false, ..PopupProperties::FOCUSABLE }, PopupHandlers::dismiss(|_: &mut App, _| {}),
+        PopupPlacement::Anchored { anchor: "third".into(), side: Side::Right, align: Align::Start, gap: 4.0 }, |_, _| el().size(40.0, 20.0)));
+    col().key("page").w_full().h_full().fill(t.global_colors.panel_background).padding(8.0).gap(8.0).items_start().child(anchor).child(button("second")).child(button("third")).children(hint).children(balloon)
 }
 
 #[test]
 fn a_got_it_tooltip_works_the_same_with_runes_own_popup_host() {
     let steps = |connect: bool| {
-        let state = || App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), open: false, log: vec![] };
+        let state = || App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), open: false, log: vec![], hint: false };
         let app = ruwel::fonts::app(AppSpec::new("Test", (460.0, 360.0), state, view));
         let mut ui = TestWindow::new(460.0, 360.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
         let mut seen = Vec::new();
         let mut see = |ui: &mut Ui<App>, what: &str| {
             let places: Vec<_> = ["box", "header", "body", "more", "ok"].iter().filter(|key| ui.has(**key)).map(|key| ui.get(*key).bounds).collect();
-            seen.push((what.to_owned(), ui.tree(), places, ui.focused(), std::mem::take(&mut ui.rt.state.log)));
+            // The patches keep the tooltip inside the root of the window, and Rune's host beside it.
+            let tree: Vec<_> = ui.tree().lines().map(|line| line.trim().to_owned()).collect();
+            seen.push((what.to_owned(), tree, places, ui.focused(), std::mem::take(&mut ui.rt.state.log)));
         };
         // Opened with the keys: the focus stays on the anchor, and Tab gets to the tooltip after the window.
         for keys in ["tab", "space"] { ui.press(keys); }
@@ -63,6 +68,10 @@ fn a_got_it_tooltip_works_the_same_with_runes_own_popup_host() {
                 see(&mut ui, &format!("{name}, focus on {focus}"));
             }
         }
+        // A popup that comes and goes before the tooltip in the tree of the window leaves the focus in the tooltip.
+        ui.update(|s, tx| { s.open = true; tx.focus("anchor", true) });
+        ui.update(|_, tx| tx.focus("more", true));
+        for hint in [true, false] { ui.update(move |s, _| s.hint = hint); assert_eq!(ui.focused().as_deref(), Some("more"), "another popup: {hint}"); }
         // With the pointer alone.
         ui.update(|s, tx| { s.open = false; tx.blur() });
         for key in ["anchor", "more", "ok", "anchor", "inline", "skip"] { ui.click(key); see(&mut ui, &format!("click on {key}")); }
