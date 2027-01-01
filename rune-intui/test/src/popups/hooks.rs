@@ -18,6 +18,7 @@ impl MockPopupA11y for Reader {
     fn bounds(&mut self, _: [f64; 4], _: [f64; 4]) {}
     fn receive_core(&mut self, _: &mut RuntimeCore, _: &str) -> bool { false }
     fn sync_core(&mut self, tree: &mut RuntimeCore) {
+        if self.seen.still_caret.get() { tree.set_system_caret_blink(None); }
         self.seen.trees.borrow_mut().insert(self.id, tree.accessibility_value());
         if let Some((check, problems)) = &mut *self.seen.problems.borrow_mut() { problems.insert(self.id, check(tree)); }
     }

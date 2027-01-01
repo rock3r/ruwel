@@ -3,7 +3,9 @@ use ruwel::ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Th
 use ruwel_app::{command_palette::{self, CommandPalette, HasCommandPalette}, toolbar::ActionToolbar};
 use ruwel_app_core::{actions::{Action, Actions, Os}, keymap::{Keymap, UserKeymap}, palette::RecentActions, scope::{BindAction, Binding}};
 use ruwel_test::{Find, TestWindow, Ui, text};
-use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, col, el};
+use rune::{AppSpec, Cx, El, Key, KeyEvent, Mods, TextEdit, col, el};
+
+mod pixels;
 
 struct App { ix: Ix, scrolls: Scrolls, icons: Icons, palette: CommandPalette, actions: Actions, keymap: Keymap, copy: Binding, log: Vec<&'static str>,
              /// The pane is this text field.
@@ -35,7 +37,7 @@ fn bind_close(el: El, binding: Binding, place: &'static str) -> El { el.bind_act
 
 /// The window has a Copy of its own, and so has the pane, with Paste that only the pane has.
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = Theme::light().with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
+    let t = if cx.env().system_dark { Theme::dark() } else { Theme::light() }.with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let pane = match &s.text {
         Some(edit) => TextField::new("field").on_edit(|s: &mut App| s.text.as_mut().unwrap()).view(s, &t, edit).w(100.0),
         None => interactive::<App>(el().key("field").label("Pane").size(50.0, 20.0).focusable(true), "field", true),
@@ -65,8 +67,7 @@ fn open(set: impl FnOnce(&mut App)) -> Ui<App> {
     ui
 }
 
-/// The app with the focus in the pane.
-fn closed(set: impl FnOnce(&mut App)) -> Ui<App> {
+fn app() -> App {
     let mut actions = Actions::new();
     for action in [
         Action::new("find", "Find Action…").with_shortcuts(&["mod+shift+a"]),
@@ -75,9 +76,14 @@ fn closed(set: impl FnOnce(&mut App)) -> Ui<App> {
         Action::new("deploy", "Deploy"),
     ] { actions.register(action).unwrap(); }
     let keymap = Keymap::new(&actions, &UserKeymap::new(), Os::MacOs);
-    let mut app = App { ix: Ix::default(), scrolls: Scrolls::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(),
+    App { ix: Ix::default(), scrolls: Scrolls::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(),
                         palette: CommandPalette::new("find", RecentActions::default()), actions, keymap, copy: Binding::Enabled, log: vec![], text: None,
-                        pane: true, pane_disabled: false, note: TextEdit::new(""), bar: ActionToolbar::new("bar"), close: Binding::Enabled, texts: AppTexts::default() };
+                        pane: true, pane_disabled: false, note: TextEdit::new(""), bar: ActionToolbar::new("bar"), close: Binding::Enabled, texts: AppTexts::default() }
+}
+
+/// The app with the focus in the pane.
+fn closed(set: impl FnOnce(&mut App)) -> Ui<App> {
+    let mut app = app();
     set(&mut app);
     let mut ui = TestWindow::new(700.0, 500.0).open(app, view);
     ui.update(|_, tx| tx.focus("field", false));
@@ -326,4 +332,92 @@ fn the_app_translates_the_palette() {
     ui.get(text("Includi le azioni disabilitate"));
     ui.type_text("zzz");
     ui.get(text("Nessuna azione trovata"));
+}
+
+/// The tree, with the rows that are in view: how many more there are is Rune's choice.
+fn shown(ui: &Ui<App>) -> String {
+    let Some(view) = ui.has("command_palette.view").then(|| ui.get("command_palette.view").bounds) else { return ui.tree() };
+    let in_view = |line: &&str| line.split("key=\"").nth(1).and_then(|key| key.split('"').next()).filter(|key| key.starts_with("command_palette.row."))
+        .is_none_or(|key| { let row = ui.get(key).bounds; row[1] < view[1] + view[3] && row[1] + row[3] > view[1] });
+    ui.tree().lines().filter(in_view).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn the_palette_works_the_same_with_runes_own_popup_host() {
+    let steps = |connect: bool| {
+        let app = ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view));
+        let mut ui = TestWindow::new(700.0, 500.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
+        // More actions than the list shows.
+        ui.update(|s, tx| {
+            for i in 0..30 { s.actions.register(Action::new(format!("run.{i}"), format!("Run number {i}"))).unwrap(); }
+            tx.focus("field", false)
+        });
+        ui.update(|_, tx| tx.dispatch_action("find"));
+        assert_eq!(ruwel::shared_popup::id::<App>(command_palette::PALETTE).is_some(), connect, "Rune's host shows it");
+        let mut seen = vec![(shown(&ui), ui.get(command_palette::PALETTE).bounds)];
+        let mut see = |ui: &Ui<App>| seen.push((shown(ui), [ui.rt.state.scrolls.offset("command_palette.view"), 0.0, 0.0, 0.0]));
+        for _ in 0..3 { ui.press("pagedown"); }
+        see(&ui);
+        // Tab goes round in the palette.
+        for keys in ["tab", "space", "tab", "shift+tab", "shift+tab"] { ui.press(keys); see(&ui); }
+        ui.type_text("past");
+        see(&ui);
+        ui.click("command_palette.search");
+        ui.press("enter");
+        see(&ui);
+        let after_enter = (std::mem::take(&mut ui.rt.state.log), ui.focused());
+        ui.update(|_, tx| tx.dispatch_action("find"));
+        ui.type_text("copy");
+        ui.click("command_palette.row.copy");
+        let after_click = (std::mem::take(&mut ui.rt.state.log), ui.focused());
+        ui.update(|_, tx| tx.dispatch_action("find"));
+        ui.press("escape");
+        let after_escape = (ui.has(command_palette::PALETTE), ui.focused());
+        ui.update(|_, tx| tx.dispatch_action("find"));
+        ui.click("other");
+        (seen, after_enter, after_click, after_escape, ui.has(command_palette::PALETTE), ui.focused())
+    };
+    // The thread stays connected after the second one.
+    let (patched, shared) = (steps(false), steps(true));
+    for (i, (shared, patched)) in shared.0.iter().zip(&patched.0).enumerate() { assert_eq!(shared, patched, "step {i}"); }
+    assert_eq!((&shared.1, &shared.2, &shared.3, shared.4, &shared.5), (&patched.1, &patched.2, &patched.3, patched.4, &patched.5));
+    assert_eq!((&shared.1, &shared.2), (&(vec!["paste in the pane"], Some("field".to_owned())), &(vec!["copy in the pane"], Some("field".to_owned()))));
+}
+
+/// A picked action runs in the pane, or in the window when nothing had the focus. Nothing else may run in its place.
+#[test]
+fn a_picked_action_runs_or_not_the_same_with_runes_own_popup_host() {
+    type Change = fn(&mut App);
+    let cases: [(&str, bool, Change, &[&str]); 6] = [
+        ("the pane", true, |_| {}, &["copy in the pane"]),
+        ("nothing had the focus", false, |_| {}, &["copy in the window"]),
+        ("nothing had the focus, and the pane goes", false, |s| s.pane = false, &["copy in the window"]),
+        ("the pane is gone", true, |s| s.pane = false, &[]),
+        ("the pane is disabled", true, |s| s.pane_disabled = true, &[]),
+        ("the pane can't run it now", true, |s| s.copy = Binding::Disabled, &[]),
+    ];
+    // The thread stays connected after the second one.
+    for connect in [false, true] {
+        for (case, in_pane, change, ran) in &cases {
+            let app = ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view));
+            let mut ui = TestWindow::new(700.0, 500.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
+            if *in_pane { ui.update(|_, tx| tx.focus("field", false)); }
+            ui.update(|_, tx| tx.dispatch_action("find"));
+            ui.update(|s, _| change(s));
+            ui.press("enter");
+            assert_eq!((ui.rt.state.log.as_slice(), ui.has(command_palette::PALETTE)), (*ran, false), "{case}, Rune's host: {connect}");
+        }
+    }
+}
+
+#[test]
+fn the_palette_is_drawn_the_same_with_runes_own_popup_host() {
+    pixels::same((700.0, 500.0), || ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view)), &[(command_palette::PALETTE, |ui| {
+        ui.update(|_, tx| tx.focus("field", false));
+        ui.update(|_, tx| tx.dispatch_action("find"));
+        // Rows that can't run, a selected one, and the letters that match.
+        ui.click("command_palette.disabled");
+        ui.click("command_palette.search");
+        ui.type_text("p");
+    })]);
 }

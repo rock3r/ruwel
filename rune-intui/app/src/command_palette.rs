@@ -144,16 +144,16 @@ fn tab<S>(_: &mut S, k: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn view<S: HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> Option<El> {
     let palette = s.command_palette();
     if !palette.open { return None }
-    let style = &t.popup_container;
-    let corner = style.metrics.corner_size.resolve(WIDTH, 0.0);
-    let border = popup::native_border(t);
     let pane = palette.pane.clone();
     let place = PopupPlacement::Provider { anchor: popup::layer_key(PALETTE).into(), provider: Rc::new(NearTheTop) };
-    Some(popup::popup_layer(cx, PALETTE, PopupProperties::FOCUSABLE, PopupHandlers::dismiss(close::<S>).preview_key(tab), place, || {
+    let (t, icons) = (t.clone(), icons.clone());
+    Some(popup::popup_view(s, cx, PALETTE, PopupProperties::FOCUSABLE, PopupHandlers::dismiss(close::<S>).preview_key(tab), place, move |s, cx| {
+        let style = &t.popup_container;
+        let (corner, border) = (style.metrics.corner_size.resolve(WIDTH, 0.0), popup::native_border(&t));
         col().w(WIDTH).fill(style.colors.background).radius(corner)
-            .child(col().w_full().clip_rounded(corner).child(content(s, cx, t, icons)))
+            .child(col().w_full().clip_rounded(corner).child(content(s, cx, &t, &icons)))
             .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(border.0, border.1).inert().a11y_hidden())
-    }).on_focus_within_change(move |_: &mut S, within, tx| pane::run_next::<S>(&pane, !within, tx)))
+    }).on_unmount(move |_: &mut S, tx| pane::run_next::<S>(&pane, tx)))
 }
 
 fn content<S: HasCommandPalette>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> El {

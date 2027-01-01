@@ -3,9 +3,8 @@
 use super::{SCENARIOS, all_scenarios, on_all_cores, play_in, point};
 use crate::fixtures::{self, Spec};
 use rune::{ElementInfo, Env, PointerButton, PopupAnchorRect, PopupId, Runtime};
-use rune::render::cpu_boot::{CpuPainter, Scene, Target};
 use rune::runtime::popup_api::{Monitor, ScreenGeometry};
-use rune::runtime::popup_surface::{shift_into, surface_pixels};
+use ruwel_test::pictures::{Picture, pixels_apart, popup_pictures};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -90,28 +89,6 @@ fn shown(all: &[ElementInfo]) -> BTreeMap<String, Shown> {
 
 fn native_popups(all: &[ElementInfo]) -> bool { all.iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("rune.native_popup/"))) }
 
-/// The pixels of an open popup: its width, its height, and straight sRGB RGBA8.
-type Picture = (u32, u32, Vec<u8>);
-
-/// The popups that the patches show, each on a surface of its own as `--popup-screen` draws it, but with Rune's CPU
-/// painter: `PopupHost::capture_popup` has no other.
-fn patched_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
-    let paints: Vec<_> = rt.popup_paints().iter().filter(|p| !p.exiting).map(|p| (p.name.clone(), p.rect, p.range.clone())).collect();
-    paints.into_iter().map(|(name, rect, range)| {
-        let ([x, y], (w, h)) = surface_pixels(rect, 2.0);
-        let mut own = Vec::new();
-        shift_into(&rt.instances[range], (-x, -y), &mut own);
-        let mut painter = CpuPainter::new(1);
-        if rt.text.atlas.has_pending_fills() { painter.fill_masks(&mut rt.text.atlas); }
-        let mut px = vec![0; (w * h * 4) as usize];
-        let scene = Scene::new(&own, &rt.text.atlas, &rt.images, (w, h), [0.0; 4]).lcd(false).srgb_blend(rt.srgb_blend()).dither(rt.dither())
-            .fade_stops(rt.fade_stops()).compositor(false).font_smoothing(rt.font_smoothing());
-        painter.paint(&scene, &mut Target::new(&mut px, w, h)).unwrap_or_else(|e| panic!("the CPU painter cannot draw {name}: {}", e.name()));
-        rune::render::surface_alpha::premul_to_straight_rgba(&mut px, true, false);
-        (name, (w, h, px))
-    }).collect()
-}
-
 /// Waits until nothing moves. On macOS a scroll bar goes some time after a scroll, by the scenario's clock in a patched popup and by the real
 /// one in a popup of Rune's host.
 fn rest<S: Spec>(rt: &mut Runtime<S>) {
@@ -123,19 +100,6 @@ fn rest<S: Spec>(rt: &mut Runtime<S>) {
     }
 }
 
-fn shared_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
-    ruwel::shared_popup::open::<S>().into_iter().map(|(key, id)| {
-        let f = rt.state.ix_mut().popups.host().capture_popup(id).unwrap_or_else(|e| panic!("{key}: {e}"));
-        (key.to_string(), (f.width, f.height, f.rgba.to_vec()))
-    }).collect()
-}
-
-fn pixels_apart(a: &Picture, b: &Picture) -> Option<String> {
-    if (a.0, a.1) != (b.0, b.1) { return Some(format!("{} x {} px, and not {} x {}", b.0, b.1, a.0, a.1)) }
-    let apart: Vec<u8> = a.2.chunks(4).zip(b.2.chunks(4)).filter(|(p, q)| p != q).map(|(p, q)| p.iter().zip(q).map(|(x, y)| x.abs_diff(*y)).max().unwrap()).collect();
-    (!apart.is_empty()).then(|| format!("{} of {} pixels differ, by up to {}", apart.len(), a.0 * a.1, apart.iter().max().unwrap()))
-}
-
 /// What the two ways to play a scenario gave.
 pub struct Compared {
     /// Whether Rune's own host showed a popup.
@@ -144,8 +108,8 @@ pub struct Compared {
 }
 
 /// A step: what the scenario observes, what is shown, whether a popup is open through the patches and through Rune's host, and
-/// the pixels of the popups of each.
-type Steps = Vec<(Value, BTreeMap<String, Shown>, [bool; 2], [BTreeMap<String, Picture>; 2])>;
+/// the pixels of the popups.
+type Steps = Vec<(Value, BTreeMap<String, Shown>, [bool; 2], BTreeMap<String, Picture>)>;
 
 fn steps<S: Spec>(rt: Runtime<S>, sc: &Value) -> Steps {
     let mut seen = Vec::new();
@@ -154,7 +118,7 @@ fn steps<S: Spec>(rt: Runtime<S>, sc: &Value) -> Steps {
         let all = elements(rt);
         let patched = native_popups(&all);
         if patched || shared { rest(rt) }
-        seen.push((shown(&all), [patched, shared], [patched_pictures(rt), shared_pictures(rt)]));
+        seen.push((shown(&all), [patched, shared], popup_pictures(rt)));
     });
     obs.into_iter().zip(seen).map(|(o, (e, p, x))| (o, e, p, x)).collect()
 }
@@ -198,9 +162,9 @@ pub fn both<S: Spec>(sc: &Value) -> Option<Compared> {
                 _ => {}
             }
         }
-        for (name, picture) in &b.3[1] {
-            match a.3[0].get(name) {
-                None => out.push(format!("step {n}: the popup {name} is not one of {:?}", a.3[0].keys().collect::<Vec<_>>())),
+        for (name, picture) in &b.3 {
+            match a.3.get(name) {
+                None => out.push(format!("step {n}: the popup {name} is not one of {:?}", a.3.keys().collect::<Vec<_>>())),
                 Some(p) => if let Some(d) = pixels_apart(p, picture) { out.push(format!("step {n}: the pixels of {name}: {d}")) }
             }
         }

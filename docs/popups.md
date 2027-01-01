@@ -185,9 +185,10 @@ ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
 ```
 
 Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
-menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, and the
-popups that the app opens with `popup::popup_view`. These popups still use the patches: what the app opens with
-`popup::popup_layer`, the Got It tooltips and the speed search.
+menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, the
+command palette, the list of the background tasks, and the popups that the app opens with `popup::popup_view`.
+These popups still use the patches: what the app opens with `popup::popup_layer`, the Got It tooltips and the
+speed search.
 
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:
@@ -231,6 +232,7 @@ and on the desktop of macOS and Windows.
 `rune_host_shows_the_popups_as_the_patches_do` plays each parity scenario that opens a popup in both ways, with Rune's
 simulated host. After each step, the state, the focus, the place and text of each element, and every pixel of each popup
 must be the same. Rune's CPU painter draws both pictures, because Rune has no other way to read a popup of its own host.
+The tests of `ruwel-app` compare the pixels of its dialogs, its command palette and its list of the background tasks in the same way.
 
 **On macOS the letters in these popups can be a fraction of a pixel away from Jewel's.** Ruwel places the letters of a window
 as Jewel does, with a patch to Rune (`App::skia_pens`). A popup of Rune's host doesn't get that setting. This small difference

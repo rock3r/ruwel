@@ -3,11 +3,11 @@
 //!
 //! IntelliJ is the reference, because Jewel has no such component: `InfoAndProgressPanel`, `InlineProgressIndicator` and
 //! `ProcessPopup`. The metrics are theirs.
-use rune::{Align, Cx, El, Key, ScrollSpec, Side, Tx, col, row, text};
+use rune::{Align, Cx, El, Key, ScrollSpec, Side, Tx, col, el, row, text};
 use ruwel::{
     HasIx, IconButton, Icons, Orientation, Theme, UiKey, divider, horizontal_progress_bar, indeterminate_horizontal_progress_bar,
     icons::AllIconsKeys,
-    popup::{PopupHandlers, PopupPlacement, PopupProperties, native_border, popup_layer},
+    popup::{PopupHandlers, PopupPlacement, PopupProperties, native_border, popup_view},
 };
 use ruwel_app_core::tasks::{Running, TaskId, Tasks};
 
@@ -118,11 +118,8 @@ pub fn task_indicator<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get
 
 /// The list of all tasks, over the indicator. Attach it at the root of the window, after everything it covers. `None` while it is
 /// closed.
-pub fn task_popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &TaskList<S>, get_mut: impl Fn(&mut S) -> &mut TaskList<S> + Copy + 'static) -> Option<El> {
-    let list = get(s);
-    let running = list.tasks.running();
-    if !list.open || running.is_empty() { return None }
-    let scale = cx.env().scale;
+pub fn task_popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &TaskList<S> + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut TaskList<S> + Copy + 'static) -> Option<El> {
+    if !get(s).open || get(s).tasks.running().is_empty() { return None }
     let handlers = PopupHandlers::dismiss(move |s: &mut S, tx| close(s, tx, get_mut)).key(move |s: &mut S, key, tx| {
         if key.key != Key::Tab { return false }
         let buttons = get_mut(s).buttons();
@@ -132,8 +129,11 @@ pub fn task_popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: im
         true
     });
     let placement = PopupPlacement::Anchored { anchor: INDICATOR.into(), side: Side::Top, align: Align::End, gap: 10.0 };
-    Some(popup_layer(cx, POPUP, PROPERTIES, handlers, placement, || {
+    let (t, icons) = (t.clone(), icons.clone());
+    Some(popup_view(s, cx, POPUP, PROPERTIES, handlers, placement, move |s, cx| {
+        let (t, icons, scale, running) = (&t, &icons, cx.env().scale, get(s).tasks.running());
         let (style, border, texts) = (&t.popup_container, native_border(t), &t.texts.app.tasks);
+        let corner = style.metrics.corner_size.resolve(WIDTH, 0.0);
         let title = row().w_full().center_y().px(INSET)
             .child(line(t, texts.title.clone()).color(t.content_color).grow(1.0))
             .child(IconButton::new(HIDE, texts.hide.clone()).icon(AllIconsKeys::General::HideToolWindow).on_click_tx(move |s: &mut S, tx| close(s, tx, get_mut)).view(s, t, icons, scale));
@@ -151,9 +151,11 @@ pub fn task_popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: im
             above.into_iter().chain([row])
         });
         col().w(WIDTH).pt(10.0).pb(18.0).gap(8.0).role("group").label(texts.title.clone())
-            .fill(style.colors.background).radius(style.metrics.corner_size.resolve(WIDTH, 0.0)).border(border.0, border.1)
+            .fill(style.colors.background).radius(corner)
             .child(title)
             .child(col().w_full().max_h(MAX_LIST).scroll(ScrollSpec { stick_bottom: false }).a11y_clip().children(rows))
+            // Over the lines between the tasks, which are as wide as the popup.
+            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(border.0, border.1).inert().a11y_hidden())
     }))
 }
 

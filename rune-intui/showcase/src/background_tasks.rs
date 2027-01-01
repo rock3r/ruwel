@@ -74,6 +74,6 @@ pub fn page<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(
         .child(status_bar)
 }
 
-pub fn popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &TasksPage<S>, get_mut: impl Fn(&mut S) -> &mut TasksPage<S> + Copy + 'static) -> Option<El> {
-    task_popup(s, cx, t, icons, |s| &get(s).list, move |s: &mut S| &mut get_mut(s).list)
+pub fn popup<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: impl Fn(&S) -> &TasksPage<S> + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut TasksPage<S> + Copy + 'static) -> Option<El> {
+    task_popup(s, cx, t, icons, move |s| &get(s).list, move |s: &mut S| &mut get_mut(s).list)
 }
