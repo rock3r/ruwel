@@ -549,7 +549,7 @@ index 4ca7f46b5c80be9ee6aadf58a597635ae9472ed6..9fafa0882a170082bf577709801c7fb2
 +    }
 +}
 diff --git a/crates/rune-host/src/window/host/events/window/pointer.rs b/crates/rune-host/src/window/host/events/window/pointer.rs
-index c4977d07cbb67682165a65294a421b491b3d3037..1b0fde2de2e904a0cbc3d627a6d1f84e21d3874b 100644
+index e1fb36638928e75a71bd27820eabac1c64058f67..5e65563e9d501fbcd9bb87e75f43d362e7df0dc6 100644
 --- a/crates/rune-host/src/window/host/events/window/pointer.rs
 +++ b/crates/rune-host/src/window/host/events/window/pointer.rs
 @@ -141,6 +141,8 @@ impl Host {
@@ -1102,7 +1102,7 @@ index 0f5ad8d5041972f2caad8e92f9b29f8dc207600f..7dc9d28798a9a0ac1a327bdfdfe7cb3a
          COMMITS.set(global_commit);
          self.host.companion.note_commit(global_commit);
 diff --git a/crates/rune-runtime/src/runtime/frame/drain.rs b/crates/rune-runtime/src/runtime/frame/drain.rs
-index b4451a7c30ec6f36f117b664e4c311df89437712..0d31acde81814f7f37b85bdbbdd0a4f8338dde35 100644
+index c4ac0669d064554ec1779277e7e4b201c875f4fe..92e33f1b62598df4f20f4d5c9ebe94c15571b86f 100644
 --- a/crates/rune-runtime/src/runtime/frame/drain.rs
 +++ b/crates/rune-runtime/src/runtime/frame/drain.rs
 @@ -319,6 +319,9 @@ impl RuntimeCore {
@@ -1137,7 +1137,7 @@ index a340c6567c1183ba0be2c23a50edcf629f0c2861..30ec06c1f6a6bd2b84499a8612b6df33
          self.step_placeholder_clearance();
          let mut post_anim = build_anim | self.paint.drawn_rect_wrote | pre_obs_dirty | scroll_tell_followup | read_followup;
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index c55d360e0b4743ce4d616272db8e63731d71cd8f..2e944d9e176edf1ec6aaa706233465ad340d7d3d 100644
+index 122f8fefa53bade328863bf8196cd806026cc6dd..2eaf92f6e6077002cda2cc1e023793dec6e14d95 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
 @@ -90,6 +90,7 @@ impl RuntimeCore {
