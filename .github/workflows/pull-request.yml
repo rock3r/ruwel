@@ -22,9 +22,9 @@ env:
   # Debug info makes the linking slow and large. A panic still says its file and line.
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  # The tests draw a lot, and take many times longer without it. The checks of a debug build stay on.
-  CARGO_PROFILE_DEV_OPT_LEVEL: "1"
-  CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+  # The tests draw a lot. With Rune and the other dependencies optimized they take a few minutes and not half an hour. The cache has
+  # the dependencies, and the crates of this repository still compile fast. The checks of a debug build stay on.
+  OPTIMIZE: profile.dev.package."*".opt-level=1
   RUST_BACKTRACE: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   # tools/test_bump_rune.py makes commits in a repository of its own, and the runner has no git identity.
@@ -41,9 +41,9 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, what: clippy, run: "cargo clippy --all-targets -- -D warnings" }
-          - { os: ubuntu-latest, what: tests, run: "cargo test --no-fail-fast" }
-          - { os: macos-26, what: tests, run: "cargo test --no-fail-fast" }
-          - { os: windows-latest, what: tests, run: "cargo test --no-fail-fast" }
+          - { os: ubuntu-latest, what: tests, run: 'cargo test --no-fail-fast --config "$OPTIMIZE"' }
+          - { os: macos-26, what: tests, run: 'cargo test --no-fail-fast --config "$OPTIMIZE"' }
+          - { os: windows-latest, what: tests, run: 'cargo test --no-fail-fast --config "$OPTIMIZE"' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -91,7 +91,7 @@ jobs:
         with:
           workspaces: rune-intui
           shared-key: pull-request-${{ matrix.what }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true # only to measure a run with a cache
 
       - name: ${{ matrix.what }}
         working-directory: rune-intui
