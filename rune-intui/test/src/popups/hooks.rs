@@ -41,3 +41,7 @@ pub(super) fn set_up<S: 'static>(new: &Popups, rt: &Runtime<S>, clipboard: &Memo
         host.set_a11y_factory_for_test(move |id, _| Some(Box::new(Reader { id, seen: seen.clone() })));
     });
 }
+
+/// A popup's tree, to drop files on it: `PopupHost` simulates the pointer and the keys, but no drop. It is a hook of Rune's own
+/// tests, so a public call takes its place when Rune has one (#915).
+pub(super) fn tree(host: &mut PopupHost, popup: PopupId) -> Option<&mut RuntimeCore> { host.content_core_mut(popup) }

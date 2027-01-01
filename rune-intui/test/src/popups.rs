@@ -227,7 +227,7 @@ impl<S: 'static> Ui<S> {
     pub(crate) fn files_at(&mut self, at: (f32, f32), event: impl FnOnce(&mut RuntimeCore, Option<(f32, f32)>)) {
         let (popup, x, y) = self.surface(at);
         #[cfg(feature = "shared-popups")]
-        if let Some(tree) = popup.and_then(|id| self.host()?.content_core_mut(id)) { return event(tree, Some((x, y))) }
+        if let Some(tree) = popup.and_then(|id| hooks::tree(self.host()?, id)) { return event(tree, Some((x, y))) }
         #[cfg(not(feature = "shared-popups"))]
         let _ = popup;
         event(self.rt.core_mut(), Some((x, y)));
