@@ -54,7 +54,7 @@ pub(in crate::ruwel) fn in_window<S: HasIx>(popup: &UiKey) -> El {
     let popup = popup.clone();
     stop(stop_key(&popup)).on_focus_change(move |s: &mut S, has, tx| {
         tx.live_only();
-        let (true, Some(shared)) = (has, &s.ix().popups.shared) else { return };
+        let (true, Some(shared)) = (has, s.ix().popups.of(tx)) else { return };
         let mut shared = shared.borrow_mut();
         let (back, round) = match &shared.tab {
             Some(p) if p.arrives && p.popup.as_ref() == Some(&popup) => return,
@@ -69,7 +69,7 @@ pub(in crate::ruwel) fn in_window<S: HasIx>(popup: &UiKey) -> El {
 /// Gives the focus to the element keyed `from`, which the popup hangs from, and then moves it on from there. For Tab in a popup that closes when it
 /// loses the focus, so that no element of its own can pass it on.
 pub(in crate::ruwel) fn tab_from<S: HasIx>(s: &S, from: &str, back: bool, tx: &mut Tx) {
-    let Some(shared) = &s.ix().popups.shared else { return };
+    let Some(shared) = s.ix().popups.of(tx) else { return };
     super::focus_anchor(s, from, true, tx);
     let mut shared = shared.borrow_mut();
     let dialog = shared.popup_of(from);
@@ -81,7 +81,7 @@ pub(super) fn around<S: HasIx>(popup: &UiKey, content: El) -> [El; 3] {
     let end = |name: &str, back: bool| {
         let popup = popup.clone();
         stop(format!("{popup}__tab_{name}")).on_focus_change(move |s: &mut S, has, tx| {
-            let (true, Some(shared)) = (has, &s.ix().popups.shared) else { return };
+            let (true, Some(shared)) = (has, s.ix().popups.of(tx)) else { return };
             shared.borrow_mut().tab = Some(Pass { from: stop_key(&popup), dialog: None, popup: Some(popup.clone()), back, out: true, arrives: true, turns: Some(TURNS), round: false, blurred: false });
             tx.focus(stop_key(&popup), true);
         })
@@ -93,7 +93,7 @@ pub(super) fn around<S: HasIx>(popup: &UiKey, content: El) -> [El; 3] {
 /// with Shift to its last.
 pub(super) fn to_dialog<S: HasIx>(dialog: UiKey) -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static {
     move |s, k, tx| {
-        let (true, Some(shared)) = (k.key == Key::Tab && !(k.mods.cmd || k.mods.ctrl || k.mods.alt), &s.ix().popups.shared) else { return false };
+        let (true, Some(shared)) = (k.key == Key::Tab && !(k.mods.cmd || k.mods.ctrl || k.mods.alt), s.ix().popups.of(tx)) else { return false };
         shared.borrow_mut().to_dialog = Some((dialog.clone(), k.mods.shift));
         tx.request_poll();
         true
