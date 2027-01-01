@@ -504,16 +504,23 @@ type Content<S> = Rc<dyn Fn(&S, &Cx<S>) -> El>;
 /// text field has to build its content from the state of that moment. `cx` is then the popup's own.
 pub fn popup_view<S: HasIx>(s: &S, cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
                               placement: PopupPlacement, content: impl Fn(&S, &Cx<S>) -> El + 'static) -> El {
+    view_layer(s, cx, key, props, handlers, placement, !props.focusable && !props.modal, content)
+}
+
+/// [`popup_view`] for content that says itself where Tab goes from it if not `tab`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn view_layer<S: HasIx>(s: &S, cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
+                                   placement: PopupPlacement, tab: bool, content: impl Fn(&S, &Cx<S>) -> El + 'static) -> El {
     if !shares::<S>() { return popup_layer(cx, key, props, handlers, placement, || content(s, cx)) }
     let content: Content<S> = Rc::new(content);
-    let own = super::shared_popup::of::<S>().map(|p| super::shared_popup::Opener(p, true));
+    let own = super::shared_popup::of::<S>().map(|p| super::shared_popup::Opener(p, true, tab));
     layer(cx, key.into(), props, handlers, placement, || content(s, cx), own, Some(content.clone()))
 }
 
 /// [`popup_layer`] for a popup without a text field: in an app that `ruwel::shared_popup::connect` got, Rune's own host shows it.
 pub(crate) fn shared_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
                                      placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
-    let own = shares::<S>().then(super::shared_popup::of::<S>).flatten().map(|p| super::shared_popup::Opener(p, true));
+    let own = shares::<S>().then(super::shared_popup::of::<S>).flatten().map(|p| super::shared_popup::Opener(p, true, false));
     layer(cx, key.into(), props, handlers, placement, content, own, None)
 }
 
@@ -535,7 +542,7 @@ fn layer<S: HasIx>(cx: &Cx<S>, key: UiKey, props: PopupProperties, handlers: Pop
     // A submenu's item is in the tree of its menu's popup. The popup's own view can build this too, and then `cx` has the item's
     // place in that popup, not in the window.
     let anchor_rect = own.as_ref().and_then(|own| own.0.borrow_mut().anchor(anchor)).or_else(|| cx.window_layout(anchor));
-    let own = own.map(|own| super::shared_popup::Opener(own.0, anchor_rect.is_some()));
+    let own = own.map(|own| super::shared_popup::Opener(own.0, anchor_rect.is_some(), own.2));
     // Until the anchor is laid out, the popup waits at the window's origin, unmeasured; the view runs
     // again in the same commit once it is.
     let (request, work) = match (&placement, anchor_rect) {
@@ -591,9 +598,8 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
         // The dialog is in a tree of its own, so nothing in the window's tree may take input while it is there. Not before: Rune
         // can still refuse it, and what is inert loses the focus.
         if props.modal && super::shared_popup::id::<S>(key).is_some() { super::app_view::note_modal() }
-        let takes_tab = later.is_some() && !props.focusable && !props.modal;
         let native = own.root(cx, key, request, max, panel, keys, props.modal, later);
-        let tab = takes_tab && super::shared_popup::takes_tab::<S>(key, MODAL_PARENT.with(|m| m.borrow().clone()));
+        let tab = own.2 && super::shared_popup::takes_tab::<S>(key, MODAL_PARENT.with(|m| m.borrow().clone()));
         return match outside_clicks(cx, key, props, &shown, Some(&own)) { Some(observer) => layer.child(observer).child(native), None => layer.child(native) }
             .children(tab.then(|| super::shared_popup::tab_stop::<S>(key)));
     }
