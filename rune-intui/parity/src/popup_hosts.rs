@@ -97,12 +97,12 @@ pub fn elements<S: Spec>(rt: &mut Runtime<S>) -> Vec<ElementInfo> {
 /// What is compared of an element: its box, and what it says and is.
 type Shown = ([f32; 4], String);
 
-/// The keyed elements with a box, without what only one of the two ways has: the popups' roots and their key layers.
+/// The keyed elements with a box that shows, for example not a row that a list keeps outside its viewport, without what only one of the two ways has: the popups' roots and their key layers.
 fn shown(all: &[ElementInfo]) -> BTreeMap<String, Shown> {
     all.iter().filter_map(|e| {
         let key = e.key.as_deref()?;
         let own = key.starts_with("rune.native_popup/") || key.ends_with("__native") || key.ends_with("__layer") || key.ends_with("__keys") || key.ends_with("__popups") || key.ends_with("__dialog");
-        (!own && e.rect[2] > 0.0 && e.rect[3] > 0.0).then(|| (key.to_owned(), (e.rect, format!("{} {:?} focused={}", e.role, e.text, e.focused))))
+        (!own && e.visible[2] > 0.0 && e.visible[3] > 0.0).then(|| (key.to_owned(), (e.rect, format!("{} {:?} focused={}", e.role, e.text, e.focused))))
     }).collect()
 }
 
@@ -193,7 +193,7 @@ pub fn both<S: Spec>(sc: &Value) -> Option<Compared> {
 }
 
 /// The fixtures whose popups still take the way of the patches in every scenario (docs/popups.md, "Rune's own popup host").
-const PATCHES_ONLY: &[&str] = &["popups", "speed_search_lists", "speed_search_trees"];
+const PATCHES_ONLY: &[&str] = &["popups"];
 
 #[test]
 fn rune_host_shows_the_popups_as_the_patches_do() {
