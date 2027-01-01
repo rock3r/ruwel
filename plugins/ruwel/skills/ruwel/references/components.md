@@ -329,6 +329,8 @@ actions: [app-parts.md](app-parts.md).
 **`dialog`**: a question that the user must answer first. Call `dialog::opened` as it opens and `dialog::closed` as it
 closes. Escape calls the close function too. Popups of the controls in the dialog go in `dialog_popups`, not in the root,
 and those controls are built in `in_popup_scope`. Give the first field, or else a button, `.autofocus()`.
+In an app that uses Rune's own popup host (`ruwel::shared_popup::connect`), use `dialog_view` for a dialog with a text field: its
+closures get the state, and a field in `dialog` takes no text there.
 
 - **Keep the texts of the fields in the state after the dialog closes,** and clear them when it opens. Rune can call `on_edit` once
   more after the dialog closed. With an `Option<Draft>` and `get_or_insert_default()`, that call opens the dialog again.

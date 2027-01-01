@@ -185,9 +185,9 @@ ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
 ```
 
 Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
-menus and the menu bar of the app's window. It also shows the popups that the app opens with
-`popup::popup_view`. These popups still use the patches: what the app opens with `popup::popup_layer`,
-the dialogs, the Got It tooltips, the speed search, and every popup that opens from inside a dialog.
+menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, and the
+popups that the app opens with `popup::popup_view`. These popups still use the patches: what the app opens with
+`popup::popup_layer`, the Got It tooltips and the speed search.
 
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:
@@ -216,11 +216,15 @@ It takes a closure that Ruwel can call again. The popup and the window don't dra
 Rune keeps a field's text and focus in the app's state. With content from the window's last view, the
 field would lose the focus at once.
 
+A dialog with a text field needs `dialog::dialog_view` for the same reason ([dialogs.md](dialogs.md#a-dialog-with-a-text-field)).
+
 If Rune refuses a popup, Ruwel prints one line on stderr and doesn't draw it in the window.
+If that popup is a dialog, the window and the dialogs under it stay usable, and Escape closes the dialog that isn't shown.
 
 `tests/shared_popups.rs` runs these popups with Rune's simulated host. `trials/shared-popups/shown.py`
 drives the same app with a real pointer and keyboard: on X11 and on GNOME, each on a desktop of its own,
 and on the desktop of macOS and Windows.
+`tests/dialog_windows.rs` and the example `dialog_windows` do the same for dialogs. `shown.py` doesn't drive that example yet.
 `trials/shared-popups/screen_reader.py` prints what a screen reader finds on X11.
 
 **These popups behave as the patched ones, which the parity run compares with Jewel.** The test

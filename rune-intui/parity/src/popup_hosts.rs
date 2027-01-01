@@ -83,7 +83,7 @@ type Shown = ([f32; 4], String);
 fn shown(all: &[ElementInfo]) -> BTreeMap<String, Shown> {
     all.iter().filter_map(|e| {
         let key = e.key.as_deref()?;
-        let own = key.starts_with("rune.native_popup/") || key.ends_with("__native") || key.ends_with("__layer") || key.ends_with("__keys");
+        let own = key.starts_with("rune.native_popup/") || key.ends_with("__native") || key.ends_with("__layer") || key.ends_with("__keys") || key.ends_with("__popups") || key.ends_with("__dialog");
         (!own && e.rect[2] > 0.0 && e.rect[3] > 0.0).then(|| (key.to_owned(), (e.rect, format!("{} {:?} focused={}", e.role, e.text, e.focused))))
     }).collect()
 }
@@ -210,7 +210,7 @@ pub fn both<S: Spec>(sc: &Value) -> Option<Compared> {
 }
 
 /// The fixtures whose popups still take the way of the patches in every scenario (docs/popups.md, "Rune's own popup host").
-const PATCHES_ONLY: &[&str] = &["dialogs", "got_it_balloon", "got_it_body", "got_it_content", "got_it_image", "got_it_inline", "got_it_timeout", "popups",
+const PATCHES_ONLY: &[&str] = &["got_it_balloon", "got_it_body", "got_it_content", "got_it_image", "got_it_inline", "got_it_timeout", "popups",
     "speed_search_lists", "speed_search_trees"];
 
 #[test]

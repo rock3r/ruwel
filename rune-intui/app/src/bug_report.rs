@@ -776,8 +776,9 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
     let takes_files = !report.asking && matches!(report.step, Step::Write);
     let marks = !report.asking && matches!(report.step, Step::Mark(_));
     let hidden = report.capturing.is_some();
-    let (dropped, pasted, undone) = (app.clone(), app.clone(), app.clone());
+    let texts = app.clone();
     let around = move |content: El| {
+        let (dropped, pasted, undone) = (texts.clone(), texts.clone(), texts.clone());
         let content = if hidden { content.opacity(UNSEEN) } else { content };
         if marks {
             return content.on_key(move |s: &mut S, k, tx| {
@@ -788,7 +789,7 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
         }
         if !takes_files { return content }
         // The dialog doesn't tell the user about a drop yet: its popup window gets none.
-        content.children(over)
+        content.children(over.clone())
             .on_drop_files(move |s: &mut S, files, tx| with(s, get_mut, |report| { report.drop = false; report.attach_files(files, tx, &dropped) }))
             .on_drop_hover(move |s: &mut S, over, tx| { tx.instant(); with(s, get_mut, |report| report.drop = over) })
             // The description pastes for itself. This is for a paste while a button has the focus.

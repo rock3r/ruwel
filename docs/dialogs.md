@@ -85,6 +85,19 @@ if s.dialog_open {
 - For something that must hold everything in the dialog, its buttons too, such as a key handler, use
   `DialogSpec::around`. [Actions](actions.md#the-keys-of-a-window) need it for the window's keys.
 
+### A dialog with a text field
+
+Use `dialog::dialog_view` when the dialog has a text field. Its closures get the state, and Ruwel can call them again:
+
+```rust
+root = root.child(dialog_view(s, cx, t, DialogSpec::new("rename", "Rename", 300.0), close,
+    |s: &App, _| TextField::new("name").label("Name").on_edit(|s: &mut App| &mut s.name).view(s, &s.theme, &s.name),
+    |s: &App, _| vec![button_tx(s, &s.theme, "ok", "OK", ButtonKind::Default, true, rename).default_button()]));
+```
+
+`dialog` works too while the app uses Ruwel's popup patches. With
+[Rune's own popup host](popups.md#runes-own-popup-host), a field in `dialog` takes no text.
+
 ### Popups inside a dialog
 
 A control in a dialog can open a popup, such as a combo box's list or a menu. Attach these popups
@@ -184,6 +197,19 @@ flowchart TD
     overlay -. "anchored inside the modal, so Rune counts it as part of the modal" .-> panel
 ```
 
+### With Rune's own popup host
+
+In an app that calls `shared_popup::connect`, a dialog and each popup that it opens are trees of their own
+([popups.md](popups.md#runes-own-popup-host)). `El::modal` works inside one tree only, and it would take the focus away from a
+menu of the dialog. So Ruwel does its work:
+
+- **Modality:** `app_view` puts `El::inert` on the root of the window while a dialog is open. A dialog under another dialog is
+  inert in the same way.
+- **The first focus:** the control with `El::autofocus` gets it, or the first control when no control asks for it.
+- **The focus after a dialog over a dialog:** Rune gives the focus before it builds the lower dialog again, which is still inert
+  then. So Ruwel waits for that tree, and gives the focus after it.
+- **Another app becomes active:** the dialog stays open. Menus and lists close.
+
 ## What it doesn't do yet
 
 - **Moving and resizing.** The dialog has no title bar to drag, and no resize edges.
@@ -211,6 +237,9 @@ flowchart TD
   dialog's record come back. Closing the dialog closes its open menu. Closing a menu with an open
   submenu, or using the combo box, leaves the dialog able to give the focus back to its opener. It also checks that the same
   popups attached at the window root take no input.
+- `rune-intui/tests/dialog_windows.rs` runs dialogs with Rune's own popup host: a dialog over a dialog, a text field, the first
+  focus, and another app that becomes active. The parity test `rune_host_shows_the_popups_as_the_patches_do` plays the three
+  scenarios with that host too.
 - The steps on the content behind the open dialog take no snap. The on-screen oracle's state check
   expects the control under the pointer to be hovered before a capture, and behind a modal layer
   nothing is. The observations still check those steps: no hover, and no click.

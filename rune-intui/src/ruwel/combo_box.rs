@@ -237,12 +237,12 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &UiKey, popup_key: &Ui
         alignment: HorizontalAlignment::START,
         scale: cx.env().scale,
     };
-    let field_width = cx.layout(key).map_or(0.0, |r| r[2]);
+    let field_width = popup::control(cx, key).map_or(0.0, |r| r[2]);
     // A press outside the popup closes it, of any button, and still reaches what it lands on, unless
     // it lands on the field (Jewel's `dismissOnClickOutside && !chevronHovered`, 493): the field's
     // own press toggles the list. Rune tells the popup of each press without taking it
     // (`El::on_any_press`), before the press's own actions.
-    let field = cx.window_layout(key);
+    let field = popup::control(cx, key);
     let outside = ops.clone();
     let on_any_press = move |s: &mut S, _: rune::PointerButton, p: rune::PointerEvent, tx: &mut Tx| {
         // The inspector's pick veil takes every press while it picks, so a press on the list lands

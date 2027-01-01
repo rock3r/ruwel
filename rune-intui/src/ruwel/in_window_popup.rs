@@ -62,7 +62,7 @@ pub fn in_window_popup_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<super::UiKey>,
     let max = window.filter(|(w, h)| *w > 0.0 && *h > 0.0);
     if let Some((w, h)) = max { content = content.max_w(w).max_h(h) }
     let window = window.unwrap_or((0.0, 0.0));
-    let mut panel = panel(key, props, &handlers, content);
+    let mut panel = panel(key, props, &handlers, content, false);
     if let Some((w, h)) = max { panel = panel.max_w(w).max_h(h) }
     panel = match placement {
         PopupPlacement::Anchored { anchor, side, align, gap } => panel.anchored(anchor.as_str(), side, align, gap),

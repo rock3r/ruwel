@@ -58,12 +58,17 @@ struct Setup {
     paused: bool,
     /// Whether the last run of the view, or the one that is running, reduces motion.
     reduced: bool,
+    /// Whether a modal popup of Rune's own host is open in this run of the view.
+    modal: bool,
     /// What takes the keys of the whole window in this run of the view ([`window_keys`](super::window_keys)).
     window_keys: super::window_keys::Shared,
 }
 
 /// The [`Setup`] of the runtime whose view is running.
 fn setup() -> Rc<RefCell<Setup>> { rune::runtime_slot(Setup::default, None) }
+
+/// Makes the window of the view that is running inert: a modal popup of Rune's own host is open.
+pub(crate) fn note_modal() { setup().borrow_mut().modal = true }
 
 /// The [`Setup::window_keys`] of the view that is running.
 pub(crate) fn window_keys() -> super::window_keys::Shared { setup().borrow().window_keys.clone() }
@@ -84,10 +89,12 @@ fn set_up<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> 
     let setup = setup();
     setup.borrow_mut().inside = true;
     setup.borrow_mut().window_keys = Default::default();
+    setup.borrow_mut().modal = false;
     if cx.is_reduced_motion() { setup.borrow_mut().reduced = true }
     let inside = Inside(setup.clone());
     let root = view(s, cx);
     drop(inside);
+    let root = if setup.borrow().modal { root.inert() } else { root };
     let reduced = cx.is_reduced_motion();
     setup.borrow_mut().reduced = reduced;
     if reduced == setup.borrow().paused { root } else { pauses_images(root, reduced, setup) }
