@@ -79,6 +79,10 @@ moxcms = "0.8.1"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
+[target.'cfg(unix)'.dev-dependencies]
+# More open files for the image loader's test servers. Already in the lock file through other crates.
+rustix = { version = "1", features = ["process"] }
+
 # The showcase for ../hot.sh, which compiles the library and the showcase's pages in one crate. Their
 # tests run in their own packages, and some don't compile here, because they name the library's root.
 [[bin]]

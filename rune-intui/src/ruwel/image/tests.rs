@@ -60,6 +60,24 @@ fn load(loader: &ImageLoader, slot: &ImageSlot, request: ImageRequest) -> LoadSt
     start
 }
 
+/// Lets this process open more files. macOS allows 256 by default, and the tests that run at the same
+/// time open more: each has its own server, connections and disk store. Call it before opening any.
+fn allow_many_open_files() {
+    #[cfg(unix)]
+    {
+        use rustix::process::{Resource, getrlimit, setrlimit};
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            let mut limit = getrlimit(Resource::Nofile);
+            let wanted = limit.maximum.map_or(4096, |most| most.min(4096));
+            if limit.current.is_some_and(|now| now < wanted) {
+                limit.current = Some(wanted);
+                setrlimit(Resource::Nofile, limit).expect("the limit of open files goes up to the hard limit");
+            }
+        });
+    }
+}
+
 /// A tiny image. Each colour is a different image.
 fn image(colour: u8) -> Image {
     let cache = ImageCache::new(Arc::new(|| {}));

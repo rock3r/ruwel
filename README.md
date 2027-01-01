@@ -54,6 +54,10 @@ Before every push, run the quality gate:
 `./run_parity.sh` takes no OS focus. `./run_parity.sh --focus-tests` does, so ask before you run
 it on a desktop that someone uses.
 
+The first `./run_parity.sh` takes long, because it captures every reference picture from Jewel. That
+capture took 83 minutes on a Mac with 10 cores. Later runs take the pictures from a cache
+(`docs/GOLDEN_CACHE.md`).
+
 ## Use it in an app
 
 An app needs no `setup.sh`. Add both packages to its `Cargo.toml`:

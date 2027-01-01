@@ -2,7 +2,7 @@
 
 This page is part of the [parity harness](PARITY_HARNESS.md) guide.
 
-A full on-screen capture takes most of a run's 15 to 30 minutes. `./run_parity.sh` therefore keeps
+A full on-screen capture takes long: 83 minutes on a Mac with 10 cores. `./run_parity.sh` therefore keeps
 the on-screen goldens in a cache, one entry per fixture, and captures only the fixtures whose
 goldens can have changed (issue #190). A PR that changes only Ruwel (`rune-intui/`) normally
 captures nothing on screen, and no window opens.

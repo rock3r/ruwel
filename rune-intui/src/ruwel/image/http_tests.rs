@@ -70,6 +70,7 @@ impl Server {
 
     /// With `auth`, a request must have this `Proxy-Authorization`.
     fn proxy(auth: Option<&'static str>, handler: impl Fn(&Received, &mut dyn Io) + Send + Sync + 'static) -> Server {
+        super::allow_many_open_files();
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let server = Server { port: listener.local_addr().unwrap().port(), received: Arc::default(), open: Arc::default() };
         let (received, open, handler) = (server.received.clone(), server.open.clone(), Arc::new(handler) as Arc<Handler>);
@@ -88,6 +89,7 @@ impl Server {
 
     /// Accepts connections and says nothing.
     fn silent() -> Server {
+        super::allow_many_open_files();
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let server = Server { port: listener.local_addr().unwrap().port(), received: Arc::default(), open: Arc::default() };
         let open = server.open.clone();
