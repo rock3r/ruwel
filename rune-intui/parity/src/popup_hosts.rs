@@ -112,13 +112,18 @@ fn patched_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
     }).collect()
 }
 
-/// The popups of Rune's host, at rest. Its clock is the real one, and a scroll bar fades there as in the window.
-fn shared_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
-    for _ in 0..200 {
-        if rt.state.ix_mut().popups.host().next_motion_delay().is_none() { break }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        rt.frame(0.0);
+/// Waits until nothing moves. On macOS a scroll bar goes some time after a scroll, by the scenario's clock in a patched popup and by the real
+/// one in a popup of Rune's host.
+fn rest<S: Spec>(rt: &mut Runtime<S>) {
+    for _ in 0..150 {
+        let popups = rt.state.ix_mut().popups.host().next_motion_delay();
+        if popups.is_none() && !rt.animating() && rt.next_wake().is_none() { break }
+        if let Some(delay) = popups { std::thread::sleep(std::time::Duration::from_secs_f64(delay.min(0.02))) }
+        rt.frame(1.0 / 60.0);
     }
+}
+
+fn shared_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
     ruwel::shared_popup::open::<S>().into_iter().map(|(key, id)| {
         let f = rt.state.ix_mut().popups.host().capture_popup(id).unwrap_or_else(|e| panic!("{key}: {e}"));
         (key.to_string(), (f.width, f.height, f.rgba.to_vec()))
@@ -147,15 +152,22 @@ fn steps<S: Spec>(rt: Runtime<S>, sc: &Value) -> Steps {
     let (obs, _) = play_in::<S>(rt, &mut Hand::default(), sc, |_, _, rt| {
         let shared = !ruwel::shared_popup::open::<S>().is_empty();
         let all = elements(rt);
-        seen.push((shown(&all), [native_popups(&all), shared], [patched_pictures(rt), shared_pictures(rt)]));
+        let patched = native_popups(&all);
+        if patched || shared { rest(rt) }
+        seen.push((shown(&all), [patched, shared], [patched_pictures(rt), shared_pictures(rt)]));
     });
     obs.into_iter().zip(seen).map(|(o, (e, p, x))| (o, e, p, x)).collect()
 }
+
+/// A popup of Rune's host doesn't get this setting of the window (docs/popups.md). It moves letters by less than a pixel on macOS. A run
+/// calls this before its first frame, because Rune keeps the places of the letters of a text that it has drawn.
+fn no_skia_pens<S: 'static>(rt: &mut Runtime<S>) { rt.text.set_skia_pens(false) }
 
 /// An app of the fixture whose popups Rune's own host shows, on the same virtual screen as [`super::runtime`].
 fn shared_runtime<S: Spec>() -> Runtime<S> {
     ruwel::caret::set_blink(false);
     let mut rt = ruwel::shared_popup::connect(ruwel::fonts::app(fixtures::spec::<S>())).headless_runtime(S::SIZE, Env::new(false, 2.0));
+    no_skia_pens(&mut rt);
     // The dialogs and the other popups that don't go to Rune's host yet.
     ruwel::popup::headless_host(&mut rt);
     let m = ruwel::popup::HEADLESS_SCREEN_MARGIN;
@@ -169,7 +181,7 @@ fn shared_runtime<S: Spec>() -> Runtime<S> {
 /// Plays `sc` both ways. `connect` lasts as long as its thread, so each way has its own.
 pub fn both<S: Spec>(sc: &Value) -> Option<Compared> {
     let way = |f: fn() -> Runtime<S>| { let sc = sc.clone(); std::thread::Builder::new().stack_size(64 << 20).spawn(move || steps::<S>(f(), &sc)).unwrap().join() };
-    let patched = way(super::runtime::<S>).expect("the scenario through the patches");
+    let patched = way(|| super::runtime_with::<S>(no_skia_pens)).expect("the scenario through the patches");
     if !patched.iter().any(|s| s.2[0]) { return None }
     let shared = way(shared_runtime::<S>).expect("the scenario with Rune's host");
     let mut out = Vec::new();
