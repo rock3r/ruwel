@@ -1,4 +1,5 @@
 //! The search of a speed-searchable list works the same with both ways to show its input, in the window and in a dialog.
+use rune::runtime::popup_api::{Monitor, ScreenGeometry};
 use rune::{AppSpec, Cx, El, col};
 use ruwel::dialog::{DialogSpec, closed, dialog_view, opened};
 use ruwel::list_selection::SelectionMode;
@@ -67,4 +68,20 @@ fn the_search_works_the_same_with_runes_own_popup_host() {
     let (patched, shared) = (run(false), run(true));
     let bad: Vec<_> = shared.iter().flatten().zip(patched.iter().flatten()).filter(|(a, b)| a != b).map(|(a, b)| format!("(dialog, last) {:?}, {}:\n  {:?} and not\n  {:?}", a.0, a.1, a.2, b.2)).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The input stays on the screen: over a list at the screen's top and left edges it moves down and right.
+#[test]
+fn the_input_stays_on_the_screen() {
+    let at = [false, true].map(|connect| {
+        let screen = || ScreenGeometry { origin: [0.0, 0.0], monitors: vec![Monitor::new([20.0, 60.0, 800.0, 600.0], 2.0)] };
+        let app = ruwel::fonts::app(AppSpec::new("Test", (400.0, 400.0), state, view));
+        let mut ui = TestWindow::new(400.0, 400.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
+        if connect { ruwel::shared_popup::headless_screen::<App>(screen()) } else { ui.rt.set_popup_screen(Some(screen()), true, false) }
+        ui.update(|_, tx| tx.focus("list", true));
+        ui.type_text("p");
+        let [x, y, ..] = ui.get("input").bounds;
+        [x, y]
+    });
+    assert_eq!(at, [[20.0, 60.0]; 2], "the patches, and Rune's own host");
 }

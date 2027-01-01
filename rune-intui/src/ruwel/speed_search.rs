@@ -466,6 +466,15 @@ impl PopupPositionProvider for EdgeProvider {
     }
 }
 
+/// [`EdgeProvider`] on the screen: the input moves in only at the screen's top and left edges, as Jewel's `JDialogRenderer` places it.
+struct OnScreen(EdgeProvider);
+impl PopupPositionProvider for OnScreen {
+    fn calculate_position(&self, anchor: [f32; 4], screen: (f32, f32), rtl: bool, content: (f32, f32)) -> (f32, f32) {
+        let (x, y) = self.0.calculate_position(anchor, screen, rtl, content);
+        (x.max(0.0), y.max(0.0))
+    }
+}
+
 /// Jewel's `SpeedSearchInput` while the search of the list keyed `list_key` shows: a
 /// `SearchTextField` with no clear button, keyed `input_key`, at the list's top edge (or its
 /// bottom), with the speed search's background and a 1-point border, and the error look while
@@ -496,7 +505,7 @@ fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>,
     });
     if super::popup::shares::<S>() {
         let (t, icons) = (t.clone(), icons.cloned());
-        let placement = PopupPlacement::Provider { anchor: list_key.into(), provider: Rc::new(EdgeProvider(ss.position)) };
+        let placement = PopupPlacement::Provider { anchor: list_key.into(), provider: Rc::new(OnScreen(EdgeProvider(ss.position))) };
         let handlers = PopupHandlers::dismiss(move |s: &mut S, tx: &mut Tx| on_dismiss(s, tx));
         return Some(view_layer(s, cx, input_key, INPUT_POPUP, handlers, placement, false, move |s, cx| input_field(s, &t, icons.as_ref(), cx.env().scale, list_key, target, search, true)));
     }

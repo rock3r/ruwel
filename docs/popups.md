@@ -210,7 +210,7 @@ window has no copy of it:
 - **Tab in the speed search.** The input hides when Tab leaves it, and the focus goes on from the list. There is one difference
   from the patches: if the list is the last control of a dialog, Tab stops on the list first, and the next Tab goes to the
   dialog's first control. Shift+Tab does the same on the first control. Rune can't take the focus from a control of
-  another tree without a new one for it (#1096).
+  another tree without a new one for it (anomalyco/rune#13959, #915).
 - **When a popup closes with the focus in it,** the focus goes back only if the component asks for it. A Got It tooltip gives it
   to its anchor.
 
