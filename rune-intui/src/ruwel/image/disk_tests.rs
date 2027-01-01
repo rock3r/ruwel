@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// A new, empty folder for one test.
 fn folder(name: &str) -> PathBuf {
+    super::allow_many_open_files();
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!("ruwel-disk-{}-{name}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
     let _ = fs::remove_dir_all(&dir);
