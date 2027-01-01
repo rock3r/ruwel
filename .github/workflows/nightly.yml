@@ -367,6 +367,10 @@ jobs:
             cargo install -q --locked wasm-bindgen-cli --version "$v"
           fi
           ./web.sh 2>&1 | tee out-web.log; s=${PIPESTATUS[0]}
+          if [ $s -eq 0 ]; then
+            # The image loader's browser checks are not in a normal web build, so nothing else compiles them.
+            (cd rune-intui && cargo check --lib -p ruwel-showcase --target wasm32-unknown-unknown --features web-checks) 2>&1 | tee -a out-web.log; s=${PIPESTATUS[0]}
+          fi
           echo "step=web-build status=$s" >> nightly-status.txt
           if [ $s -eq 0 ]; then
             echo "Web build size: $(du -sh out/web | cut -f1) on disk, wasm gzipped $(gzip -c out/web/*.wasm | wc -c | awk '{printf "%.1f MB", $1/1048576}')" >> "$GITHUB_STEP_SUMMARY"
