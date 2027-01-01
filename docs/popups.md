@@ -185,9 +185,10 @@ ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
 ```
 
 Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
-menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, and the
-popups that the app opens with `popup::popup_view`. These popups still use the patches: what the app opens with
-`popup::popup_layer`, the Got It tooltips and the speed search.
+menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, the
+command palette, the list of the background tasks, and the popups that the app opens with `popup::popup_view`.
+These popups still use the patches: what the app opens with `popup::popup_layer`, the Got It tooltips and the
+speed search.
 
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:

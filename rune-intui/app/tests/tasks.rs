@@ -1,9 +1,10 @@
 //! The indicator and the popup of the background tasks, driven without a window. The tasks run on real threads.
-use rune::{AppSpec, Color, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
+use rune::{App, AppSpec, Color, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row};
 use ruwel::theme::{AppTexts, Plural, TaskTexts, Texts};
 use ruwel::{AccessibilityValue, ButtonKind, HasIx, Icons, Ix, Theme, button, icons::Embedded, popup::{headless_host, native_border}};
 use ruwel_app::tasks::{CANCEL, HIDE, POPUP, SHOW, TaskList, cancel_key, poll, task_indicator, task_popup};
 use ruwel_app_core::tasks::{Outcome, Task, TaskId, connect};
+use ruwel_test::{TestWindow, Ui};
 use serde_json::Value;
 use std::{sync::{Arc, mpsc::{self, Receiver, Sender}}, thread::sleep, time::{Duration, Instant}};
 
@@ -19,7 +20,7 @@ fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() 
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
-    col().w_full().h_full().justify_between()
+    col().w_full().h_full().fill(t.global_colors.panel_background).justify_between()
         .child(row().child(button(s, &t, "other", "Other", ButtonKind::Outlined, true, |s: &mut State| s.other += 1)))
         .child(row().w_full().justify_end().children(task_indicator(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list)))
         .children(task_popup(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list))
@@ -27,13 +28,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn start() -> Rt { start_in((900.0, 700.0)) }
 fn start_in(size: (f32, f32)) -> Rt {
-    let state = || State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list: TaskList::default(), ended: Vec::new(), other: 0, dark: false, texts: AppTexts::default() };
-    let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
-    connect(&app, |s| &mut s.list.tasks);
-    let mut rt = app.headless_runtime(size, Env::new(false, 2.0));
+    let mut rt = app(size).headless_runtime(size, Env::new(false, 2.0));
     headless_host(&mut rt);
     settle(&mut rt);
     rt
+}
+fn app(size: (f32, f32)) -> App<State> {
+    let state = || State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list: TaskList::default(), ended: Vec::new(), other: 0, dark: false, texts: AppTexts::default() };
+    let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
+    connect(&app, |s| &mut s.list.tasks);
+    app
 }
 
 fn settle(rt: &mut Rt) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
@@ -323,4 +327,72 @@ fn the_controls_are_drawn_in_the_colours_of_the_theme() {
         let letters = |c: Color| text.iter().filter(|drawn| **drawn == colour(c)).count();
         assert_eq!((letters(t.content_color), letters(t.global_colors.text.info)), (5 + 14 + 15 + 9 + 5, 2 + 4), "dark: {dark}");
     }
+}
+
+#[test]
+fn the_popup_works_the_same_with_runes_own_popup_host() {
+    const SIZE: (f32, f32) = (900.0, 700.0);
+    #[track_caller]
+    fn wait(ui: &mut Ui<State>, what: impl Fn(&State) -> bool) {
+        let start = Instant::now();
+        while !what(&ui.rt.state) {
+            assert!(start.elapsed() < Duration::from_secs(20), "it takes too long");
+            ui.advance(0.02);
+            sleep(Duration::from_millis(1));
+        }
+        ui.advance(0.1);
+    }
+    let steps = |connected: bool| {
+        let app = app(SIZE);
+        let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if connected { ruwel::shared_popup::connect(app) } else { app });
+        let (report, reports): (_, Receiver<f32>) = mpsc::channel();
+        let (mut ids, mut ends) = (vec![], vec![]);
+        for (i, mut reports) in [Some(reports), None, None].into_iter().enumerate() {
+            let (end, ended) = mpsc::channel::<()>();
+            ids.push(ui.rt.state.list.tasks.start(format!("Task {i}"), move |task| {
+                task.report(0.25, "1 of 4");
+                while ended.recv_timeout(Duration::from_millis(1)).is_err() {
+                    task.check()?;
+                    if let Some(at) = reports.as_mut().and_then(|reports| reports.try_recv().ok()) { task.report(at, "more") }
+                }
+                Ok(())
+            }, |s: &mut State, outcome: Outcome<()>, _| s.ended.push(format!("{outcome:?}"))));
+            ends.push(end);
+        }
+        ui.update(|_, _| {});
+        wait(&mut ui, |s| s.list.tasks.running().iter().all(|task| task.progress().text == "1 of 4"));
+        let mut seen = vec![];
+        let mut see = |ui: &Ui<State>| seen.push((ui.tree(), ui.focused(), ui.has(POPUP).then(|| ui.get(POPUP).bounds), ui.rt.state.other));
+        // Opened with the keys, from the button that gets the focus back.
+        for keys in ["tab", "tab", "enter"] { ui.press(keys); }
+        assert_eq!(ruwel::shared_popup::id::<State>(POPUP).is_some(), connected, "Rune's host shows it");
+        see(&ui);
+        for keys in ["tab", "tab", "tab", "tab", "shift+tab", "shift+tab"] { ui.press(keys); see(&ui); }
+        report.send(0.5).unwrap();
+        wait(&mut ui, |s| s.list.tasks.running()[0].progress().text == "more");
+        see(&ui);
+        // The focus is on the button of the second task, which goes with it.
+        ui.press("space");
+        wait(&mut ui, |s| s.ended.len() == 1);
+        see(&ui);
+        // The window stays usable, and the popup open.
+        ui.click("other");
+        ui.press("space");
+        see(&ui);
+        ui.click(&*cancel_key(ids[2]));
+        wait(&mut ui, |s| s.ended.len() == 2);
+        see(&ui);
+        ui.press("escape");
+        see(&ui);
+        ui.click(SHOW);
+        see(&ui);
+        // The last task ends by itself.
+        ends[0].send(()).unwrap();
+        wait(&mut ui, |s| s.ended.len() == 3);
+        see(&ui);
+        seen
+    };
+    // The thread stays connected after the second one.
+    let (patched, shared) = (steps(false), steps(true));
+    for (i, (shared, patched)) in shared.iter().zip(&patched).enumerate() { assert_eq!(shared, patched, "step {i}"); }
 }

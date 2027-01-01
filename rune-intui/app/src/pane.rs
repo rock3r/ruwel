@@ -78,10 +78,15 @@ pub(crate) fn run_noted(pane: &RefCell<Pane>, action: String, tx: &mut Tx) {
     if let Some(focus) = pane.focus.clone() { tx.focus(focus, false) }
 }
 
-/// Runs the action that waits for the focus to go back to the pane. Call it as the focus moves.
-pub(crate) fn run_next<S: 'static>(pane: &RefCell<Pane>, back: bool, tx: &mut Tx) {
-    let Some(Next { action, at, only }) = pane.borrow_mut().next.take() else { return };
-    if !back || rune::commit_generation() > at + 1 { return }
+/// [`run_next`] as the focus moves, if it goes back to the pane and did so at once.
+pub(crate) fn run_if_back<S: 'static>(pane: &RefCell<Pane>, back: bool, tx: &mut Tx) {
+    let at_once = pane.borrow().next.as_ref().is_some_and(|next| rune::commit_generation() <= next.at + 1);
+    if back && at_once { run_next::<S>(pane, tx) } else { pane.borrow_mut().next = None }
+}
+
+/// Runs the action that waits for the focus to go back to the pane.
+pub(crate) fn run_next<S: 'static>(pane: &RefCell<Pane>, tx: &mut Tx) {
+    let Some(Next { action, only, .. }) = pane.borrow_mut().next.take() else { return };
     let Some(Only { binding, focus, disabled }) = only else { return tx.dispatch_action(action) };
     if focus.is_some_and(|focus| !tx.focus_within(&focus)) { return }
     // The `Tx` of `read_elements` doesn't know the focus.

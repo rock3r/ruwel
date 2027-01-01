@@ -122,7 +122,7 @@ impl<S: HasIx> ActionButtons<'_, S> {
         let pane = self.bar.pane.clone();
         el.on_focus_within_change(move |s: &mut S, within, tx| {
             if !within { text_field::leave_toolbar(s, tx) }
-            pane::run_next::<S>(&pane, !within, tx)
+            pane::run_if_back::<S>(&pane, !within, tx)
         })
     }
 
