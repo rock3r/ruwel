@@ -800,7 +800,7 @@ pub(crate) fn work_area_at(a: [f32; 4]) -> [f32; 4] {
 /// A popup whose top-left corner goes exactly on the anchor point, with nothing adjusted: the
 /// position provider already placed it on the screen.
 pub(crate) fn exactly() -> PopupPosition {
-    PopupPosition { anchor_edge: Edge::TopLeft, gravity: Edge::BottomRight, offset: [0.0, 0.0], gap: [0.0, 0.0], adjust: Adjust::NONE, reactive: false }
+    PopupPosition { anchor_edge: Edge::TopLeft, gravity: Edge::BottomRight, offset: [0.0, 0.0], gap: [0.0, 0.0], adjust: Adjust::NONE, reactive: true }
 }
 
 /// [`PopupPlacement::Anchored`] as Rune's position: on `side` of the anchor, `gap` points away, its
@@ -816,7 +816,7 @@ fn beside(side: rune::Side, align: rune::Align, gap: f32) -> PopupPosition {
         Side::Right => (Edge::from_xy(1, ce), Edge::from_xy(1, cg), [gap, 0.0], Adjust::FLIP_X | Adjust::SLIDE_Y),
         Side::Left => (Edge::from_xy(-1, ce), Edge::from_xy(-1, cg), [gap, 0.0], Adjust::FLIP_X | Adjust::SLIDE_Y),
     };
-    PopupPosition { anchor_edge, gravity, offset: [0.0, 0.0], gap, adjust, reactive: false }
+    PopupPosition { anchor_edge, gravity, offset: [0.0, 0.0], gap, adjust, reactive: true }
 }
 
 /// What the popup takes from its parent: nothing. A focusable popup that a click outside dismisses

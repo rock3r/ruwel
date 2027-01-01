@@ -37,6 +37,8 @@ pub(super) use tab::{in_window as tab_stop, named_root, tab_from};
 const SLOTS: usize = 32;
 /// How soon to look again at a popup that has to wait: about a frame.
 const SOON: Duration = Duration::from_millis(16);
+/// When Ruwel tries again to open a popup of a window that shows none for some time.
+const LATER: Duration = Duration::from_millis(250);
 
 /// How many turns a release waits: in a quick click it comes before the press has reached its handlers, and the focus that a
 /// handler asked for comes one turn later.
@@ -79,6 +81,8 @@ struct Popup {
     left: bool,
     /// Whether Rune refused it. It isn't asked for again until the popup closes.
     refused: bool,
+    /// How often Rune said that the window can't have popups now.
+    tries: u8,
     /// The element of the window that gets the focus when the popup closes around it.
     back: Option<UiKey>,
     /// Whether the focus is in it.
@@ -288,6 +292,11 @@ fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
     let Some(shared) = of::<S>() else { return false };
     for note in host(s).take_notifications() {
         let (id, reason) = match note {
+            // The app didn't close it, so it opens again at its place in the window. Rune's Windows host closes all popups when the window moves.
+            PopupNotification::Dismissed { id, reason: PopupDismissReason::ParentMoved | PopupDismissReason::ParentResized } => {
+                if let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.id == Some(id)) { p.id = None; p.asked = None; tx.wake_after(SOON) }
+                continue;
+            }
             PopupNotification::Dismissed { id, reason } => (id, match reason {
                 PopupDismissReason::OutsideClick => DismissReason::OutsideClick,
                 PopupDismissReason::Escape => DismissReason::Escape,
@@ -357,8 +366,14 @@ impl Popups {
                     let spec = PopupSpec::new(place).dismiss_on_outside_click(false).dismiss_on_escape(false).dismiss_on_parent_deactivate(with_window);
                     match self.host().open_shared(&spec, views::<S>()[n]) {
                         PopupOutcome::Native(handle) => { changed = true; Ok(handle.id()) }
-                        // Before the first frame of the window there is no renderer yet.
+                        // Before the first frame of the window there is no renderer yet, and Windows shows the window only after it.
                         PopupOutcome::FallbackInWindow(PopupFallbackReason::NoSurfaceRenderer) => { tx.wake_after(SOON); continue }
+                        // A minimised window can't have popups either, and it can stay so for long.
+                        PopupOutcome::FallbackInWindow(PopupFallbackReason::ParentNotAvailable) => {
+                            let tries = shared.borrow_mut().slots[n].as_mut().map_or(0, |p| { p.tries = p.tries.saturating_add(1); p.tries });
+                            tx.wake_after(if tries < 120 { SOON } else { LATER });
+                            continue;
+                        }
                         PopupOutcome::FallbackInWindow(why) => Err(format!("{why:?}")),
                     }
                 }
@@ -573,7 +588,7 @@ impl Opener {
         let wanted = size.filter(|_| self.1).map(|size| match known {
             Some(_) => PopupPlacement::at_point(at[0], at[1], (size[0], size[1])).flip_x(false).flip_y(false).slide_x(false).slide_y(false),
             None => placement(anchor, &request.position, size),
-        });
+        }.reactive(request.position.reactive));
         let holder = move |panel: El| el().absolute(0.0, 0.0).size(max.0, max.1).child(panel.max_w(max.0).max_h(max.1).absolute(0.0, 0.0));
         let content = holder(panel);
         let later = later.map(|panel| Rc::new(Rc::new(move |s: &S, cx: &Cx<S>| holder(panel(s, cx))) as Later<S>) as Rc<dyn Any>);
@@ -585,7 +600,7 @@ impl Opener {
                 None => {
                     shared.opened += 1;
                     let order = shared.opened;
-                    let popup = Some(Popup { key: key.clone(), content: content.clone(), drawn: None, later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false, back: None, focused: false, tab: false, dialog: None });
+                    let popup = Some(Popup { key: key.clone(), content: content.clone(), drawn: None, later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, tries: 0, refused: false, back: None, focused: false, tab: false, dialog: None });
                     match shared.slots.iter().position(Option::is_none) {
                         Some(free) => shared.slots[free] = popup,
                         None if shared.slots.len() < SLOTS => shared.slots.push(popup),
