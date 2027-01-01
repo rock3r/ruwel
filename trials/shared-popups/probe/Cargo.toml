@@ -8,7 +8,7 @@ publish = false
 [workspace]
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "7d903f4b911a822b7f7aefa011606aced249dc8b" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "f5a03feb454ef6101b8ddb841319c0da6d119e48" }
 
 [profile.dev]
 debug = false

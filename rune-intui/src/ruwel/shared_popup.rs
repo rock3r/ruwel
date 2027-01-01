@@ -14,9 +14,8 @@
 //! - **A key layer**, for a popup that takes the keys (`popup::outer_keys`). When such a popup opens, the control that opened it
 //!   keeps the focus, as in Jewel, so the first key arrives in the window. Any other popup under this one has the same layer.
 //!
-//! Rune has one focus for the window and its popups. `Tx::focus` in a handler of one of them finds an element of any other, and
-//! the keys, the text and the input method go to the popup whose element has it. Two things reach only the tree whose handler
-//! runs: a scroll, and `Tx::focus_next_in`. [`tell`] takes them to the popup.
+//! Rune has one focus for the window and its popups. What a handler asks of `Tx` finds an element in any of them, such as
+//! `Tx::focus` and `Tx::scroll_to_y`. The keys, the text and the input method go to the popup whose element has the focus.
 // A browser has no native popups, so nothing there runs a turn.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 use super::popup;
@@ -37,7 +36,6 @@ const SLOTS: usize = 32;
 const SOON: Duration = Duration::from_millis(16);
 
 type Observer = Rc<dyn Fn(PointerButton, [f32; 2])>;
-type Told = Rc<dyn Fn(&mut Tx)>;
 
 /// One popup that the view of the window wants open.
 struct Popup {
@@ -60,8 +58,6 @@ struct Popup {
     keys: Option<El>,
     /// Which popup it is, counted as they open: a later one is over it.
     order: u64,
-    /// The last thing that a handler of another tree asked of this one, and which one it was.
-    told: Option<(Told, u64)>,
     /// Whether the popup goes when the window is no longer the active one.
     with_window: bool,
     /// How many elements of the window's tree hold it. Rune mounts a layer again when another one comes before it, in either
@@ -142,15 +138,6 @@ impl rune_host::app::SharedPopupHost for Connection {
         let turn = TURNS.with_borrow(|t| t.get(&TypeId::of::<S>()).cloned());
         turn.and_then(|t| t.downcast_ref::<Turn<S>>().copied()).map_or_else(SharedPopupOutcome::default, |turn| turn(state, op, tx))
     }
-}
-
-/// Runs `f` in the native popup keyed `popup`, when its view runs next. Returns `false` if there is no such popup.
-pub(super) fn tell<S: 'static>(popup: &str, f: impl Fn(&mut Tx) + 'static) -> bool {
-    let Some(shared) = of::<S>() else { return false };
-    let mut shared = shared.borrow_mut();
-    let Some(p) = shared.slots.iter_mut().flatten().find(|p| p.key.as_str() == popup && p.id.is_some()) else { return false };
-    p.told = Some((Rc::new(f), p.told.as_ref().map_or(0, |t| t.1 + 1)));
-    true
 }
 
 /// Where the native popup keyed `popup` is, in the window's points, if it is open.
@@ -367,7 +354,7 @@ impl Opener {
                 None => {
                     shared.opened += 1;
                     let order = shared.opened;
-                    let popup = Some(Popup { key: key.clone(), content: content.clone(), later, id: None, at: None, size: None, known: None, keys: keys.clone(), order, told: None, mounted: 0, left: false, asked: None, wanted, with_window, refused: false });
+                    let popup = Some(Popup { key: key.clone(), content: content.clone(), later, id: None, at: None, size: None, known: None, keys: keys.clone(), order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false });
                     match shared.slots.iter().position(Option::is_none) {
                         Some(free) => shared.slots[free] = popup,
                         None if shared.slots.len() < SLOTS => shared.slots.push(popup),
@@ -434,7 +421,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let Some(p) = shared.slots.get_mut(N).and_then(Option::as_mut) else { return el() };
     if let Some(r) = cx.layout(&p.key) { p.size = Some([r[2], r[3]]) }
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
-    let (at, order, content, key, told) = (p.at.unwrap_or_default(), p.order, p.content.clone(), p.key.clone(), p.told.clone());
+    let (at, order, content) = (p.at.unwrap_or_default(), p.order, p.content.clone());
     // While this popup has the focus, the keys come here also when a later popup is over it.
     let mut over: Vec<_> = shared.slots.iter().flatten().filter(|p| p.order > order && p.id.is_some()).filter_map(|p| Some((p.order, p.keys.clone()?))).collect();
     over.sort_by_key(|o| o.0);
@@ -442,7 +429,6 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let content = later.map_or(content, |build| build(s, cx));
     // A press on what takes no focus leaves it where it is, as in the app's root (`ruwel::popup`).
     el().w_full().h_full().preserve_focus_on_press(true).child(content)
-        .children(told.map(|(f, n)| el().key(format!("{key}__told {n}")).absolute(0.0, 0.0).size(0.0, 0.0).a11y_hidden().on_mount(move |_: &mut S, tx| f(tx))))
         .children(over.into_iter().map(|o| o.1))
         // A press here is outside the other popups.
         .on_any_press(move |_: &mut S, button, e: rune::PointerEvent, _| {

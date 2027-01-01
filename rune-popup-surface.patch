@@ -179,7 +179,7 @@ index 3918506f9d95e6854e746c98affa111e086b55ee..c127ff82bf89b548f7129c118b9972e8
          let nodes_gen = self.tree.nodes_gen();
          self.paint.spatial.begin_pass(retry, vp, nodes_gen, allow);
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/content/shape_patch/splice.rs b/crates/rune-runtime-paint/src/runtime/paint/content/shape_patch/splice.rs
-index a91795756687b2fed91ce55a5bfd717944844e41..3fcc99e1889dac34d040bf7c3536e241d4878b4d 100644
+index 0de3a19b6c5cd22f341af61089802deb901f275b..05e8575e9e1c6e702d91be9673ea8bea2341ccbc 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/content/shape_patch/splice.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/content/shape_patch/splice.rs
 @@ -163,6 +163,7 @@ pub(in crate::runtime::paint::content) fn shift_splice_tables(

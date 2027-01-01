@@ -87,9 +87,8 @@ flowchart LR
   `libgstapp-1.0.so.0`, `libgstvideo-1.0.so.0`, `libgobject-2.0.so.0` and `libglib-2.0.so.0` on
   first use via `libc::dlopen`, with compile-time layout assertions for `GstMapInfo` and
   `GstVideoInfo`.
-- **Rotation (`videoflip`):** thumbnails use `videoflip`, so a clip filmed upright on a phone gives upright
-  thumbnails. The player ignores the rotation, so it plays such a clip on its side
-  ([anomalyco/rune#13859](https://github.com/anomalyco/rune/issues/13859)).
+- **Rotation (`videoflip`):** the player and the thumbnails use `videoflip`. So a clip that a phone filmed
+  upright plays upright, and its thumbnails are upright.
 - **NV12 frames:** even-dimensioned frames pass directly as two-plane NV12 (`1.5 bytes/pixel`,
   62.5% smaller than BGRA) into Rune's `video.wgsl` shader. Odd-dimensioned frames fall back to
   BGRA so chroma subsampling never clips edge pixels.
