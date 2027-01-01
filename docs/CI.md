@@ -1,8 +1,25 @@
 # Continuous integration
 
-Ruwel has one CI workflow: a full pass over `main` once a night. It does not run on PRs or on
-pushes. Two agents push all day, and the full pass is expensive, so PRs rely on the local quality
-gate in `AGENTS.md` instead.
+Each PR gets quick checks on Linux. Two more runs come once a night, on `main`: the tests on macOS and Windows, and a full pass.
+What draws on a real screen isn't in the quick checks, so the local quality gate in `AGENTS.md` still counts.
+
+## The checks of a pull request
+
+The workflow is `.github/workflows/checks.yml`. All of it runs on GitHub's own runners, which are free for a public repository.
+It needs no secret and can only read the repository, so it is safe for a PR from a fork.
+
+| When | Runner | What |
+| --- | --- | --- |
+| Each PR, and each commit on `main` | Ubuntu | Clippy with warnings as errors, `cargo test`, `tools/check_complete.py`, `tools/check_plugin.py` and the tests of the CI scripts |
+| 03:00 UTC, or by hand | macOS and Windows | `cargo test`, and the script checks on Ubuntu again |
+
+- **The dependencies are optimized a little, and our own crates are not.** The tests draw a lot. Without this they took 24 minutes on
+  the Ubuntu runner, and with it 3 to 6. With our own crates optimized too, compiling took 25 minutes and not 11.
+- **The cache makes a PR fast.** It has the compiled dependencies. With it the tests job takes 7 minutes, and without it 19. Clippy
+  takes a minute and a half. A PR can use only its own caches and those of `main`, so the
+  checks run on `main` too. A new Rune or a changed patch compiles all of it again.
+- **macOS and Windows take longer,** so a PR doesn't wait for them: 51 and 43 minutes with an empty cache, measured on 2027-01-01. The
+  tests pass on both.
 
 ## What the nightly run does
 
@@ -136,14 +153,11 @@ its code on the machine.
 
 These points are not measured yet, and decide which checks can move to GitHub's Mac:
 
-- **Space, memory and time.** The [standard arm64 Mac](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+- **Space, memory and time.** Our own tests fit: `checks.yml` runs them there. The [standard arm64 Mac](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
   has 3 cores, 7 GB of memory and 14 GB of storage. The gate builds Ruwel, the oracle and the parity harness.
 - **The screen.** The on-screen goldens are captures of real Jewel windows, drawn by Metal. They need the Screen Recording
   permission and a display with the right scale.
 - **The golden cache** is empty for each job, so every run captures all fixtures. The instability log starts empty too.
-
-GitHub's standard Windows runners are free in a public repository too. All of Ruwel's tests pass on Windows since 2026-12-31, but
-only by hand so far, so a Windows job can follow.
 
 If the on-screen checks don't fit there, they stay a check that a maintainer runs by hand. Another way is a virtual machine
 that is made new for each job.

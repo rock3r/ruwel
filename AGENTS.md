@@ -79,5 +79,8 @@ desktop someone uses, ask the owner and wait for their OK before you run it.
 
 ## CI
 
-There is no CI on PRs. One nightly workflow runs the full pass on `main`. Its Mac job runs only
+Each PR gets Clippy, the tests on Linux and the script checks, on GitHub's runners (`checks.yml`). They draw nothing on a
+screen, so they don't replace the quality gate above. The same workflow runs the tests on macOS and Windows once a night.
+
+The nightly workflow runs the full pass on `main`. Its Mac job runs only
 when something changed that can matter to it, and only when the repository has a Mac runner. Never add a self-hosted runner to a public repository. See `docs/CI.md`.

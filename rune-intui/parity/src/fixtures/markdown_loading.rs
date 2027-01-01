@@ -104,7 +104,11 @@ fn picture(colour: &str, size: &str) -> Image {
     // Its top left quarter is dark, so that an image that is stretched or cut shows.
     let dark = |i: u32| i % w < w / 2 && i / w < h / 2;
     let pixels: Vec<u8> = (0..w * h).flat_map(|i| if dark(i) { [0x27, 0x28, 0x2E, 255] } else { [colour[1], colour[2], colour[3], 255] }).collect();
-    ImageCache::new(Arc::new(|| {})).rgba(w, h, pixels)
+    let image = ImageCache::new(Arc::new(|| {})).rgba(w, h, pixels);
+    // Rune prepares a picture of more than 64x64 pixels on another thread. Until then it draws nothing, so the image would change
+    // between two drawings of one state.
+    image.wait().expect("the picture");
+    image
 }
 
 pub struct State {
@@ -294,4 +298,9 @@ fn a_load_that_ends_early_in_a_tick_is_drawn() {
     wait("the images", || s.pending().is_empty());
     assert!(s.tick(64.0), "the images are new");
     assert!(!s.tick(80.0), "nothing changed");
+}
+
+#[test]
+fn a_loaded_picture_can_be_drawn_at_once() {
+    for _ in 0..20 { assert!(picture("3574F0", "1200x60").is_ready()) }
 }

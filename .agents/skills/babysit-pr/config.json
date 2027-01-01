@@ -3,7 +3,7 @@
   "local_gate": null,
   "expected_skipped_checks": [],
   "required_checks": [],
-  "pr_checks_expected": false,
+  "pr_checks_expected": true,
   "retry_eligible_workflow_keywords": [],
   "hung_check_minutes": 30,
   "trusted_author_associations": [

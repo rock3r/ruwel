@@ -1189,19 +1189,24 @@ fn noise_png(side: u32, seed: u32) -> Arc<[u8]> {
 /// worker waited for the decode, which queued behind every image Rune was decoding.
 #[test]
 fn a_request_cancelled_while_rune_decodes_frees_its_worker() {
-    // The bytes first: making them takes longer than decoding them.
-    // Solid colours: little to hash, many pixels to decode.
-    let large: Vec<Arc<[u8]>> = (0..4u8)
-        .map(|i| {
-            let mut out = Vec::new();
-            image::RgbaImage::from_pixel(3000, 3000, image::Rgba([i, 9, 9, 255])).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
-            out.into()
-        })
-        .collect();
     let big = noise_png(800, 7);
-    // Large images keep Rune's decoders busy.
-    let busy_cache = ImageCache::new(Arc::new(|| {}));
-    let busy: Vec<Image> = large.into_iter().map(|bytes| busy_cache.load(bytes)).collect();
+    // Rune wakes a cache from the decoder that made the image. This one holds its decoder there until `open` is dropped, so with one image for
+    // each decoder (Rune has one for each core, and at most four) no decoder is free.
+    let (open, closed) = std::sync::mpsc::channel::<()>();
+    let (held, gave_up) = (Arc::new(AtomicUsize::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let busy_cache = ImageCache::new(Arc::new({
+        let (held, gave_up, closed) = (held.clone(), gave_up.clone(), Mutex::new(closed));
+        move || {
+            held.fetch_add(1, Ordering::SeqCst);
+            let waited = closed.lock().unwrap().recv_timeout(std::time::Duration::from_secs(10));
+            if waited == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                gave_up.store(true, Ordering::SeqCst);
+            }
+        }
+    }));
+    let decoders = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
+    let busy: Vec<Image> = (0..decoders).map(|i| busy_cache.load(noise_png(64, 100 + i as u32))).collect();
+    super::dispatch::eventually("each decoder is held", || held.load(Ordering::SeqCst) == decoders);
     let events: Arc<Recorder> = Arc::default();
     // The decoder's cache counts the decodes that end: Rune wakes it after each.
     let decoded = Arc::new(AtomicUsize::new(0));
@@ -1222,7 +1227,8 @@ fn a_request_cancelled_while_rune_decodes_frees_its_worker() {
     // The only worker takes the next request, whose fetcher gives its own image: no decode.
     let next = loader.execute(ImageRequest::new("https://example.com/next").fetcher_factory(Arc::new(OwnImage(image(5)))));
     assert!(matches!(next, ImageResult::Success(_)));
-    assert!(!busy.iter().any(Image::is_ready), "the worker was free before a decoder was free for the cancelled decode");
+    assert!(!gave_up.load(Ordering::SeqCst), "the worker waited for the cancelled decode");
+    drop(open);
     // Rune skipped `big`: once the decoders are free, a small image queued after it is the only
     // decode that ends in its cache. The wait after it gives a decode of `big`, had it run, time
     // to end too.

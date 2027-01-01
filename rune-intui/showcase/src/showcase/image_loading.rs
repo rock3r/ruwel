@@ -365,13 +365,19 @@ impl Fetcher for DelayFetcher {
     fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
         let step = Duration::from_millis(10);
         let mut waited = Duration::ZERO;
+        #[cfg(not(target_arch = "wasm32"))]
+        let start = std::time::Instant::now();
         let hold = cfg!(not(target_arch = "wasm32")) && self.hold.load(Ordering::Relaxed);
         while waited < self.delay || hold {
             if self.options.cancel.is_cancelled() {
                 return Err(LoadError::Cancelled);
             }
             rune::task::sleep(step);
-            waited += step;
+            // A busy computer ends each sleep late. The web has no clock here, and its sleeps are right enough.
+            #[cfg(not(target_arch = "wasm32"))]
+            { waited = start.elapsed() }
+            #[cfg(target_arch = "wasm32")]
+            { waited += step }
         }
         let image = self.images.rgba(SIDE, SIDE, gradient(SIDE, self.colour));
         Ok(Some(FetchResult::Image { image, is_sampled: false, data_source: DataSource::Network }))
