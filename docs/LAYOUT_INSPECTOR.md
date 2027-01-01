@@ -268,10 +268,10 @@ flowchart LR
    with `Cx::wake_at_unix`.
 8. **Popups of Rune's own host.** In an app that uses `shared_popup::connect` ([popups.md](popups.md)), each popup is a tree of its
    own. `build_snapshot` adds these trees after the window's, at their places in the window. Their paths begin with `popup <key>/`.
-   `layout_lint::lint` checks each popup in its own points, and `lint_a11y` checks its accessibility tree. The rules that need what Rune
-   drew run only for the window, because Rune doesn't give that for a popup (#1104): `border-overpaint`, `icon-raster-mismatch`,
-   `icon-pixel-grid` and `invisible-text-contrast`. `wrap` gives the popup host a cover (`shared_popup::cover`), which goes over the content of each popup: the
-   veil that takes the pick, and the outlines. The name tag can be wider than a popup, so it is in the window, beside the popup.
+   `layout_lint::lint` checks each popup in its own points, `lint_a11y` checks its accessibility tree, and `lint_drawn` checks what
+   Rune drew of it (`PopupHost::popup_scene`). So a popup gets the same rules as the window. `wrap` gives the popup host a cover
+   (`shared_popup::cover`), which goes over the content of each popup: the veil that takes the pick, and the outlines. The name tag
+   can be wider than a popup, so it is in the window, beside the popup.
 
 ## Tool window layout
 

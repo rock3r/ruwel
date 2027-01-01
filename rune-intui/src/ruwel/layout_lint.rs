@@ -52,10 +52,10 @@
 //! tracking a fix, and stale, exceeded or loose entries fail.
 
 use rune::render::{
-    Instance, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_LAYER,
+    Instance, SpatialNode, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_LAYER,
     KIND_LAYER_END, KIND_RADIAL, KIND_RECT,
 };
-use rune::{ElementInfo, Runtime, TextStyle};
+use rune::{ElementInfo, PopupScene, Runtime, TextStyle};
 use rune_host::runtime::RuntimeCore;
 use serde_json::{Map, Value, json};
 use crate::ruwel::AccessibilityValue;
@@ -758,11 +758,10 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
 /// The frame's instances in window device pixels, with plain kinds in `params[1]`. Rune paints what
 /// is in a scroll viewport in the content's own pixels, tags each instance with the id of a node
 /// (`Instance::spatial_id`), and keeps the content's offset and clip in that node.
-pub fn window_instances<S: 'static>(rt: &Runtime<S>) -> Vec<rune::render::Instance> { core_instances(rt.core()) }
+pub fn window_instances<S: 'static>(rt: &Runtime<S>) -> Vec<rune::render::Instance> { in_window(&rt.instances, rt.spatial_nodes()) }
 
-fn core_instances(rt: &RuntimeCore) -> Vec<rune::render::Instance> {
-    let nodes = rt.spatial_nodes();
-    rt.instances.iter().map(|&i| {
+fn in_window(instances: &[Instance], nodes: &[SpatialNode]) -> Vec<Instance> {
+    instances.iter().map(|&i| {
         let Some(node) = nodes.get(usize::from(i.spatial_id())).filter(|_| i.spatial_id() != 0) else { return i };
         let ([dx, dy], c) = (node.offset, node.clip);
         let mut i = i.with_spatial_id(0);
@@ -771,6 +770,25 @@ fn core_instances(rt: &RuntimeCore) -> Vec<rune::render::Instance> {
         i.clip = [(i.clip[0] + dx).max(c[0]), (i.clip[1] + dy).max(c[1]), (i.clip[2] + dx).min(c[2]), (i.clip[3] + dy).min(c[3])];
         i
     }).collect()
+}
+
+/// What Rune drew of the window, or of a popup of its own host.
+pub(super) struct Drawn {
+    /// As [`window_instances`] gives them.
+    instances: Vec<Instance>,
+    scale: f32,
+    srgb: bool,
+    clear: [f32; 4],
+}
+
+impl Drawn {
+    fn of(rt: &RuntimeCore) -> Self {
+        Self { instances: in_window(rt.instances(), rt.spatial_nodes()), scale: rt.env.scale.max(0.25), srgb: rt.srgb_blend(), clear: rt.clear_color() }
+    }
+
+    pub fn of_popup(scene: PopupScene<'_>) -> Self {
+        Self { instances: in_window(scene.instances, scene.spatial_nodes), scale: scene.scale.max(0.25), srgb: scene.srgb_blend, clear: scene.clear_color }
+    }
 }
 
 /// Lints one settled [`Runtime`] frame against all 18 rules: the eleven [`ElementInfo`] checks in
@@ -783,9 +801,7 @@ pub fn lint_core(rt: &RuntimeCore, viewport: (f32, f32)) -> Vec<Violation> {
     let mut out = lint(&els, viewport);
     let a11y = rt.accessibility_value();
     let disabled_paths = lint_a11y(&a11y, &els, &mut out);
-    let instances = core_instances(rt);
-    let ctx = paint_ctx(rt, &instances, &els, &disabled_paths);
-    lint_instances(&ctx, &mut out);
+    lint_drawn(&Drawn::of(rt), &els, &disabled_paths, &mut out);
     #[cfg(debug_assertions)]
     out.extend(super::image::async_image_lint::stale().into_iter().map(|at| Violation {
         rule: "stale-image".into(),
@@ -1128,11 +1144,7 @@ fn walk_a11y_node(
 }
 
 struct PaintCtx<'a> {
-    instances: &'a [Instance],
-    els: &'a [ElementInfo],
-    scale: f32,
-    srgb: bool,
-    clear: [f32; 4],
+    drawn: &'a Drawn,
     disabled_paths: &'a [String],
 }
 
@@ -1256,10 +1268,11 @@ fn inside_rounded_px(px: f32, py: f32, rect: [f32; 4], radii: [f32; 4]) -> bool 
     dx * dx + dy * dy <= (r + 0.5) * (r + 0.5)
 }
 
-fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
-    let instances = ctx.instances;
-    let els = ctx.els;
-    let scale = ctx.scale;
+/// The rules for what Rune drew of `els`. `disabled_paths` are those of [`lint_a11y`].
+pub(super) fn lint_drawn(drawn: &Drawn, els: &[ElementInfo], disabled_paths: &[String], out: &mut Vec<Violation>) {
+    let ctx = &PaintCtx { drawn, disabled_paths };
+    let instances = drawn.instances.as_slice();
+    let scale = drawn.scale;
 
     let eff = clips_and_opacities(instances);
 
@@ -1523,15 +1536,11 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
     }
 }
 
-fn paint_ctx<'a>(rt: &RuntimeCore, instances: &'a [Instance], els: &'a [ElementInfo], disabled_paths: &'a [String]) -> PaintCtx<'a> {
-    PaintCtx { instances, els, scale: rt.env.scale.max(0.25), srgb: rt.srgb_blend(), clear: rt.clear_color(), disabled_paths }
-}
-
 /// The contrast of each enabled text in the frame (`els` are its elements), translucent text too.
 pub(super) fn contrasts<'a>(rt: &RuntimeCore, els: &'a [ElementInfo]) -> Vec<TextContrast<'a>> {
     let disabled_paths = lint_a11y(&rt.accessibility_value(), els, &mut Vec::new());
-    let instances = core_instances(rt);
-    text_contrasts(&paint_ctx(rt, &instances, els, &disabled_paths), els, &clips_and_opacities(&instances), true)
+    let drawn = Drawn::of(rt);
+    text_contrasts(&PaintCtx { drawn: &drawn, disabled_paths: &disabled_paths }, els, &clips_and_opacities(&drawn.instances), true)
 }
 
 /// The clip and the opacity that each instance is drawn with, with those of the layers around it.
@@ -1619,9 +1628,9 @@ impl Layer {
 
 /// The colours of a point with a text on it and without, where `text` is the instance of its glyph; none over an image or an effect.
 fn text_and_background(ctx: &PaintCtx<'_>, eff: &[([f32; 4], f32)], text: usize, at: (f32, f32), (color, alpha): ([f32; 3], f32)) -> Option<([f32; 3], [f32; 3])> {
-    let [r, g, b, a] = ctx.clear;
+    let [r, g, b, a] = ctx.drawn.clear;
     let mut layers = vec![Layer { opacity: 1.0, premul: [r, g, b, 1.0], known: a >= 0.95 }];
-    for (inst, (clip, _)) in ctx.instances[..text].iter().zip(eff) {
+    for (inst, (clip, _)) in ctx.drawn.instances[..text].iter().zip(eff) {
         let kind = inst.params[1];
         if (kind - KIND_LAYER).abs() < 0.01 {
             layers.push(Layer { opacity: inst.fill[3].clamp(0.0, 1.0), premul: [0.0; 4], known: true });
@@ -1651,12 +1660,12 @@ fn text_and_background(ctx: &PaintCtx<'_>, eff: &[([f32; 4], f32)], text: usize,
 fn text_contrasts<'a>(ctx: &PaintCtx<'_>, els: &'a [ElementInfo], eff: &[([f32; 4], f32)], translucent: bool) -> Vec<TextContrast<'a>> {
     // Text with less opacity counts as hidden.
     let least = if translucent { 0.05 } else { 0.85 };
-    let (instances, scale) = (ctx.instances, ctx.scale);
+    let (instances, scale) = (ctx.drawn.instances.as_slice(), ctx.drawn.scale);
     let mut found = Vec::new();
     // The layers are composited as the pipeline blends them, in sRGB under sRGB blending and in
     // linear light otherwise (#489), and the luminance is taken in linear light. The clear colour is in the blending space already.
-    let clear_base = if ctx.clear[3] >= 0.95 {
-        let [r, g, b, _] = ctx.clear;
+    let clear_base = if ctx.drawn.clear[3] >= 0.95 {
+        let [r, g, b, _] = ctx.drawn.clear;
         Some([r, g, b])
     } else {
         None
@@ -1683,7 +1692,7 @@ fn text_contrasts<'a>(ctx: &PaintCtx<'_>, els: &'a [ElementInfo], eff: &[([f32; 
             if gx < vx0 - 2.0 || gx > vx1 + 2.0 || gy < vy0 - 2.0 || gy > vy1 + 2.0 {
                 return false;
             }
-            let (glin, ga) = unpremul_linear(inst.fill, eff[gi].1, ctx.srgb);
+            let (glin, ga) = unpremul_linear(inst.fill, eff[gi].1, ctx.drawn.srgb);
             ga > least - 0.05
                 && (glin[0] - tc.r).abs() <= 0.06
                 && (glin[1] - tc.g).abs() <= 0.06
@@ -1696,7 +1705,7 @@ fn text_contrasts<'a>(ctx: &PaintCtx<'_>, els: &'a [ElementInfo], eff: &[([f32; 
         let px = if vx1 - vx0 > 4.0 { gx_mid.clamp(vx0 + 2.0, vx1 - 2.0) } else { (vx0 + vx1) * 0.5 };
         let py = (vy0 + vy1) * 0.5;
 
-        let text = to_blend_space([tc.r, tc.g, tc.b], ctx.srgb);
+        let text = to_blend_space([tc.r, tc.g, tc.b], ctx.drawn.srgb);
         let (fg, bg, alpha) = if translucent {
             // The glyph's alpha has the opacity of the elements around it, too.
             let alpha = unpremul(g_inst.fill, 1.0).1;
@@ -1728,7 +1737,7 @@ fn text_contrasts<'a>(ctx: &PaintCtx<'_>, els: &'a [ElementInfo], eff: &[([f32; 
             }
             (std::array::from_fn(|i| text[i] * tc.a + bg[i] * (1.0 - tc.a)), bg, tc.a)
         };
-        let (fg, bg) = (to_linear(fg, ctx.srgb), to_linear(bg, ctx.srgb));
+        let (fg, bg) = (to_linear(fg, ctx.drawn.srgb), to_linear(bg, ctx.drawn.srgb));
         let lum = |c: [f32; 3]| (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(0.0, 1.0);
         let (l_fg, l_bg) = (lum(fg), lum(bg));
         let ratio = (l_fg.max(l_bg) + 0.05) / (l_fg.min(l_bg) + 0.05);

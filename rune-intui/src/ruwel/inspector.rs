@@ -830,12 +830,15 @@ fn build_snapshot<S: HasIx>(rt: &Runtime<S>, bridge: &mut BridgeInner) -> Inspec
 
     // Each popup of Rune's own host is a tree of its own.
     for (key, rect, mut tree) in super::shared_popup::trees(&rt.state) {
-        let a11y = super::shared_popup::accessibility(&rt.state, key.as_str(), &tree);
+        // The drawing has what `popup_cover` draws too, so these rules see the whole tree.
+        let mut of_runtime = Vec::new();
+        let disabled = super::shared_popup::accessibility(&rt.state, key.as_str(), &tree).map(|a11y| layout_lint::lint_a11y(&a11y, &tree, &mut of_runtime)).unwrap_or_default();
+        if let Some(drawn) = super::shared_popup::drawn(&rt.state, key.as_str()) { layout_lint::lint_drawn(&drawn, &tree, &disabled, &mut of_runtime) }
         // `popup_cover` is the last thing in the tree.
         if let Some(own) = tree.iter().position(|e| is_inspector_chrome_path(&e.path)) { tree.truncate(own) }
         let prefix = super::shared_popup::path_prefix(key.as_str());
         let mut found = layout_lint::lint(&tree, (rect[2], rect[3]));
-        if let Some(a11y) = a11y { layout_lint::lint_a11y(&a11y, &tree, &mut found); }
+        found.append(&mut of_runtime);
         violations.extend(found.into_iter().filter(|v| !is_inspector_chrome_path(&v.path)).map(|v| Violation { path: format!("{prefix}{}", v.path), ..v }));
         super::shared_popup::add_to_window(&mut clean_els, key.as_str(), rect, tree);
     }
