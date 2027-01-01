@@ -129,15 +129,17 @@ pub fn got_it_balloon<S: HasIx>(s: &S, cx: &Cx<S>, style: &GotItTooltipStyle, ke
     let (style, popup, back) = (style.clone(), key.clone(), anchor.clone());
     let (inside, to) = (key.clone(), anchor.clone());
     let handlers = PopupHandlers::dismiss(|_: &mut S, _| {});
-    popup_view(s, cx, key, GOT_IT_POPUP, handlers, PopupPlacement::Provider { anchor, provider: Rc::new(provider) }, move |s, cx| {
+    let balloon = popup_view(s, cx, key, GOT_IT_POPUP, handlers, PopupPlacement::Provider { anchor, provider: Rc::new(provider) }, move |s, cx| {
         let size = cx.layout(&popup).map(|r| (r[2], r[3]));
         let mut panel = balloon_panel(&style, position, size, content(s, cx));
         if let Some(k) = &container_key { panel = panel.key(k.clone()) }
         // Tab gets to the tooltip's controls, which Jewel leaves out of the keyboard's reach (#982). When the
         // tooltip goes with the focus in it, the control that it points at gets the focus.
         panel.focus_return(back.as_str())
+    });
     // Rune's own host shows the popup in a tree that doesn't have the anchor.
-    }).on_unmount(move |s: &mut S, tx| if s.ix().focus_scope.as_ref() == Some(&inside) { tx.focus(to.as_str(), tx.focus_visible()) })
+    super::shared_popup::returns_focus::<S>(&inside, to);
+    balloon
 }
 
 /// The balloon around `content`, with its arrow once the popup has its `size`.

@@ -168,10 +168,13 @@ pub fn both<S: Spec>(sc: &Value) -> Option<Compared> {
                 Some(p) => if let Some(d) = pixels_apart(p, picture) { out.push(format!("step {n}: the pixels of {name}: {d}")) }
             }
         }
-        out.extend(b.1.keys().filter(|k| !a.1.contains_key(*k)).map(|k| format!("step {n}: {k} is only in Rune's host")));
+        out.extend(b.1.keys().filter(|k| !a.1.contains_key(*k) && !only_shared(k)).map(|k| format!("step {n}: {k} is only in Rune's host")));
     }
     Some(Compared { shared: shared.iter().any(|s| s.2[1]), differences: out })
 }
+
+/// What Ruwel adds to the trees for Rune's own host: the key of the window's root, and what passes Tab on.
+fn only_shared(key: &str) -> bool { key == "ruwel_window" || ["__tab", "__tab_first", "__tab_last"].iter().any(|end| key.ends_with(end)) }
 
 /// The fixtures whose popups still take the way of the patches in every scenario (docs/popups.md, "Rune's own popup host").
 const PATCHES_ONLY: &[&str] = &["popups", "speed_search_lists", "speed_search_trees"];

@@ -29,6 +29,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
+mod tab;
+pub(super) use tab::{in_window as tab_stop, named_root};
+
 /// How many popups there can be at a time: as many as Rune's `PopupHost` takes.
 const SLOTS: usize = 32;
 /// How soon to look again at a popup that has to wait: about a frame.
@@ -75,6 +78,10 @@ struct Popup {
     left: bool,
     /// Whether Rune refused it. It isn't asked for again until the popup closes.
     refused: bool,
+    /// The element of the window that gets the focus when the popup closes around it.
+    back: Option<UiKey>,
+    /// Whether Tab goes from the window to its controls and back.
+    tab: bool,
 }
 
 /// An element in a popup that places another popup.
@@ -111,6 +118,10 @@ pub(super) struct Shared {
     focus_back: Option<(UiKey, bool)>,
     /// The dialog that opened and has no focus in it yet, and how many turns it still waits for a control that asks for it.
     focus_first: Option<(String, u8)>,
+    /// The Tab that goes from one tree to another now.
+    tab: Option<tab::Pass>,
+    /// The key of the window's root.
+    root: Option<String>,
 }
 
 /// The native popups of a window. Part of [`Ix`](super::Ix), because Rune takes its host from the app's state.
@@ -198,6 +209,7 @@ fn turn<S: HasIx>(s: &mut S, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutco
     let active = req.parent_window_focused;
     let was_inactive = of::<S>().is_some_and(|shared| std::mem::replace(&mut shared.borrow_mut().inactive, !active));
     if was_inactive == active { host(s).handle_parent_focus_changed(active) }
+    left(s, tx);
     let opened = s.ix_mut().popups.settle::<S>(tx);
     let mut outcome = run(s, host::<S>, op, tx);
     let mut changed = opened | notes(s, tx);
@@ -222,12 +234,37 @@ fn turn<S: HasIx>(s: &mut S, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutco
             first => if let Some((dialog, _)) = first.take() { tx.focus_next_in(dialog, tx.focus_visible()); changed = true }
         }
     }
+    if let Some(shared) = of::<S>() {
+        let passing = tab::turn(&mut shared.borrow_mut(), tx);
+        if passing { tx.wake_after(SOON) }
+        changed |= passing;
+    }
     let (due, early): (Vec<_>, Vec<_>) = RELEASED.take().into_iter().partition(|r| r.1 == 0);
     changed |= !early.is_empty();
     RELEASED.with_borrow_mut(|r| r.extend(early.into_iter().map(|(button, turns)| (button, turns - 1))));
     for (button, _) in due { changed |= popup::released(s, button, tx) }
     outcome.mutated |= changed;
     outcome
+}
+
+/// Takes the hover and the focus from the popups that go in this turn. Their trees go with them, and nothing in them hears it.
+#[cfg(not(target_arch = "wasm32"))]
+fn left<S: HasIx>(s: &mut S, tx: &mut Tx) {
+    let Some(shared) = of::<S>() else { return };
+    let gone: Vec<_> = shared.borrow().slots.iter().flatten().filter(|p| p.left && p.mounted <= 0).map(|p| (p.key.clone(), p.back.clone())).collect();
+    for (key, back) in gone {
+        let ix = s.ix_mut();
+        if let Some((control, _)) = ix.hover_scope.take_if(|h| h.1 == key) {
+            for slot in [&mut ix.hovered, &mut ix.hover_in_popup] { slot.take_if(|h| *h == control); }
+        }
+        if let Some(back) = back && ix.focus_scope.as_ref() == Some(&key) { tx.focus(back, tx.focus_visible()) }
+    }
+}
+
+/// Gives the focus to the element of the window keyed `to` when the popup keyed `key` closes with the focus in it. Rune's
+/// `El::focus_return` finds only what is in the popup's own tree.
+pub(super) fn returns_focus<S: 'static>(key: &UiKey, to: UiKey) {
+    if let Some(shared) = of::<S>() && let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.key == *key) { p.back = Some(to) }
 }
 
 /// Hears what became of the popups. Returns whether a view has to run again.
@@ -353,6 +390,11 @@ pub(super) fn of<S: 'static>() -> Option<Rc<RefCell<Shared>>> { CONNECTED.with_b
 
 /// The box of the element keyed `key` in the popup that it is in, in that popup's points. See [`Shared::anchor`].
 pub(super) fn in_own_popup<S: 'static>(key: &UiKey) -> Option<[f32; 4]> { of::<S>()?.borrow().anchors.get(key)?.at.as_ref().map(|at| at.1) }
+
+/// Lets Tab get to the controls of the popup keyed `key`, with [`tab_stop`] in the window.
+pub(super) fn takes_tab<S: 'static>(key: &UiKey) {
+    if let Some(shared) = of::<S>() && let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.key == *key) { p.tab = true }
+}
 
 /// Records that the app closed the popup keyed `key`, and with it what opened over it.
 pub(super) fn note_closed<S: 'static>(key: &UiKey) {
@@ -480,7 +522,7 @@ impl Opener {
                 None => {
                     shared.opened += 1;
                     let order = shared.opened;
-                    let popup = Some(Popup { key: key.clone(), content: content.clone(), drawn: None, later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false });
+                    let popup = Some(Popup { key: key.clone(), content: content.clone(), drawn: None, later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false, back: None, tab: false });
                     match shared.slots.iter().position(Option::is_none) {
                         Some(free) => shared.slots[free] = popup,
                         None if shared.slots.len() < SLOTS => shared.slots.push(popup),
@@ -554,11 +596,11 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let mut shared = popups.borrow_mut();
     let Some(p) = shared.slots.get_mut(N).and_then(Option::as_mut) else { return el() };
     if let Some(r) = cx.layout(&p.key) { p.size = Some([r[2], r[3]]) }
-    let me = p.key.clone();
+    let (me, key) = (p.key.clone(), p.key.clone());
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
     // It stays on the screen until the next turn after it closed, and the app's state has nothing to show in it any more.
     let closed = p.closed || p.left && p.mounted <= 0;
-    let (at, order) = (p.at.unwrap_or_default(), p.order);
+    let (at, order, tab) = (p.at.unwrap_or_default(), p.order, p.tab);
     let drawn = if closed { p.drawn.clone() } else { None };
     let content = (drawn.is_none() && later.is_none()).then(|| p.content.clone());
     // While this popup has the focus, the keys come here also when a later popup is over it.
@@ -586,7 +628,8 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     // on its own account uses `El::animated_changes` and `El::motion`.
     let root = el().w_full().h_full().instant_changes().motion(rune::Spring::NONE).preserve_focus_on_press(true);
     let root = if covered { root.inert() } else { root };
-    root.child(content)
+    let content = if tab { tab::around::<S>(&key, content).into() } else { vec![content] };
+    root.children(content)
         .children(over.into_iter().map(|o| o.1))
         // A press here is outside the other popups.
         .on_any_press(move |_: &mut S, button, e: rune::PointerEvent, _| {
