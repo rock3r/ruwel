@@ -235,9 +235,7 @@ fn turn<S: HasIx>(s: &mut S, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutco
         }
     }
     if let Some(shared) = of::<S>() {
-        let passing = tab::turn(&mut shared.borrow_mut(), tx);
-        if passing { tx.wake_after(SOON) }
-        changed |= passing;
+        if tab::turn(&mut shared.borrow_mut(), tx) { tx.wake_after(SOON) }
     }
     if let Some((key, _)) = of::<S>().and_then(|shared| shared.borrow_mut().focus_back.take_if(|f| f.1)) { tx.focus(key, false); changed = true }
     if let Some(shared) = of::<S>() {
