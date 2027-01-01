@@ -215,10 +215,10 @@ index c5ba131e69b5cfbb1892ca730b7279750b852909..217b413fd4e51851e1c07e4a3bcb83ed
  
  impl DriverBridge for dyn WindowApp + '_ {
 diff --git a/crates/rune-host/src/window/host/app/typed.rs b/crates/rune-host/src/window/host/app/typed.rs
-index fbb11ea7a311b4e4885ac65aac347595ee006f5f..c6cd1d33783158e0b6f61bdfde44e2781a6d0823 100644
+index a4c36d67d73f6df2607ce42555530cea46ad4253..1d16df5622c04130c008d9a330e34b40e80aaae5 100644
 --- a/crates/rune-host/src/window/host/app/typed.rs
 +++ b/crates/rune-host/src/window/host/app/typed.rs
-@@ -634,6 +634,18 @@ impl<S: 'static> WindowApp for TypedWindowApp<S> {
+@@ -635,6 +635,18 @@ impl<S: 'static> WindowApp for TypedWindowApp<S> {
      fn save_dev_state(&self) -> Option<Vec<u8>> {
          self.dev_state.as_ref().map(|ds| self.rt.with_state_ref(|s| ds.save(s)))
      }
