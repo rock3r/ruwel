@@ -94,6 +94,10 @@ all places are still points of the main window. Open the app with `open_app`. Th
   asks for the key. Say which one with `inside`.
 - **`ui.check_accessibility()`** doesn't look into these popups yet, and fails while one is open.
 
+To read these popups, `ruwel-test` turns on the feature `test-hooks` of `rune-shell`. Cargo turns it on for each crate that it builds
+together with your tests, and not for the app that you ship. With it, Rune stops an app that a test starts with `App::run` and a flag
+such as `--snap`. Use `App::try_run` in such a test.
+
 ## Use the mouse and the keyboard
 
 | Call | What it does |

@@ -14,7 +14,8 @@ fn main() {
     if env::var_os("PROFILER_CHILD").is_some() {
         profiler::start();
         assert!(profiler::recording());
-        profiler::frames(App::new(AppSpec::new("Child", (200.0, 100.0), || (), view))).run();
+        // Not `run`: in a build with ruwel-test, which turns on hooks of Rune's own tests, Rune stops a headless `run`.
+        profiler::frames(App::new(AppSpec::new("Child", (200.0, 100.0), || (), view))).try_run().unwrap();
         let recorded = profiler::stop().expect("it recorded");
         assert!(!profiler::recording() && profiler::stop().is_none());
         println!("frames {} gpu {}", recorded.frames.len(), SystemInfo::collect("Child", "1").gpu.is_some());

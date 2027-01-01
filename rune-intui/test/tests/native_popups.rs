@@ -68,7 +68,7 @@ fn in_window(window: TestWindow, test: fn(Ui<App>)) {
 /// What `run` says as it panics.
 fn panics(run: impl FnOnce()) -> String {
     let why = catch_unwind(AssertUnwindSafe(run)).expect_err("it panics");
-    why.downcast_ref::<String>().cloned().unwrap_or_default()
+    why.downcast_ref::<String>().cloned().or_else(|| why.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap()
 }
 
 #[test]

@@ -84,6 +84,8 @@ struct Anchored {
     known: Option<[f32; 4]>,
 }
 
+type SetUp = Box<dyn FnOnce(&mut PopupHost)>;
+
 /// What a window's view and its popups' views both use.
 #[derive(Default)]
 pub(super) struct Shared {
@@ -98,7 +100,7 @@ pub(super) struct Shared {
     /// The screen of a headless run, in place of `screen`.
     headless: Option<ScreenGeometry>,
     /// What changes the host of a headless run before its first popup.
-    set_up: Option<Box<dyn FnOnce(&mut PopupHost)>>,
+    set_up: Option<SetUp>,
     /// Whether the window was not the active one in the last turn.
     inactive: bool,
     /// How many popups there were so far.
