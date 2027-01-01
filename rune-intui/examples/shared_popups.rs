@@ -52,7 +52,7 @@ fn say_place(name: &'static str, r: [f32; 4]) {
 
 fn say_places_in_popups(s: &mut State) {
     for (popup, parts) in IN_POPUPS {
-        let Some(id) = ruwel::shared_popup::id::<State>(popup) else { continue };
+        let Some(id) = ruwel::shared_popup::id(s, popup) else { continue };
         let host = s.ix.popups.host();
         let Some(at) = host.root_relative_rect(id) else { continue };
         for e in host.popup_elements(id) {

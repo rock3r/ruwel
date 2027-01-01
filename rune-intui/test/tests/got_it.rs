@@ -49,7 +49,7 @@ fn a_got_it_tooltip_works_the_same_with_runes_own_popup_host() {
         };
         // Opened with the keys: the focus stays on the anchor, and Tab gets to the tooltip after the window.
         for keys in ["tab", "space"] { ui.press(keys); }
-        assert_eq!(ruwel::shared_popup::id::<App>("tip").is_some(), connect, "Rune's host shows it");
+        assert_eq!(ruwel::shared_popup::id(&ui.rt.state, "tip").is_some(), connect, "Rune's host shows it");
         see(&mut ui, "open");
         for i in 0..8 { ui.press("tab"); see(&mut ui, &format!("tab {i}")); }
         for i in 0..4 { ui.press("shift+tab"); see(&mut ui, &format!("shift+tab {i}")); }

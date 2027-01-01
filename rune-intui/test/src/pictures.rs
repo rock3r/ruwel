@@ -22,7 +22,7 @@ impl<S: 'static> Ui<S> {
 /// host doesn't get that setting.
 pub fn popup_pictures<S: 'static>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
     let mut pictures = patched(rt);
-    for (key, id) in shared_popup::open::<S>() {
+    for (key, id) in shared_popup::open(&rt.state) {
         let host = shared_popup::host_in_mut(&mut rt.state).expect("the host of an open popup");
         let f = host.capture_popup(id).unwrap_or_else(|e| panic!("{key}: {e}"));
         pictures.insert(key.to_string(), (f.width, f.height, f.rgba.to_vec()));

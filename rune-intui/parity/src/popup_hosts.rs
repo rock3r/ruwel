@@ -18,7 +18,7 @@ pub struct Hand { over: Option<PopupId>, held: Option<PopupId> }
 
 impl Hand {
     pub fn point<S: Spec>(&self, rt: &mut Runtime<S>, step: &Value) -> Place {
-        let open = ruwel::shared_popup::open::<S>();
+        let open = ruwel::shared_popup::open(&rt.state);
         if open.is_empty() { let (x, y) = point(rt, step); return (None, x, y) }
         let key = step["key"].as_str();
         if let Some(at) = key.and_then(|k| rt.find(k)) { return (None, at.0, at.1) }
@@ -70,7 +70,7 @@ impl Hand {
             (None, b, false) => rt.button_up(x, y, b),
         }
         // `App::on_window_event` tells an app of it, and a headless run has none.
-        if popup.is_none() && !down { ruwel::shared_popup::note_release(button); rt.invalidate(); }
+        if popup.is_none() && !down { ruwel::shared_popup::note_release(&rt.state, button); rt.invalidate(); }
     }
 
     pub fn wheel<S: Spec>(&self, rt: &mut Runtime<S>, (popup, x, y): Place, dx: f32, dy: f32) {
@@ -81,7 +81,7 @@ impl Hand {
 /// The elements of the window and of the popups of Rune's host, in the window's points.
 pub fn elements<S: Spec>(rt: &mut Runtime<S>) -> Vec<ElementInfo> {
     let mut all = rt.elements();
-    for (key, id) in ruwel::shared_popup::open::<S>() {
+    for (key, id) in ruwel::shared_popup::open(&rt.state) {
         let host = rt.state.ix_mut().popups.host();
         let Some(at) = host.root_relative_rect(id) else { continue };
         all.extend(host.popup_elements(id).into_iter().map(|mut e| {
@@ -133,7 +133,7 @@ type Steps = Vec<(Value, BTreeMap<String, Shown>, [bool; 2], BTreeMap<String, Pi
 fn steps<S: Spec>(rt: Runtime<S>, sc: &Value) -> Steps {
     let mut seen = Vec::new();
     let (obs, _) = play_in::<S>(rt, &mut Hand::default(), sc, |_, _, rt| {
-        let shared = !ruwel::shared_popup::open::<S>().is_empty();
+        let shared = !ruwel::shared_popup::open(&rt.state).is_empty();
         let all = elements(rt);
         let patched = native_popups(&all);
         if patched || shared { rest(rt) }
@@ -156,7 +156,7 @@ fn shared_runtime<S: Spec>() -> Runtime<S> {
     let m = ruwel::popup::HEADLESS_SCREEN_MARGIN;
     rt.state.ix_mut().popups.host().bind_simulated(PopupAnchorRect::new(-m, -m, S::SIZE.0 + 2.0 * m, S::SIZE.1 + 2.0 * m));
     let work = [0.0, 0.0, S::SIZE.0 + 2.0 * m, S::SIZE.1 + 2.0 * m];
-    ruwel::shared_popup::headless_screen::<S>(ScreenGeometry { origin: [m, m], monitors: vec![Monitor::new(work, 2.0)] });
+    ruwel::shared_popup::headless_screen(&rt, ScreenGeometry { origin: [m, m], monitors: vec![Monitor::new(work, 2.0)] });
     rt.frame(0.0);
     rt
 }

@@ -547,7 +547,7 @@ pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &UiKey, popup: Option<&UiKe
     tx.instant();
     // Rune reports the loss before the gain. But when the focus goes to another tree, to a popup of Rune's own host or from it,
     // the gain can come first. Then this is the loss, and the one that Rune reports later finds nothing to change.
-    if focused && super::shared_popup::of::<S>().is_some() && let Some(old) = s.ix().focused.clone().filter(|old| old != key) {
+    if focused && super::shared_popup::connected::<S>() && let Some(old) = s.ix().focused.clone().filter(|old| old != key) {
         let scope = s.ix().focus_scope.clone();
         focus_change(s, &old, scope.as_ref(), false, tx);
     }

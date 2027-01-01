@@ -249,12 +249,12 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     let requested = ix.focus_requested.take();
     let back = ix.focused_behind.take();
     // The tree of a popup that Rune's own host shows goes with the popup, and nothing in it hears that it lost the focus.
-    if back.is_none() && closing.is_some() && ix.focus_scope == closing && super::shared_popup::of::<S>().is_some() {
+    if back.is_none() && closing.is_some() && ix.focus_scope == closing && super::shared_popup::connected::<S>() {
         (ix.focused, ix.focused_in, ix.focus_scope) = (None, None, None);
     }
     if let Some(k) = back.clone() && (ix.focused.as_ref() != Some(&k) || requested.is_some_and(|r| r != k)) { tx.focus(k, false) }
     let Some(closing) = closing else { return };
-    super::shared_popup::note_closed::<S>(&closing);
+    ix.popups.note_closed(&closing);
     let was_modal = MODALS.with(|m| m.borrow_mut().remove(&closing));
     if was_modal { OUTER.with(|o| o.borrow_mut().retain(|r| r.key != closing)) }
     // A popup over a modal popup closed: the modal is the open popup again. The pointer can only be
@@ -268,7 +268,7 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     // that control must not read as a control of the modal that lost the focus to a popup
     // (`interaction::focus_change`), so `Ix` holds the new focus already.
     if let Some(back) = back {
-        if was_modal && let Some(shared) = super::shared_popup::of::<S>() { shared.borrow_mut().give_back(back.clone()) }
+        if was_modal { ix.popups.give_back(back.clone()) }
         ix.focused = Some(back);
         ix.focus_scope = ix.popup.clone();
     }
@@ -532,7 +532,7 @@ pub(crate) fn shared_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: P
 pub(crate) fn shares<S: HasIx>() -> bool {
     let opener = MODAL_PARENT.with(|m| m.borrow().clone()).or_else(super::interaction::current_popup_scope);
     let patched = opener.is_some_and(|key| MODALS.with(|m| m.borrow().contains(&key)) && !super::shared_popup::shows::<S>(&key));
-    !patched && super::shared_popup::of::<S>().is_some()
+    !patched && super::shared_popup::connected::<S>()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -600,7 +600,7 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
         let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(rune::Transition::none());
         // The dialog is in a tree of its own, so nothing in the window's tree may take input while it is there. Not before: Rune
         // can still refuse it, and what is inert loses the focus.
-        if props.modal && super::shared_popup::id::<S>(key).is_some() { super::app_view::note_modal() }
+        if props.modal && own.is_open(key) { super::app_view::note_modal() }
         let native = own.root(cx, key, request, max, panel, keys, props.modal, later);
         let tab = own.2 && super::shared_popup::takes_tab::<S>(key, MODAL_PARENT.with(|m| m.borrow().clone()));
         return match outside_clicks(cx, key, props, &shown, Some(&own)) { Some(observer) => layer.child(observer).child(native), None => layer.child(native) }
@@ -763,7 +763,7 @@ fn dismiss_pending<S: HasIx>(s: &mut S, button: PointerButton, tx: &mut Tx, whic
     let keys: Vec<UiKey> = PENDING.with(|p| p.borrow().keys().cloned().collect());
     let mut any = false;
     for key in keys {
-        if super::shared_popup::id::<S>(&key).is_none() { continue }
+        if !s.ix().popups.is_open(&key) { continue }
         let Some((f, props)) = DISMISSALS.with(|d| d.borrow().get(key.as_str()).cloned()) else { continue };
         if !which(props) { continue }
         if let Some(f) = f.downcast_ref::<Dismiss<S>>() { any |= release(s, &key, button, f, tx) }

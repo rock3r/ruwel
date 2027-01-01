@@ -19,9 +19,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     if let Some(at) = next { tx.wake_at(at) }
     tx.wake_at(clock + 0.1);
     say("STATE", format!("open={} over={} list={}/{} menu={} context={} tip={} focus={:?} behind={} name={:?} back={:?} picked={:?}", s.open, s.over, s.list.open, s.list.selected, s.menu.open, s.context.is_some(), s.tip.visible(s.ix.presses), s.ix.focused, s.behind, s.name.text.to_string(), s.back.text.to_string(), s.picked));
-    let host = s.ix.popups.host();
     for popup in ["dlg", "two", "list_popup", "menu_popup", "context", "tip"] {
-        let Some(id) = ruwel::shared_popup::id::<State>(popup) else { continue };
+        let Some(id) = ruwel::shared_popup::id(s, popup) else { continue };
+        let host = s.ix.popups.host();
         let Some(at) = host.root_relative_rect(id) else { continue };
         for e in host.popup_elements(id) { if let Some(k) = e.key.as_deref() { say(&format!("RECT {k}"), format!("{} {} {} {}", at.x() + e.rect[0], at.y() + e.rect[1], e.rect[2], e.rect[3])) } }
     }
