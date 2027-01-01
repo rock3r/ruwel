@@ -203,7 +203,7 @@ mod shadow {
         }
 
         /// The runtime's last frame, drawn headless: tightly packed RGBA8.
-        fn pixels<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
+        pub(super) fn pixels<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
             let size = ((rt.viewport.0 * rt.env.scale).round() as u32, (rt.viewport.1 * rt.env.scale).round() as u32);
             let format = if rt.srgb_blend() { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
             let device = &self.gpu.device;
@@ -237,7 +237,7 @@ mod shadow {
     /// On a busy computer Rune at times draws the same content with a few other pixels (#1124). So
     /// when only the pictures differ, it compares once more. A stale memo is still stale then. An
     /// empty picture is an error at once: why it happens isn't known yet (#881).
-    fn check_with<S: 'static>(rt: &mut Runtime<S>, draw: &mut dyn FnMut(&mut Runtime<S>) -> Vec<u8>) -> Result<(), String> {
+    pub(super) fn check_with<S: 'static>(rt: &mut Runtime<S>, draw: &mut dyn FnMut(&mut Runtime<S>) -> Vec<u8>) -> Result<(), String> {
         let Same::NotAsDrawn(_) = compare(rt, draw)? else { return Ok(()) };
         match compare(rt, draw)? { Same::Yes => Ok(()), Same::NotAsDrawn(what) => Err(what) }
     }
@@ -396,23 +396,18 @@ mod tests {
         assert!(err.contains("an element differs") && err.contains("pixels differ") && err.contains("drawn again with memos, 0 differ"), "{err}");
     }
 
-    /// A label whose `Hash` leaves the colour out. Its elements stay the same, only the picture is stale.
-    struct Tint(u32);
-    impl Hash for Tint {
-        fn hash<H: Hasher>(&self, _: &mut H) {}
-    }
-
+    /// A stale memo whose elements are the same, such as one with an old shape: each picture without memos differs.
     #[test]
-    fn the_shadow_check_catches_a_memo_that_is_stale_only_in_the_picture() {
-        fn view(tint: &u32, _: &mut Cx<u32>) -> El {
-            view_pass(|| col().w_full().h_full().fill(Color::BLACK).child(memo_pure("tint", Tint(*tint), |t| el().size(20.0, 10.0).fill(Color::hex(t.0)))))
-        }
-        let mut rt = crate::ruwel::fonts::runtime(0xff0000, view, (80.0, 24.0), Env::new(false, 1.0));
-        rt.frame(0.0);
-        rt.update(|tint, _| *tint = 0x00ff00);
-        rt.frame(1.0 / 60.0);
-        let err = Shadow::new().check(&mut rt).expect_err("the memo kept red");
-        assert!(err.contains("200 of 1920 pixels differ") && !err.contains("an element differs"), "{err}");
+    fn a_picture_that_always_differs_without_memos_is_a_stale_memo() {
+        let (mut rt, mut pictures, mut drawn) = (runtime(false), Shadow::new(), 0);
+        let err = shadow::check_with(&mut rt, &mut |rt| {
+            let mut pixels = pictures.pixels(rt);
+            // A comparison draws three pictures here, and the second is the one without memos.
+            if drawn % 3 == 1 { pixels[..4].fill(99); }
+            drawn += 1;
+            pixels
+        }).expect_err("stale");
+        assert!(err.contains("1 of 1920 pixels differ") && !err.contains("an element differs") && drawn == 6, "{err}, {drawn} pictures");
     }
 
     /// Rune at times draws the same content with a few other pixels (#1124). One such picture is not
@@ -421,9 +416,9 @@ mod tests {
     fn one_picture_that_differs_is_not_a_stale_memo() {
         for odd in 0..3 {
             for (change, ok) in [(0..4, true), (0..usize::MAX, false)] {
-                let (mut rt, mut shadow, mut drawn) = (runtime(false), Shadow::new(), 0);
-                let found = check_with(&mut rt, &mut |rt| {
-                    let mut pixels = shadow.pixels(rt);
+                let (mut rt, mut pictures, mut drawn) = (runtime(false), Shadow::new(), 0);
+                let found = shadow::check_with(&mut rt, &mut |rt| {
+                    let mut pixels = pictures.pixels(rt);
                     if drawn == odd { let end = change.end.min(pixels.len()); pixels[change.start..end].fill(99); }
                     drawn += 1;
                     pixels
