@@ -273,3 +273,38 @@ fn a_late_move_over_a_closed_menu_leaves_the_focus_at_its_button() {
     ui.key(Key::Escape);
     assert!(ui.0.state.open.is_empty());
 }
+
+thread_local! {
+    static DRAWN: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
+    static HEIGHTS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A closed dialog is on the screen until the next turn, and its content has no state to show any more.
+#[test]
+fn a_dialog_that_closes_keeps_its_last_content() {
+    fn view(s: &State, cx: &mut Cx<State>) -> El {
+        let t = &Theme::light();
+        let root = col().w_full().h_full().child(button_tx(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut State, _: &mut Tx| { s.open.push("one"); opened(s, "one") }));
+        if s.open.is_empty() { return root }
+        // As a scrollbar does, it looks at its own place, which only the dialog's own view knows.
+        let content = |s: &State, cx: &Cx<State>| { DRAWN.with_borrow_mut(|d| d.push(!s.open.is_empty())); col().key("content").h(if cx.layout("content").is_some() { 80.0 } else { 40.0 })
+            .on_layout_any(|r, tx| { HEIGHTS.with_borrow_mut(|h| h.push(r[3])); tx.live_only() }) };
+        root.child(dialog_view(s, cx, t, DialogSpec::new("one", "One", 300.0), close, content, |s, _| vec![button_tx(s, &Theme::light(), "done", "Done", ButtonKind::Default, true, close).autofocus()]))
+    }
+    let mut ui = Ui(ruwel::shared_popup::connect(ruwel::fonts::app(AppSpec::new("closing", SIZE, State::default, view))).headless_runtime(SIZE, Env::new(false, 2.0)));
+    ui.settle();
+    for by_key in [true, false, true] {
+        ui.0.click("open");
+        // It closes as soon as it is complete, when the window's view is the one that ran last.
+        for _ in 0..30 { if HEIGHTS.with_borrow(|h| h.last() == Some(&80.0)) { break } ui.0.frame(1.0 / 60.0); }
+        HEIGHTS.take();
+        let id = ruwel::shared_popup::id::<State>("one").unwrap();
+        let (x, y) = ui.0.state.ix.popups.host().popup_find(id, "done").unwrap();
+        if by_key { ui.0.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); } else { ui.0.state.ix.popups.host().simulate_click(id, x, y); }
+        ui.settle();
+        assert_eq!(HEIGHTS.take(), Vec::<f32>::new(), "by_key={by_key}: its content has a new height");
+        assert!(ui.0.state.open.is_empty() && ruwel::shared_popup::id::<State>("one").is_none(), "by_key={by_key}: it closed");
+        let drawn = DRAWN.take();
+        assert!(!drawn.is_empty() && drawn.iter().all(|open| *open), "by_key={by_key}: {drawn:?}");
+    }
+}
