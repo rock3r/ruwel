@@ -1,7 +1,8 @@
 //! The dialogs are the same with both ways to show a popup: Rune's patches, and Rune's own host (`ruwel::shared_popup`), where
 //! each dialog is a tree of its own.
-use rune::{AppSpec, Cx, El, TextEdit, col, el};
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, icons::Embedded, text_field::TextField};
+use rune::{AppSpec, Cx, El, TextEdit, Tx, col, el};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, dialog::{DialogSpec, dialog_view}, text_field::TextField};
+use ruwel::icons::{DeferredIcon, Embedded, IconLayer, IconLayout, IconUnit, Shape};
 use ruwel_app::about::{self, ABOUT, About, ICON, about_dialog, system_info};
 use ruwel_app::bug_report::{self, BUG_REPORT, BugReport, bug_report_dialog};
 use ruwel_app::registry::{RESET_ALL, RESET_ALL_NOW, Registry, registry, registry_popup, toggle_key};
@@ -10,7 +11,8 @@ use ruwel_app::updates::{self, LATER, NOTES, UPDATES, Updates, updates_dialog};
 use ruwel_app_core::{flags::{Flag, Flags, Info, Sources}, redact::Redactor, report::Source, settings::{Page, PageOption, Pages}};
 use ruwel_test::{TestWindow, Ui, role, text};
 use ruwel_update::{Checker, PrivateKey, Release, Version};
-use std::{fmt::Debug, sync::Arc};
+use std::{fmt::Debug, time::Instant};
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering::SeqCst}, mpsc::{Sender, channel}};
 
 const SIZE: (f32, f32) = (900.0, 700.0);
 const WRAP: Flag<bool> = Flag::bool("editor.wrap", true).title("Wrap long lines");
@@ -165,4 +167,44 @@ fn a_bug_report_takes_a_description_and_asks_before_it_goes() {
         ((first, written, question, tree(ui)), ui.focused())
     });
     assert!(after.contains(r#"value="It is slow!""#), "{after}");
+}
+
+struct Slow { ix: Ix, icons: Icons, icon: DeferredIcon, done: Sender<()>, rings: Arc<AtomicUsize> }
+impl HasIx for Slow {
+    fn ix(&self) -> &Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+}
+
+fn square(size: f64) -> Vec<IconLayer> { vec![IconLayer::shape([0, 0, 0, 0xFF], Shape::rectangle(IconUnit::Dp(size), IconUnit::Dp(size)), IconLayout::new())] }
+
+fn slow() -> Slow {
+    let (done, gate) = channel();
+    let rings = Arc::new(AtomicUsize::new(0));
+    let bell = rings.clone();
+    let icons = Icons::with_sources(Arc::new(move || { bell.fetch_add(1, SeqCst); }), vec![]);
+    Slow { ix: Ix::default(), icons, icon: DeferredIcon::new(Some(square(8.0)), move || { gate.recv().unwrap(); square(24.0) }), done, rings }
+}
+
+fn slow_view(s: &Slow, cx: &mut Cx<Slow>) -> El {
+    let (t, icons) = (&Theme::light(), s.icons.clone());
+    let body = move |s: &Slow, cx: &Cx<Slow>| col().items_start()
+        .child(icons.icon_layered(&[IconLayer::deferred(&s.icon, IconLayout::new())], false, None, cx.env().scale).key("slow").label("Slow"));
+    col().w_full().h_full().fill(t.global_colors.panel_background)
+        .child(dialog_view(s, cx, t, DialogSpec::new("dialog", "Icon", 300.0), |_: &mut Slow, _: &mut Tx| {}, body, |_, _| vec![]))
+}
+
+/// A dialog draws with its own copy of the app's icons, and only the app polls them.
+#[test]
+fn an_icon_that_takes_time_shows_in_an_open_dialog() {
+    for connect in [false, true] {
+        let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut Slow, clock, tx| s.icons.poll(clock, tx)), ..AppSpec::new("Test", SIZE, slow, slow_view) });
+        let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
+        assert_eq!(ui.get("slow").bounds[2..], [8.0, 8.0], "connect={connect}: its placeholder");
+        let before = ui.rt.state.rings.load(SeqCst);
+        ui.rt.state.done.send(()).unwrap();
+        let start = Instant::now();
+        while ui.rt.state.rings.load(SeqCst) == before { assert!(start.elapsed().as_secs() < 5, "connect={connect}: the window is not woken"); std::thread::yield_now() }
+        ui.advance(0.1);
+        assert_eq!(ui.get("slow").bounds[2..], [24.0, 24.0], "connect={connect}: the icon");
+    }
 }
