@@ -1,5 +1,5 @@
 diff --git a/crates/rune-host/src/app/options.rs b/crates/rune-host/src/app/options.rs
-index d1a6b0072f4a19fd7a230e7ab3cd99f0dc58d9f6..20d2d7ac2d566c6d86f1ef86953f6e38536f0e11 100644
+index d8fe79b969097bacd73bb0f404fb7192861652f9..9ccb90377e9796055db1526b8ab24af884fbb8dc 100644
 --- a/crates/rune-host/src/app/options.rs
 +++ b/crates/rune-host/src/app/options.rs
 @@ -362,6 +362,14 @@ impl<S: 'static> App<S> {

@@ -292,7 +292,7 @@ fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
     let Some(shared) = of::<S>() else { return false };
     for note in host(s).take_notifications() {
         let (id, reason) = match note {
-            // The app didn't close it, so it opens again at its place in the window. Rune's Windows host closes all popups when the window moves.
+            // The app didn't close it, so it opens again at its place in the window. Rune's Windows and X11 hosts do this when they can't place a popup again after the window moved.
             PopupNotification::Dismissed { id, reason: PopupDismissReason::ParentMoved | PopupDismissReason::ParentResized } => {
                 if let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.id == Some(id)) { p.id = None; p.asked = None; tx.wake_after(SOON) }
                 continue;

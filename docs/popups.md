@@ -61,9 +61,8 @@ Jewel's sources and measures them on screen, and Ruwel copies each of them:
   turns to `Touch` on a press inside it. The mode is what the menu reports when it closes.
 - **The content behind stays in the accessibility tree,** with the popup's content.
 - **A popup stays open when its window moves or changes its size,** and goes with the window, as
-  Jewel's popups do. macOS and Wayland move a popup with its window. On X11, Rune places it again.
-  On Windows, Rune closes a popup of its own host when the window moves. Ruwel opens it again: it is
-  gone for a moment, and what had the focus in it loses it.
+  Jewel's popups do. macOS and Wayland move a popup with its window. On Windows and
+  X11, Rune places it again.
 
 A focusable popup can also leave its dismissal to the popup under it, as Jewel's submenus do
 (`PopupProperties::consume_pointer_input_outside` false): a click in the main window closes the
