@@ -39,8 +39,9 @@ impl Hand {
     fn held_at<S: Spec>(&self, rt: &mut Runtime<S>, (popup, x, y): Place) -> Option<(PopupId, f32, f32)> {
         let held = self.held?;
         let host = rt.state.ix_mut().popups.host();
-        let mut corner = |id| host.root_relative_rect(id).map_or((0.0, 0.0), |r| (r.x(), r.y()));
-        let (from, to) = (popup.map_or((0.0, 0.0), &mut corner), corner(held));
+        let corner = |id| host.root_relative_rect(id).map_or((0.0, 0.0), |r| (r.x(), r.y()));
+        let to = corner(held);
+        let from = popup.map_or((0.0, 0.0), corner);
         Some((held, x + from.0 - to.0, y + from.1 - to.1))
     }
 
