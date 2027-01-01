@@ -350,7 +350,7 @@ impl FetcherFactory for DelayFetchers {
         let ImageData::Url(url) = data else { return None };
         let wanted = url.strip_prefix("demo://")?.split('/').next()?;
         let (colour, delay) = if data == &ImageData::Url(ACCOUNT_URL.into()) {
-            let (_, account) = options.headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("authorization"))?;
+            let (_, account) = options.headers().iter().find(|(name, _)| name.eq_ignore_ascii_case("authorization"))?;
             (ACCOUNTS.iter().find(|(name, ..)| name == account)?.1, ACCOUNT_DELAY)
         } else {
             let &(_, _, colour, delay) = IMAGES.iter().find(|(_, n, _, _)| n.eq_ignore_ascii_case(wanted))?;

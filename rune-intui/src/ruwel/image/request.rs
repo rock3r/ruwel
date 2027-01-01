@@ -2,7 +2,7 @@
 //! policies, extras and a listener. Mirrors Coil 3.2.0's `coil3.request.ImageRequest`.
 //!
 //! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
-use super::components::{DecoderFactory, FetcherFactory};
+use super::components::{DecoderFactory, FetcherFactory, Vary};
 use super::listener::RequestListener;
 use super::memory::MemoryCacheKey;
 use super::transform::Transformation;
@@ -489,8 +489,7 @@ impl ImageRequest {
     }
     /// True when `name` is a private header for this request.
     pub fn is_private_header(&self, name: &str) -> bool {
-        let name = name.to_ascii_lowercase();
-        DEFAULT_PRIVATE_HEADERS.contains(&name.as_str()) || self.private_headers.contains(&name)
+        is_private(name, &self.private_headers)
     }
     /// True when the request has a private header.
     pub fn has_private_headers(&self) -> bool { self.headers.iter().any(|(n, _)| self.is_private_header(n)) }
@@ -498,25 +497,8 @@ impl ImageRequest {
     /// "Request identity and isolation").
     pub fn is_safe(&self) -> bool { self.method == "GET" && self.body.is_none() }
 
-    /// The private headers' part of the partition.
-    ///
-    /// The hash covers each private header's name, and all its values in the order they were added.
-    /// Names are sorted, so the order of different headers does not matter; the order of one
-    /// header's values does, because it decides which value is effective.
     fn refresh_private_headers(&mut self) {
-        let private: Vec<String> = {
-            let mut names: Vec<&str> = self.headers.iter().map(|(n, _)| n.as_str()).filter(|n| self.is_private_header(n)).collect();
-            names.sort_unstable();
-            names.dedup();
-            names
-                .into_iter()
-                .map(|name| {
-                    let values: Vec<&str> = self.headers.iter().filter(|(n, _)| n == name).map(|(_, v)| v.as_str()).collect();
-                    format!("{name}\n{}", values.join("\n"))
-                })
-                .collect()
-        };
-        self.partition.private_headers = (!private.is_empty()).then(|| super::memory::sha256_hex(private.join("\n\n").as_bytes()).into());
+        self.partition.private_headers = hash_private_headers(&self.headers, |n| self.is_private_header(n));
     }
     /// A fetcher factory that goes before the loader's own, for this request only. Coil's
     /// `ImageRequest.Builder.fetcherFactory` (`EngineInterceptor.kt:118-123`).
@@ -603,6 +585,27 @@ impl PartialEq for ImageRequest {
     }
 }
 
+fn is_private(name: &str, marked: &[String]) -> bool { DEFAULT_PRIVATE_HEADERS.iter().copied().chain(marked.iter().map(String::as_str)).any(|p| p.eq_ignore_ascii_case(name)) }
+
+/// The private headers' part of the partition.
+///
+/// The hash covers each private header's name, and all its values in the order they were added.
+/// Names are sorted, so the order of different headers does not matter; the order of one
+/// header's values does, because it decides which value is effective.
+fn hash_private_headers(headers: &[(String, String)], is_private: impl Fn(&str) -> bool) -> Option<Arc<str>> {
+    let mut names: Vec<&str> = headers.iter().map(|(n, _)| n.as_str()).filter(|n| is_private(n)).collect();
+    names.sort_unstable();
+    names.dedup();
+    let private: Vec<String> = names
+        .into_iter()
+        .map(|name| {
+            let values: Vec<&str> = headers.iter().filter(|(n, _)| n == name).map(|(_, v)| v.as_str()).collect();
+            format!("{name}\n{}", values.join("\n"))
+        })
+        .collect();
+    (!private.is_empty()).then(|| super::memory::sha256_hex(private.join("\n\n").as_bytes()).into())
+}
+
 impl fmt::Debug for ImageRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ImageRequest")
@@ -623,6 +626,9 @@ impl fmt::Debug for ImageRequest {
 
 /// What components get with the data: the resolved size and the request's settings. Coil's
 /// `coil3.request.Options`.
+///
+/// What the network gets is read-only, so it always fits the partition that the caches key by. A
+/// fetcher that sends another header makes its options with [`with_header`](Self::with_header).
 #[derive(Clone, Debug)]
 pub struct Options {
     pub size: Size,
@@ -633,18 +639,20 @@ pub struct Options {
     pub disk_cache_policy: CachePolicy,
     pub network_cache_policy: CachePolicy,
     /// What separates users' results, and whether the browser sends its cookies.
-    pub partition: Partition,
-    /// The HTTP method, headers and body, for a fetcher that sends them.
-    pub method: String,
-    pub headers: Vec<(String, String)>,
-    /// The names of the private headers among `headers` (see
-    /// [`ImageRequest::private_header`]). A fetcher must not send them to another origin.
-    pub private_headers: Vec<String>,
-    pub body: Option<Arc<[u8]>>,
+    pub(super) partition: Partition,
+    pub(super) method: String,
+    pub(super) headers: Vec<(String, String)>,
+    /// The names of the private headers among `headers`.
+    pub(super) private_headers: Vec<String>,
+    /// The names that the request marked as private, also of headers it does not have.
+    pub(super) marked_private: Vec<String>,
+    /// True when the partition is not the request's (see [`with_header`](Self::with_header)).
+    pub(super) is_repartitioned: bool,
+    pub(super) body: Option<Arc<[u8]>>,
     /// The request's own fetcher factory, with the identity it declares, if it has one. The disk
     /// cache keeps a response apart for each identity, and keeps none for a factory with no
     /// identity.
-    pub own_fetcher: Option<Option<String>>,
+    pub(super) own_fetcher: Option<Option<String>>,
     /// The request's transformations. A decoder runs them and sets
     /// [`DecodeResult::is_transformed`](super::DecodeResult::is_transformed).
     pub transformations: Vec<Arc<dyn Transformation>>,
@@ -668,11 +676,45 @@ impl Options {
             method: request.method.clone(),
             headers: request.headers.clone(),
             private_headers: request.headers.iter().map(|(n, _)| n).filter(|n| request.is_private_header(n)).cloned().collect(),
+            marked_private: request.private_headers.clone(),
+            is_repartitioned: false,
             body: request.body.clone(),
             own_fetcher: request.fetcher_factory.as_ref().map(|f| f.identity()),
             transformations: request.transformations.clone(),
             extras: request.extras.clone(),
             cancel: super::CancelToken::new(),
         }
+    }
+    /// What separates users' results, and whether the browser sends its cookies.
+    pub fn partition(&self) -> &Partition { &self.partition }
+    /// `vary` for a response to these options: [`Vary::Any`] when it answers another user than the
+    /// loader's request.
+    pub(super) fn response_vary(&self, vary: Vary) -> Vary { if self.is_repartitioned { Vary::Any } else { vary } }
+    /// The HTTP method, for a fetcher that sends it.
+    pub fn method(&self) -> &str { &self.method }
+    /// The HTTP headers, with lower-case names.
+    pub fn headers(&self) -> &[(String, String)] { &self.headers }
+    /// True when `name` is private (see [`ImageRequest::private_header`]). A fetcher must not send
+    /// such a header to another origin.
+    pub fn is_private_header(&self, name: &str) -> bool { is_private(name, &self.marked_private) }
+    /// The HTTP body.
+    pub fn body(&self) -> Option<&Arc<[u8]>> { self.body.as_ref() }
+    /// These options with `value` as the only value of the header `name`, for a fetcher that hands
+    /// them to Ruwel's network fetcher.
+    ///
+    /// A private header changes the partition, so the response is another user's and not the answer
+    /// to the loader's request. Its
+    /// [`vary`](super::SourceFetchResult::vary) is [`Vary::Any`](super::Vary::Any), so neither the
+    /// memory cache nor an equal request gets it. The disk cache keeps it in the new partition. A
+    /// fetcher that builds its own result from it must pass that `vary` on.
+    pub fn with_header(mut self, name: &str, value: impl Into<String>) -> Options {
+        let name = name.to_ascii_lowercase();
+        self.headers.retain(|(n, _)| *n != name);
+        self.headers.push((name, value.into()));
+        let hash = hash_private_headers(&self.headers, |n| self.is_private_header(n));
+        self.is_repartitioned |= hash != self.partition.private_headers;
+        self.partition.private_headers = hash;
+        self.private_headers = self.headers.iter().map(|(n, _)| n).filter(|n| self.is_private_header(n)).cloned().collect();
+        self
     }
 }

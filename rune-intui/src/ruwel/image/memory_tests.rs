@@ -728,9 +728,9 @@ fn http_settings_reach_the_fetcher() {
     let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(Seen(seen.clone()))).build();
     loader.execute(ImageRequest::new("https://example.com/a").method("post").header("Authorization", "t").header("Accept", "image/*").body(vec![7u8]));
     let options = seen.lock().unwrap().clone().expect("the factory saw the request");
-    assert_eq!(options.method, "POST");
-    assert_eq!(options.headers, [("authorization".to_string(), "t".to_string()), ("accept".to_string(), "image/*".to_string())]);
-    assert_eq!(options.body.as_deref(), Some(&[7u8][..]));
+    assert_eq!(options.method(), "POST");
+    assert_eq!(options.headers(), [("authorization".to_string(), "t".to_string()), ("accept".to_string(), "image/*".to_string())]);
+    assert_eq!(options.body().map(|b| &b[..]), Some(&[7u8][..]));
 }
 
 /// Null data never takes the fast path, even with a warm explicit key: it fails as `execute` does.

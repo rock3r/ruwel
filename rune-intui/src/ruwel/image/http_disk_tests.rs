@@ -383,9 +383,7 @@ struct Variant(&'static str);
 
 impl FetcherFactory for Variant {
     fn create(&self, data: &ImageData, options: &Options, loader: &ImageLoader) -> Option<Box<dyn Fetcher>> {
-        let mut options = options.clone();
-        options.headers.push(("X-Variant".into(), self.0.into()));
-        HttpFetcherFactory.create(data, &options, loader)
+        HttpFetcherFactory.create(data, &options.clone().with_header("X-Variant", self.0), loader)
     }
     fn identity(&self) -> Option<String> { Some(format!("variant={}", self.0)) }
 }
@@ -403,6 +401,44 @@ fn fetchers_that_select_different_bytes_keep_their_own_entries() {
     assert_eq!(rig.load(request("small")), disk(RED));
     assert_eq!(rig.load(request("large")), disk(BLUE));
     assert_eq!(rig.requests().iter().map(|r| r.header("x-variant").unwrap().to_owned()).collect::<Vec<_>>(), ["small", "large"]);
+}
+
+/// A fetcher of the app that sends every request as Bob.
+struct AsBob;
+impl FetcherFactory for AsBob {
+    fn create(&self, data: &ImageData, options: &Options, loader: &ImageLoader) -> Option<Box<dyn Fetcher>> {
+        HttpFetcherFactory.create(data, &options.clone().with_header("Authorization", "bob"), loader)
+    }
+}
+
+/// What a fetcher loads as another user never answers the request it ran for: Alice's memory cache
+/// does not get Bob's image, and the disk keeps it as Bob's.
+#[test]
+fn a_fetcher_that_changes_the_user_fills_only_that_users_cache() {
+    let rig = Rig::build(HttpCachePolicy::Default, |c| c.add_fetcher_factory(AsBob), true);
+    let user = |name: &str| ImageRequest::new(rig.url()).header("Authorization", name);
+    rig.reply("200 OK", &[], Some(BLUE));
+    assert_eq!(rig.load(user("alice")), network(BLUE));
+    assert_eq!(rig.requests()[0].header("authorization"), Some("bob"));
+    assert_eq!(rig.load(user("alice")), disk(BLUE), "not from Alice's memory cache");
+
+    let plain = ImageLoader::builder().components(ComponentRegistry::new().add_decoder_factory(RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))))));
+    let plain = plain.disk_cache(rig.disk.clone()).no_memory_cache().build();
+    assert_eq!(send(&plain, user("bob")).unwrap().data_source, DataSource::Disk, "Bob's entry");
+    rig.reply("200 OK", &[], Some(RED));
+    assert_eq!(colour(&send(&plain, user("alice")).unwrap()), RED, "no entry for Alice");
+}
+
+/// An entry of a build from before [`Partition`] had parts, whose app named a partition as the
+/// parts are written now, does not answer today's request.
+#[test]
+fn an_old_entry_never_answers_a_partition_of_today() {
+    let rig = Rig::new(HttpCachePolicy::Default);
+    let mut editor = rig.disk.edit(&format!("{}\0partition=app:3:bob", rig.url())).unwrap();
+    editor.write_all(&png(RED)).unwrap();
+    editor.commit(&[]).unwrap();
+    rig.reply("200 OK", &[], Some(BLUE));
+    assert_eq!(rig.load(ImageRequest::new(rig.url()).partition("bob")), network(BLUE));
 }
 
 // --- Preloading to the disk (#636) -------------------------------------------------------------

@@ -116,7 +116,7 @@ impl Fetcher for WebFetcher {
         }
         let bytes = js_sys::Uint8Array::from(response.get(1)).to_vec();
         let content_type = response.get(2).as_string();
-        let vary = vary(response.get(3).as_string(), response.get(4).as_string().as_deref(), response.get(5).is_truthy());
+        let vary = o.response_vary(vary(response.get(3).as_string(), response.get(4).as_string().as_deref(), response.get(5).is_truthy()));
         let mime_type = mime_type(&self.url, content_type.as_deref());
         Ok(Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(bytes.into()), mime_type, data_source: DataSource::Network, vary })))
     }

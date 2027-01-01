@@ -23,6 +23,8 @@ crate-type = ["cdylib", "rlib"]
 [features]
 # The Layout Inspector in release builds, as in Ruwel's own Cargo.toml.
 inspector = ["ruwel/inspector"]
+# The image loader's browser checks: ./web.sh --features web-checks
+web-checks = ["ruwel/web-checks"]
 
 [dependencies]
 ruwel = { path = ".." }

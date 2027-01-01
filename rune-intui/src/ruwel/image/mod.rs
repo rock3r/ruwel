@@ -34,7 +34,7 @@ mod memory;
 mod occurrences;
 mod request;
 mod result;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "web-checks"))]
 pub mod web_check;
 #[cfg(target_arch = "wasm32")]
 mod web_fetch;

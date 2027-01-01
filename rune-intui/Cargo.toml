@@ -49,6 +49,9 @@ hot = ["rune/hot"]
 # `inspector::enable_in_release()` instead. Without one of these, a release build has no inspector.
 # Debug builds have it automatically unless RUWEL_INSPECTOR=0 is set.
 inspector = []
+# The image loader's browser checks, which tests/web/image_loader.mjs runs. They load from a server
+# that the page's URL names, so a normal web build never has them.
+web-checks = []
 
 [dependencies]
 png = "0.17"

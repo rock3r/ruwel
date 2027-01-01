@@ -93,7 +93,7 @@ A request carries:
 | `memory_cache_policy`, `disk_cache_policy`, `network_cache_policy` | `Enabled` | Turn reads and writes on or off |
 | `partition` | none | Keeps one user's results away from another's. It is part of every memory cache key, so a request never gets an image that another partition cached. Private headers add to it (see [Partitions](#partitions)) |
 | `web_credentials` | `Omit` | Whether the browser sends its cookies on the web. Anything but `Omit` needs a `partition` (see [Cookies on the web](#cookies-on-the-web)). |
-| `method`, `body`, headers | `GET`, none, none | The HTTP request. A fetcher reads them from its `Options`. Only a `GET` with no body uses the caches by default |
+| `method`, `body`, headers | `GET`, none, none | The HTTP request. A fetcher reads them from its `Options`, and sends another header with `Options::with_header`. Only a `GET` with no body uses the caches by default |
 | `animate` | `false` | Plays an animated image. The memory cache keeps a still result apart from an animated one |
 | `transformations` | empty | Changes to the decoded pixels, in order (see [Transform the pixels](#transform-the-pixels)) |
 | `fetcher_factory`, `decoder_factory` | none | A factory that goes before the loader's own, for this request only |
@@ -1035,7 +1035,7 @@ Some servers know the user by a cookie. A request can ask the browser to send it
 ```rust
 use ruwel::image::{ImageRequest, WebCredentials};
 
-let avatar = ImageRequest::new("/me/avatar.png")
+let avatar = ImageRequest::new("https://example.com/me/avatar.png")
     .web_credentials(WebCredentials::SameOrigin)
     .partition(format!("account-{account_id}"));
 ```
@@ -1105,7 +1105,7 @@ the decoded image, the loader's steps included: six page loads of the release bu
 Chrome 159 on an Apple M1 Max, at a display scale of 2. Until Rune decodes off the browser's thread ([WEB_DECODE_OFF_THREAD.md](rune-requests/WEB_DECODE_OFF_THREAD.md)), an app
 on the web should ask for images at the size it draws them, not at the 4096 px maximum.
 
-The web build runs the loader's browser checks instead of the showcase when the URL ends in
+A web build with the `web-checks` feature runs the loader's browser checks instead of the showcase when the URL ends in
 `#image-loader-check`, `#image-loader-frames` or `#image-loader-draw`. `rune-intui/tests/web/image_loader.mjs`
 serves `out/web`, opens them in headless Chromium through Playwright, fails if a check fails, and prints the
 frame times above. It also opens the showcase's Images page (`#images`) and fails unless each
@@ -1115,13 +1115,14 @@ first frame with animation off and plays with it on, one over the maximum size s
 frame, and a 6000 px PNG shows whole:
 
 ```sh
-./web.sh
+./web.sh --features web-checks
 node rune-intui/tests/web/image_loader.mjs
 ```
 
 The script also starts `rune-intui/tests/web/image_server.mjs` on a second origin and gives it to
 the page as `?images=ORIGIN`, so the network checks fetch cross-origin, under CORS. The page takes only
-an origin on `127.0.0.1`, so that no link can make it send cookies elsewhere. The server
+an origin on `127.0.0.1`, and a build without the feature has no checks, so a link can never make a
+published showcase send these requests. The server
 answers with PNGs of a given size and colour, statuses, redirects and a login cookie. Each request
 can be delayed, and can carry or leave out CORS, `Vary` and `Cache-Control` headers. The server
 records every request it gets, with its headers, and marks a request the client aborted. After the

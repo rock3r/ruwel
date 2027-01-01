@@ -1,5 +1,5 @@
 // The image loader's browser checks (#637, part 1). Serves the web build in ../../out/web (make it
-// with ./web.sh), opens `#image-loader-check` and `#image-loader-frames` in headless Chromium, and
+// with ./web.sh --features web-checks), opens `#image-loader-check` and `#image-loader-frames` in headless Chromium, and
 // fails unless every check passes. It also starts the scripted image server of image_server.mjs on
 // a second origin, and gives the page that origin as `?images=ORIGIN`, for the network checks.
 // Then it checks what reached that server for each check's tag (see web_check.rs). It opens the
