@@ -99,6 +99,11 @@ state and does this:
 3. It compares the elements and the pixels. Any difference is an error.
 4. It builds the view once more with the memos, so the runtime continues as before.
 
+When only some pixels differ, the check does all steps once more. It reports an error only when the
+pixels differ again. On a busy computer Rune at times draws the same content with a few other pixels,
+and that is not a stale memo ([#1124](https://github.com/rock3r/ruwel/issues/1124)). A stale memo is
+still stale the second time. An empty picture is an error at once.
+
 The scenario runner (`rune-intui/parity/src/tests.rs`) runs the check after every step of every
 scenario. The showcase tests run it on every scene and while they hover and click each navigation
 row and change the theme.

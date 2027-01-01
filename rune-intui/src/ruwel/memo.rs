@@ -199,56 +199,11 @@ mod shadow {
         /// with the memos bypassed, then once more with them, so the runtime carries on as before.
         /// Returns what differs.
         pub fn check<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Result<(), String> {
-            // Priming commits first, until the elements stop changing (at most 16): `El::virtual_rows`
-            // mounts rows beyond the viewport a part per commit, and can stop a row short until the
-            // next one, so both passes start from the same mounted rows. Their number alone can stay
-            // the same for a commit in which only the list's height changes. A commit with memos doesn't
-            // refresh a stale memo, so this hides nothing the check is for.
-            let mut before = elements(rt);
-            for _ in 0..16 {
-                rt.invalidate();
-                rt.frame(0.0);
-                let now = elements(rt);
-                if now == before { break }
-                before = now;
-            }
-            let (memo_elements, memo_pixels) = (elements(rt), self.pixels(rt));
-            rt.invalidate();
-            with_memo_bypassed(|| rt.frame(0.0));
-            let (fresh_elements, fresh_pixels) = (elements(rt), self.pixels(rt));
-            rt.invalidate();
-            rt.frame(0.0);
-            let mut issues = vec![];
-            if memo_elements.len() != fresh_elements.len() {
-                issues.push(format!("{} elements with memos, {} without", memo_elements.len(), fresh_elements.len()));
-            }
-            for (a, b) in memo_elements.iter().zip(&fresh_elements) {
-                if a != b {
-                    issues.push(format!("an element differs.\n  with memos: {a}\n  without:    {b}"));
-                    break;
-                }
-            }
-            // One level in 255 is not stale. On Linux Rune can draw a text that just changed from its
-            // outlines, and draws it from the glyph atlas when it paints it again, which only the pass
-            // without memos does. The two differ by one level at the glyphs' edges.
-            let far = |(a, b): &(&[u8], &[u8])| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 1);
-            // Most of a picture is the same, and equal blocks take one memory comparison each. Pixel by
-            // pixel, a debug build spent more than half of the check here.
-            const BLOCK: usize = 4 * 1024;
-            let count = |a: &[u8], b: &[u8]| a.chunks(BLOCK).zip(b.chunks(BLOCK)).filter(|(a, b)| a != b)
-                .map(|(a, b)| a.chunks(4).zip(b.chunks(4)).filter(far).count()).sum::<usize>();
-            let differ = count(&memo_pixels, &fresh_pixels);
-            if differ > 0 || memo_pixels.len() != fresh_pixels.len() {
-                // A picture of one colour is a failed drawing, not a stale memo.
-                let again = count(&memo_pixels, &self.pixels(rt));
-                issues.push(format!("{differ} of {} pixels differ; with memos: {}; without: {}; drawn again with memos, {again} differ from the first time",
-                    memo_pixels.len() / 4, colors(&memo_pixels), colors(&fresh_pixels)));
-            }
-            if issues.is_empty() { Ok(()) } else { Err(format!("a memoized subtree is stale: {}", issues.join("; "))) }
+            check_with(rt, &mut |rt| self.pixels(rt))
         }
 
         /// The runtime's last frame, drawn headless: tightly packed RGBA8.
-        fn pixels<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
+        pub(super) fn pixels<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
             let size = ((rt.viewport.0 * rt.env.scale).round() as u32, (rt.viewport.1 * rt.env.scale).round() as u32);
             let format = if rt.srgb_blend() { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
             let device = &self.gpu.device;
@@ -268,6 +223,76 @@ mod shadow {
             renderer.submit(&self.gpu.queue, enc);
             target.read(device)
         }
+    }
+
+    /// What one comparison found, when the elements are the same.
+    enum Same {
+        Yes,
+        /// Only the pictures differ, and neither is empty. The text says how.
+        NotAsDrawn(String),
+    }
+
+    /// [`Shadow::check`], with the pictures from `draw`.
+    ///
+    /// On a busy computer Rune at times draws the same content with a few other pixels (#1124). So
+    /// when only the pictures differ, it compares once more. A stale memo is still stale then. An
+    /// empty picture is an error at once: why it happens isn't known yet (#881).
+    pub(super) fn check_with<S: 'static>(rt: &mut Runtime<S>, draw: &mut dyn FnMut(&mut Runtime<S>) -> Vec<u8>) -> Result<(), String> {
+        let Same::NotAsDrawn(_) = compare(rt, draw)? else { return Ok(()) };
+        match compare(rt, draw)? { Same::Yes => Ok(()), Same::NotAsDrawn(what) => Err(what) }
+    }
+
+    fn compare<S: 'static>(rt: &mut Runtime<S>, draw: &mut dyn FnMut(&mut Runtime<S>) -> Vec<u8>) -> Result<Same, String> {
+        // Priming commits first, until the elements stop changing (at most 16): `El::virtual_rows`
+        // mounts rows beyond the viewport a part per commit, and can stop a row short until the
+        // next one, so both passes start from the same mounted rows. Their number alone can stay
+        // the same for a commit in which only the list's height changes. A commit with memos doesn't
+        // refresh a stale memo, so this hides nothing the check is for.
+        let mut before = elements(rt);
+        for _ in 0..16 {
+            rt.invalidate();
+            rt.frame(0.0);
+            let now = elements(rt);
+            if now == before { break }
+            before = now;
+        }
+        let (memo_elements, memo_pixels) = (elements(rt), draw(rt));
+        rt.invalidate();
+        with_memo_bypassed(|| rt.frame(0.0));
+        let (fresh_elements, fresh_pixels) = (elements(rt), draw(rt));
+        rt.invalidate();
+        rt.frame(0.0);
+        let mut issues = vec![];
+        if memo_elements.len() != fresh_elements.len() {
+            issues.push(format!("{} elements with memos, {} without", memo_elements.len(), fresh_elements.len()));
+        }
+        for (a, b) in memo_elements.iter().zip(&fresh_elements) {
+            if a != b {
+                issues.push(format!("an element differs.\n  with memos: {a}\n  without:    {b}"));
+                break;
+            }
+        }
+        // One level in 255 is not stale. On Linux Rune can draw a text that just changed from its
+        // outlines, and draws it from the glyph atlas when it paints it again, which only the pass
+        // without memos does. The two differ by one level at the glyphs' edges.
+        let far = |(a, b): &(&[u8], &[u8])| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 1);
+        // Most of a picture is the same, and equal blocks take one memory comparison each. Pixel by
+        // pixel, a debug build spent more than half of the check here.
+        const BLOCK: usize = 4 * 1024;
+        let count = |a: &[u8], b: &[u8]| a.chunks(BLOCK).zip(b.chunks(BLOCK)).filter(|(a, b)| a != b)
+            .map(|(a, b)| a.chunks(4).zip(b.chunks(4)).filter(far).count()).sum::<usize>();
+        let differ = count(&memo_pixels, &fresh_pixels);
+        if differ > 0 || memo_pixels.len() != fresh_pixels.len() {
+            // A picture of one colour is a failed drawing, not a stale memo.
+            let again = count(&memo_pixels, &draw(rt));
+            issues.push(format!("{differ} of {} pixels differ; with memos: {}; without: {}; drawn again with memos, {again} differ from the first time",
+                memo_pixels.len() / 4, colors(&memo_pixels), colors(&fresh_pixels)));
+        }
+        if issues.is_empty() { return Ok(Same::Yes) }
+        let empty = |pixels: &[u8]| pixels.chunks(4).all(|p| p == &pixels[..4]);
+        let only_drawn = memo_elements == fresh_elements && !empty(&memo_pixels) && !empty(&fresh_pixels);
+        let what = format!("a memoized subtree is stale: {}", issues.join("; "));
+        if only_drawn { Ok(Same::NotAsDrawn(what)) } else { Err(what) }
     }
 
     /// How many colours an RGBA8 picture has, and the first one.
@@ -369,6 +394,39 @@ mod tests {
         rt.frame(1.0 / 60.0);
         let err = shadow.check(&mut rt).expect_err("the memo kept \"one\"");
         assert!(err.contains("an element differs") && err.contains("pixels differ") && err.contains("drawn again with memos, 0 differ"), "{err}");
+    }
+
+    /// A stale memo whose elements are the same, such as one with an old shape: each picture without memos differs.
+    #[test]
+    fn a_picture_that_always_differs_without_memos_is_a_stale_memo() {
+        let (mut rt, mut pictures, mut drawn) = (runtime(false), Shadow::new(), 0);
+        let err = shadow::check_with(&mut rt, &mut |rt| {
+            let mut pixels = pictures.pixels(rt);
+            // A comparison draws three pictures here, and the second is the one without memos.
+            if drawn % 3 == 1 { pixels[..4].fill(99); }
+            drawn += 1;
+            pixels
+        }).expect_err("stale");
+        assert!(err.contains("1 of 1920 pixels differ") && !err.contains("an element differs") && drawn == 6, "{err}, {drawn} pictures");
+    }
+
+    /// Rune at times draws the same content with a few other pixels (#1124). One such picture is not
+    /// a stale memo, wherever it comes. An empty picture still fails (#881).
+    #[test]
+    fn one_picture_that_differs_is_not_a_stale_memo() {
+        for odd in 0..3 {
+            for (change, ok) in [(0..4, true), (0..usize::MAX, false)] {
+                let (mut rt, mut pictures, mut drawn) = (runtime(false), Shadow::new(), 0);
+                let found = shadow::check_with(&mut rt, &mut |rt| {
+                    let mut pixels = pictures.pixels(rt);
+                    if drawn == odd { let end = change.end.min(pixels.len()); pixels[change.start..end].fill(99); }
+                    drawn += 1;
+                    pixels
+                });
+                // The third picture of a comparison is drawn only when the first two differ.
+                assert_eq!(found.is_ok(), ok || odd == 2, "picture {odd}, {change:?}: {found:?}");
+            }
+        }
     }
 
     #[test]
