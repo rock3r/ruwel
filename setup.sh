@@ -54,6 +54,8 @@ if [ -n "$JEWEL_COMMIT" ]; then
     rm -rf "$JEWEL_SRC" "$JEWEL_SRC.part"
     mkdir -p "$JEWEL_SRC.part"
     git -C "$JEWEL_SRC.part" init -q
+    # Three of the paths are too long for Git for Windows without this.
+    git -C "$JEWEL_SRC.part" config core.longpaths true
     git -C "$JEWEL_SRC.part" remote add origin "$JEWEL_REPO"
     git -C "$JEWEL_SRC.part" sparse-checkout set $JEWEL_PATHS
     git -C "$JEWEL_SRC.part" fetch -q --depth 1 --filter=blob:none origin "$JEWEL_COMMIT"

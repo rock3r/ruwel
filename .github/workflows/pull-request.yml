@@ -96,7 +96,7 @@ jobs:
 
       - name: Space that is left
         if: always()
-        run: df -h . && du -sh rune-intui/target
+        run: df -h . && du -sh rune-intui/target || true
 
   scripts:
     name: scripts and documents
