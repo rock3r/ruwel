@@ -270,7 +270,8 @@ flowchart LR
    own. `build_snapshot` adds these trees after the window's, at their places in the window. Their paths begin with `popup <key>/`.
    `layout_lint::lint` checks each popup in its own points. The rules that need what Rune drew, or the accessibility tree, run only for
    the window (#1104). `wrap` gives the popup host a cover (`shared_popup::cover`), which goes over the content of each popup: the
-   veil that takes the pick, and the outlines. The name tag can be wider than a popup, so it is in the window, beside the popup.
+   veil that takes the pick, and the outlines. The name tag can be wider than a popup, so it is in the window, beside the popup. While a control in such a popup has the focus,
+   `Ctrl+Alt` doesn't start a pick, and a click outside closes the popup as usual: Rune doesn't call `App::on_modifiers` then (#1104).
 
 ## Tool window layout
 
