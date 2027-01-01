@@ -266,6 +266,10 @@ flowchart LR
    `El::time_scale` on the root of the app, so the panel itself keeps its speed. The recording, the speed and the time that shows are
    in the `InspectorBridge`, so the app and the detached window have the same ones. While it plays, the view asks for its next frame
    with `Cx::wake_at_unix`.
+8. **Popups of Rune's own host.** In an app that uses `shared_popup::connect` ([popups.md](popups.md)), each popup is a tree of its
+   own. `build_snapshot` adds these trees after the window's, at their places in the window. Their paths begin with `popup <key>/`.
+   `layout_lint::lint` checks each popup in its own points. The rules that need what Rune drew, or the accessibility tree, run only for
+   the window. `Ctrl+Alt+Click` doesn't pick in these popups yet (#1104).
 
 ## Tool window layout
 

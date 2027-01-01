@@ -1,0 +1,57 @@
+//! The layout inspector finds what is in a popup, with both ways to show it.
+use rune::{Align, AppSpec, Cx, El, Side, col, text};
+use ruwel::inspector::{HasInspector, Inspector, sync_runtime, tree_row_key, wrap};
+use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, popup_view};
+use ruwel::{ButtonKind, HasIx, Ix, Theme, button};
+use ruwel_test::TestWindow;
+
+struct App { ix: Ix, inspector: Inspector }
+impl HasIx for App {
+    fn ix(&self) -> &Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+}
+impl HasInspector for App {
+    fn inspector(&self) -> &Inspector { &self.inspector }
+    fn inspector_mut(&mut self) -> &mut Inspector { &mut self.inspector }
+}
+
+fn view(s: &App, cx: &mut Cx<App>) -> El {
+    let button = |s: &App, key: &'static str| button(s, &Theme::light(), key, key, ButtonKind::Outlined, true, |_: &mut App| {});
+    wrap(s, cx, &Theme::light(), |s, cx| {
+        let place = PopupPlacement::Anchored { anchor: "open".into(), side: Side::Bottom, align: Align::Start, gap: 4.0 };
+        col().w_full().h_full().child(button(s, "open"))
+            .child(popup_view(s, cx, "popup", PopupProperties::FOCUSABLE, PopupHandlers::dismiss(|_: &mut App, _| {}), place, move |s, _| {
+                // The text doesn't fit.
+                col().padding(8.0).child(button(s, "item")).child(col().key("small").w(20.0).h(8.0).child(text("Cut off").color(rune::Color::BLACK)))
+            }))
+    })
+}
+
+#[test]
+fn a_snapshot_has_what_is_in_a_popup() {
+    let found = [false, true].map(|connect| {
+        let state = || App { ix: Ix::default(), inspector: { let mut i = Inspector::enabled(); i.open = true; i } };
+        let app = ruwel::fonts::app(AppSpec::new("Test", (900.0, 600.0), state, view));
+        let mut ui = TestWindow::new(900.0, 600.0).without_lint().open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
+        assert_eq!(ruwel::shared_popup::id::<App>("popup").is_some(), connect, "Rune's host shows it");
+        // The window's view runs again after the popup opened.
+        for _ in 0..3 { ui.update(|s, _| s.ix.hovered = None) }
+        let snapshot = sync_runtime(&mut ui.rt);
+        let item = snapshot.find("item").expect("the button");
+        let [x, y, w, h] = item.info.rect;
+        let picked = snapshot.pick_at(x + w / 2.0, y + h / 2.0, true).and_then(|n| n.info.key.clone());
+        let parent = item.info.parent.map(|p| snapshot.nodes[p].info.rect);
+        let meta = item.meta.as_ref().map(|m| (m.component, m.caller.map(|at| at.line()), m.props.clone()));
+        let problems: Vec<_> = snapshot.violations.iter().map(|v| (v.rule.clone(), v.key.clone())).collect();
+        let item = (item.info.rect, item.info.role, parent, picked, meta, problems);
+        // The panel has a row for the text, and its problem.
+        let bad = &snapshot.nodes.iter().find(|n| !n.lints.is_empty()).expect("the text that doesn't fit").info.path;
+        ui.update(|s, tx| s.inspector.select_and_reveal(bad, tx));
+        sync_runtime(&mut ui.rt);
+        ui.settle();
+        let shown = (ui.get(tree_row_key(bad).as_str()).name, ui.has(ruwel_test::text("text-overflow")), ui.has(ruwel_test::text("The text overflows its container by 23 pt.")));
+        (item, shown)
+    });
+    assert!(found[0].0.4.is_some() && !found[0].0.5.is_empty() && found[0].1 == ("text".to_owned(), true, true), "{:?}", found[0].1);
+    assert_eq!(found[1], found[0], "Rune's own host, and the patches");
+}
