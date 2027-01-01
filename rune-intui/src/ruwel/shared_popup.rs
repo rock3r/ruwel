@@ -336,6 +336,12 @@ impl Shared {
 /// The popups of the app whose state is an `S`, if it is connected.
 pub(super) fn of<S: 'static>() -> Option<Rc<RefCell<Shared>>> { CONNECTED.with_borrow(|c| c.get(&TypeId::of::<S>()).cloned()) }
 
+/// The box of the element keyed `key` in the popup that it is in, in that popup's points. See [`Shared::anchor`].
+pub(super) fn in_own_popup<S: 'static>(key: &UiKey) -> Option<[f32; 4]> { of::<S>()?.borrow().anchors.get(key)?.at.as_ref().map(|at| at.1) }
+
+/// Whether Rune's own host shows the popup keyed `key`, or is asked to.
+pub(super) fn shows<S: 'static>(key: &UiKey) -> bool { of::<S>().is_some_and(|shared| shared.borrow().slots.iter().flatten().any(|p| p.key == *key)) }
+
 /// The native popup keyed `key` of the app whose state is an `S`, if it is open. Tests use it with [`Popups::host`].
 pub fn id<S: 'static>(key: &str) -> Option<PopupId> { of::<S>()?.borrow().slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
 

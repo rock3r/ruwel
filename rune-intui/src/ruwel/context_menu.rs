@@ -56,8 +56,9 @@ pub fn context_menu<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>
     let offset = &t.menu.metrics.offset;
     // Compose's position is in the area's points, and the placement adds the area's window origin
     // back: the area as drawn (`cx.window_layout`), as the popup layer reads its anchor (#306). The
-    // view that builds the open menu runs after the press, so the rect is the one on screen.
-    let origin = cx.window_layout(&p.anchor).map_or((0.0, 0.0), |r| (r[0], r[1]));
+    // view that builds the open menu runs after the press, so the rect is the one on screen. In a popup of Rune's own host both
+    // `at` and the area count from that popup's corner.
+    let origin = super::shared_popup::in_own_popup::<S>(&p.anchor).or_else(|| cx.window_layout(&p.anchor)).map_or((0.0, 0.0), |r| (r[0], r[1]));
     let position = (at.0 - origin.0, at.1 - origin.1);
     let provider = PopupPositionProviderAtPosition { position, offset: (offset.x, offset.y), window_margin: WINDOW_MARGIN, scale: cx.env().scale };
     popup_menu_placed(cx, s, t, icons, p, entries, 0.0, Rc::new(provider))
