@@ -189,6 +189,27 @@ fn a_secondary_press_opens_a_context_menu_at_the_pointer() {
     assert_eq!((ui.rt.state.context, ui.id("context")), (None, None));
 }
 
+/// Nothing had the focus before the menu, so nothing has it after: the menu opens again without the item that was clicked looking focused.
+#[test]
+fn a_menu_that_closes_leaves_no_focus_behind() {
+    let mut ui = Ui::new();
+    let (x, y) = ui.rt.find("area").unwrap();
+    let open = |ui: &mut Ui| {
+        ui.rt.pointer_move(x, y);
+        ui.rt.button_down(x, y, PointerButton::Secondary);
+        ui.rt.button_up(x, y, PointerButton::Secondary);
+        ui.settle();
+    };
+    open(&mut ui);
+    assert_eq!(ui.rt.state.ix().focused, None);
+    ui.point("context", "copy", false);
+    assert_eq!(ui.rt.state.ix().focused.as_deref(), Some("copy"));
+    ui.point("context", "copy", true);
+    assert_eq!((ui.id("context"), ui.rt.state.ix().focused.clone()), (None, None));
+    open(&mut ui);
+    assert_eq!((ui.id("context").is_some(), ui.rt.state.ix().focused.clone()), (true, None));
+}
+
 /// Another popup that comes before it in the window's tree doesn't close it.
 #[test]
 fn a_context_menu_stays_while_a_tooltip_shows() {
