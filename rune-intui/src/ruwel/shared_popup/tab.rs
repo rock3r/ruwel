@@ -8,7 +8,7 @@
 //! then it goes on in the window.
 use super::{Shared, of};
 use crate::ruwel::UiKey;
-use rune::{El, Tx, el};
+use rune::{El, Key, KeyEvent, Tx, el};
 
 /// How many turns Rune gets to move the focus.
 const TURNS: u8 = 2;
@@ -51,6 +51,7 @@ fn go(scope: &str, back: bool, tx: &mut Tx) { if back { tx.focus_previous_in(sco
 pub(in crate::ruwel) fn in_window<S: 'static>(popup: &UiKey) -> El {
     let popup = popup.clone();
     stop(stop_key(&popup)).on_focus_change(move |_: &mut S, has, tx| {
+        tx.live_only();
         let (true, Some(shared)) = (has, of::<S>()) else { return };
         let mut shared = shared.borrow_mut();
         let (back, round) = match &shared.tab {
@@ -84,8 +85,20 @@ pub(super) fn around<S: 'static>(popup: &UiKey, content: El) -> [El; 3] {
     [end("first", true), content, end("last", false)]
 }
 
+/// Takes Tab in a popup of the dialog keyed `dialog`. The dialog keeps the focus of Tab in itself, so it goes to the dialog's first control, or
+/// with Shift to its last.
+pub(super) fn to_dialog<S: 'static>(dialog: UiKey) -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static {
+    move |_, k, tx| {
+        let (true, Some(shared)) = (k.key == Key::Tab && !(k.mods.cmd || k.mods.ctrl || k.mods.alt), of::<S>()) else { return false };
+        shared.borrow_mut().to_dialog = Some((dialog.clone(), k.mods.shift));
+        tx.request_poll();
+        true
+    }
+}
+
 /// Moves the focus on if it is still on the element in the window. Returns whether another turn has to come.
 pub(super) fn turn(shared: &mut Shared, tx: &mut Tx) -> bool {
+    if let Some((dialog, back)) = shared.to_dialog.take() { go(dialog.as_str(), back, tx); return true }
     let gone = shared.tab.as_ref().and_then(|p| p.popup.as_ref()).is_some_and(|key| !shared.slots.iter().flatten().any(|s| s.key == *key));
     let Some(p) = &mut shared.tab else { return false };
     // The popup closed meanwhile, and its element went with the focus. So the next Tab starts at the window's first control, as with the

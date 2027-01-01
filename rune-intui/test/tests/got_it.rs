@@ -1,6 +1,6 @@
 //! A Got It tooltip works the same with both ways to show a popup: Rune's patches, and Rune's own host (`ruwel::shared_popup`).
-use rune::{Align, AppSpec, Cx, El, Side, col, el};
-use ruwel::got_it::{GotItBalloonPosition, GotItBody, GotItButton, GotItContent, GotItIconOrStep, GotItLink, GotItTooltip, got_it_tooltip};
+use rune::{Align, AppSpec, Cx, El, Key, Side, col, el};
+use ruwel::got_it::{GotItBalloonPosition, GotItBody, GotItButton, GotItContent, GotItIconOrStep, GotItLink, GotItTooltip, got_it_balloon, got_it_tooltip};
 use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, popup_view};
 use ruwel::{ButtonKind, HasIx, Icons, Ix, Theme, button};
 use ruwel_test::{TestWindow, Ui};
@@ -84,4 +84,29 @@ fn a_got_it_tooltip_works_the_same_with_runes_own_popup_host() {
     }).collect();
     assert!(bad.is_empty(), "{} of {} steps differ:\n{}", bad.len(), shared.len(), bad.join("\n"));
     assert_eq!(shared.len(), patched.len());
+}
+
+/// The tooltip gives the focus to its anchor only if it has it when it closes.
+#[test]
+fn a_balloon_that_lost_the_focus_gives_none_back() {
+    fn view(s: &App, cx: &mut Cx<App>) -> El {
+        let t = &Theme::light();
+        let root = col().w_full().h_full().fill(t.global_colors.panel_background).child(button(s, t, "anchor", "anchor", ButtonKind::Outlined, true, |_: &mut App| {}));
+        root.children(s.open.then(|| got_it_balloon(s, cx, &t.got_it_tooltip, "tip", "anchor", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, |s, _| {
+            col().on_key(|_: &mut App, k, tx| { if k.key == Key::Escape { tx.blur() } k.key == Key::Escape })
+                .child(button(s, &Theme::light(), "inside", "inside", ButtonKind::Outlined, true, |_: &mut App| {}))
+        })))
+    }
+    for connect in [false, true] {
+        for (blurs, then) in [(false, Some("anchor")), (true, None)] {
+            let state = || App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), open: true, log: vec![], hint: false };
+            let app = ruwel::fonts::app(AppSpec::new("Test", (300.0, 200.0), state, view));
+            let mut ui = TestWindow::new(300.0, 200.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
+            ui.update(|_, tx| tx.focus("inside", true));
+            if blurs { ui.press("escape") }
+            assert_eq!(ui.focused().is_none(), blurs);
+            ui.update(|s, _| s.open = false);
+            assert_eq!(ui.focused().as_deref(), then, "connected: {connect}");
+        }
+    }
 }

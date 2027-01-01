@@ -599,7 +599,7 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
         // can still refuse it, and what is inert loses the focus.
         if props.modal && super::shared_popup::id::<S>(key).is_some() { super::app_view::note_modal() }
         let native = own.root(cx, key, request, max, panel, keys, props.modal, later);
-        let tab = own.2 && super::shared_popup::takes_tab::<S>(key);
+        let tab = own.2 && super::shared_popup::takes_tab::<S>(key, MODAL_PARENT.with(|m| m.borrow().clone()));
         return match outside_clicks(cx, key, props, &shown, Some(&own)) { Some(observer) => layer.child(observer).child(native), None => layer.child(native) }
             .children(tab.then(|| super::shared_popup::tab_stop::<S>(key)));
     }
