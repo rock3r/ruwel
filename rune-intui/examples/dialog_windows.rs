@@ -35,7 +35,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(row().gap(12.0)
             .child(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut State| { s.open = true; opened(s, "dlg") }))
             .child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |s: &mut State| s.behind += 1)))
-        .child(TextField::new("back").on_edit(|s: &mut State| &mut s.back).view(s, t, &s.back));
+        .child(TextField::new("back").label("Behind").on_edit(|s: &mut State| &mut s.back).view(s, t, &s.back));
     if s.open {
         fn menu_button(s: &State, cx: &Cx<State>) -> ruwel::menu::MenuButtonView {
             let item = |k: &'static str| MenuEntry::Item(MenuItem::new(k, k, move |s: &mut State| s.picked.push(k)));
@@ -43,7 +43,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         let menu = menu_button(s, cx);
         let body = |s: &State, cx: &Cx<State>| { let t = &Theme::light(); ruwel::interaction::in_popup_scope("dlg", || col().gap(8.0)
-            .child(TextField::new("name").on_edit(|s: &mut State| &mut s.name).view(s, t, &s.name))
+            .child(TextField::new("name").label("Name").on_edit(|s: &mut State| &mut s.name).view(s, t, &s.name))
             .child(row().gap(8.0).child(ruwel::list_combo_box(s, t, None, cx.env().scale, LIST).w(120.0)).child(menu_button(s, cx).button)
                 .child(ruwel::tooltip_area(&t.tooltip, |s: &mut State| &mut s.tip, el().key("tipped").size(60.0, 20.0).fill(t.global_colors.borders.normal))))) };
         root = root.child(ruwel::dialog::dialog_view(s, cx, t, DialogSpec::new("dlg", "A dialog", 320.0), close, body, |s, _| vec![button_tx(s, &Theme::light(), "ok", "OK", ButtonKind::Default, true, close).autofocus().default_button()]))

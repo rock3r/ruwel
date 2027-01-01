@@ -1,9 +1,8 @@
 //! Shows Ruwel's popups with Rune's own `PopupHost`, from the app's one state (`PopupHost::open_shared`), without
 //! Ruwel's patches to Rune (#915).
 //!
-//! An app asks for it with [`connect`]. Then its tooltips, combo box lists and menus come this way, and so does what the app
-//! opens with `popup::popup_view`. What it opens with `popup::popup_layer`, the dialogs, the Got It tooltips and the speed
-//! search, and all popups of an app that isn't connected, still take the way of the patches (`popup::native_root`).
+//! An app asks for it with [`connect`]. Then its tooltips, combo box lists, menus and dialogs come this way, and so does what
+//! the app opens with `popup::popup_view`. What it opens with `popup::popup_layer`, the Got It tooltips and the speed search, and all popups of an app that isn't connected, still take the way of the patches (`popup::native_root`).
 //!
 //! A popup is a tree of its own, with its own layout, focus, text input and accessibility. The window's tree has no copy of it.
 //! It has these parts for it:
@@ -100,6 +99,10 @@ pub(super) struct Shared {
     inactive: bool,
     /// How many popups there were so far.
     opened: u64,
+    /// The control of a dialog that gets the focus back after the dialog over it closed, and whether it can take it now.
+    focus_back: Option<(UiKey, bool)>,
+    /// The dialog that opened and has no focus in it yet, and how many turns it still waits for a control that asks for it.
+    focus_first: Option<(String, u8)>,
 }
 
 /// The native popups of a window. Part of [`Ix`](super::Ix), because Rune takes its host from the app's state.
@@ -196,6 +199,14 @@ fn turn<S: HasIx>(s: &mut S, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutco
         let places: Vec<_> = { let shared = shared.borrow(); shared.anchors.iter().map(|(key, a)| (key.clone(), shared.in_window(a))).collect() };
         for (key, at) in places {
             if let Some(a) = shared.borrow_mut().anchors.get_mut(&key) { changed |= a.known != at; a.known = at }
+        }
+    }
+    if let Some((key, _)) = of::<S>().and_then(|shared| shared.borrow_mut().focus_back.take_if(|f| f.1)) { tx.focus(key, false); changed = true }
+    if let Some(shared) = of::<S>() {
+        let mut shared = shared.borrow_mut();
+        match &mut shared.focus_first {
+            Some((_, turns)) if *turns > 0 => { *turns -= 1; changed = true }
+            first => if let Some((dialog, _)) = first.take() { tx.focus_next_in(dialog, tx.focus_visible()); changed = true }
         }
     }
     let (due, early): (Vec<_>, Vec<_>) = RELEASED.take().into_iter().partition(|r| r.1 == 0);
@@ -343,6 +354,10 @@ pub fn open<S: 'static>() -> Vec<(UiKey, PopupId)> {
 const FAR: f32 = 1.0e5;
 
 impl Shared {
+    /// Gives the focus to `key`, in the dialog under the one that closes now. Rune gives the focus before it builds that
+    /// dialog's tree again, which is still inert then, so the focus waits for the tree.
+    pub(super) fn give_back(&mut self, key: UiKey) { self.focus_back = Some((key, false)) }
+
     /// The screen, for a popup's place. Where the system hides it, a screen without near edges.
     pub(super) fn screen(&self, scale: f32) -> ScreenGeometry {
         self.geometry(scale).unwrap_or_else(|| ScreenGeometry { origin: [0.0, 0.0], monitors: vec![Monitor::new([-FAR, -FAR, 2.0 * FAR, 2.0 * FAR], scale)] })
@@ -443,6 +458,15 @@ fn bare(mut e: El) -> El {
     e.focusable(false)
 }
 
+/// The element around the panel of the dialog keyed `key`, in the dialog's own tree. The first control in it gets the focus when the
+/// dialog opens and no control asks for it, as Rune's `El::modal` gives it.
+pub(super) fn dialog<S: HasIx>(key: &UiKey) -> El {
+    let me = format!("{key}__dialog");
+    el().key(me.clone()).role("dialog")
+        .on_mount(move |_: &mut S, _| if let Some(shared) = of::<S>() { shared.borrow_mut().focus_first = Some((me.clone(), 1)) })
+        .on_focus_within_change(|_: &mut S, within, _| if within && let Some(shared) = of::<S>() { shared.borrow_mut().focus_first = None })
+}
+
 /// An element that holds the popup keyed `key` came (1) or went (-1).
 fn held<S: 'static>(key: &UiKey, by: i32) {
     let Some(shared) = of::<S>() else { return };
@@ -495,6 +519,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     }
     // Each popup is a tree of its own, so a modal one that opened later makes this tree inert, as it does the window's.
     let covered = shared.slots.iter().flatten().any(|p| p.modal && p.order > order && p.mounted > 0);
+    if let Some((key, ready)) = &mut shared.focus_back && !covered && cx.window_layout(key).is_some() { *ready = true }
     drop(shared);
     let content = later.map_or(content, |build| build(s, cx));
     // A press on what takes no focus leaves it where it is, as in the app's root (`ruwel::popup`).

@@ -1,10 +1,14 @@
 //! Dialogs that Rune's own popup host shows (`ruwel::shared_popup`), with its simulated host (#762).
 use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx, col};
 use ruwel::dialog::{DialogSpec, closed, dialog_view, opened};
-use ruwel::{ButtonKind, HasIx, Ix, Theme, button::button_tx};
+use ruwel::{ButtonKind, HasIx, Ix, TextField, Theme, button::button_tx};
+
+const SIZE: (f32, f32) = (420.0, 300.0);
 
 #[derive(Default)]
-struct State { ix: Ix, open: Vec<&'static str>, pressed: Vec<&'static str> }
+struct State { ix: Ix, open: Vec<&'static str>, pressed: Vec<&'static str>, name: rune::TextEdit,
+    /// No control of the first dialog asks for the focus.
+    plain: bool }
 impl HasIx for State { fn ix(&self) -> &Ix { &self.ix } fn ix_mut(&mut self) -> &mut Ix { &mut self.ix } }
 
 fn close(s: &mut State, tx: &mut Tx) { s.open.pop(); closed(s, tx) }
@@ -12,9 +16,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = &Theme::light();
     let mut root = col().w_full().h_full().child(button_tx(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut State, _: &mut Tx| { s.pressed.push("open"); s.open.push("one"); opened(s, "one") }));
     if s.open.contains(&"one") {
-        root = root.child(dialog_view(s, cx, t, DialogSpec::new("one", "One", 300.0), close, |_, _| col(), |s, _| vec![
+        root = root.child(dialog_view(s, cx, t, DialogSpec::new("one", "One", 300.0), close, |s, _| TextField::new("name").label("Name").on_edit(|s: &mut State| &mut s.name).view(s, &Theme::light(), &s.name), |s, _| vec![
             button_tx(s, &Theme::light(), "count", "Count", ButtonKind::Outlined, true, |s: &mut State, _: &mut Tx| s.pressed.push("count")),
-            button_tx(s, &Theme::light(), "more", "More", ButtonKind::Default, true, |s: &mut State, _: &mut Tx| { s.open.push("two"); opened(s, "two") }).autofocus()]));
+            button_tx(s, &Theme::light(), "more", "More", ButtonKind::Default, true, |s: &mut State, _: &mut Tx| { s.open.push("two"); opened(s, "two") })].into_iter().enumerate().map(|(i, b)| if s.plain || i == 0 { b } else { b.autofocus() }).collect()));
     }
     if s.open.contains(&"two") {
         root = root.child(dialog_view(s, cx, t, DialogSpec::new("two", "Two", 200.0), close, |_, _| col(), |s, _| vec![button_tx(s, &Theme::light(), "done", "Done", ButtonKind::Default, true, close).autofocus()]));
@@ -24,6 +28,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 struct Ui(Runtime<State>);
 impl Ui {
+    fn new() -> Self {
+        let mut ui = Ui(ruwel::shared_popup::connect(ruwel::fonts::app(AppSpec::new("dialogs", SIZE, State::default, view))).headless_runtime(SIZE, Env::new(false, 2.0)));
+        ui.settle();
+        ui
+    }
     fn settle(&mut self) { for _ in 0..12 { self.0.frame(1.0 / 60.0); } }
     fn click(&mut self, popup: &str, key: &str) {
         let id = ruwel::shared_popup::id::<State>(popup).unwrap_or_else(|| panic!("no popup {popup}"));
@@ -42,9 +51,7 @@ impl Ui {
 
 #[test]
 fn a_dialog_over_a_dialog_takes_all_the_input_until_it_closes() {
-    let app = ruwel::shared_popup::connect(ruwel::fonts::app(AppSpec::new("dialogs", (420.0, 300.0), State::default, view)));
-    let mut ui = Ui(app.headless_runtime((420.0, 300.0), Env::new(false, 2.0)));
-    ui.settle();
+    let mut ui = Ui::new();
     ui.0.click("open"); ui.settle();
     ui.click("one", "more");
     assert_eq!(ui.focus(), ["done"]);
@@ -56,4 +63,34 @@ fn a_dialog_over_a_dialog_takes_all_the_input_until_it_closes() {
     assert_eq!(ui.0.state.pressed, ["open", "count"]);
     ui.key(Key::Escape);
     assert_eq!((ui.0.state.open.len(), ui.focus()), (0, vec!["open".to_string()]));
+}
+
+#[test]
+fn a_text_field_in_a_dialog_takes_the_text_and_tab_goes_on_from_it() {
+    let mut ui = Ui::new();
+    ui.0.click("open"); ui.settle();
+    ui.click("one", "name");
+    for c in ["h", "i"] { ui.key(Key::Text(c.into())) }
+    assert_eq!(ui.0.state.name.text.to_string(), "hi");
+    ui.key(Key::Tab);
+    assert_eq!(ui.focus(), ["count"]);
+}
+
+#[test]
+fn a_dialog_stays_open_when_another_app_becomes_active() {
+    let mut ui = Ui::new();
+    ui.0.click("open"); ui.settle();
+    ui.0.window_focus(false); ui.settle();
+    ui.0.window_focus(true); ui.settle();
+    assert!(ruwel::shared_popup::id::<State>("one").is_some());
+    assert_eq!(ui.focus(), ["more"]);
+}
+
+#[test]
+fn the_first_control_gets_the_focus_when_none_asks_for_it() {
+    let mut ui = Ui::new();
+    ui.0.state.plain = true;
+    ui.0.click("open"); ui.settle();
+    ui.key(Key::Text("h".into()));
+    assert_eq!(ui.0.state.name.text.to_string(), "h");
 }

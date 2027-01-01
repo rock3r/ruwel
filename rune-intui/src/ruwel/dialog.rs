@@ -84,12 +84,26 @@ pub struct DialogSpec {
     pub width: f32,
     around: Option<Around>,
 }
-type Around = Box<dyn FnOnce(El) -> El>;
+type Around = Box<dyn Fn(El) -> El>;
 impl DialogSpec {
     pub fn new(key: impl Into<UiKey>, title: impl Into<String>, width: f32) -> DialogSpec { DialogSpec { key: key.into(), title: title.into(), width, around: None } }
     /// Changes the element that holds everything in the dialog, its buttons too, for example to give it a key handler.
     /// The element that [`dialog`] returns is outside the modal part, so it gets no keys.
-    pub fn around(self, change: impl FnOnce(El) -> El + 'static) -> DialogSpec { DialogSpec { around: Some(Box::new(change)), ..self } }
+    pub fn around(self, change: impl Fn(El) -> El + 'static) -> DialogSpec { DialogSpec { around: Some(Box::new(change)), ..self } }
+
+    /// The dialog's container with everything in it.
+    fn panel(&self, t: &Theme, scale: f32, body: impl FnOnce() -> El, buttons: impl FnOnce() -> Vec<El>) -> El {
+        let (m, c, border) = (&t.popup_container.metrics, &t.popup_container.colors, popup::native_border(t));
+        let title = col().key(format!("{}_title", self.key)).label(self.title.clone())
+            .child(super::wrapping::wrapping_text(&t.typography.h4_text_style, scale, self.title.clone()).color(t.content_color));
+        let content = col().w(self.width).padding(PADDING).items_start().fill(c.background).radius(m.corner_size.resolve(self.width, 0.0)).border(border.0, border.1)
+            .child(title)
+            .child(el().h(TITLE_GAP))
+            .child(body())
+            .child(el().h(BUTTONS_GAP))
+            .child(row().w_full().justify_end().gap(BUTTON_GAP).center_y().children(buttons()));
+        match &self.around { Some(change) => change(content), None => content }
+    }
 }
 
 /// The dialog `spec.key`: a native popup window centred in the window, `spec.width` points wide,
@@ -100,46 +114,23 @@ impl DialogSpec {
 /// closes the dialog does the same. Give `El::default_button` to the button that Enter should press.
 pub fn dialog<S: HasIx>(cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: impl Fn(&mut S, &mut Tx) + 'static,
                         body: impl FnOnce() -> El, buttons: impl FnOnce() -> Vec<El>) -> El {
-    let DialogSpec { key, title, width, around } = spec;
-    let style = &t.popup_container;
-    let (m, c) = (&style.metrics, &style.colors);
-    let corner = m.corner_size.resolve(width, 0.0);
-    let border = popup::native_border(t);
-    let scale = cx.env().scale;
-    let title_key = format!("{key}_title");
-    let handlers = PopupHandlers::dismiss(on_dismiss).label(title.clone());
-    let content = move || {
-        let title = col().key(title_key).label(title.clone())
-            .child(super::wrapping::wrapping_text(&t.typography.h4_text_style, scale, title).color(t.content_color));
-        let content = col().w(width).padding(PADDING).items_start().fill(c.background).radius(corner).border(border.0, border.1)
-            .child(title)
-            .child(el().h(TITLE_GAP))
-            .child(body())
-            .child(el().h(BUTTONS_GAP))
-            .child(row().w_full().justify_end().gap(BUTTON_GAP).center_y().children(buttons()));
-        match around { Some(change) => change(content), None => content }
-    };
-    // The anchor is the layer that fills the window under the popup (`popup::layer_key`): until it
-    // is laid out, the dialog waits at the window's origin, and the view runs again in the same
-    // commit once it is.
-    popup::shared_layer(cx, key.clone(), DIALOG, handlers,
-        PopupPlacement::Provider { anchor: popup::layer_key(&key).into(), provider: Rc::new(CentredInAnchor) }, content)
+    let handlers = PopupHandlers::dismiss(on_dismiss).label(spec.title.clone());
+    let (key, scale) = (spec.key.clone(), cx.env().scale);
+    popup::shared_layer(cx, key.clone(), DIALOG, handlers, centred(&key), move || spec.panel(t, scale, body, buttons))
 }
 
-/// [`dialog`] for content that has to be built from the state of the moment, such as a text field. With Rune's own popup host
-/// ([`super::shared_popup`]) the dialog's tree builds it, and `cx` is that tree's.
+/// Where a dialog goes. The anchor is the layer that fills the window under the popup (`popup::layer_key`): until it is laid out,
+/// the dialog waits at the window's origin, and the view runs again in the same commit once it is.
+fn centred(key: &UiKey) -> PopupPlacement { PopupPlacement::Provider { anchor: popup::layer_key(key).into(), provider: Rc::new(CentredInAnchor) } }
+
+/// [`dialog`] for content that Ruwel has to build again from the state of the moment, such as a text field: with Rune's own popup
+/// host ([`super::shared_popup`]) the dialog is a tree of its own, and a text field that the window's view built takes no text
+/// there. `cx` is then the dialog's own. See [`popup::popup_view`].
 pub fn dialog_view<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: impl Fn(&mut S, &mut Tx) + 'static,
                              body: impl Fn(&S, &Cx<S>) -> El + 'static, buttons: impl Fn(&S, &Cx<S>) -> Vec<El> + 'static) -> El {
-    let DialogSpec { key, title, width, .. } = spec;
-    let handlers = PopupHandlers::dismiss(on_dismiss).label(title.clone());
-    let (t, title_key) = (t.clone(), format!("{key}_title"));
-    popup::popup_view(s, cx, key.clone(), DIALOG, handlers, PopupPlacement::Provider { anchor: popup::layer_key(&key).into(), provider: Rc::new(CentredInAnchor) }, move |s, cx| {
-        let (m, c, border) = (&t.popup_container.metrics, &t.popup_container.colors, popup::native_border(&t));
-        col().w(width).padding(PADDING).items_start().fill(c.background).radius(m.corner_size.resolve(width, 0.0)).border(border.0, border.1)
-            .child(col().key(title_key.clone()).label(title.clone()).child(super::wrapping::wrapping_text(&t.typography.h4_text_style, cx.env().scale, title.clone()).color(t.content_color)))
-            .child(el().h(TITLE_GAP)).child(body(s, cx)).child(el().h(BUTTONS_GAP))
-            .child(row().w_full().justify_end().gap(BUTTON_GAP).center_y().children(buttons(s, cx)))
-    })
+    let handlers = PopupHandlers::dismiss(on_dismiss).label(spec.title.clone());
+    let (key, t) = (spec.key.clone(), t.clone());
+    popup::popup_view(s, cx, key.clone(), DIALOG, handlers, centred(&key), move |s, cx| spec.panel(&t, cx.env().scale, || body(s, cx), || buttons(s, cx)))
 }
 
 /// The popups that controls inside the dialog keyed `dialog` open, such as a combo box's list or a
