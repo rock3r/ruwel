@@ -47,12 +47,12 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # The Mac job is slow, so it runs only when something changed that can matter to it since the last time it passed
-  # (ci/mac_changes.py). A run in which it was skipped doesn't count, so this looks for the job and not for the run.
+  # The two Mac jobs are slow, so they run only when something changed that can matter to them since the last time both
+  # passed (ci/mac_changes.py). A run in which they were skipped doesn't count, so this looks for the jobs and not for the run.
   mac:
     runs-on: ubuntu-latest
     # The repository variable MACOS_RUNNER holds the label of the Mac runner (docs/CI.md). Without it there is no runner,
-    # and the Mac job is skipped: otherwise it would wait for a day and then fail.
+    # and the Mac jobs are skipped: otherwise they would wait for a day and then fail.
     if: vars.MACOS_RUNNER != ''
     outputs:
       run: ${{ steps.check.outputs.run }}
@@ -70,7 +70,7 @@ jobs:
           last=""
           if [ "$FORCE" != true ]; then
             for id in $(gh api "repos/${{ github.repository }}/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=100" --jq '.workflow_runs[].id'); do
-              last=$(gh api "$runs/$id/jobs" --jq '.jobs[] | select(.name == "macos-parity" and .conclusion == "success") | .head_sha')
+              last=$(gh api "$runs/$id/jobs" --jq '[.jobs[] | select((.name == "macos-parity" or .name == "macos-tools") and .conclusion == "success") | .head_sha] | if length == 2 then .[0] else empty end')
               [ -z "$last" ] || break
             done
           fi
@@ -105,11 +105,9 @@ jobs:
     # someone picks another branch for a manual run.
     if: needs.mac.outputs.run == 'true' && github.ref == 'refs/heads/main'
     runs-on: ${{ vars.MACOS_RUNNER }}
-    # A night that recaptures every golden needs about 105 minutes, measured in run 45660414002
-    # (2026-11-25): 10 for setup and Clippy, 77 for the parity harness (two captures of 69 fixtures,
-    # 26 and 28 minutes), then the patched icons, and the hot reload check and smoke test, which
-    # build the showcase from cold. 90 minutes cancelled that run in the hot reload steps.
-    timeout-minutes: 150
+    # On GitHub's Mac, with 3 cores, run_parity.sh alone took 3 hours and 19 minutes on 2027-01-01. The golden cache is
+    # empty there. GitHub ends a job after 6 hours.
+    timeout-minutes: 355
     steps:
       # Homebrew's own Rust on this runner can break when Homebrew updates a library it links
       # (cargo aborted on a missing libllhttp in December 2026). Use rustup, which also follows
@@ -118,6 +116,9 @@ jobs:
         run: echo /opt/homebrew/opt/rustup/bin >> "$GITHUB_PATH"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Prepare the desktop of GitHub's runner
+        run: ./ci/mac_screen.sh
 
       - name: Cache Rune checkout and icons JAR
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -168,7 +169,7 @@ jobs:
           echo "step=parity-harness status=$s" >> nightly-status.txt
 
       # One line per unstable or drifting golden of this run, appended to the log in the golden
-      # cache, which stays on this runner between runs (issue #369, docs/GOLDEN_CACHE.md). The run
+      # cache, which stays on a self-hosted runner between runs (issue #369, docs/GOLDEN_CACHE.md). The run
       # summary reads it, and the artefacts keep a copy.
       # Bookkeeping only: a failure here shows as a warning and does not fail the nightly run.
       - name: Record golden instability
@@ -191,8 +192,92 @@ jobs:
           fi
           echo "step=jsvg-patched status=$s" >> nightly-status.txt
 
+      # The golden instability part splits this run's unstable fixtures into often unstable ones
+      # and new failures, and lists how often each fixture was unstable in the last 30 days.
+      - name: Summary
+        if: always()
+        run: |
+          python3 ci/nightly_summary.py out nightly-status.txt >> "$GITHUB_STEP_SUMMARY"
+          python3 tools/golden_instability.py summary --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY" || echo "(golden instability summary failed)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artefacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macos-parity-${{ github.run_number }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            nightly-status.txt
+            out-clippy.log
+            out-parity.log
+            out/rune/perf_warn.log
+            out-jsvg.log
+            out/jsvg/
+            out/report.json
+            out/parity.log
+            out/capture_*.log
+            out/front_app.jsonl
+            out/golden_instability.jsonl
+            out/diff_*.png
+            out/unstable/
+            out/**/*.tree.json
+            out/jewel/
+            out/jewel_screen/
+            out/rune/
+            jewel-oracle/build/test-results/onScreenTest/
+
+      - name: Fail if any step failed
+        if: always()
+        run: test -s nightly-status.txt && ! grep -qv 'status=0$' nightly-status.txt
+
+  # The checks that need a Mac but no goldens. They have their own job, because together with the comparison they could take
+  # longer than the 6 hours that GitHub gives a job.
+  macos-tools:
+    needs: mac
+    # As for macos-parity: never branch code on a self-hosted runner.
+    if: needs.mac.outputs.run == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.MACOS_RUNNER }}
+    timeout-minutes: 240
+    steps:
+      # Homebrew's own Rust on this runner can break when Homebrew updates a library it links
+      # (cargo aborted on a missing libllhttp in December 2026). Use rustup, which also follows
+      # rust-toolchain.toml.
+      - name: Use the rustup toolchain
+        run: echo /opt/homebrew/opt/rustup/bin >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Prepare the desktop of GitHub's runner
+        run: ./ci/mac_screen.sh
+
+      - name: Cache Rune checkout and icons JAR
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch', 'jewel-oracle/jewel.properties') }}
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21" # starts Gradle; Gradle provisions JDK 25 for the oracle
+
+      - name: Cache Gradle (and the provisioned JDK 25)
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: false
+
+      - name: Set up Rune and icons
+        run: ./setup.sh
+
+      # After setup.sh: the cache runs `cargo metadata`, which needs the vendored Rune checkout.
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rune-intui
+          shared-key: nightly-macos-tools
+
       # The hot feature is off in every other build, so this keeps ./hot.sh from breaking unseen.
-      # It runs after the harness, so the parity build never sees the feature.
       - name: Hot reload build check
         working-directory: rune-intui
         run: |
@@ -242,48 +327,21 @@ jobs:
           tail -5 out-stream-bench.log
           echo "step=stream-bench status=$s" >> nightly-status.txt
 
-      # The golden instability part splits this run's unstable fixtures into often unstable ones
-      # and new failures, and lists how often each fixture was unstable in the last 30 days.
       - name: Summary
         if: always()
-        run: |
-          python3 ci/nightly_summary.py out nightly-status.txt >> "$GITHUB_STEP_SUMMARY"
-          python3 tools/golden_instability.py summary --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY" || echo "(golden instability summary failed)" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 ci/nightly_summary.py out nightly-status.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload artefacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: macos-parity-${{ github.run_number }}
+          name: macos-tools-${{ github.run_number }}
           retention-days: 30
           if-no-files-found: warn
           path: |
             nightly-status.txt
-            out-clippy.log
-            out-parity.log
-            out/rune/perf_warn.log
-            out-hot-check.log
-            out-hot-smoke.log
-            out-hot-smoke-hotsh.log
-            out-jsvg.log
-            out/jsvg/
-            out/report.json
+            out-*.log
             out/stream.json
-            out-stream-bench.log
-            out-drive-smoke.log
-            out-updater-smoke.log
-            out-theme-values.log
-            out/parity.log
-            out/capture_*.log
-            out/front_app.jsonl
-            out/golden_instability.jsonl
-            out/diff_*.png
-            out/unstable/
-            out/**/*.tree.json
-            out/jewel/
-            out/jewel_screen/
-            out/rune/
-            jewel-oracle/build/test-results/onScreenTest/
 
       - name: Fail if any step failed
         if: always()

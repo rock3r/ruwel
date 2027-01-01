@@ -333,7 +333,7 @@ can name it. Its pixel checks name it qualified by the fixture, as `<fixture>:<k
 An entry applies only to the check it names, and only when that check fails without it. The
 comparator lists every entry in `report.json` (`allowed_differences`, with the `file` that holds
 each entry) and in its output. It fails the run if an entry is stale (it matched no check, or the
-check now passes without it), insufficient (the check fails even with it), loose (see below) or
+check now passes without it, see below), insufficient (the check fails even with it), loose (see below) or
 misplaced. When a difference is fixed, remove its entry. When a fixture's file has no entries left,
 delete the file.
 
@@ -352,7 +352,11 @@ example `loose: measured 0.0207 under limit 0.03`. A limit of 0 is never loose. 
 measured nothing is stale, not loose. The share, `LOOSE_SHARE`, is in
 `rune-intui/src/ruwel/layout_lint.rs`.
 
-Without this rule a limit only goes up. After a fix, a loose limit stays and can hide a new
+The same share decides about an entry with `max` when the check passes without it. Near its limit, the
+entry stays: another Mac can measure a little more. For example, one menu edge measured 0.0201 on one Mac
+and 0.0199 on another, and the generic budget is 0.02. Further below its limit, the entry is stale.
+
+Without the rule for loose limits a limit only goes up. After a fix, a loose limit stays and can hide a new
 divergence under it. When an entry is loose, set its limit to the measured value and update the
 measured number and its source in the reason.
 
