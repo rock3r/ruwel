@@ -32,7 +32,7 @@ impl<T: PartialEq + fmt::Debug + Send + Sync + 'static> DynValue for T {
 /// rest.
 ///
 /// [`Custom`]: ImageData::Custom
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 #[non_exhaustive]
 pub enum ImageData {
     /// No data. The request fails at once with [`LoadError::NullData`], as Coil's
@@ -56,6 +56,43 @@ pub enum ImageData {
     /// `url_set` picks, or the widest when none is wide enough or the width is undefined. Of
     /// equal widths, the first in the list. Coil has none: an app maps the data itself there.
     Widths(Arc<[(u32, String)]>),
+}
+
+/// Errors and logs have this text, so a URL comes without the parts that can be a secret.
+impl fmt::Debug for ImageData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ImageData::Null => f.write_str("Null"),
+            ImageData::Url(url) => f.debug_tuple("Url").field(&without_secrets(url)).finish(),
+            ImageData::Path(path) => f.debug_tuple("Path").field(path).finish(),
+            ImageData::Bytes(bytes) => write!(f, "Bytes({} bytes)", bytes.len()),
+            ImageData::Resource(name) => f.debug_tuple("Resource").field(name).finish(),
+            ImageData::Custom(data) => f.debug_tuple("Custom").field(data).finish(),
+            ImageData::Widths(sources) => f.debug_tuple("Widths").field(&sources.iter().map(|(w, url)| (w, without_secrets(url))).collect::<Vec<_>>()).finish(),
+        }
+    }
+}
+
+/// `url` for an error or a log: with no user name, password, query, fragment or `data:` content,
+/// any of which can be a secret. A `…` stands for what is left out. A cache key is often a URL too.
+pub(super) fn without_secrets(url: &str) -> String {
+    if let Some((kind, _)) = url.split_once(',').filter(|(kind, _)| kind.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("data:"))) {
+        return format!("{kind},…");
+    }
+    let end = url.find(['?', '#']).unwrap_or(url.len());
+    let (shown, rest) = url.split_at(end);
+    let mut shown = shown.to_owned();
+    if let Some(start) = shown.find("://").map(|i| i + 3) {
+        let authority = shown[start..].find('/').map_or(shown.len(), |i| start + i);
+        if let Some(at) = shown[start..authority].rfind('@') {
+            shown.replace_range(start..start + at, "…");
+        }
+    }
+    if let Some(mark) = rest.chars().next() {
+        shown.push(mark);
+        shown.push('…');
+    }
+    shown
 }
 
 impl PartialEq for ImageData {
@@ -589,21 +626,21 @@ fn is_private(name: &str, marked: &[String]) -> bool { DEFAULT_PRIVATE_HEADERS.i
 
 /// The private headers' part of the partition.
 ///
-/// The hash covers each private header's name, and all its values in the order they were added.
+/// The hash covers each private header's name, and all its values in the order they were added. A
+/// length goes before each text, so that no value can look like the next header.
 /// Names are sorted, so the order of different headers does not matter; the order of one
 /// header's values does, because it decides which value is effective.
 fn hash_private_headers(headers: &[(String, String)], is_private: impl Fn(&str) -> bool) -> Option<Arc<str>> {
     let mut names: Vec<&str> = headers.iter().map(|(n, _)| n.as_str()).filter(|n| is_private(n)).collect();
     names.sort_unstable();
     names.dedup();
-    let private: Vec<String> = names
-        .into_iter()
-        .map(|name| {
-            let values: Vec<&str> = headers.iter().filter(|(n, _)| n == name).map(|(_, v)| v.as_str()).collect();
-            format!("{name}\n{}", values.join("\n"))
-        })
-        .collect();
-    (!private.is_empty()).then(|| super::memory::sha256_hex(private.join("\n\n").as_bytes()).into())
+    let mut private = String::new();
+    for name in names {
+        for (_, value) in headers.iter().filter(|(n, _)| n == name) {
+            private += &format!("{}:{name}{}:{value}", name.len(), value.len());
+        }
+    }
+    (!private.is_empty()).then(|| super::memory::sha256_hex(private.as_bytes()).into())
 }
 
 impl fmt::Debug for ImageRequest {
@@ -613,7 +650,7 @@ impl fmt::Debug for ImageRequest {
             .field("size", &self.size)
             .field("scale", &self.scale)
             .field("precision", &self.precision)
-            .field("memory_cache_key", &self.memory_cache_key)
+            .field("memory_cache_key", &self.memory_cache_key.as_deref().map(without_secrets))
             .field("partition", &self.partition)
             .field("method", &self.method)
             .field("header_names", &self.headers.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>())
@@ -629,7 +666,7 @@ impl fmt::Debug for ImageRequest {
 ///
 /// What the network gets is read-only, so it always fits the partition that the caches key by. A
 /// fetcher that sends another header makes its options with [`with_header`](Self::with_header).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Options {
     pub size: Size,
     pub scale: Scale,
@@ -660,6 +697,23 @@ pub struct Options {
     /// Set when the request is cancelled. A fetcher or decoder that runs for a long time reads it
     /// and stops early (#645). Coil cancels the coroutine instead.
     pub cancel: super::CancelToken,
+}
+
+/// The headers' names and not their values, and nothing of the body but its length.
+impl fmt::Debug for Options {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Options")
+            .field("size", &self.size)
+            .field("scale", &self.scale)
+            .field("precision", &self.precision)
+            .field("disk_cache_key", &self.disk_cache_key.as_deref().map(without_secrets))
+            .field("partition", &self.partition)
+            .field("method", &self.method)
+            .field("header_names", &self.headers.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>())
+            .field("body_bytes", &self.body.as_ref().map(|b| b.len()))
+            .field("transformations", &self.transformations)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Options {

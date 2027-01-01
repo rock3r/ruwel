@@ -45,7 +45,8 @@ pub enum ImageState {
 pub struct SlotSnapshot {
     /// The current request, if any.
     pub request: Option<ImageRequest>,
-    /// The current request's partition.
+    /// The partition of what the record shows: the current request's, and once an image loaded, the
+    /// one that the last interceptor gave it.
     pub partition: Partition,
     /// Goes up by 1 for each request that is not equal to the one before.
     pub generation: u64,
@@ -199,6 +200,9 @@ impl ImageSlot {
     /// request: nothing starts. Otherwise returns the new generation. A request in another
     /// partition clears the last good image at once. `load_into` also starts an equal request
     /// again after a cancel (see `begin_with`).
+    ///
+    /// An image whose partition an interceptor set is also cleared: nobody knows yet which
+    /// partition the interceptor gives this request.
     pub fn begin(&self, request: &ImageRequest) -> Option<u64> { self.begin_inner(request, false) }
 
     /// [`begin`](Self::begin); with `again`, an equal request also gets a new generation.
@@ -242,6 +246,7 @@ impl ImageSlot {
             ImageResult::Success(s) => {
                 record.last_good = Some(s.image.clone());
                 record.cache_hold = s.cache_hold.clone();
+                record.partition.clone_from(s.request.full_partition());
                 ImageState::Success { image: s.image.clone(), data_source: s.data_source, source_size: s.source_size, is_still_frame: s.is_still_frame }
             }
             ImageResult::Error(e) => ImageState::Error { error: e.error.clone() },

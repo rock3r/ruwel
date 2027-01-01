@@ -372,6 +372,31 @@ fn an_account_switch_during_a_fade_draws_nothing_of_the_old_image() {
     rig.gate.release();
 }
 
+/// The same, when an interceptor sets the user's partition: the app's request stays equal, so the
+/// app restarts the slot. Until then a locked slot keeps the image, as for any request.
+#[test]
+fn a_restart_after_an_interceptors_partition_shows_the_placeholder() {
+    let mut rig = Rig::new(2);
+    let user = Arc::new(Mutex::new("ann"));
+    rig.loader = rig.loader.new_builder().interceptor(super::SignedIn(user.clone())).build();
+    let slot = ImageSlot::new();
+    let reg = waker(&rig);
+    let mut rt = window(&rig, vec![Item { request: request().use_existing_image_as_placeholder(true), ..item(&slot, &reg, 0.0) }]);
+    load(&rig, &slot, &mut [&mut rt]);
+    idle(&mut rt, 0.5);
+    let locked = slot.0.shown.lock().unwrap();
+    refresh(&mut rt);
+    drop(locked);
+    assert_eq!(drawn(&rt), ["image"], "the same request");
+
+    rig.gate.state.lock().unwrap().open = false;
+    *user.lock().unwrap() = "bea";
+    assert!(slot.restart());
+    refresh(&mut rt);
+    assert_eq!(drawn(&rt), ["placeholder"], "nothing of Ann's image");
+    rig.gate.release();
+}
+
 /// With `use_existing_image_as_placeholder`, a new request fades from the image shown before.
 #[test]
 fn a_new_request_fades_from_the_image_shown_before() {
@@ -413,6 +438,28 @@ fn a_new_request_that_loads_before_a_frame_still_fades() {
     b.frame(0.0);
     run(&mut b, 100);
     assert_eq!((layer(&b, 0, ".to"), layer(&b, 0, ".from")), (Some(0.5), Some(0.5)));
+}
+
+/// The same when an interceptor sets the partition: the new image fades in over the placeholder,
+/// not over the image shown before.
+#[test]
+fn an_image_with_an_interceptors_partition_that_loads_before_a_frame_still_fades() {
+    let mut rig = Rig::new(2);
+    rig.loader = rig.loader.new_builder().interceptor(super::SignedIn(Arc::new(Mutex::new("ann")))).build();
+    let slot = ImageSlot::new();
+    let reg = [waker(&rig), waker(&rig)];
+    let [mut a, mut b] = reg.each_ref().map(|r| window(&rig, vec![item(&slot, r, 0.0)]));
+    load(&rig, &slot, &mut [&mut a, &mut b]);
+    idle(&mut b, 0.5);
+    for rt in [&mut a, &mut b] {
+        rt.update(|s, tx| { tx.instant(); s.items[0].request = request().memory_cache_key("second"); });
+    }
+    a.frame(0.0);
+    eventually("the second image", || matches!(slot.state(), ImageState::Success { .. }));
+    b.frame(0.0);
+    run(&mut b, 100);
+    assert_eq!((layer(&b, 0, ".to"), layer(&b, 0, ".from")), (Some(0.5), Some(0.5)));
+    assert!(drawn(&b).contains(&"placeholder".to_owned()), "{:?}", drawn(&b));
 }
 
 /// The view runs again in an instant commit, as a wake does, and draws a frame.

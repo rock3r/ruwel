@@ -590,6 +590,16 @@ with another `partition`. `load_into` then clears the slot's record before it re
 when the URL and the headers are the same. Nothing that the old account's request does later reaches
 the slot.
 
+Give the partition with the request if you can. An interceptor can also set it, but then the view
+knows the partition only after the image loads:
+
+- The app's request stays equal when the account changes, so it starts nothing. For an `async_image`,
+  call the slot's `restart()`. A slot that the app fills with `load_into` has no restart (it returns
+  false): load the request into a new `ImageSlot`.
+- A slot drops such an image at its next request or restart, also when the account is the same. So
+  `last_good` is empty while that request loads, and `use_existing_image_as_placeholder` shows the
+  builder's placeholder.
+
 A server that tells users apart by something that the request does not show, such as a client
 certificate, needs a `partition`. Ruwel cannot see the difference.
 
@@ -1491,7 +1501,9 @@ Each commit of a key is a new generation, in a file of its own. The directory ho
 | `journal` | A line for each generation that was published, with the lengths and checksums of its body and metadata, a line for each key that was removed, and a line for each read, which keeps the order of use. Each line has a checksum |
 | `lock` | Locked from the first time a process opens the store until that process exits. In the process, the store opens again only when the last store, snapshot and editor are gone. Another process can open the directory only once this one exits: a child process that any thread starts holds a copy of the lock's descriptor until it runs its program, so a lock that closed with the store could stay held for a moment and fail the next open (#716) |
 
-The journal names each key by its SHA-256 hash, because a URL can hold a password.
+The journal names each key by its SHA-256 hash, because a URL can hold a password. For the same
+reason, an error and the `Debug` text of a request, its `Options`, its data and its memory cache key
+show a URL without its user name, password, query and fragment, and headers without their values.
 
 ```mermaid
 flowchart TD
@@ -1587,7 +1599,8 @@ hashes of this request's values, and a 304 with `Vary: *` is not stored. Coil re
 `HttpMetadata` is what the store keeps next to a body: the status, the times, the response's headers
 and the hashes of the request headers that the response varies on. It is text, in the format of
 Coil's `CacheNetworkResponse` with the hashes after it. Metadata that cannot be read counts as no
-stored response.
+stored response. The cookies that a response sets are not stored: they can sign a user in, and
+nothing reads them from there.
 
 ### The slot
 
@@ -1753,6 +1766,7 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | A loader has no disk cache by default. Coil's default loader has one in the app's cache folder | Ruwel does not know the app's name for the folder, and a test or a tool must not write to the user's cache | #633 |
 | The HTTP cache policy is a setting of `HttpSettings`. Coil gives its `CacheStrategy` to `NetworkFetcher.Factory` | The loader includes the network fetcher (#631) | #633 |
 | A stored response answers only a request with the same hashes of the headers it varies on, and the disk cache key holds the partition and the identity of a request's own fetcher factory. Coil's disk cache reads neither `Vary` nor a partition | Two users, or two variants of one URL, must not share a stored response (#625, "Request identity and isolation") | #633 |
+| A stored response has no `Set-Cookie` header. Coil stores every header | Cookies can sign a user in, and nothing reads them from the disk cache | #633 |
 | Only a 2xx response is stored, and a 304 updates one, as in Coil 3.2.0. Coil 3.4 also stores a non-2xx response that may be cached, such as a 404, and stops storing one that may not, such as a 500 | The oracle runs Coil 3.2.0 | #633 |
 | A request that the disk answers still takes a place among its host's `max_per_host` while it runs. Coil limits only the requests that reach the network | The dispatcher counts a request against its host before it runs, so before the disk answers | #633 |
 | No error, fallback or placeholder images on the result. They are elements of `async_image` | Ruwel's views draw these | #634 |
