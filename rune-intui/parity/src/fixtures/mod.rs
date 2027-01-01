@@ -37,7 +37,7 @@ pub trait Spec: HasIx + Default + Sized {
     /// Starts again with the window's waker, in a browser, where the first frame cannot wait for a load.
     fn start_web(&mut self, _: rune::Waker) {}
     /// Fixture-specific fields of a scenario observation (the runner adds focus, press and hover).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn observe(&self, into: &mut Map<String, Value>);
 }
 
@@ -50,6 +50,9 @@ pub struct Fixture {
     pub scenes: fn() -> Vec<&'static str>,
     /// Runs the fixture through Rune's tooling (`--snap`, `--scene`, `--tree`, `--script`, ...).
     pub run: fn(Vec<String>),
+    /// Writes the pictures and the trees of one part of the fixture (`record.rs`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub record: fn(&crate::record::Part, &std::path::Path),
     /// Plays a shared scenario through Rune's `Runtime` and returns one observation per step.
     #[cfg(test)]
     pub scenario: fn(&Value) -> Vec<Value>,
@@ -109,6 +112,8 @@ impl Fixture {
             name: S::NAME,
             scenes: || S::SCENES.iter().map(|(n, _)| *n).collect(),
             run: |args| ruwel::fonts::app(spec::<S>()).args(run_args::<S>(args)).try_run().unwrap_or_else(|e| panic!("{e}")),
+            #[cfg(not(target_arch = "wasm32"))]
+            record: crate::record::record::<S>,
             #[cfg(test)]
             scenario: crate::tests::run::<S>,
             #[cfg(test)]
