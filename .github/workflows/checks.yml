@@ -42,7 +42,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        # The branch name is here only to try this pull request.
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.head_ref == 'lead/check-pull-requests')
           && '[{"os":"macos-26","what":"tests"},{"os":"windows-latest","what":"tests"}]'
           || '[{"os":"ubuntu-latest","what":"clippy"},{"os":"ubuntu-latest","what":"tests"}]') }}
     runs-on: ${{ matrix.os }}

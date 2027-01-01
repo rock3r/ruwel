@@ -2,8 +2,9 @@
 
 Follow this after resolving the PR and before the first watcher `--once`.
 
-- **No PR CI.** Ruwel runs one nightly workflow on `main` (`.github/workflows/nightly.yml`) and
-  nothing on PRs. A PR with no checks is normal. Do not wait for checks that will never start.
+- **CI on PRs.** Each PR runs `.github/workflows/checks.yml`: Clippy, the tests on Linux and the script
+  checks. Wait for them. They don't replace the local quality gate in `AGENTS.md`. The tests on macOS and
+  Windows, and the nightly workflow, run only on `main`.
 - **The quality gate is local.** Before every push, run the gate from `AGENTS.md` on the PR head:
   `cd rune-intui && cargo test`, then `./run_parity.sh` on a Mac with a display. If you cannot run
   the parity harness where you are (no display, or not macOS), say so in the PR description and ask
