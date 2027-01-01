@@ -704,9 +704,13 @@ fn button_bit(button: PointerButton) -> u8 {
 /// finds it again if the click opened another popup before it. So the release that opened a context
 /// menu, whose press the menu never saw, leaves it open. `None` for a popup that a click outside
 /// does not dismiss, or that leaves that to the popup under it (a submenu, which its menu closes).
+///
+/// A popup that isn't focusable goes as the button goes down ([`input`]). With the patches Rune does that, and a popup of
+/// `ruwel::shared_popup` needs the observer for it too ([`went_down`]).
 fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handlers: &PopupHandlers<S>,
                             own: Option<&super::shared_popup::Opener>) -> Option<El> {
-    if !(props.focusable && props.consume_pointer_input_outside && props.dismiss_on_click_outside) { return None }
+    let waits = props.focusable && props.consume_pointer_input_outside;
+    if !props.dismiss_on_click_outside || !(waits || own.is_some() && closes_on_press(props)) { return None }
     let (dismiss, panel_rect, covered_by) = (handlers.on_dismiss.clone(), layout(cx, key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     let (press_key, key) = (key.clone(), key.clone());
@@ -718,7 +722,10 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
     let observer = el().key(format!("{key}__outside")).a11y_hidden();
     if let Some(own) = own {
         own.0.borrow_mut().observe(&key, pressed.clone());
-        return Some(observer.on_any_press(move |_: &mut S, button: PointerButton, p: rune::PointerEvent, _| pressed(button, [p.window_x, p.window_y])));
+        return Some(observer.on_any_press(move |s: &mut S, button: PointerButton, p: rune::PointerEvent, tx| {
+            pressed(button, [p.window_x, p.window_y]);
+            went_down(s, button, tx);
+        }));
     }
     Some(observer
         .on_any_press(move |_: &mut S, button: PointerButton, p: rune::PointerEvent, _| pressed(button, [p.window_x, p.window_y]))
@@ -745,12 +752,20 @@ fn release<S: HasIx>(s: &mut S, key: &UiKey, button: PointerButton, dismiss: &Di
 }
 
 /// `button` went up in the window: what `El::on_any_release` tells each popup, for the popups of `ruwel::shared_popup`.
-pub(super) fn released<S: HasIx>(s: &mut S, button: PointerButton, tx: &mut Tx) -> bool {
+pub(super) fn released<S: HasIx>(s: &mut S, button: PointerButton, tx: &mut Tx) -> bool { dismiss_pending(s, button, tx, |_| true) }
+
+/// `button` went down in the window or in a popup of `ruwel::shared_popup`: dismisses the popups that don't wait for its release.
+pub(super) fn went_down<S: HasIx>(s: &mut S, button: PointerButton, tx: &mut Tx) { dismiss_pending(s, button, tx, closes_on_press); }
+
+fn closes_on_press(props: PopupProperties) -> bool { !props.focusable && !props.dismissed_by_content }
+
+fn dismiss_pending<S: HasIx>(s: &mut S, button: PointerButton, tx: &mut Tx, which: fn(PopupProperties) -> bool) -> bool {
     let keys: Vec<UiKey> = PENDING.with(|p| p.borrow().keys().cloned().collect());
     let mut any = false;
     for key in keys {
         if super::shared_popup::id::<S>(&key).is_none() { continue }
-        let Some((f, _)) = DISMISSALS.with(|d| d.borrow().get(key.as_str()).cloned()) else { continue };
+        let Some((f, props)) = DISMISSALS.with(|d| d.borrow().get(key.as_str()).cloned()) else { continue };
+        if !which(props) { continue }
         if let Some(f) = f.downcast_ref::<Dismiss<S>>() { any |= release(s, &key, button, f, tx) }
     }
     any
