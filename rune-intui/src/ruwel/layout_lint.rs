@@ -56,6 +56,7 @@ use rune::render::{
     KIND_LAYER_END, KIND_RADIAL, KIND_RECT,
 };
 use rune::{ElementInfo, Runtime, TextStyle};
+use rune_host::runtime::RuntimeCore;
 use serde_json::{Map, Value, json};
 use crate::ruwel::AccessibilityValue;
 use std::collections::HashMap;
@@ -757,7 +758,9 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
 /// The frame's instances in window device pixels, with plain kinds in `params[1]`. Rune paints what
 /// is in a scroll viewport in the content's own pixels, tags each instance with the id of a node
 /// (`Instance::spatial_id`), and keeps the content's offset and clip in that node.
-pub fn window_instances<S: 'static>(rt: &Runtime<S>) -> Vec<rune::render::Instance> {
+pub fn window_instances<S: 'static>(rt: &Runtime<S>) -> Vec<rune::render::Instance> { core_instances(rt.core()) }
+
+fn core_instances(rt: &RuntimeCore) -> Vec<rune::render::Instance> {
     let nodes = rt.spatial_nodes();
     rt.instances.iter().map(|&i| {
         let Some(node) = nodes.get(usize::from(i.spatial_id())).filter(|_| i.spatial_id() != 0) else { return i };
@@ -772,12 +775,15 @@ pub fn window_instances<S: 'static>(rt: &Runtime<S>) -> Vec<rune::render::Instan
 
 /// Lints one settled [`Runtime`] frame against all 18 rules: the eleven [`ElementInfo`] checks in
 /// [`lint`] plus seven checks over `Runtime::accessibility_value()` and `Runtime::instances` (#314).
-pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Violation> {
+pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Violation> { lint_core(rt.core(), viewport) }
+
+/// [`lint_runtime`] for the tree of a popup that Rune's own host shows. `ruwel-test` uses it.
+pub fn lint_core(rt: &RuntimeCore, viewport: (f32, f32)) -> Vec<Violation> {
     let els = rt.elements();
     let mut out = lint(&els, viewport);
     let a11y = rt.accessibility_value();
     let disabled_paths = lint_a11y(&a11y, &els, &mut out);
-    let instances = window_instances(rt);
+    let instances = core_instances(rt);
     let ctx = paint_ctx(rt, &instances, &els, &disabled_paths);
     lint_instances(&ctx, &mut out);
     #[cfg(debug_assertions)]
@@ -1516,7 +1522,7 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
     }
 }
 
-fn paint_ctx<'a, S: 'static>(rt: &Runtime<S>, instances: &'a [Instance], els: &'a [ElementInfo], disabled_paths: &'a [String]) -> PaintCtx<'a> {
+fn paint_ctx<'a>(rt: &RuntimeCore, instances: &'a [Instance], els: &'a [ElementInfo], disabled_paths: &'a [String]) -> PaintCtx<'a> {
     PaintCtx { instances, els, scale: rt.env.scale.max(0.25), srgb: rt.srgb_blend(), clear: rt.clear_color(), disabled_paths }
 }
 
@@ -1524,7 +1530,7 @@ fn paint_ctx<'a, S: 'static>(rt: &Runtime<S>, instances: &'a [Instance], els: &'
 pub(super) fn contrasts<'a, S: 'static>(rt: &Runtime<S>, els: &'a [ElementInfo]) -> Vec<TextContrast<'a>> {
     let disabled_paths = lint_a11y(&rt.accessibility_value(), els, &mut Vec::new());
     let instances = window_instances(rt);
-    text_contrasts(&paint_ctx(rt, &instances, els, &disabled_paths), els, &clips_and_opacities(&instances), true)
+    text_contrasts(&paint_ctx(rt.core(), &instances, els, &disabled_paths), els, &clips_and_opacities(&instances), true)
 }
 
 /// The clip and the opacity that each instance is drawn with, with those of the layers around it.

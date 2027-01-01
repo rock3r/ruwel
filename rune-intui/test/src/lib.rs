@@ -22,6 +22,7 @@
 //! ```
 mod find;
 mod keys;
+mod popups;
 mod snapshot;
 
 pub use find::{Element, Find, key, role, text};
@@ -99,7 +100,8 @@ impl TestWindow {
         let clipboard = rune::clipboard::memory();
         rt.use_clipboard(&clipboard);
         let allowed = self.lint.then(|| self.allowed.map_or_else(Vec::new, |file| load_allowances(&file).unwrap_or_else(|e| panic!("{e}"))));
-        let mut ui = Ui { rt, clipboard, allowed, endless: false, last_click: None };
+        let popups = popups::Popups::new(&rt, &clipboard);
+        let mut ui = Ui { rt, popups, clipboard, allowed, endless: false, last_click: None };
         ui.settle();
         ui
     }
@@ -114,6 +116,7 @@ fn package() -> PathBuf { std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::fr
 pub struct Ui<S: 'static> {
     /// Rune's runtime, for all that isn't here: `ui.rt.state` is the app's state. After a direct change, call [`Ui::settle`].
     pub rt: Runtime<S>,
+    popups: popups::Popups,
     clipboard: MemoryClipboard,
     /// What the layout check allows. Without a list, there is no check.
     allowed: Option<Vec<AllowEntry>>,
@@ -136,16 +139,18 @@ impl<S: 'static> Ui<S> {
             let time = self.rt.clock() - start;
             if self.endless && time >= ENDLESS { break }
             assert!(time < LIMIT, "{}", self.restless());
-            self.rt.frame(FRAME);
+            self.frame(FRAME);
             still = if self.busy() { 0 } else { still + 1 };
         }
         self.lint();
     }
 
-    fn busy(&self) -> bool { self.rt.animating() || self.rt.stale() || self.rt.next_wake().is_some_and(|wake| wake < SOON) }
+    fn busy(&self) -> bool { self.rt.animating() || self.rt.stale() || self.next_wake().is_some_and(|wake| wake < SOON) }
+
+    fn next_wake(&self) -> Option<Duration> { self.rt.next_wake().into_iter().chain(self.popups_wait()).min() }
 
     fn restless(&self) -> String {
-        let moving: Vec<String> = self.rt.elements().iter().filter(|e| e.moving || e.loop_phase.is_some()).map(find::describe).collect();
+        let moving: Vec<String> = popups::elements(&self.rt).iter().filter(|e| e.moving || e.loop_phase.is_some()).map(find::describe).collect();
         let what = if moving.is_empty() { "No element moves, but the app asks for a new frame again and again".to_owned() } else { format!("These still move:\n  {}", moving.join("\n  ")) };
         format!("the window is not at rest after {LIMIT} seconds of its clock. {what}\nFor a motion that has no end, such as a progress spinner, call ui.allow_endless_motion(true)")
     }
@@ -169,8 +174,8 @@ impl<S: 'static> Ui<S> {
             if left <= 1e-9 { return }
             // As a window does, sleep while nothing moves until the next timer. The last frame of the sleep is a short
             // one, because a motion that starts in it moves on by that frame.
-            let sleep = if self.busy() { 0.0 } else { self.rt.next_wake().map_or(left, |wake| wake.as_secs_f64().min(left)) - FRAME };
-            self.rt.frame(if sleep > FRAME { sleep } else { left.min(FRAME) });
+            let sleep = if self.busy() { 0.0 } else { self.next_wake().map_or(left, |wake| wake.as_secs_f64().min(left)) - FRAME };
+            self.frame(if sleep > FRAME { sleep } else { left.min(FRAME) });
         }
     }
 
@@ -206,8 +211,8 @@ impl<S: 'static> Ui<S> {
     /// Moves the pointer to an element, and leaves it there. For a tooltip, call [`Ui::advance`] after it.
     #[track_caller]
     pub fn hover(&mut self, find: impl Into<Find>) {
-        let (x, y) = self.point(&find.into());
-        self.rt.pointer_move(x, y);
+        let at = self.point(&find.into());
+        self.pointer_to(at);
         self.settle();
     }
 
@@ -217,16 +222,16 @@ impl<S: 'static> Ui<S> {
         const STEPS: u8 = 8;
         let (x, y) = self.point(&find.into());
         self.wait_for_a_new_click();
-        self.rt.pointer_move(x, y);
-        self.rt.frame(FRAME);
-        self.rt.pointer_down(x, y);
-        self.rt.frame(FRAME);
+        self.pointer_to((x, y));
+        self.frame(FRAME);
+        self.pointer_button((x, y), PointerButton::Primary, true);
+        self.frame(FRAME);
         for step in 1..=STEPS {
             let part = f32::from(step) / f32::from(STEPS);
-            self.rt.pointer_move(x + dx * part, y + dy * part);
-            self.rt.frame(FRAME);
+            self.pointer_to((x + dx * part, y + dy * part));
+            self.frame(FRAME);
         }
-        self.rt.pointer_up(x + dx, y + dy);
+        self.pointer_button((x + dx, y + dy), PointerButton::Primary, false);
         self.clicked();
     }
 
@@ -234,9 +239,9 @@ impl<S: 'static> Ui<S> {
     /// what is further right.
     #[track_caller]
     pub fn wheel(&mut self, find: impl Into<Find>, dx: f32, dy: f32) {
-        let (x, y) = self.point(&find.into());
-        self.rt.pointer_move(x, y);
-        self.rt.wheel_xy(x, y, -dx, -dy);
+        let at = self.point(&find.into());
+        self.pointer_to(at);
+        self.pointer_wheel(at, -dx, -dy);
         self.settle();
     }
 
@@ -249,13 +254,13 @@ impl<S: 'static> Ui<S> {
         self.clicked();
     }
 
-    fn press_and_release(&mut self, (x, y): (f32, f32), button: PointerButton) {
-        self.rt.pointer_move(x, y);
-        self.rt.frame(FRAME);
-        self.rt.button_down(x, y, button);
-        self.rt.frame(FRAME);
-        self.rt.button_up(x, y, button);
-        self.rt.frame(FRAME);
+    fn press_and_release(&mut self, at: (f32, f32), button: PointerButton) {
+        self.pointer_to(at);
+        self.frame(FRAME);
+        self.pointer_button(at, button, true);
+        self.frame(FRAME);
+        self.pointer_button(at, button, false);
+        self.frame(FRAME);
     }
 
     /// Two clicks of a test are two single clicks.
@@ -290,10 +295,10 @@ impl<S: 'static> Ui<S> {
     fn stroke(&mut self, event: KeyEvent) {
         self.rt.physical_input(PhysicalInput::Modifiers(event.mods));
         self.rt.key(event.clone());
-        self.rt.frame(FRAME);
+        self.frame(FRAME);
         self.rt.key_up(event);
         self.rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
-        self.rt.frame(FRAME);
+        self.frame(FRAME);
     }
 
     // ----- The app -----
@@ -314,21 +319,21 @@ impl<S: 'static> Ui<S> {
     #[track_caller]
     pub fn get(&self, find: impl Into<Find>) -> Element {
         let find = find.into();
-        match find::one(&self.rt, &find) { Ok(info) => find::element(&self.rt, info), Err(why) => panic!("{why}") }
+        match find::one(self, &find) { Ok(info) => find::element(self, info), Err(why) => panic!("{why}") }
     }
 
     /// All the elements that `find` describes, in the order of the tree.
     pub fn all(&self, find: impl Into<Find>) -> Vec<Element> {
-        find::all(&self.rt, &find.into()).into_iter().map(|info| find::element(&self.rt, info)).collect()
+        find::all(self, &find.into()).into_iter().map(|info| find::element(self, info)).collect()
     }
 
     /// Whether there is such an element.
-    pub fn has(&self, find: impl Into<Find>) -> bool { !find::all(&self.rt, &find.into()).is_empty() }
+    pub fn has(&self, find: impl Into<Find>) -> bool { !find::all(self, &find.into()).is_empty() }
 
     /// The key of the element with the focus, or of the closest element with a key around it. A text field has its
     /// key around the part that takes the focus. The content of a scrollable container is passed over: the container has the key.
     pub fn focused(&self) -> Option<String> {
-        let elements = self.rt.elements();
+        let elements = popups::elements(&self.rt);
         let mut at = elements.iter().find(|e| e.focused && !e.exiting);
         while let Some(e) = at {
             if e.key.is_some() && e.role != "presentation" { return e.key.clone() }
@@ -338,7 +343,7 @@ impl<S: 'static> Ui<S> {
     }
 
     /// What a screen reader gets, as text: one line for each element, with its role, name, key, value and states.
-    pub fn tree(&self) -> String { snapshot::tree(&self.rt) }
+    pub fn tree(&self) -> String { snapshot::tree(&self.accessibility()) }
 
     /// Compares [`Ui::tree`] with `tests/snapshots/<name>.txt` in the package. With `RUWEL_UPDATE_SNAPSHOTS=1` in
     /// the environment, it writes the file instead. Without it, a file that is not there is a failure.
@@ -353,13 +358,17 @@ impl<S: 'static> Ui<S> {
     /// [`TestWindow::allowed_lint`]. It presses Tab until the focus comes round, so the focus can be elsewhere afterwards.
     #[track_caller]
     pub fn check_accessibility(&mut self) {
+        assert!(!popups::any(&self.rt), "check_accessibility doesn't look into the popups of Rune's own host yet (docs/testing-apps.md in Ruwel). Close them first, or open the app without ruwel::shared_popup::connect");
         let problems = ruwel::a11y_audit::audit(&mut self.rt);
         self.judge(problems, "the window has accessibility problems (docs/testing-apps.md in Ruwel explains the rules)");
     }
 
     #[track_caller]
-    fn lint(&self) {
-        if self.allowed.is_some() { self.judge(lint_runtime(&self.rt, self.rt.viewport()), "the layout has problems (docs/LAYOUT_LINT.md in Ruwel explains the rules)") }
+    fn lint(&mut self) {
+        if self.allowed.is_none() { return }
+        let mut problems = lint_runtime(&self.rt, self.rt.viewport());
+        problems.extend(self.popup_problems());
+        self.judge(problems, "the layout has problems (docs/LAYOUT_LINT.md in Ruwel explains the rules)")
     }
 
     /// Fails with the problems that the app doesn't allow.
@@ -373,7 +382,7 @@ impl<S: 'static> Ui<S> {
 
     #[track_caller]
     fn point(&self, find: &Find) -> (f32, f32) {
-        match find::point(&self.rt, find) { Ok(at) => at, Err(why) => panic!("{why}") }
+        match find::point(self, find) { Ok(at) => at, Err(why) => panic!("{why}") }
     }
 }
 
@@ -381,8 +390,8 @@ impl<S: 'static> Ui<S> {
 fn on_screen<S: 'static>(rt: &Runtime<S>, (x, y): (f32, f32)) -> bool {
     let (w, h) = rt.viewport();
     let within = |[left, top, width, height]: [f32; 4]| x >= left && y >= top && x < left + width && y < top + height;
-    within([0.0, 0.0, w, h]) || rt.popup_paints().iter().any(|popup| !popup.exiting && within(popup.rect))
+    within([0.0, 0.0, w, h]) || rt.popup_paints().iter().any(|popup| !popup.exiting && within(popup.rect)) || popups::at(rt, (x, y))
 }
 
 /// The elements that are there: without those that only play the end of their life.
-fn live<S: 'static>(rt: &Runtime<S>) -> Vec<ElementInfo> { rt.elements().into_iter().filter(|e| !e.exiting).collect() }
+fn live<S: 'static>(ui: &Ui<S>) -> Vec<ElementInfo> { popups::elements(&ui.rt).into_iter().filter(|e| !e.exiting).collect() }

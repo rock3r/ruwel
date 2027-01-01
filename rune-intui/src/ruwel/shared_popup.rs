@@ -84,6 +84,8 @@ struct Anchored {
     known: Option<[f32; 4]>,
 }
 
+type SetUp = Box<dyn FnOnce(&mut PopupHost)>;
+
 /// What a window's view and its popups' views both use.
 #[derive(Default)]
 pub(super) struct Shared {
@@ -97,6 +99,8 @@ pub(super) struct Shared {
     anchors: HashMap<UiKey, Anchored>,
     /// The screen of a headless run, in place of `screen`.
     headless: Option<ScreenGeometry>,
+    /// What changes the host of a headless run before its first popup.
+    set_up: Option<SetUp>,
     /// Whether the window was not the active one in the last turn.
     inactive: bool,
     /// How many popups there were so far.
@@ -119,9 +123,14 @@ impl std::fmt::Debug for Popups { fn fmt(&self, f: &mut std::fmt::Formatter<'_>)
 #[cfg(not(target_arch = "wasm32"))]
 type Turn<S> = fn(&mut S, SharedPopupOp, &mut Tx) -> SharedPopupOutcome;
 
+/// How to get from a state to its host.
+type Hosts<S> = (fn(&S) -> Option<&PopupHost>, fn(&mut S) -> &mut PopupHost);
+
 thread_local! {
     /// The [`Turn`] of each type of state that has shown a popup. `fonts::app` knows only that a state is `'static`.
     static TURNS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
+    /// The [`Hosts`] of the same types of state, for a test that knows only that a state is `'static`.
+    static HOSTS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
     /// The window of each app by its type of state, until its host has it.
     static WINDOWS: RefCell<HashMap<TypeId, WindowHandle>> = RefCell::default();
     /// What wakes the window of each app. A wake that a window event handler asks for is lost when the handler changes nothing.
@@ -255,6 +264,8 @@ impl Popups {
             self.host().bind_window(window);
             if let Some(wake) = WAKES.with_borrow(|w| w.get(&TypeId::of::<S>()).cloned()) { self.host().set_waker(move || wake()) }
         }
+        let set_up = shared.borrow_mut().set_up.take();
+        if let Some(set_up) = set_up { set_up(self.host()) }
         let mut gone = Vec::new();
         {
             let shared = &mut *shared.borrow_mut();
@@ -361,6 +372,20 @@ pub fn id<S: 'static>(key: &str) -> Option<PopupId> { of::<S>()?.borrow().slots.
 /// Places the native popups of the app whose state is an `S` on `screen`, for a headless run, which has no display.
 pub fn headless_screen<S: 'static>(screen: ScreenGeometry) { if let Some(shared) = of::<S>() { shared.borrow_mut().headless = Some(screen) } }
 
+/// Whether the app whose state is an `S` got [`connect`].
+pub fn connected<S: 'static>() -> bool { of::<S>().is_some() }
+
+/// Changes the host of a headless run before its first popup opens, as `ruwel-test` does for a clock of its own.
+pub fn on_headless_host<S: 'static>(set_up: impl FnOnce(&mut PopupHost) + 'static) { if let Some(shared) = of::<S>() { shared.borrow_mut().set_up = Some(Box::new(set_up)) } }
+
+fn hosts<S: 'static>() -> Option<Hosts<S>> { HOSTS.with_borrow(|h| h.get(&TypeId::of::<S>()).cloned())?.downcast_ref::<Hosts<S>>().copied() }
+
+/// Rune's host in `state`, for a test that doesn't know how the state holds it. `None` until the app has shown a popup.
+pub fn host_in<S: 'static>(state: &S) -> Option<&PopupHost> { hosts::<S>()?.0(state) }
+
+/// [`host_in`], to send input to a popup.
+pub fn host_in_mut<S: 'static>(state: &mut S) -> Option<&mut PopupHost> { Some(hosts::<S>()?.1(state)) }
+
 /// The open native popups of the app whose state is an `S`, by key, the lowest first. Tests use it with [`Popups::host`].
 pub fn open<S: 'static>() -> Vec<(UiKey, PopupId)> {
     let Some(shared) = of::<S>() else { return Vec::new() };
@@ -424,6 +449,7 @@ impl Opener {
         let shared = &self.0;
         #[cfg(not(target_arch = "wasm32"))]
         TURNS.with_borrow_mut(|t| { t.entry(TypeId::of::<S>()).or_insert_with(|| Rc::new(turn::<S> as Turn<S>)); });
+        HOSTS.with_borrow_mut(|h| { h.entry(TypeId::of::<S>()).or_insert_with(|| { let hosts: Hosts<S> = (|s| s.ix().popups.host.as_ref(), host::<S>); Rc::new(hosts) }); });
         let scale = cx.env().scale;
         let size = shared.borrow().size(cx, key).map(|r| [r[0].floor().max(1.0), r[1].floor().max(1.0)]);
         let known = shared.borrow().geometry(scale);

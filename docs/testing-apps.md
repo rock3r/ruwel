@@ -85,6 +85,26 @@ test and `ui.tree()` show, such as `check-box`. Two things differ from what you 
 **Popups and menus work in the same way.** In Ruwel they are windows of their own. A test finds, clicks and reads what is
 in them as it does in the main window, also where a popup reaches out of it.
 
+The same test works for an app that calls [`ruwel::shared_popup::connect`](popups.md): there Rune's own host shows the popups, and
+all places are still points of the main window. Turn on the feature `shared-popups`, and open the app with `open_app`:
+
+```toml
+[dev-dependencies]
+ruwel-test = { path = "../ruwel/rune-intui/test", features = ["shared-popups"] }
+```
+
+Three things differ:
+
+- **A dialog** has the key `<key>__dialog` in `ui.tree()`, and not the state `modal`. So a snapshot of a dialog is for one of the
+  two ways.
+- **A key that is in two popups** is not a layout problem, because each popup has a tree of its own. It is an error when a test
+  asks for the key. Say which one with `inside`.
+- **`ui.check_accessibility()`** doesn't look into these popups yet, and fails while one is open.
+
+To read these popups, the feature turns on `test-hooks` of `rune-shell`. Cargo turns that on for each crate that it builds
+together with your tests, and not for the app that you ship. With it, Rune stops an app that a test starts with `App::run` and a flag
+such as `--snap`. Use `App::try_run` in such a test.
+
 ## Use the mouse and the keyboard
 
 | Call | What it does |

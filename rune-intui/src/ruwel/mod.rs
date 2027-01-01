@@ -129,6 +129,10 @@ pub trait AccessibilityValue {
     fn accessibility_value(&self) -> serde_json::Value;
 }
 impl<S: 'static> AccessibilityValue for rune::Runtime<S> {
+    fn accessibility_value(&self) -> serde_json::Value { self.core().accessibility_value() }
+}
+/// The tree of a window, or of a popup that Rune's own host shows.
+impl AccessibilityValue for rune_host::runtime::RuntimeCore {
     fn accessibility_value(&self) -> serde_json::Value {
         let mut tree = serde_json::from_str(&self.accessibility_json().to_string()).expect("Rune's accessibility tree is valid JSON");
         let elements = self.elements();

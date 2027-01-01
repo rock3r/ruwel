@@ -13,7 +13,8 @@ fn view(_: &(), _: &mut Cx<()>) -> El {
 fn main() {
     if let Some(file) = env::var_os("TRACE_CHILD") {
         trace::start();
-        trace::frames(App::new(AppSpec::new("Child", (200.0, 100.0), || (), view))).run();
+        // Not `run`: in a build with ruwel-test, which turns on hooks of Rune's own tests, Rune stops a headless `run`.
+        trace::frames(App::new(AppSpec::new("Child", (200.0, 100.0), || (), view))).try_run().unwrap();
         trace::stop().expect("it recorded").save("Child", file).unwrap();
         return;
     }

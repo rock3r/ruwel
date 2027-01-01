@@ -1,13 +1,11 @@
 //! The accessibility tree as text, and its comparison with a file.
 use crate::find::{children, states, string};
-use rune::Runtime;
-use ruwel::AccessibilityValue;
 use serde_json::Value;
 use std::path::Path;
 
-pub(crate) fn tree<S: 'static>(rt: &Runtime<S>) -> String {
+pub(crate) fn tree(window: &Value) -> String {
     let mut out = String::new();
-    write(&rt.accessibility_value(), 0, &mut out);
+    write(window, 0, &mut out);
     out
 }
 

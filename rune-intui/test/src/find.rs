@@ -1,6 +1,7 @@
 //! How a test says which element it means, and what it gets.
-use rune::{ElementInfo, Runtime};
-use ruwel::{AccessibilityValue, field_keys::is_input, layout_lint::glob};
+use crate::Ui;
+use rune::ElementInfo;
+use ruwel::{field_keys::is_input, layout_lint::glob};
 use serde_json::Value;
 
 /// Which element a test means. A string is a key, and `(x, y)` is a point of the window.
@@ -79,35 +80,35 @@ impl Element {
     }
 }
 
-pub(crate) fn all<S: 'static>(rt: &Runtime<S>, find: &Find) -> Vec<ElementInfo> {
-    let elements = crate::live(rt);
+pub(crate) fn all<S: 'static>(ui: &Ui<S>, find: &Find) -> Vec<ElementInfo> {
+    let elements = crate::live(ui);
     let around: Option<Vec<String>> = find.inside.as_ref().map(|key| elements.iter().filter(|e| e.key.as_ref() == Some(key)).map(|e| format!("{}/", e.path)).collect());
     let found = match &find.by {
         By::Key(key) => elements.into_iter().filter(|e| e.key.as_ref().is_some_and(|k| glob(key, k))).collect(),
         By::Text(text) => elements.into_iter().filter(|e| e.text.as_ref() == Some(text)).collect(),
-        By::Role(role, name) => rt.find_all_by_role(role, name),
+        By::Role(role, name) => crate::popups::all_by_role(&ui.rt, role, name),
         By::Point(..) => Vec::new(),
     };
     found.into_iter().filter(|e| around.as_ref().is_none_or(|around| around.iter().any(|path| e.path.starts_with(path)))).collect()
 }
 
-pub(crate) fn one<S: 'static>(rt: &Runtime<S>, find: &Find) -> Result<ElementInfo, String> {
-    let mut found = all(rt, find);
+pub(crate) fn one<S: 'static>(ui: &Ui<S>, find: &Find) -> Result<ElementInfo, String> {
+    let mut found = all(ui, find);
     match found.len() {
         1 => Ok(found.remove(0)),
-        0 => Err(format!("no element has {find}. {}", there(rt, find))),
+        0 => Err(format!("no element has {find}. {}", there(ui, find))),
         n => Err(format!("{n} elements have {find}. Use a key, or `inside`:\n  {}", found.iter().map(describe).collect::<Vec<_>>().join("\n  "))),
     }
 }
 
 /// What the test could have meant.
-fn there<S: 'static>(rt: &Runtime<S>, find: &Find) -> String {
+fn there<S: 'static>(ui: &Ui<S>, find: &Find) -> String {
     const MOST: usize = 80;
-    if let Some(key) = &find.inside && all(rt, &crate::key(key.clone())).is_empty() { return format!("There is no {key:?} to look inside") }
+    if let Some(key) = &find.inside && all(ui, &crate::key(key.clone())).is_empty() { return format!("There is no {key:?} to look inside") }
     let mut what: Vec<String> = match &find.by {
-        By::Key(_) => crate::live(rt).into_iter().filter_map(|e| e.key).collect(),
-        By::Text(_) => crate::live(rt).into_iter().filter_map(|e| e.text).map(|text| format!("{text:?}")).collect(),
-        By::Role(..) => nodes(&rt.accessibility_value()).iter().filter(|n| !string(n, "name").is_empty()).map(|n| format!("{} {:?}", string(n, "role"), string(n, "name"))).collect(),
+        By::Key(_) => crate::live(ui).into_iter().filter_map(|e| e.key).collect(),
+        By::Text(_) => crate::live(ui).into_iter().filter_map(|e| e.text).map(|text| format!("{text:?}")).collect(),
+        By::Role(..) => nodes(&ui.accessibility()).iter().filter(|n| !string(n, "name").is_empty()).map(|n| format!("{} {:?}", string(n, "role"), string(n, "name"))).collect(),
         By::Point(..) => return "A point is only for the pointer".to_owned(),
     };
     let left_out = what.len().saturating_sub(MOST);
@@ -117,12 +118,12 @@ fn there<S: 'static>(rt: &Runtime<S>, find: &Find) -> String {
 }
 
 /// Where a click on the element goes: the middle of the part that is in view.
-pub(crate) fn point<S: 'static>(rt: &Runtime<S>, find: &Find) -> Result<(f32, f32), String> {
+pub(crate) fn point<S: 'static>(ui: &Ui<S>, find: &Find) -> Result<(f32, f32), String> {
     if let By::Point(x, y) = find.by { return Ok((x, y)) }
-    let e = one(rt, find)?;
+    let e = one(ui, find)?;
     let [x, y, w, h] = e.visible;
     let at = (x + w / 2.0, y + h / 2.0);
-    if w <= 0.0 || h <= 0.0 || !crate::on_screen(rt, at) {
+    if w <= 0.0 || h <= 0.0 || !crate::on_screen(&ui.rt, at) {
         return Err(format!("the pointer can't get to the element with {find}, because it is out of view: {}. Scroll to it first, or open a larger window", describe(&e)));
     }
     Ok(at)
@@ -134,8 +135,8 @@ pub(crate) fn describe(e: &ElementInfo) -> String {
     format!("{}{}{}{} at [{x:.1}, {y:.1}, {w:.1}, {h:.1}], path {}", e.role, named("key", &e.key), named("name", &e.accessible_name), named("text", &e.text), e.path)
 }
 
-pub(crate) fn element<S: 'static>(rt: &Runtime<S>, info: ElementInfo) -> Element {
-    let tree = rt.accessibility_value();
+pub(crate) fn element<S: 'static>(ui: &Ui<S>, info: ElementInfo) -> Element {
+    let tree = ui.accessibility_around(&info.path);
     // The tree has no paths, so an element's node is the one with its key and its place. A text field's node is its
     // input, which has the key there of the box around it: a test can ask for the box, by its key, or for the input, by its role.
     let node = nodes(&tree).into_iter().find(|n| {
