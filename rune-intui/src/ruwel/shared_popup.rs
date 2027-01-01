@@ -574,7 +574,8 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let covered = shared.slots.iter().flatten().any(|p| p.modal && p.id.is_some() && p.order > order && p.mounted > 0);
     if let Some((key, ready)) = &mut shared.focus_back && !covered && cx.window_layout(key).is_some() { *ready = true }
     drop(shared);
-    let content = drawn.unwrap_or_else(|| {
+    // What only stays on the screen takes no input, and it can't take the focus back from the control that gets it.
+    let content = drawn.map(El::inert).unwrap_or_else(|| {
         let content = content.unwrap_or_else(|| later.map_or_else(el, |build| build(s, cx)));
         if let Some(p) = popups.borrow_mut().slots.get_mut(N).and_then(Option::as_mut) { p.drawn = Some(content.clone()) }
         content
