@@ -30,6 +30,7 @@ rune-update = { git = "https://github.com/rock3r/rune.git", rev = "06ebf5ef3a48d
 rune-host = { git = "https://github.com/rock3r/rune.git", rev = "06ebf5ef3a48ddee0c98b4e728e5bff725670485" }
 rune-i18n = { git = "https://github.com/rock3r/rune.git", rev = "06ebf5ef3a48ddee0c98b4e728e5bff725670485" }
 rune-shell = { git = "https://github.com/rock3r/rune.git", rev = "06ebf5ef3a48ddee0c98b4e728e5bff725670485" }
+rune-devtools = { git = "https://github.com/rock3r/rune.git", rev = "06ebf5ef3a48ddee0c98b4e728e5bff725670485" }
 
 # Builds in this repository use the Rune that setup.sh patches. Cargo reads this table only from the
 # workspace it builds, so an app gets the commit above.
@@ -38,6 +39,7 @@ rune = { path = "../vendor/rune/crates/rune" }
 rune-update = { path = "../vendor/rune/crates/rune-update" }
 rune-i18n = { path = "../vendor/rune/crates/rune-i18n" }
 rune-shell = { path = "../vendor/rune/crates/rune-shell" }
+rune-devtools = { path = "../vendor/rune/crates/rune-devtools" }
 rune-host = { path = "../vendor/rune/crates/rune-host" }
 
 [features]
