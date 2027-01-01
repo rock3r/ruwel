@@ -2640,6 +2640,8 @@ name = "ruwel-test"
 version = "0.0.1"
 dependencies = [
  "rune",
+ "rune-host",
+ "rune-shell",
  "ruwel",
  "serde_json",
 ]
