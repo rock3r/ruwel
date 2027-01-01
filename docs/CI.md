@@ -14,8 +14,9 @@ It needs no secret and can only read the repository, so it is safe for a PR from
 | 03:00 UTC, or by hand | macOS and Windows | `cargo test`, and the script checks on Ubuntu again |
 
 - **The dependencies are optimized a little, and our own crates are not.** The tests draw a lot. Without this they took 24 minutes on
-  the Ubuntu runner, and with it about 4. With our own crates optimized too, compiling took 25 minutes and not 11.
-- **The cache makes a PR fast.** It has the compiled dependencies. A PR can use only its own caches and those of `main`, so the
+  the Ubuntu runner, and with it 3 to 6. With our own crates optimized too, compiling took 25 minutes and not 11.
+- **The cache makes a PR fast.** It has the compiled dependencies. With it the tests job takes 7 minutes, and without it 19. Clippy
+  takes a minute and a half. A PR can use only its own caches and those of `main`, so the
   checks run on `main` too. A new Rune or a changed patch compiles all of it again.
 - **macOS and Windows take longer,** so a PR doesn't wait for them: 51 and 43 minutes with an empty cache, measured on 2027-01-01. The
   tests pass on both.
