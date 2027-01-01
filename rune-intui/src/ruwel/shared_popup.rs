@@ -45,6 +45,8 @@ struct Popup {
     key: UiKey,
     /// Its content, as the window's view last built it.
     content: El,
+    /// What its own view drew last. The window's view doesn't know the places in the popup, so what it built can look different.
+    drawn: Option<El>,
     /// A [`Later`] that builds it anew from the app's state, for `popup::popup_view`.
     later: Option<Rc<dyn Any>>,
     /// The native popup, while there is one.
@@ -478,7 +480,7 @@ impl Opener {
                 None => {
                     shared.opened += 1;
                     let order = shared.opened;
-                    let popup = Some(Popup { key: key.clone(), content: content.clone(), later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false });
+                    let popup = Some(Popup { key: key.clone(), content: content.clone(), drawn: None, later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false });
                     match shared.slots.iter().position(Option::is_none) {
                         Some(free) => shared.slots[free] = popup,
                         None if shared.slots.len() < SLOTS => shared.slots.push(popup),
@@ -505,11 +507,11 @@ fn bare(mut e: El) -> El {
     e.focusable(false)
 }
 
-/// The element around the panel of the dialog keyed `key`, in the dialog's own tree. The first control in it gets the focus when the
+/// The element around the panel of the dialog keyed `key`, in the dialog's own tree. A screen reader hears that it is modal. The first control in it gets the focus when the
 /// dialog opens and no control asks for it, as Rune's `El::modal` gives it.
 pub(super) fn dialog<S: HasIx>(key: &UiKey) -> El {
     let me = format!("{key}__dialog");
-    el().key(me.clone()).role("dialog")
+    el().key(me.clone()).role("dialog").a11y_modal()
         .on_mount(move |_: &mut S, _| if let Some(shared) = of::<S>() { shared.borrow_mut().focus_first = Some((me.clone(), 1)) })
         .on_focus_within_change(|_: &mut S, within, _| if within && let Some(shared) = of::<S>() { shared.borrow_mut().focus_first = None })
 }
@@ -548,13 +550,17 @@ type Later<S> = Rc<dyn Fn(&S, &Cx<S>) -> El>;
 /// The view of the native popup in slot `N`.
 fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     cx.no_focus_rescue();
-    let Some(shared) = of::<S>() else { return el() };
-    let mut shared = shared.borrow_mut();
+    let Some(popups) = of::<S>() else { return el() };
+    let mut shared = popups.borrow_mut();
     let Some(p) = shared.slots.get_mut(N).and_then(Option::as_mut) else { return el() };
     if let Some(r) = cx.layout(&p.key) { p.size = Some([r[2], r[3]]) }
     let me = p.key.clone();
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
-    let (at, order, content) = (p.at.unwrap_or_default(), p.order, p.content.clone());
+    // It stays on the screen until the next turn after it closed, and the app's state has nothing to show in it any more.
+    let closed = p.closed || p.left && p.mounted <= 0;
+    let (at, order) = (p.at.unwrap_or_default(), p.order);
+    let drawn = if closed { p.drawn.clone() } else { None };
+    let content = (drawn.is_none() && later.is_none()).then(|| p.content.clone());
     // While this popup has the focus, the keys come here also when a later popup is over it.
     let mut over: Vec<_> = shared.slots.iter().flatten().filter(|p| p.order > order && (p.id.is_some() || p.modal && p.refused)).filter_map(|p| Some((p.order, p.keys.clone()?))).collect();
     over.sort_by_key(|o| o.0);
@@ -568,7 +574,11 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let covered = shared.slots.iter().flatten().any(|p| p.modal && p.id.is_some() && p.order > order && p.mounted > 0);
     if let Some((key, ready)) = &mut shared.focus_back && !covered && cx.window_layout(key).is_some() { *ready = true }
     drop(shared);
-    let content = later.map_or(content, |build| build(s, cx));
+    let content = drawn.unwrap_or_else(|| {
+        let content = content.unwrap_or_else(|| later.map_or_else(el, |build| build(s, cx)));
+        if let Some(p) = popups.borrow_mut().slots.get_mut(N).and_then(Option::as_mut) { p.drawn = Some(content.clone()) }
+        content
+    });
     // A press on what takes no focus leaves it where it is, as in the app's root (`ruwel::popup`).
     // Int UI animates no change of state. Rune builds this view after a change in the window without the `Tx::instant` of the
     // handler, so the popup says it itself: `instant_changes` for places and sizes, and no spring for colours. Content that animates

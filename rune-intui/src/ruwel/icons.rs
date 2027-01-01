@@ -12,7 +12,7 @@
 //! Jewel's standalone renderer resolves only `_dark` and stroke files, and fails when a `_dark`
 //! file is missing, so it is not the reference for this part.
 use rune::{El, Image, ImageCache, Waker, el};
-use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::Arc};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc, sync::Arc};
 
 mod embedded { include!("../../embedded/icons.rs"); }
 pub mod analytic;
@@ -232,10 +232,20 @@ type AnalyticKey = (String, IconHints, u32, u32);
 /// Rasterizes icons through Rune's image cache. Each request (path, theme, size, scale, whether a
 /// size variant was asked for, and the patcher) is resolved and rasterized once, then reused; a
 /// change of theme, size, scale or patcher is a new request.
+///
+/// A clone is cheap and draws from the same cache, for content that is built after the view has run, such as a
+/// [`super::dialog::dialog_view`]'s.
+#[derive(Clone)]
 pub struct Icons {
+    shared: Rc<Shared>,
+    loaders: Vec<Rc<dyn IconLoader>>,
+    blocking: bool,
+}
+
+/// What the clones of an [`Icons`] have in common.
+struct Shared {
     cache: ImageCache,
     sources: Vec<Box<dyn IconSource>>,
-    loaders: Vec<Box<dyn IconLoader>>,
     loaded: RefCell<HashMap<Key, Option<Image>>>,
     /// The intrinsic size, in points, of each laid-out request (path, theme, scale), so a redraw
     /// does not read the file again.
@@ -258,7 +268,6 @@ pub struct Icons {
     selected: RefCell<HashMap<String, String>>,
     /// The missing icons that a debug build has printed a warning about.
     warned: RefCell<HashSet<String>>,
-    blocking: bool,
     /// The icons' clock, in ms: the frame clock `Icons::advance` was last given.
     clock: std::cell::Cell<f64>,
     /// When the earliest animation drawn since the last advance wants its next draw, in ms.
@@ -285,9 +294,9 @@ impl layers::Live for Now<'_> {
         let icons = self.0;
         let key = format!("{frames:?}");
         let steps = animation::steps(frames);
-        let state = icons.animations.borrow().get(&key).copied();
-        let (state, shown) = animation::draw(state, &steps, icons.clock.get())?;
-        icons.animations.borrow_mut().insert(key, state);
+        let state = icons.shared.animations.borrow().get(&key).copied();
+        let (state, shown) = animation::draw(state, &steps, icons.shared.clock.get())?;
+        icons.shared.animations.borrow_mut().insert(key, state);
         icons.want_draw_at(shown.due);
         Some((shown.frame, shown.alpha))
     }
@@ -317,14 +326,15 @@ impl Icons {
     /// Icons read from `sources`, in order.
     pub fn with_sources(waker: Waker, sources: Vec<Box<dyn IconSource>>) -> Icons {
         let resolver = deferred::Resolver { done: Arc::default(), waker: waker.clone(), in_place: cfg!(target_arch = "wasm32") };
-        Icons {
-            cache: ImageCache::new(waker.clone()), sources, loaders: Vec::new(), loaded: RefCell::new(HashMap::new()),
+        let shared = Shared {
+            cache: ImageCache::new(waker.clone()), sources, loaded: RefCell::new(HashMap::new()),
             sizes: RefCell::new(HashMap::new()), fitting: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), disabled: RefCell::new(HashMap::new()),
             analytic: RefCell::new(HashMap::new()),
             composited: RefCell::new(HashMap::new()), selected: RefCell::new(HashMap::new()), warned: RefCell::new(HashSet::new()),
-            blocking: false, clock: std::cell::Cell::new(0.0), due: std::cell::Cell::new(None),
+            clock: std::cell::Cell::new(0.0), due: std::cell::Cell::new(None),
             animations: RefCell::new(HashMap::new()), resolver, pending: RefCell::new(Vec::new()), waker,
-        }
+        };
+        Icons { shared: Rc::new(shared), loaders: Vec::new(), blocking: false }
     }
 
     /// Moves the icons' clock to `clock` seconds, the frame clock Rune passes to an app's poll
@@ -333,10 +343,10 @@ impl Icons {
     pub fn advance(&self, clock: f64) -> Tick {
         // In ms, rounded to whole microseconds, so a wake that lands on its due time is due.
         let now = (clock * 1_000_000.0).round() / 1000.0;
-        self.clock.set(now);
-        let ready = self.resolver.run_pending(&self.pending);
-        match self.due.get() {
-            Some(due) if due <= now => { self.due.set(None); Tick { redraw: true, wake_in: None } }
+        self.shared.clock.set(now);
+        let ready = self.shared.resolver.run_pending(&self.shared.pending);
+        match self.shared.due.get() {
+            Some(due) if due <= now => { self.shared.due.set(None); Tick { redraw: true, wake_in: None } }
             Some(due) => Tick { redraw: ready, wake_in: Some(std::time::Duration::from_secs_f64((due - now) / 1000.0)) },
             None => Tick { redraw: ready, wake_in: None },
         }
@@ -353,9 +363,9 @@ impl Icons {
     /// Records that an animation wants a draw at `at` ms. An earlier time than any recorded wakes
     /// the window, so that its next poll can schedule it.
     fn want_draw_at(&self, at: f64) {
-        if self.due.get().is_none_or(|d| at < d) {
-            self.due.set(Some(at));
-            (self.waker)();
+        if self.shared.due.get().is_none_or(|d| at < d) {
+            self.shared.due.set(Some(at));
+            (self.shared.waker)();
         }
     }
 
@@ -365,7 +375,7 @@ impl Icons {
 
     /// Adds a loader for a format Ruwel does not decode itself. Loaders are tried in the order they
     /// were added, before the built-in SVG and PNG decoders.
-    pub fn with_loader(mut self, loader: impl IconLoader + 'static) -> Icons { self.loaders.push(Box::new(loader)); self }
+    pub fn with_loader(mut self, loader: impl IconLoader + 'static) -> Icons { self.loaders.push(Rc::new(loader)); self }
 
     fn loader(&self, path: &str) -> Option<&dyn IconLoader> { self.loaders.iter().find(|l| l.reads(path)).map(|l| &**l) }
 
@@ -376,7 +386,7 @@ impl Icons {
         if r.path.ends_with(".svg") { svg_rgba(&r.bytes, px) } else { png_rgba(&r.bytes) }
     }
 
-    fn read(&self, path: &str) -> Option<Arc<[u8]>> { self.sources.iter().find_map(|s| s.bytes(path)) }
+    fn read(&self, path: &str) -> Option<Arc<[u8]>> { self.shared.sources.iter().find_map(|s| s.bytes(path)) }
 
     /// The file a request reads, or None when no candidate exists. With `sized`, an SVG drawn at
     /// a size other than its own first tries the variant made for that size.
@@ -404,7 +414,7 @@ impl Icons {
         let stem = path.strip_suffix(".svg")?;
         let own = candidates(path, dark, scale, None);
         let plain = format!("{stem}@{w}x{h}.svg");
-        let source = self.sources.iter().find(|s| s.bytes(&plain).is_some() || own.iter().any(|p| s.bytes(p).is_some()))?;
+        let source = self.shared.sources.iter().find(|s| s.bytes(&plain).is_some() || own.iter().any(|p| s.bytes(p).is_some()))?;
         let bytes = source.bytes(&plain)?;
         let suffix = if stroked { stroke::SUFFIX } else if dark { "_dark" } else { "" };
         let version = format!("{stem}@{w}x{h}{suffix}.svg");
@@ -417,7 +427,7 @@ impl Icons {
         // Each source is searched for every candidate before the next source is tried, as each
         // class loader resolves a key's files in the platform. So an app's light file comes before
         // the platform's dark one, and an app icon never mixes in platform variants.
-        self.sources.iter().find_map(|s| list.iter().find_map(|p| s.bytes(p).map(|bytes| Resolved { path: p.clone(), bytes })))
+        self.shared.sources.iter().find_map(|s| list.iter().find_map(|p| s.bytes(p).map(|bytes| Resolved { path: p.clone(), bytes })))
     }
 
     /// An element `size` points square showing the icon, scaled to that size. Empty while it
@@ -467,7 +477,7 @@ impl Icons {
     /// cutout can clear the layers under it (see `Icons::composited`).
     pub fn icon_layered(&self, layers: &[IconLayer], dark: bool, icon_scale: Option<IconScale>, scale: f32) -> El {
         let c = layers::compose_live(layers, scale, icon_scale, &|path, own| self.intrinsic(path, own.unwrap_or(dark), scale), &Now(self));
-        for icon in &c.pending { self.resolver.start(icon, &self.pending) }
+        for icon in &c.pending { self.shared.resolver.start(icon, &self.shared.pending) }
         if c.drawn.iter().any(Drawn::needs_canvas) { return self.composited(&c, dark, scale) }
         let pt = |px: i32| px as f32 / scale;
         let overflows = c.drawn.iter().any(|d| d.rect[0] < 0 || d.rect[1] < 0 || d.rect[0] + d.rect[2] > c.width || d.rect[1] + d.rect[3] > c.height);
@@ -494,11 +504,11 @@ impl Icons {
         let (w, h) = (c.width as f32 / scale, c.height as f32 / scale);
         let paint = || {
             let rgba = self.paint_layers(c, dark, scale)?;
-            Some(self.cache.rgba(c.width as u32, c.height as u32, rgba))
+            Some(self.shared.cache.rgba(c.width as u32, c.height as u32, rgba))
         };
         // A fade has a new alpha on every step, so its rasters are not kept.
         let image = if c.drawn.iter().any(|d| d.fade.is_some_and(|f| f != 1.0)) { paint() } else {
-            self.composited.borrow_mut().entry((format!("{c:?}"), dark, scale.to_bits())).or_insert_with(paint).clone()
+            self.shared.composited.borrow_mut().entry((format!("{c:?}"), dark, scale.to_bits())).or_insert_with(paint).clone()
         };
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
@@ -552,7 +562,7 @@ impl Icons {
     /// (`BaseImageIconLayerRenderer`). Cached per path, theme and scale, so a redraw does not read
     /// the file again.
     fn intrinsic(&self, path: &str, dark: bool, scale: f32) -> (f64, f64) {
-        let (w, h) = *self.sizes.borrow_mut().entry((path.to_string(), dark, scale.to_bits())).or_insert_with(|| {
+        let (w, h) = *self.shared.sizes.borrow_mut().entry((path.to_string(), dark, scale.to_bits())).or_insert_with(|| {
             self.resolve(path, dark, 16.0, scale, false).and_then(|r| match self.loader(&r.path) {
                 Some(l) => l.size(&r.bytes),
                 None => r.path.ends_with(".svg").then(|| svg_size(&r.bytes)).flatten(),
@@ -579,7 +589,7 @@ impl Icons {
             SizeVariantPolicy::Fitting => {
                 let sizes = layers::fitting_sizes(base, rect, scale, context);
                 let stroked = layout.stroke.is_some();
-                sizes.first().copied().and_then(|largest| *self.fitting.borrow_mut().entry((path.to_string(), dark, stroked, scale.to_bits(), largest))
+                sizes.first().copied().and_then(|largest| *self.shared.fitting.borrow_mut().entry((path.to_string(), dark, stroked, scale.to_bits(), largest))
                     .or_insert_with(|| sizes.iter().copied().find(|&size| self.size_file(path, dark, scale, stroked, size).is_some())))
             }
         };
@@ -592,11 +602,11 @@ impl Icons {
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
         let alpha = layout.alpha.unwrap_or(1.0);
         let key = (path.to_string(), dark, px, scale.to_bits(), sized, layout.tint, alpha.to_bits(), layout.stroke);
-        let image = self.painted.borrow_mut().entry(key).or_insert_with(|| {
+        let image = self.shared.painted.borrow_mut().entry(key).or_insert_with(|| {
             let r = self.source(path, dark, size, scale, sized, None, None, layout.stroke)?;
             let (w, h, mut rgba) = self.decode(&r, px)?;
             paint::paint(&mut rgba, layout.tint, alpha);
-            Some(self.cache.rgba(w, h, rgba))
+            Some(self.shared.cache.rgba(w, h, rgba))
         }).clone();
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
@@ -609,11 +619,11 @@ impl Icons {
     pub fn icon_disabled(&self, path: &str, hints: &IconHints, size: f32, scale: f32, values: [i32; 3]) -> El {
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
         let key = (path.to_string(), hints.clone(), px, scale.to_bits(), values);
-        let image = self.disabled.borrow_mut().entry(key).or_insert_with(|| {
+        let image = self.shared.disabled.borrow_mut().entry(key).or_insert_with(|| {
             let r = self.source(path, hints.is_dark(), size, scale, Variant::Never, None, Some(hints), None)?;
             let (w, h, mut rgba) = self.decode(&r, px)?;
             paint::disabled_appearance(&mut rgba, values[0], values[1], values[2]);
-            Some(self.cache.rgba(w, h, rgba))
+            Some(self.shared.cache.rgba(w, h, rgba))
         }).clone();
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
@@ -624,11 +634,11 @@ impl Icons {
     /// (`general/pin.svg` reads `general/pinSelected.svg`) when a source has one, else `path`, as
     /// the platform tries the variant first and falls back to the plain file. The answer is cached.
     pub fn selected_path(&self, path: &str) -> String {
-        if let Some(p) = self.selected.borrow().get(path) { return p.clone() }
+        if let Some(p) = self.shared.selected.borrow().get(path) { return p.clone() }
         let p = path.rsplit_once('.').map(|(stem, ext)| format!("{stem}Selected.{ext}"))
             .filter(|p| self.resolve(p, false, 16.0, 1.0, false).is_some())
             .unwrap_or_else(|| path.to_string());
-        self.selected.borrow_mut().insert(path.to_string(), p.clone());
+        self.shared.selected.borrow_mut().insert(path.to_string(), p.clone());
         p
     }
 
@@ -653,11 +663,11 @@ impl Icons {
     pub fn icon_themed_analytic(&self, path: &str, hints: &IconHints, size: f32, scale: f32) -> El {
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
         let key = (path.to_string(), hints.clone(), px, scale.to_bits());
-        let image = self.analytic.borrow_mut().entry(key).or_insert_with(|| {
+        let image = self.shared.analytic.borrow_mut().entry(key).or_insert_with(|| {
             let r = self.source(path, hints.is_dark(), size, scale, Variant::Never, None, Some(hints), None)?;
             let analytic = (r.path.ends_with(".svg") && self.loader(&r.path).is_none()).then(|| analytic::svg_rgba(&r.bytes, px)).flatten();
             let (w, h, rgba) = match analytic { Some(raster) => raster, None => self.decode(&r, px)? };
-            Some(self.cache.rgba(w, h, rgba))
+            Some(self.shared.cache.rgba(w, h, rgba))
         }).clone();
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
@@ -668,8 +678,8 @@ impl Icons {
     /// build also prints a warning for each. For an
     /// app's tests: draw a window with [`Icons::blocking`] icons, then check that this is empty.
     pub fn missing(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.loaded.borrow().iter().filter(|(_, i)| i.is_none()).map(|(k, _)| k.0.clone())
-            .chain(self.disabled.borrow().iter().filter(|(_, i)| i.is_none()).map(|(k, _)| k.0.clone())).collect();
+        let mut v: Vec<String> = self.shared.loaded.borrow().iter().filter(|(_, i)| i.is_none()).map(|(k, _)| k.0.clone())
+            .chain(self.shared.disabled.borrow().iter().filter(|(_, i)| i.is_none()).map(|(k, _)| k.0.clone())).collect();
         v.sort();
         v.dedup();
         v
@@ -677,23 +687,23 @@ impl Icons {
 
     /// How many disabled rasters the cache holds.
     #[cfg(test)]
-    pub(crate) fn disabled_rasters(&self) -> usize { self.disabled.borrow().len() }
+    pub(crate) fn disabled_rasters(&self) -> usize { self.shared.disabled.borrow().len() }
 
     /// The stroke colours of the cached rasters drawn with a stroke, with their paths. For tests.
     pub fn stroked(&self) -> Vec<(String, [u8; 4])> {
-        self.loaded.borrow().keys().filter_map(|k| Some((k.0.clone(), k.7?))).collect()
+        self.shared.loaded.borrow().keys().filter_map(|k| Some((k.0.clone(), k.7?))).collect()
     }
 
     /// The cached rasters: each request's path, scale and pixel size, once decoded.
     #[cfg(test)]
     pub(crate) fn rasters(&self) -> Vec<(String, f32, [u32; 2])> {
-        self.loaded.borrow().iter().filter_map(|(k, i)| Some((k.0.clone(), f32::from_bits(k.4), i.as_ref()?.size()?))).collect()
+        self.shared.loaded.borrow().iter().filter_map(|(k, i)| Some((k.0.clone(), f32::from_bits(k.4), i.as_ref()?.size()?))).collect()
     }
 
     /// The rasters made with Skia's analytic anti-aliasing: each request's path and pixel size.
     #[cfg(test)]
     pub(crate) fn analytic_rasters(&self) -> Vec<(String, [u32; 2])> {
-        self.analytic.borrow().iter().filter_map(|(k, i)| Some((k.0.clone(), i.as_ref()?.size()?))).collect()
+        self.shared.analytic.borrow().iter().filter_map(|(k, i)| Some((k.0.clone(), i.as_ref()?.size()?))).collect()
     }
 
     fn draw(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>) -> El {
@@ -721,7 +731,7 @@ impl Icons {
     /// Prints one warning for each missing icon in a debug build, because its place is only empty. Icons without any
     /// source, as many tests have, are missing on purpose.
     fn warn_missing(&self, path: &str) {
-        if cfg!(debug_assertions) && !self.sources.is_empty() && self.warned.borrow_mut().insert(path.to_string()) {
+        if cfg!(debug_assertions) && !self.shared.sources.is_empty() && self.shared.warned.borrow_mut().insert(path.to_string()) {
             eprintln!("ruwel: no source has the icon {path}, so its place stays empty. `ruwel::icons::Embedded` has only the icons of rune-intui/icons.txt");
         }
     }
@@ -730,13 +740,13 @@ impl Icons {
     fn draw_with(&self, path: &str, dark: bool, size: f32, scale: f32, sized: Variant, patcher: Option<&SvgPatcher>,
                  hints: Option<&IconHints>, stroke: Option<[u8; 4]>) -> El {
         let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits(), patcher.cloned(), hints.cloned(), stroke);
-        let image = self.loaded.borrow_mut().entry(key)
+        let image = self.shared.loaded.borrow_mut().entry(key)
             .or_insert_with(|| self.source(path, dark, size, scale, sized, patcher, hints, stroke).and_then(|r| {
                 if self.loader(&r.path).is_some() {
                     let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
                     let (w, h, rgba) = self.decode(&r, px)?;
-                    Some(self.cache.rgba(w, h, rgba))
-                } else if r.path.ends_with(".svg") { Some(self.cache.svg(r.bytes, size, scale)) } else { Some(self.cache.load(r.bytes)) }
+                    Some(self.shared.cache.rgba(w, h, rgba))
+                } else if r.path.ends_with(".svg") { Some(self.shared.cache.svg(r.bytes, size, scale)) } else { Some(self.shared.cache.load(r.bytes)) }
             }))
             .clone();
         #[cfg(not(target_arch = "wasm32"))]
@@ -994,7 +1004,7 @@ mod tests {
         let faded = IconLayout::new().alpha(0.5);
         let _ = i.icon_laid_out("x.svg", false, &faded.scale(IconScale::Factor(2.0)), None, 1.0);
         let _ = i.icon_laid_out("x.svg", false, &faded, None, 2.0);
-        let keys: Vec<(u32, u32)> = i.painted.borrow().keys().map(|k| (k.2, k.3)).collect();
+        let keys: Vec<(u32, u32)> = i.shared.painted.borrow().keys().map(|k| (k.2, k.3)).collect();
         assert_eq!(keys.len(), 2, "one painted raster per display scale: {keys:?}");
         assert!(i.resolve("x.svg", false, 16.0, 2.0, false).is_some_and(|r| r.path == "x@2x.svg"));
     }
@@ -1038,7 +1048,7 @@ mod tests {
         // One warning for each missing icon, also at another scale, and none in a release build. None for an icon that is there.
         let _ = i.icon("missing.svg", true, 16.0, 2.0);
         let warned = if cfg!(debug_assertions) { HashSet::from(["missing.svg".to_string()]) } else { HashSet::new() };
-        assert_eq!(*i.warned.borrow(), warned);
+        assert_eq!(*i.shared.warned.borrow(), warned);
     }
 
     #[test]
@@ -1164,7 +1174,7 @@ mod tests {
     /// and its pixels.
     fn draw_now(i: &Icons, layers: &[IconLayer]) -> (Composed, Vec<u8>) {
         let c = layers::compose_live(layers, 1.0, None, &|p, _| i.intrinsic(p, false, 1.0), &Now(i));
-        for icon in &c.pending { i.resolver.start(icon, &i.pending) }
+        for icon in &c.pending { i.shared.resolver.start(icon, &i.shared.pending) }
         let px = i.paint_layers(&c, false, 1.0).unwrap_or_default();
         (c, px)
     }
@@ -1231,7 +1241,7 @@ mod tests {
         release.send(()).unwrap();
         let start = std::time::Instant::now();
         while !icon.is_done() { assert!(start.elapsed().as_secs() < 5, "the work never finished"); std::thread::yield_now() }
-        while !i.resolver.done.load(Ordering::SeqCst) { std::thread::yield_now() }
+        while !i.shared.resolver.done.load(Ordering::SeqCst) { std::thread::yield_now() }
         assert!(i.advance(0.2).redraw, "a ready result asks for one more draw");
         assert!(!i.advance(0.3).redraw);
         let (c, px) = draw_now(&i, &layers);
@@ -1263,7 +1273,7 @@ mod tests {
         i.advance(0.5);
         let (_, px) = draw_now(&i, &anim);
         assert_eq!(pixel(&px, 2, 0, 0), BLUE, "the result shows");
-        let states: Vec<animation::Clocked> = i.animations.borrow().values().copied().collect();
+        let states: Vec<animation::Clocked> = i.shared.animations.borrow().values().copied().collect();
         assert_eq!(states, [animation::Clocked { step: 0, since: 0.0 }], "one animation, still in the step it started at 0 ms");
     }
 
@@ -1284,7 +1294,7 @@ mod tests {
         let _ = draw_now(&b, &layers);
         release.send(()).unwrap();
         let start = std::time::Instant::now();
-        while !(a.resolver.done.load(Ordering::SeqCst) && b.resolver.done.load(Ordering::SeqCst)) {
+        while !(a.shared.resolver.done.load(Ordering::SeqCst) && b.shared.resolver.done.load(Ordering::SeqCst)) {
             assert!(start.elapsed().as_secs() < 5, "a window was never told the result is ready");
             std::thread::yield_now();
         }
@@ -1313,7 +1323,7 @@ mod tests {
         let c = layers::compose_live(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_, _| (16.0, 16.0), &FinishesAfterRead);
         assert_eq!(pixel(&i.paint_layers(&c, false, 1.0).unwrap(), 2, 0, 0), RED, "this draw shows the placeholder it read");
         assert_eq!(c.pending, std::slice::from_ref(&icon), "so it still waits for the result");
-        for icon in &c.pending { i.resolver.start(icon, &i.pending) }
+        for icon in &c.pending { i.shared.resolver.start(icon, &i.shared.pending) }
         assert!(i.advance(0.0).redraw, "and the window draws again with the result");
     }
 
@@ -1330,12 +1340,12 @@ mod tests {
         let r = runs.clone();
         let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), move || { r.fetch_add(1, Ordering::SeqCst); vec![rect(BLUE, 2)] });
         let (mut i, wakes) = counted();
-        i.resolver.in_place = true;
+        Rc::get_mut(&mut i.shared).unwrap().resolver.in_place = true;
         let layers = [IconLayer::deferred(&icon, IconLayout::new())];
         let _ = draw_now(&i, &layers);
         assert_eq!(wakes.load(Ordering::SeqCst), 1, "queuing the work wakes the window");
         let _ = draw_now(&i, &layers);
-        assert_eq!((i.pending.borrow().len(), wakes.load(Ordering::SeqCst)), (1, 1), "a second draw queues and wakes nothing more");
+        assert_eq!((i.shared.pending.borrow().len(), wakes.load(Ordering::SeqCst)), (1, 1), "a second draw queues and wakes nothing more");
         assert_eq!(runs.load(Ordering::SeqCst), 0, "nothing runs during a draw");
         assert!(i.advance(0.0).redraw, "the poll runs the work and asks for a draw");
         assert_eq!((runs.load(Ordering::SeqCst), pixel(&draw_now(&i, &layers).1, 2, 0, 0)), (1, BLUE));
@@ -1347,7 +1357,7 @@ mod tests {
         let r = runs.clone();
         let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), move || { r.fetch_add(1, Ordering::SeqCst); vec![rect(BLUE, 2)] });
         let ((mut a, _), (mut b, b_wakes)) = (counted(), counted());
-        (a.resolver.in_place, b.resolver.in_place) = (true, true);
+        for icons in [&mut a, &mut b] { Rc::get_mut(&mut icons.shared).unwrap().resolver.in_place = true }
         let layers = [IconLayer::deferred(&icon, IconLayout::new())];
         let (_, _) = (draw_now(&a, &layers), draw_now(&b, &layers));
         assert!(a.advance(0.0).redraw, "the first window's poll runs the work");
@@ -1376,7 +1386,7 @@ mod tests {
         drop(a);
         release.send(()).unwrap();
         let start = std::time::Instant::now();
-        while !b.resolver.done.load(Ordering::SeqCst) {
+        while !b.shared.resolver.done.load(Ordering::SeqCst) {
             assert!(start.elapsed().as_secs() < 5, "the open window was never told");
             std::thread::yield_now();
         }

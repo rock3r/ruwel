@@ -116,6 +116,6 @@ pub fn page<S: HasIx>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, get: 
             })))
 }
 
-pub fn popup<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, get: impl Fn(&S) -> &UpdatesPage, get_mut: impl Fn(&mut S) -> &mut UpdatesPage + Copy + 'static) -> Option<El> {
-    updates_dialog(s, cx, t, |s| &get(s).updates, move |s: &mut S| &mut get_mut(s).updates)
+pub fn popup<S: HasIx + HasScrolls + 'static>(s: &S, cx: &Cx<S>, t: &Theme, get: impl Fn(&S) -> &UpdatesPage + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut UpdatesPage + Copy + 'static) -> Option<El> {
+    updates_dialog(s, cx, t, move |s: &S| &get(s).updates, move |s: &mut S| &mut get_mut(s).updates)
 }

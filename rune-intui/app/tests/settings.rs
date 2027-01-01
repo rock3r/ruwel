@@ -38,8 +38,8 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     let t = if env.system_dark { Theme::dark() } else { Theme::light() }.with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let page = |ui: &settings::PageUi<App>, id: &str| match id {
         "own" => col().gap(8.0)
-            .child(ui.mark("own.name", TextField::new("own.name").label("Name").on_edit(|s: &mut App| &mut s.own.name).view(s, &t, &s.own.name).w(200.0)))
-            .child(list_combo_box(s, &t, Some(&s.icons), env.scale, SIZE).label("Size").w(120.0)),
+            .child(ui.mark("own.name", TextField::new("own.name").label("Name").on_edit(|s: &mut App| &mut s.own.name).view(ui.state(), ui.theme(), &ui.state().own.name).w(200.0)))
+            .child(list_combo_box(ui.state(), ui.theme(), Some(&ui.state().icons), ui.cx().env().scale, SIZE).label("Size").w(120.0)),
         "long" => col().children(LONG.map(|id| ui.mark(id, row().h(80.0)))),
         id => ui.options(id),
     };

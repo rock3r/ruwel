@@ -3,7 +3,7 @@ use rune::{Cx, El, KeyEvent, Tx, col, row};
 use ruwel::{
     ButtonKind, HasIx, HasScrolls, Icons, ScrollKeys, Theme,
     button::button_tx,
-    dialog::{self, BUTTON_GAP, DialogSpec, dialog},
+    dialog::{self, BUTTON_GAP, DialogSpec, dialog_view},
     link::external_link_with_style,
     scrollable_container::{scrollbar_content_safe_padding, vertically_scrollable_container},
     theme::TextStyle,
@@ -51,8 +51,7 @@ pub fn about_dialog<S: HasIx + HasScrolls + 'static>(
     s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, icon: Option<El>,
     get: impl Fn(&S) -> &Option<About> + Copy + 'static, get_mut: impl Fn(&mut S) -> &mut Option<About> + Copy + 'static,
 ) -> Option<El> {
-    let About { info, links } = get(s).as_ref()?;
-    let scale = cx.env().scale;
+    let title = fill(&t.texts.app.about.title, &[("app", &get(s).as_ref()?.info.app)]);
     let close = move |s: &mut S, tx: &mut Tx| { *get_mut(s) = None; dialog::closed(s, tx) };
     let copy = move |s: &mut S, tx: &mut Tx| {
         if let Some(about) = get(s) { tx.copy(about.info.to_string()) }
@@ -67,12 +66,17 @@ pub fn about_dialog<S: HasIx + HasScrolls + 'static>(
         }
         true
     };
-    let body = || {
+    let theme = t.clone();
+    let (theme_of_buttons, icons) = (t.clone(), icons.clone());
+    let body = move |s: &S, cx: &Cx<S>| {
+        let (t, scale) = (&theme, cx.env().scale);
+        // It can be closed already: Rune's own host builds this after the window's view.
+        let Some(About { info, links }) = get(s) else { return row() };
         let name = TextStyle { font_weight: 700.0, ..t.typography.h3_text_style };
         let rows: Vec<String> = info.rows().iter().map(|(label, value)| format!("{label}: {value}")).collect();
         let links = links.iter().enumerate().map(|(i, (label, url))| {
             let url = url.clone();
-            external_link_with_style(s, t, &t.link, icons, scale, format!("{ABOUT}.link{i}"), label.clone(), true, move |_: &mut S, tx: &mut Tx| { let _ = tx.open_url(&url); })
+            external_link_with_style(s, t, &t.link, &icons, scale, format!("{ABOUT}.link{i}"), label.clone(), true, move |_: &mut S, tx: &mut Tx| { let _ = tx.open_url(&url); })
         });
         let bar = t.scrollbar.system_style(cx);
         let keys = ScrollKeys { container: "about.scroll".into(), content: "about.scroll.content".into(), scrollbar: "about.scroll.bar".into() };
@@ -85,11 +89,11 @@ pub fn about_dialog<S: HasIx + HasScrolls + 'static>(
             .child(report)
             .children(links);
         row().w_full().gap(24.0).items_start().on_key(on_key)
-            .children(icon.map(|icon| icon.a11y_hidden()))
+            .children(icon.clone().map(|icon| icon.a11y_hidden()))
             .child(text)
     };
-    let buttons = || vec![row().gap(BUTTON_GAP).on_key(on_key)
+    let buttons = move |s: &S, _: &Cx<S>| { let t = &theme_of_buttons; vec![row().gap(BUTTON_GAP).on_key(on_key)
         .child(button_tx(s, t, format!("{ABOUT}.close"), t.texts.app.about.close.clone(), ButtonKind::Outlined, true, close))
-        .child(button_tx(s, t, format!("{ABOUT}.copy"), t.texts.app.about.copy_and_close.clone(), ButtonKind::Default, true, copy).autofocus().default_button())];
-    Some(dialog(cx, t, DialogSpec::new(ABOUT, fill(&t.texts.app.about.title, &[("app", &info.app)]), WIDTH), close, body, buttons))
+        .child(button_tx(s, t, format!("{ABOUT}.copy"), t.texts.app.about.copy_and_close.clone(), ButtonKind::Default, true, copy).autofocus().default_button())] };
+    Some(dialog_view(s, cx, t, DialogSpec::new(ABOUT, title, WIDTH), close, body, buttons))
 }
