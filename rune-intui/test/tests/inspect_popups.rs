@@ -1,5 +1,5 @@
 //! The layout inspector finds what is in a popup, with both ways to show it.
-use rune::{Align, AppSpec, Cx, El, Side, col, el, text};
+use rune::{Align, AppSpec, Cx, El, Side, TextEdit, TextStyle, col, el, text};
 use ruwel::inspector::{HasInspector, Inspector, sync_runtime, tree_row_key, wrap};
 use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, popup_view};
 use ruwel::{ButtonKind, HasIx, Ix, Theme, button};
@@ -24,6 +24,10 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
             .child(popup_view(s, cx, "popup", PopupProperties::FOCUSABLE, PopupHandlers::dismiss(|s: &mut App, _| s.dismissed += 1), place, move |s, _| {
                 // The text doesn't fit.
                 col().padding(8.0).child(button(s, "item")).child(col().key("small").w(20.0).h(8.0).child(text("Cut off").color(rune::Color::BLACK)))
+                    .child(el().key("no name").role("button").w(20.0).h(20.0).on_press(|_: &mut App| {}))
+                    .child(el().key("tiny").role("button").label("Close").w(8.0).h(8.0).on_press(|_: &mut App| {}))
+                    // For a screen reader it has many lines, and it is as high as one.
+                    .child(rune::text_input(&TextEdit::new("Ada"), TextStyle::new(13.0, 400.0)).key("one line").w(100.0).h(24.0).color(rune::Color::BLACK))
             }))
     })
 }
@@ -60,7 +64,10 @@ fn a_snapshot_has_what_is_in_a_popup() {
         let shown = (ui.get(tree_row_key(bad).as_str()).name, ui.has(ruwel_test::text("text-overflow")), ui.has(ruwel_test::text("The text overflows its container by 23 pt.")));
         (item, shown)
     });
-    assert!(found[0].0.4.is_some() && !found[0].0.5.is_empty() && found[0].1 == ("text".to_owned(), true, true), "{:?}", found[0].1);
+    for problem in [("text-overflow", "Cut off"), ("a11y-unnamed-control", "no name"), ("tiny-hit-target", "tiny"), ("a11y-input-role", "one line")] {
+        assert!(found[0].0.5.iter().any(|(rule, key)| rule == problem.0 && key.contains(problem.1)), "{problem:?} in {:?}", found[0].0.5);
+    }
+    assert!(found[0].0.4.is_some() && found[0].1 == ("text".to_owned(), true, true), "{:?}", found[0].1);
     assert_eq!(found[1], found[0], "Rune's own host, and the patches");
 }
 

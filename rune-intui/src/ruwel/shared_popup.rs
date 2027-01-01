@@ -460,6 +460,12 @@ pub fn trees<S: 'static>(state: &S) -> Vec<(UiKey, [f32; 4], Vec<ElementInfo>)> 
     }).collect()
 }
 
+/// What a screen reader gets of the native popup keyed `key`, whose elements are `tree`, in the popup's own points.
+pub(super) fn accessibility<S: 'static>(state: &S, key: &str, tree: &[ElementInfo]) -> Option<serde_json::Value> {
+    let json = host_in(state)?.popup_accessibility_json(id::<S>(key)?)?;
+    Some(super::accessibility_value(&json.to_string(), tree))
+}
+
 /// Adds the popup keyed `popup`, whose elements are `tree`, to the elements of the window in `all`.
 pub fn add_to_window(all: &mut Vec<ElementInfo>, popup: &str, [x, y, ..]: [f32; 4], tree: Vec<ElementInfo>) {
     let first = all.len();

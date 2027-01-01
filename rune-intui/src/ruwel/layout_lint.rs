@@ -989,7 +989,8 @@ fn a11y_bounds(node: &Value) -> Option<[f32; 4]> {
     ])
 }
 
-fn lint_a11y(a11y: &Value, els: &[ElementInfo], out: &mut Vec<Violation>) -> Vec<String> {
+/// The rules for what a screen reader gets of `els`. Returns the paths of the disabled ones.
+pub(super) fn lint_a11y(a11y: &Value, els: &[ElementInfo], out: &mut Vec<Violation>) -> Vec<String> {
     if a11y.is_null() {
         return Vec::new();
     }
