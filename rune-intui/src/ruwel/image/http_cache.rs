@@ -71,10 +71,13 @@ pub struct HttpMetadata {
 }
 
 impl HttpMetadata {
-    /// Coil's `CacheNetworkResponse.writeTo`, and then the varied headers.
+    /// Coil's `CacheNetworkResponse.writeTo`, and then the varied headers. Coil also stores the
+    /// cookies that the response set. They can sign a user in and nothing reads them from here, so
+    /// Ruwel does not.
     pub fn encode(&self) -> Vec<u8> {
-        let mut text = format!("{}\n{}\n{}\n{}\n", self.status, self.request_millis, self.response_millis, self.headers.iter().count());
-        for (name, value) in self.headers.iter() {
+        let headers: Vec<_> = self.headers.iter().filter(|(name, _)| *name != "set-cookie").collect();
+        let mut text = format!("{}\n{}\n{}\n{}\n", self.status, self.request_millis, self.response_millis, headers.len());
+        for (name, value) in headers {
             text += &format!("{name}:{value}\n");
         }
         text += &format!("{}\n", self.vary.0.len());

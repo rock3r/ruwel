@@ -441,6 +441,11 @@ pub struct HttpFetcher {
 pub(super) fn disk_key(url: &str, options: &Options) -> Option<String> {
     let plain = options.method.eq_ignore_ascii_case("GET") && options.body.is_none();
     let mut key = options.disk_cache_key.clone().or_else(|| plain.then(|| url.to_owned()))?;
+    // Nothing that an app puts in a key can look like the parts below. A key with no parts stays as it
+    // is, as in Coil.
+    if key.contains('\0') || !options.partition.is_shared() || options.own_fetcher.is_some() {
+        key = format!("{}\0{key}", key.len());
+    }
     if !options.partition.is_shared() {
         key += "\0partition-v2=";
         key += &options.partition.encoded();

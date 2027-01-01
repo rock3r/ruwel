@@ -754,6 +754,47 @@ fn a_partition_change_clears_the_last_good_image() {
     assert!(matches!(snapshot.state, ImageState::Empty));
 }
 
+/// Gives each request the signed-in user's partition, as an app's interceptor can.
+pub(super) struct SignedIn(pub(super) Arc<Mutex<&'static str>>);
+impl Interceptor for SignedIn {
+    fn intercept(&self, chain: Chain<'_>) -> ImageResult {
+        let request = chain.request().clone().partition(*self.0.lock().unwrap());
+        chain.with_request(request).proceed()
+    }
+}
+
+/// An interceptor chose the image's partition, and the slot cannot know which one the next request
+/// gets: that request clears the image at once.
+#[test]
+fn a_slot_starts_empty_after_an_interceptors_partition() {
+    let bench = Bench::new();
+    let loader = bench.builder(bench.components(false)).interceptor(SignedIn(Arc::new(Mutex::new("alice")))).build();
+    let slot = ImageSlot::new();
+    load(&loader, &slot, ImageRequest::new("https://example.com/a.png"));
+    assert_eq!(slot.snapshot().partition, "alice".into());
+
+    slot.begin(&ImageRequest::new("https://example.com/b.png"));
+    let snapshot = slot.snapshot();
+    assert!(snapshot.last_good.is_none());
+    assert!(matches!(snapshot.state, ImageState::Empty), "{:?}", snapshot.state);
+}
+
+/// Errors and `Debug` texts name the image and the headers, without the URL's query, user name and
+/// password and without the headers' values.
+#[test]
+fn errors_and_debug_texts_shorten_urls_and_headers() {
+    let url = "https://ann:pass-hidden@example.com/a.png?sig=url-hidden#frag-hidden";
+    let request = ImageRequest::new(url).header("Authorization", "header-hidden").header("X-Plain", "plain-hidden").body(*b"body-hidden").memory_cache_key(url).disk_cache_key(url);
+    let error = ImageLoader::builder().build().execute(ImageRequest::new(url.replace("https", "app"))).error().unwrap().to_string();
+    let widths = ImageData::Widths(Arc::from([(100, url.to_string())]));
+    let texts = [error, format!("{request:?}"), format!("{:?}", Options::new(&request, Size::new(1, 1))), format!("{:?}", MemoryCacheKey::new(url)), format!("{widths:?}")];
+    for text in &texts {
+        assert!(!text.contains("hidden") && !text.contains(&format!("{:?}", b"body-hidden")[1..20]), "{text}");
+        assert!(text.contains("example.com/a.png"), "still says which image: {text}");
+    }
+    assert!(texts[2].contains("authorization"), "the headers' names stay: {}", texts[2]);
+}
+
 /// One partition's cached image never answers another partition's request, for the keyers' key and
 /// for a request's own key. Coil has no partitions; #625 puts the partition in every memory cache
 /// key ("Request identity and isolation").

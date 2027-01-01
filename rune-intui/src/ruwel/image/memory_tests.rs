@@ -575,6 +575,9 @@ fn private_headers_derive_the_partition() {
     // A repeated private header: the order of its values decides the effective one, so it counts.
     let twice = |a: &str, b: &str| ImageRequest::new("u").header("Authorization", a).header("Authorization", b).full_partition().clone();
     assert_ne!(twice("alice", "bob"), twice("bob", "alice"));
+    // Each value is a part of its own, whatever text it has.
+    let of = |headers: &[(&str, &str)]| headers.iter().fold(ImageRequest::new("u"), |r, (n, v)| r.header(*n, *v)).full_partition().clone();
+    assert_ne!(of(&[("authorization", "a"), ("authorization", ""), ("authorization", "cookie"), ("authorization", "b")]), of(&[("authorization", "a"), ("cookie", "b")]));
     assert_eq!(ImageRequest::new("u").header("Cookie", "c").header("Authorization", "t").full_partition(), ImageRequest::new("u").header("Authorization", "t").header("Cookie", "c").full_partition());
     let both = ImageRequest::new("u").partition("session-1").header("Cookie", "c").full_partition().clone();
     assert!(both.app() == Some("session-1") && both != "session-1".into());

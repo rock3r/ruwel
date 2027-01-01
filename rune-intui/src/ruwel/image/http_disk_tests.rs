@@ -365,6 +365,26 @@ fn two_users_of_one_url_never_share_a_stored_response() {
     assert_eq!(rig.get(), network(RED), "no user, no partition");
 }
 
+/// The app's key and the partition are separate parts of an entry's key, whatever text they have.
+#[test]
+fn a_disk_cache_key_and_a_partition_are_separate_parts() {
+    let rig = Rig::new(HttpCachePolicy::Default);
+    rig.reply("200 OK", &[], Some(RED));
+    assert_eq!(rig.load(ImageRequest::new(rig.url()).disk_cache_key("avatar").partition("alice")), network(RED));
+    rig.reply("200 OK", &[], Some(BLUE));
+    assert_eq!(rig.load(ImageRequest::new(rig.url()).disk_cache_key("avatar\0partition-v2=app:5:alice")), network(BLUE));
+}
+
+/// The disk keeps a response's headers but for its cookies, which nothing reads from there.
+#[test]
+fn a_responses_cookies_are_not_stored() {
+    let rig = Rig::new(HttpCachePolicy::Default);
+    rig.reply("200 OK", &[("Set-Cookie", "session=1"), ("ETag", "v1")], Some(RED));
+    assert_eq!(rig.get(), network(RED));
+    let stored = rig.stored(&rig.url()).expect("stored");
+    assert_eq!((stored.headers.get("set-cookie"), stored.headers.get("etag")), (None, Some("v1")));
+}
+
 /// A request with another method or a body has no disk entry, unless it gives its own key.
 #[test]
 fn only_a_plain_get_is_stored_without_its_own_key() {

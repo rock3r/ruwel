@@ -342,7 +342,7 @@ impl Presentation {
             return ImageState::Empty;
         }
         // Nothing of another user's, not even while the slot is locked.
-        view.last.take_if(|(_, s)| s.partition != *request.full_partition());
+        view.last.take_if(|(_, s)| s.partition != *request.full_partition() && !loads_the_same(s.request.as_ref(), request));
         if view.partition != *request.full_partition() {
             view.partition.clone_from(request.full_partition());
             view.last_image = None;
@@ -456,6 +456,9 @@ impl Presentation {
     }
 }
 
+/// Whether `a` and `b` are equal but for their sizes.
+fn loads_the_same(a: Option<&ImageRequest>, b: &ImageRequest) -> bool { a.is_some_and(|a| a.clone().size(b.size) == *b) }
+
 impl View {
     /// What it draws: its state, with the image shown before in place of the placeholder for
     /// `use_existing_image_as_placeholder`.
@@ -487,7 +490,10 @@ impl View {
             return;
         }
         self.seen = Some(to);
-        let shown_before = self.last_image.replace(image.clone());
+        // An interceptor set the image's partition: the next request may be another user's, and only
+        // its worker finds out. So the image never stands in for a placeholder.
+        let is_ours = self.last.as_ref().is_some_and(|(_, s)| s.partition == *request.full_partition());
+        let shown_before = std::mem::replace(&mut self.last_image, is_ours.then(|| image.clone()));
         self.fade = None;
         // Rune would shorten the fade under Reduce Motion, and not leave it out.
         if request.crossfade_millis == 0 || *data_source == DataSource::MemoryCache || crate::ruwel::app_view::reduced_motion() {

@@ -36,13 +36,20 @@ pub const EXTRA_SIZE: &str = "ruwel#size";
 /// A memory cache key: the base key, its extras and the request's partition. Coil's
 /// `MemoryCache.Key`, plus the partition, which Coil does not have: keys in different partitions
 /// are different keys, so one user's cached image never answers another user's request.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MemoryCacheKey {
     pub key: String,
     pub extras: BTreeMap<String, String>,
     /// The request's partition. The loader always sets it from the request, also for a request's
     /// own memory cache key and for its placeholder key.
     pub partition: Partition,
+}
+
+/// The key is often a URL, so it comes without the parts that can be a secret.
+impl std::fmt::Debug for MemoryCacheKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MemoryCacheKey").field("key", &super::request::without_secrets(&self.key)).field("extras", &self.extras).field("partition", &self.partition).finish()
+    }
 }
 
 impl MemoryCacheKey {
