@@ -2515,9 +2515,14 @@ pub fn run() {
     let app = crate::ruwel::inspector::attach_with(showcase_spec(), |s| s.mode == Mode::Dark, registry::inspector_window());
     crate::ruwel::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
     background_tasks::connect(&app, |s| s.tasks_page.tasks());
-    bug_report::watch(profiler::frames(tracing::frames(recover(app)))).chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
-        .on_quit(|_, _| registry::ended())
-        .run();
+    let app = bug_report::watch(profiler::frames(tracing::frames(recover(app)))).chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
+        .on_quit(|_, _| registry::ended());
+    // In the browser, `run` shows why the app can't start.
+    #[cfg(target_arch = "wasm32")]
+    app.run();
+    // `run` stops a run without a window in a build of the tests (docs/testing-apps.md).
+    #[cfg(not(target_arch = "wasm32"))]
+    app.try_run().unwrap_or_else(|error| { eprintln!("rune: {error}"); std::process::exit(1) });
 }
 
 #[cfg(test)]

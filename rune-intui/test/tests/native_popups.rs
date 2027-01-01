@@ -128,6 +128,18 @@ fn a_click_goes_to_what_is_on_top() {
 }
 
 #[test]
+fn a_click_elsewhere_in_a_dialog_closes_its_menu() {
+    with_both_hosts(|mut ui| {
+        ui.click("open");
+        ui.click("menu");
+        assert!(ui.rt.state.menu.open);
+        ui.click("pad");
+        assert!(!ui.rt.state.menu.open);
+        assert_eq!(ui.rt.state.open, ["one"], "the dialog stays");
+    });
+}
+
+#[test]
 fn a_key_in_two_dialogs_is_an_error_that_says_where_they_are() {
     // The layout check finds the two keys as well, where both are in one tree.
     in_window(TestWindow::new(SIZE.0, SIZE.1).without_lint(), |mut ui| {
