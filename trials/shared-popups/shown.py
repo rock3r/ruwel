@@ -1,4 +1,4 @@
-"""Drives `examples/shared_popups.rs` on a private desktop, and says for each step whether it did what it had to.
+"""Drives `examples/shared_popups.rs`, or `examples/dialog_windows.rs`, on a private desktop, and says for each step whether it did what it had to.
 
 usage: shown.py x11 APP OUT_DIR          (Linux; python3 with Pillow; Xvfb, openbox)
        shown.sh APP OUT_DIR GTOUCH       (Linux; a headless GNOME Shell on a bus of its own; it starts this script)
@@ -182,6 +182,28 @@ def context(a):
     a.click('area', 3); a.want('a secondary click opens it', 'context=true'); a.drawn('the context menu', 'copy')
     a.key('Down', 'Return'); a.want('Down and Enter pick', 'context=false', r'picked=\["cut"\]')
     a.click('area', 3); a.click('tipped'); a.want('a click outside closes it', 'context=false')
+def dialog(a):
+    a.click('open'); a.want('a click opens the dialog', 'open=true', r'focus=Some\("ok"\)'); a.drawn('the dialog', 'ok')
+    a.click('behind'); a.want('a click behind it does nothing', 'open=true', 'behind=0')
+    a.click('name'); a.key('h', 'i'); a.want('the keyboard types in its field', 'name="hi"', 'back=""')
+    a.click('list'); a.want('its list opens', 'list=true', 'open=true'); a.drawn('its list', 'list_popup_1')
+    a.key('Down', 'Return'); a.want('the keyboard picks in the list', 'list=false/1', 'open=true')
+    a.click('menu'); a.want('its menu opens', 'menu=true', 'open=true'); a.click('second'); a.want('a click picks in the menu', 'menu=false', r'picked=\["second"\]', 'open=true')
+    a.click('area', 3); a.want('a secondary click opens a context menu', 'context=true', 'open=true'); a.drawn('its context menu', 'here')
+    (ax, ay), (hx, hy) = a.at('area'), a.at('here'); near = abs(hx - ax) < 80 and abs(hy - ay) < 40
+    print(('ok   ' if near else 'FAIL ') + 'the context menu is at the pointer', (hx - ax, hy - ay), flush=True)
+    if not near: failed.append(f'{a.name}: the context menu is not at the pointer')
+    a.click('here'); a.want('a click picks in it', 'context=false', r'picked=\["second", "here"\]', 'open=true')
+    a.move('tipped'); time.sleep(1.5); a.want('the pointer shows its tooltip', 'tip=true'); a.drawn('its tooltip', 'tip')
+    a.key('Escape'); a.want('Escape closes it', 'open=false', r'focus=Some\("open"\)')
+    a.click('behind'); a.want('the window takes clicks again', 'behind=1')
+def over(a):
+    a.click('open'); a.click('more'); a.want('a dialog opens over the dialog', 'open=true over=true', r'focus=Some\("done"\)'); a.drawn('the dialog over it', 'done')
+    a.click('name'); a.key('h'); a.want('the lower one takes no input', 'over=true', 'name=""', r'focus=Some\("done"\)')
+    a.click('behind'); a.want('the window takes none either', 'over=true', 'behind=0')
+    a.key('Escape'); a.want('Escape closes the upper one only', 'open=true over=false', r'focus=Some\("more"\)')
+    a.click('name'); a.key('h'); a.want('the lower one takes input again', 'name="h"')
+    a.key('Return'); a.want('Enter presses its default button', 'open=false', r'focus=Some\("open"\)')
 def inactive(a):
     a.click('menu'); a.want('a click opens the menu', 'menu=true')
     other = spawn([APP], a.desk.env, 'other'); time.sleep(4); a.want('another window gets the focus, and the menu goes', 'menu=false'); other.terminate(); time.sleep(.5)
@@ -194,7 +216,8 @@ def find(a):
     a.key('h'); a.want('the window has the keys again', 'query="hii"')
 try:
     desk = {'x11': X11, 'gnome': Gnome, 'macos': MacOS, 'windows': Windows}[KIND]()
-    for f in (tooltip, combo, menu, submenu, context, find) + ((inactive,) if KIND in ('x11', 'gnome') else ()):
+    steps = (dialog, over) if 'dialog' in os.path.basename(APP) else (tooltip, combo, menu, submenu, context, find) + ((inactive,) if KIND in ('x11', 'gnome') else ())
+    for f in steps:
         a = None
         try: a = Run(desk, f.__name__); f(a)
         except Exception as e: print('SCRIPT ERROR', repr(e), flush=True); failed.append(f.__name__)

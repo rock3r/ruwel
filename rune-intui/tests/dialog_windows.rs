@@ -3,15 +3,18 @@ use rune::{AppSpec, Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx, col};
 use ruwel::context_menu::{context_menu, context_menu_area};
 use ruwel::dialog::{DialogSpec, closed, dialog_popups, dialog_view, opened};
 use ruwel::menu::{MenuButton, MenuButtonState, MenuButtonView, MenuEntry, MenuItem, MenuProps, MenuState};
+use ruwel::text_context_menu::{HasTextMenu, TextMenuKeys, TextMenuState};
 use ruwel::{ButtonKind, HasIx, Ix, TextField, Theme, button::button_tx};
 
 const SIZE: (f32, f32) = (420.0, 300.0);
 
 #[derive(Default)]
-struct State { ix: Ix, open: Vec<&'static str>, pressed: Vec<&'static str>, name: rune::TextEdit, menu: MenuButtonState, context: Option<(f32, f32)>, context_menu: MenuState,
+struct State { ix: Ix, open: Vec<&'static str>, pressed: Vec<&'static str>, name: rune::TextEdit, menu: MenuButtonState, context: Option<(f32, f32)>, context_menu: MenuState, text_menu: TextMenuState<State>,
     /// No control of the first dialog asks for the focus.
     plain: bool }
 impl HasIx for State { fn ix(&self) -> &Ix { &self.ix } fn ix_mut(&mut self) -> &mut Ix { &mut self.ix } }
+
+impl HasTextMenu for State { fn text_menu(&self) -> &TextMenuState<State> { &self.text_menu } fn text_menu_mut(&mut self) -> &mut TextMenuState<State> { &mut self.text_menu } }
 
 fn close(s: &mut State, tx: &mut Tx) { s.open.pop(); closed(s, tx) }
 fn close_one(s: &mut State, tx: &mut Tx) { s.open.retain(|dialog| *dialog != "one"); closed(s, tx) }
@@ -170,31 +173,87 @@ fn a_menu_of_a_dialog_stays_at_its_button() {
     assert_eq!(ui.0.state.pressed, ["open", "copy"]);
 }
 
-/// A dialog with an area that has a context menu, which the window's view builds.
-fn area_view(s: &State, cx: &mut Cx<State>) -> El {
+/// A dialog with a text field and an area, each with a context menu, which the window's view builds.
+fn menus_view(s: &State, cx: &mut Cx<State>) -> El {
     let t = &Theme::light();
-    let area = |s: &State, cx: &Cx<State>| context_menu_area(cx, s, rune::el().size(200.0, 100.0), "area", |s: &mut State, at| { s.context = Some(at); opened(s, "context") });
-    let root = col().w_full().h_full().child(dialog_view(s, cx, t, DialogSpec::new("one", "One", 300.0), close, area, |_, _| vec![]));
-    let Some(at) = s.context else { return root };
-    let props = MenuProps { key: "context".into(), anchor: "area".into(), alignment: ruwel::menu_position::HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
-        state: ruwel::menu::menu_state(|s: &State| &s.context_menu), state_mut: ruwel::menu::menu_state_mut(|s: &mut State| &mut s.context_menu), on_dismiss: std::rc::Rc::new(|s: &mut State, _, tx: &mut Tx| { s.context = None; closed(s, tx) }) };
+    let content = |s: &State, cx: &Cx<State>| ruwel::interaction::in_popup_scope("one", || {
+        let area = context_menu_area(cx, s, rune::el().size(200.0, 60.0), "area", |s: &mut State, at| { s.context = Some(at); opened(s, "context") });
+        col().child(area).child(ruwel::text_field_with_menu(cx, s, &Theme::light(), TextMenuKeys::derived("name"), &s.name, "", true, |s: &mut State| &mut s.name))
+    });
+    let root = col().w_full().h_full().child(button_tx(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut State, _: &mut Tx| { s.open.push("one"); opened(s, "one") }));
+    if s.open.is_empty() { return root }
     let icons = ruwel::Icons::new(std::sync::Arc::new(|| {}));
-    root.child(dialog_popups(cx, "one", || vec![context_menu(cx, s, t, &icons, props, at, vec![MenuEntry::Item(MenuItem::new("copy", "Copy", |_: &mut State| {}))])]))
+    let menu = |at| {
+        let props = MenuProps { key: "context".into(), anchor: "area".into(), alignment: ruwel::menu_position::HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+            state: ruwel::menu::menu_state(|s: &State| &s.context_menu), state_mut: ruwel::menu::menu_state_mut(|s: &mut State| &mut s.context_menu),
+            on_dismiss: std::rc::Rc::new(|s: &mut State, _, tx: &mut Tx| { s.context = None; ruwel::popup::closed(s, tx) }) };
+        context_menu(cx, s, t, &icons, props, at, vec![MenuEntry::Item(MenuItem::new("copy", "Copy", |s: &mut State| s.pressed.push("copy")))])
+    };
+    root.child(dialog_view(s, cx, t, DialogSpec::new("one", "One", 300.0), close, content, |_, _| vec![]))
+        .child(dialog_popups(cx, "one", || s.context.map(menu).into_iter().chain(ruwel::text_context_menu::text_context_menu(cx, s, t, &icons)).collect()))
+}
+
+/// A press and release of `button` on `key`, in the popup `popup` of Rune's host or in the window's tree, and where it was in the window.
+fn press(rt: &mut Runtime<State>, popup: &str, key: &str, button: rune::PointerButton) -> (f32, f32) {
+    let id = ruwel::shared_popup::id::<State>(popup);
+    let (x, y) = match id { Some(id) => rt.state.ix.popups.host().popup_find(id, key), None => rt.find(key) }.unwrap_or_else(|| panic!("no {key} in {popup}"));
+    let corner = id.and_then(|id| rt.state.ix.popups.host().root_relative_rect(id)).map_or((0.0, 0.0), |r| (r.x(), r.y()));
+    for down in [true, false] {
+        match id {
+            Some(id) => { let host = rt.state.ix.popups.host(); host.simulate_pointer_move(id, x, y); host.simulate_pointer_button(id, x, y, button, down); }
+            None => { rt.pointer_move(x, y); if down { rt.button_down(x, y, button); } else { rt.button_up(x, y, button); } }
+        }
+        for _ in 0..12 { rt.frame(1.0 / 60.0); }
+    }
+    (corner.0 + x, corner.1 + y)
 }
 
 #[test]
-fn a_context_menu_in_a_dialog_opens_at_the_pointer() {
-    let state = || State { open: vec!["one"], ..State::default() };
-    let mut ui = Ui(ruwel::shared_popup::connect(ruwel::fonts::app(AppSpec::new("area", SIZE, state, area_view))).headless_runtime(SIZE, Env::new(false, 2.0)));
-    ui.settle();
-    let id = ruwel::shared_popup::id::<State>("one").unwrap();
+fn a_right_click_in_a_dialog_opens_the_menu_at_the_pointer_with_both_hosts() {
+    use rune::PointerButton::{Primary, Secondary};
+    for shared in [false, true] {
+        let app = ruwel::fonts::app(AppSpec::new("menus", SIZE, State::default, menus_view));
+        let mut rt = if shared { ruwel::shared_popup::connect(app) } else { app }.headless_runtime(SIZE, Env::new(false, 2.0));
+        if !shared { ruwel::popup::headless_host(&mut rt) }
+        for _ in 0..12 { rt.frame(1.0 / 60.0); }
+        rt.click("open"); for _ in 0..12 { rt.frame(1.0 / 60.0); }
+
+        let at = press(&mut rt, "one", "area", Secondary);
+        assert!(rt.state.context.is_some(), "shared={shared}: the context menu is open");
+        let item = press(&mut rt, "context", "copy", Primary);
+        assert!((item.0 - at.0).abs() < 60.0 && (item.1 - at.1).abs() < 40.0, "shared={shared}: pressed at {at:?}, and the item is at {item:?}");
+        assert_eq!((rt.state.pressed.as_slice(), rt.state.context, rt.state.open.as_slice()), (["copy"].as_slice(), None, ["one"].as_slice()), "shared={shared}");
+
+        rt.state.name = rune::TextEdit::new("some words");
+        press(&mut rt, "one", "name", Secondary);
+        let keys = rt.state.text_menu.open.clone().unwrap_or_else(|| panic!("shared={shared}: the field's menu is open")).keys;
+        press(&mut rt, keys.menu.as_str(), keys.select_all.as_str(), Primary);
+        assert_eq!((rt.state.name.selected(), rt.state.text_menu.open.is_none(), rt.state.open.as_slice()), ("some words", true, ["one"].as_slice()), "shared={shared}");
+    }
+}
+
+/// A click closes the menu, and the pointer moves once more over it before its native popup goes.
+#[test]
+fn a_late_move_over_a_closed_menu_leaves_the_focus_at_its_button() {
+    let mut ui = Ui::new();
+    ui.0.click("open"); ui.settle();
+    ui.click("one", "menu");
+    let id = ruwel::shared_popup::id::<State>("menu_popup").unwrap();
     let host = ui.0.state.ix.popups.host();
-    let (x, y) = host.popup_find(id, "area").unwrap();
-    for down in [true, false] { host.simulate_pointer_button(id, x, y, rune::PointerButton::Secondary, down); }
+    let (x, y) = host.popup_find(id, "copy").unwrap();
+    host.simulate_pointer_move(id, x, y);
     ui.settle();
-    let menu = ruwel::shared_popup::id::<State>("context").expect("the context menu is open");
+    ui.0.state.ix.popups.host().simulate_pointer_button(id, x, y, rune::PointerButton::Primary, true);
+    ui.0.frame(1.0 / 60.0);
     let host = ui.0.state.ix.popups.host();
-    let (dialog, at) = (host.root_relative_rect(id).unwrap(), host.root_relative_rect(menu).unwrap());
-    let off = (at.x() - dialog.x() - x, at.y() - dialog.y() - y);
-    assert!(off.0.abs() < 12.0 && off.1.abs() < 12.0, "the menu is {off:?} away from the pointer");
+    host.simulate_pointer_button(id, x, y, rune::PointerButton::Primary, false);
+    host.simulate_pointer_move(id, x + 1.0, y);
+    ui.settle();
+    assert_eq!((ui.0.state.pressed.clone(), ui.focus()), (vec!["open", "copy"], vec!["menu".to_string()]));
+    // The menu opens again, and hears the pointer.
+    ui.click("one", "menu");
+    ui.click("menu_popup", "copy");
+    assert_eq!(ui.0.state.pressed, ["open", "copy", "copy"]);
+    ui.key(Key::Escape);
+    assert!(ui.0.state.open.is_empty());
 }
