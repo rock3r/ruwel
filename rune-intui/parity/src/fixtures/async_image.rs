@@ -39,7 +39,7 @@ impl FetcherFactory for Fetchers {
 impl Fetcher for Pending {
     fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
         while !self.0.cancel.is_cancelled() {
-            std::thread::sleep(Duration::from_millis(5));
+            rune::task::sleep(Duration::from_millis(5));
         }
         Err(LoadError::Cancelled)
     }
@@ -64,22 +64,32 @@ pub struct State {
     images: Vec<ImagePresentation>,
     _registration: WakerRegistration,
 }
-impl Default for State {
-    fn default() -> Self {
-        let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))));
+impl State {
+    fn new(waker: rune::Waker) -> Self {
+        let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(waker.clone())));
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(Fetchers).add_decoder_factory(decoder)).build();
-        let registration = loader.register_waker(Arc::new(|| {}));
+        let registration = loader.register_waker(waker);
         let images: Vec<_> = KEYS.iter().map(|_| ImageSlot::new().presentation(&registration)).collect();
         // The loads that end, before the first frame.
         for (key, image) in KEYS.iter().zip(&images) {
             drop(async_image(&loader, image, &request(key)));
         }
+        State { ix: Ix::default(), loader, images, _registration: registration }
+    }
+}
+impl Default for State {
+    fn default() -> Self {
+        let state = State::new(Arc::new(|| {}));
+        if cfg!(target_arch = "wasm32") {
+            return state;
+        }
+        let images = &state.images;
         let end = Instant::now() + Duration::from_secs(10);
         let ended = |i: usize| !matches!(images[i].slot().state(), ImageState::Loading { .. });
         while ![0, 2, 3].into_iter().all(ended) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
-        State { ix: Ix::default(), loader, images, _registration: registration }
+        state
     }
 }
 impl HasIx for State {
@@ -104,5 +114,6 @@ impl Spec for State {
     const SIZE: (f32, f32) = (280.0, 88.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
+    fn start_web(&mut self, waker: rune::Waker) { *self = State::new(waker) }
     fn observe(&self, _: &mut Map<String, Value>) {}
 }

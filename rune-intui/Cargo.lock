@@ -2613,6 +2613,7 @@ dependencies = [
  "ruwel",
  "ruwel-showcase",
  "serde_json",
+ "wasm-bindgen",
  "windows-sys 0.59.0",
  "x11rb",
 ]

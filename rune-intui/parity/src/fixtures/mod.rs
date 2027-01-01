@@ -34,6 +34,8 @@ pub trait Spec: HasIx + Default + Sized {
     /// A timed fixture's next deadline, in ms on the frame clock, for its poll to wake at: a timed
     /// fixture wakes only when its timers ask, a clocked one every frame.
     fn next_tick_ms(&self) -> Option<f64> { None }
+    /// Starts again with the window's waker, in a browser, where the first frame cannot wait for a load.
+    fn start_web(&mut self, _: rune::Waker) {}
     /// Fixture-specific fields of a scenario observation (the runner adds focus, press and hover).
     #[cfg_attr(not(test), allow(dead_code))]
     fn observe(&self, into: &mut Map<String, Value>);
@@ -65,7 +67,7 @@ pub struct Fixture {
 pub fn spec<S: Spec>() -> rune::AppSpec<S> {
     ruwel::fonts::compose_text();
     let poll: Option<fn(&mut S, f64, &mut rune::Tx) -> bool> = paused_clock::<S>().then_some(tick::<S>);
-    rune::AppSpec::<S> { scenes: S::SCENES, fonts: ruwel::fonts::JEWEL_FONTS, families: ruwel::fonts::FAMILIES, poll, ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }
+    rune::AppSpec::<S> { scenes: S::SCENES, fonts: ruwel::fonts::JEWEL_FONTS, families: ruwel::fonts::FAMILIES, poll, setup: cfg!(target_arch = "wasm32").then_some(S::start_web), ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }
 }
 
 /// The frame rate of a clocked fixture's runs: one frame every 16 ms, as Compose's test clock draws
@@ -116,9 +118,9 @@ impl Fixture {
 
 /// Lists the fixture modules. Adding a component adds one line here.
 macro_rules! registry {
-    ($($m:ident),* $(,)?) => {
-        $(pub mod $m;)*
-        pub const ALL: &[Fixture] = &[$(Fixture::of::<$m::State>()),*];
+    ($($(#[$a:meta])* $m:ident),* $(,)?) => {
+        $($(#[$a])* pub mod $m;)*
+        pub const ALL: &[Fixture] = &[$($(#[$a])* Fixture::of::<$m::State>()),*];
     };
 }
 
@@ -126,6 +128,7 @@ registry! {
     badges,
     banners,
     buttons,
+    #[cfg(not(target_arch = "wasm32"))]
     icons,
     checkboxes,
     chips,
@@ -199,6 +202,7 @@ registry! {
     text_areas,
     glyph_offsets,
     baseline_row,
+    #[cfg(not(target_arch = "wasm32"))]
     typography,
     on_off_buttons,
     markdown_text,
