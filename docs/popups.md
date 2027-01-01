@@ -61,9 +61,8 @@ Jewel's sources and measures them on screen, and Ruwel copies each of them:
   turns to `Touch` on a press inside it. The mode is what the menu reports when it closes.
 - **The content behind stays in the accessibility tree,** with the popup's content.
 - **A popup stays open when its window moves or changes its size,** and goes with the window, as
-  Jewel's popups do. macOS and Wayland move a popup with its window. On X11, Rune places it again.
-  On Windows, Rune closes a popup of its own host when the window moves. Ruwel opens it again: it is
-  gone for a moment, and what had the focus in it loses it.
+  Jewel's popups do. macOS and Wayland move a popup with its window. On Windows and
+  X11, Rune places it again.
 
 A focusable popup can also leave its dismissal to the popup under it, as Jewel's submenus do
 (`PopupProperties::consume_pointer_input_outside` false): a click in the main window closes the
@@ -71,10 +70,11 @@ menu, and the menu closes its submenus.
 
 `rune-intui/src/ruwel/popup.rs` names the Jewel and Compose source of each rule.
 
-**On Windows and Linux without a hardware GPU, as in many virtual machines, no popup opens.** Rune
-draws the window on the CPU there, and it can't open a native popup without a GPU. Until Rune
-changes this, start the app with the environment variable `RUNE_CPU_FIRST=off`: Rune then uses the
-software GPU of the system. Measured on Windows Server 2025 and on Linux with llvmpipe.
+**On Windows and Linux without a hardware GPU, as in many virtual machines, popups open only with
+Rune's own popup host** (`ruwel::shared_popup::connect`, below). Rune draws the window on the CPU there.
+Its own host draws popups on the CPU too, and Ruwel's patches need a GPU. An app that uses the
+patches can start with the environment variable `RUNE_CPU_FIRST=off`: Rune then uses the software GPU
+of the system. Measured on Linux with llvmpipe, with both hosts.
 
 ## How the popup host works
 
