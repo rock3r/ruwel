@@ -53,6 +53,9 @@ pub struct Fixture {
     /// Plays a shared scenario through Rune's `Runtime` and returns one observation per step.
     #[cfg(test)]
     pub scenario: fn(&Value) -> Vec<Value>,
+    /// Plays a scenario with Rune's own popup host too (`popup_hosts.rs`), or `None` if it opens no popup.
+    #[cfg(test)]
+    pub both_hosts: fn(&Value) -> Option<crate::tests::popup_hosts::Compared>,
     /// Lints the fixture's `normal` scene and every scenario snap (`ruwel::layout_lint`).
     #[cfg(test)]
     pub lint: fn(&[Value]) -> LintFrames,
@@ -108,6 +111,8 @@ impl Fixture {
             run: |args| ruwel::fonts::app(spec::<S>()).args(run_args::<S>(args)).run(),
             #[cfg(test)]
             scenario: crate::tests::run::<S>,
+            #[cfg(test)]
+            both_hosts: crate::tests::popup_hosts::both::<S>,
             #[cfg(test)]
             lint: crate::tests::lint_fixture::<S>,
             #[cfg(test)]

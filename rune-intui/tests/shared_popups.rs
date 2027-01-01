@@ -125,6 +125,38 @@ fn a_submenu_is_a_native_popup_of_its_own() {
     assert_eq!((ui.rt.state.picked.as_slice(), ui.id("menu.menu"), ui.id("more_popup")), (["two"].as_slice(), None, None));
 }
 
+/// Nothing in Int UI moves or fades when a state changes: what an open menu holds is in its new place at once.
+#[test]
+fn a_popup_that_changes_does_not_animate() {
+    let mut ui = Ui::new();
+    ui.click("menu");
+    ui.rt.update(|s, _| s.more = true);
+    for frame in 0..12 {
+        ui.rt.frame(1.0 / 60.0);
+        assert_eq!(ui.rt.state.ix_mut().popups.host().next_motion_delay(), None, "frame {frame}");
+    }
+    assert!(ui.texts("menu.menu").contains(&"New".to_owned()));
+}
+
+/// An item whose submenu closed can move. The view doesn't ask for its place any more, and it still runs once for it, not for ever.
+#[test]
+fn an_item_that_moves_after_its_submenu_closed_leaves_the_window_at_rest() {
+    let mut ui = Ui::new();
+    ui.click("menu");
+    ui.point("menu.menu", "more", false);
+    ui.key(Key::Down);
+    ui.key(Key::Left);
+    assert_eq!(ui.id("more_popup"), None);
+    let place = |ui: &mut Ui| { let id = ui.open("menu.menu"); ui.rt.state.ix_mut().popups.host().popup_find(id, "more").unwrap() };
+    let before = place(&mut ui);
+    ui.rt.update(|s, _| s.more = true);
+    for _ in 0..5 { ui.settle() }
+    assert!(place(&mut ui).1 > before.1, "the item moved");
+    let views = ui.rt.stats.commits;
+    ui.settle();
+    assert_eq!(ui.rt.stats.commits - views, 0, "views of a window where nothing changes");
+}
+
 /// A press outside reaches what it lands on, and the menu goes after the release.
 #[test]
 fn a_menu_goes_after_a_click_outside() {

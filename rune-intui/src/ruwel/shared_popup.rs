@@ -19,7 +19,7 @@
 // A browser has no native popups, so nothing there runs a turn.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 use super::popup;
-use super::{ChainHandlers, HasIx, UiKey};
+use super::{HasIx, UiKey};
 use rune::runtime::popup_api::{Adjust, DismissReason, Edge, Monitor, Anchor, PopupInput, PopupPosition, PopupRequest, ScreenGeometry, place_in_window};
 use rune::{Cx, El, PointerButton, PopupAnchorEdge, PopupAnchorRect, PopupDismissReason, PopupFallbackReason, PopupGravity, PopupHost, PopupId, PopupNotification, PopupOutcome, PopupPlacement, PopupSpec, Tx, WindowHandle, el};
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,6 +34,10 @@ use std::time::Duration;
 const SLOTS: usize = 32;
 /// How soon to look again at a popup that has to wait: about a frame.
 const SOON: Duration = Duration::from_millis(16);
+
+/// How many turns a release waits: in a quick click it comes before the press has reached its handlers, and the focus that a
+/// handler asked for comes one turn later.
+const CLICK_TURNS: u8 = 2;
 
 type Observer = Rc<dyn Fn(PointerButton, [f32; 2])>;
 
@@ -68,6 +72,15 @@ struct Popup {
     refused: bool,
 }
 
+/// An element in a popup that places another popup.
+#[derive(Default)]
+struct Anchored {
+    /// The popup that it is in, and its box in that popup's points.
+    at: Option<(UiKey, [f32; 4])>,
+    /// Its box in the window's points, as the window's view knew it last.
+    known: Option<[f32; 4]>,
+}
+
 /// What a window's view and its popups' views both use.
 #[derive(Default)]
 pub(super) struct Shared {
@@ -77,6 +90,12 @@ pub(super) struct Shared {
     screen: Option<([f32; 2], Vec<rune::Display>)>,
     /// What hears a press outside a popup, by the popup's key.
     observers: HashMap<UiKey, Observer>,
+    /// The elements of popups that place another popup, as a submenu's item does.
+    anchors: HashMap<UiKey, Anchored>,
+    /// The screen of a headless run, in place of `screen`.
+    headless: Option<ScreenGeometry>,
+    /// Whether the window was not the active one in the last turn.
+    inactive: bool,
     /// How many popups there were so far.
     opened: u64,
 }
@@ -102,8 +121,8 @@ thread_local! {
     static WAKES: RefCell<HashMap<TypeId, Rc<dyn Fn()>>> = RefCell::default();
     /// The popups of each app that [`connect`] got, by its type of state.
     static CONNECTED: RefCell<HashMap<TypeId, Rc<RefCell<Shared>>>> = RefCell::default();
-    /// The buttons that went up in the window since the last turn.
-    static RELEASED: RefCell<Vec<PointerButton>> = const { RefCell::new(Vec::new()) };
+    /// The buttons that went up in the window, and how many turns each still waits.
+    static RELEASED: RefCell<Vec<(PointerButton, u8)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Lets Rune's own host show the tooltips, combo box lists and menus of `app`'s window. It uses the app's `on_window`,
@@ -115,16 +134,18 @@ pub fn connect<S: 'static>(app: rune::App<S>) -> rune::App<S> {
     // The host has no size, so making one costs nothing.
     app.popup_host(|_: &mut S| Box::leak(Box::new(Connection))).on_window_event(|_, event, _| {
         // Rune has no handler of an element for a release elsewhere. The turn comes after what the click landed on heard it.
-        if let rune::WindowEvent::PointerButton { button, pressed: false, .. } = event {
-            note_release(*button);
-            if let Some(wake) = WAKES.with_borrow(|w| w.get(&TypeId::of::<S>()).cloned()) { wake() }
-        }
+        let wakes = match event {
+            rune::WindowEvent::PointerButton { button, pressed: false, .. } => { note_release(*button); true }
+            rune::WindowEvent::Focused(_) => true,
+            _ => false,
+        };
+        if wakes && let Some(wake) = WAKES.with_borrow(|w| w.get(&TypeId::of::<S>()).cloned()) { wake() }
         false
     }).on_window(|window| WINDOWS.with_borrow_mut(|w| { w.insert(TypeId::of::<S>(), window.clone()); }))
 }
 
 /// Notes that `button` went up in the window. A headless run calls no `App::on_window_event`, so its tests call this.
-pub fn note_release(button: PointerButton) { RELEASED.with_borrow_mut(|r| r.push(button)) }
+pub fn note_release(button: PointerButton) { RELEASED.with_borrow_mut(|r| r.push((button, CLICK_TURNS))) }
 
 /// Rune asks for the app's host in each turn of the window.
 struct Connection;
@@ -154,7 +175,11 @@ fn host<S: HasIx>(s: &mut S) -> &mut PopupHost { s.ix_mut().popups.host() }
 #[cfg(not(target_arch = "wasm32"))]
 fn turn<S: HasIx>(s: &mut S, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutcome {
     let run = <PopupHost as rune_host::app::SharedPopupHost>::shared_popup_op_for::<S>;
-    if !matches!(op, SharedPopupOp::Sync(_)) { return run(s, host::<S>, op, tx) }
+    let SharedPopupOp::Sync(req) = &op else { return run(s, host::<S>, op, tx) };
+    // Rune tells only the root element that the window is no longer the active one, and the root is the app's.
+    let active = req.parent_window_focused;
+    let was_inactive = of::<S>().is_some_and(|shared| std::mem::replace(&mut shared.borrow_mut().inactive, !active));
+    if was_inactive == active { host(s).handle_parent_focus_changed(active) }
     let opened = s.ix_mut().popups.settle::<S>(tx);
     let mut outcome = run(s, host::<S>, op, tx);
     let mut changed = opened | notes(s, tx);
@@ -163,10 +188,18 @@ fn turn<S: HasIx>(s: &mut S, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutco
         for p in shared.borrow_mut().slots.iter_mut().flatten() {
             let at = p.id.and_then(|id| host.root_relative_rect(id)).map(|r| [r.x(), r.y()]);
             changed |= at != p.at || p.size != p.known;
-            p.at = at;
+            (p.at, p.known) = (at, p.size);
+        }
+        // Each change asks for one new view. The view may no longer want what changed, as when a submenu closed.
+        let places: Vec<_> = { let shared = shared.borrow(); shared.anchors.iter().map(|(key, a)| (key.clone(), shared.in_window(a))).collect() };
+        for (key, at) in places {
+            if let Some(a) = shared.borrow_mut().anchors.get_mut(&key) { changed |= a.known != at; a.known = at }
         }
     }
-    for button in RELEASED.take() { changed |= popup::released(s, button, tx) }
+    let (due, early): (Vec<_>, Vec<_>) = RELEASED.take().into_iter().partition(|r| r.1 == 0);
+    changed |= !early.is_empty();
+    RELEASED.with_borrow_mut(|r| r.extend(early.into_iter().map(|(button, turns)| (button, turns - 1))));
+    for (button, _) in due { changed |= popup::released(s, button, tx) }
     outcome.mutated |= changed;
     outcome
 }
@@ -213,6 +246,8 @@ impl Popups {
             for slot in &mut shared.slots {
                 if let Some(p) = slot.take_if(|p| p.left && p.mounted <= 0) { shared.observers.remove(&p.key); gone.extend(p.id) }
             }
+            let slots = &shared.slots;
+            shared.anchors.retain(|_, a| a.at.as_ref().is_none_or(|(popup, _)| slots.iter().flatten().any(|p| p.key == *popup)));
         }
         for id in gone { self.host().dismiss(id, PopupDismissReason::Programmatic) }
         let mut opened = false;
@@ -268,6 +303,7 @@ impl Popup {
 impl Shared {
     /// The displays in the window's points. `None` where the system tells no app where its window is, as on Wayland.
     fn geometry(&self, scale: f32) -> Option<ScreenGeometry> {
+        if self.headless.is_some() { return self.headless.clone() }
         let (origin, displays) = self.screen.as_ref()?;
         if displays.is_empty() || displays.iter().any(|d| matches!(d.native_id(), Some(rune::NativeDisplayId::Wayland(_)))) { return None }
         let primary = displays.iter().find(|d| d.primary).unwrap_or(&displays[0]).position;
@@ -290,6 +326,17 @@ pub(super) fn of<S: 'static>() -> Option<Rc<RefCell<Shared>>> { CONNECTED.with_b
 /// The native popup keyed `key` of the app whose state is an `S`, if it is open. Tests use it with [`Popups::host`].
 pub fn id<S: 'static>(key: &str) -> Option<PopupId> { of::<S>()?.borrow().slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
 
+/// Places the native popups of the app whose state is an `S` on `screen`, for a headless run, which has no display.
+pub fn headless_screen<S: 'static>(screen: ScreenGeometry) { if let Some(shared) = of::<S>() { shared.borrow_mut().headless = Some(screen) } }
+
+/// The open native popups of the app whose state is an `S`, by key, the lowest first. Tests use it with [`Popups::host`].
+pub fn open<S: 'static>() -> Vec<(UiKey, PopupId)> {
+    let Some(shared) = of::<S>() else { return Vec::new() };
+    let mut open: Vec<_> = shared.borrow().slots.iter().flatten().filter_map(|p| Some((p.order, p.key.clone(), p.id?))).collect();
+    open.sort_by_key(|p| p.0);
+    open.into_iter().map(|(_, key, id)| (key, id)).collect()
+}
+
 /// Room on each side of a window whose place the system hides.
 const FAR: f32 = 1.0e5;
 
@@ -310,12 +357,25 @@ impl Shared {
         self.slots.iter().flatten().find(|p| p.key == *key).and_then(|p| p.size).or_else(|| cx.layout(key).map(|r| [r[2], r[3]]))
     }
 
+    /// The box of the element keyed `key` of a popup, in the window's points. The popup's view looks for it from now on.
+    pub(super) fn anchor(&mut self, key: &UiKey) -> Option<[f32; 4]> {
+        let at = self.anchors.get(key).and_then(|a| self.in_window(a));
+        self.anchors.entry(key.clone()).or_default().known = at;
+        at
+    }
+
+    fn in_window(&self, a: &Anchored) -> Option<[f32; 4]> {
+        let (popup, [x, y, w, h]) = a.at.as_ref()?;
+        let [px, py] = self.slots.iter().flatten().find(|p| p.key == *popup)?.at?;
+        Some([px + x, py + y, *w, *h])
+    }
+
     /// Keeps what hears a press outside the popup keyed `key`: also a press on another popup.
     pub(super) fn observe(&mut self, key: &UiKey, f: Observer) { self.observers.insert(key.clone(), f); }
 }
 
-/// What opens a popup of `shared`.
-pub(super) struct Opener(pub Rc<RefCell<Shared>>);
+/// What opens a popup of `shared`, and whether what it hangs from has a place yet. The popup opens once it has.
+pub(super) struct Opener(pub Rc<RefCell<Shared>>, pub bool);
 
 impl Opener {
 
@@ -339,7 +399,7 @@ impl Opener {
         let at = placed.unwrap_or([resolved[0].floor(), resolved[1].floor()]);
         let from = cx.window_layout(&popup::layer_key(key)).map_or([0.0, 0.0], |l| [l[0], l[1]]);
         // On most systems Ruwel gives Rune the exact place, so Rune moves nothing.
-        let wanted = size.map(|size| match known {
+        let wanted = size.filter(|_| self.1).map(|size| match known {
             Some(_) => PopupPlacement::at_point(at[0], at[1], (size[0], size[1])).flip_x(false).flip_y(false).slide_x(false).slide_y(false),
             None => placement(anchor, &request.position, size),
         });
@@ -370,7 +430,6 @@ impl Opener {
             .on_mount(move |_: &mut S, _| held::<S>(&came, 1))
             .on_unmount(move |_: &mut S, _| held::<S>(&left, -1))
             .on_screen_layout(|_: &mut S, r| if let Some(shared) = of::<S>() { shared.borrow_mut().screen = Some(([r[0], r[1]], rune::displays())) })
-            .chain_on_window_focus(|s: &mut S, active, _| s.ix_mut().popups.host().handle_parent_focus_changed(active))
             .children(measured).children(keys)
     }
 }
@@ -420,15 +479,24 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let mut shared = shared.borrow_mut();
     let Some(p) = shared.slots.get_mut(N).and_then(Option::as_mut) else { return el() };
     if let Some(r) = cx.layout(&p.key) { p.size = Some([r[2], r[3]]) }
+    let me = p.key.clone();
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
     let (at, order, content) = (p.at.unwrap_or_default(), p.order, p.content.clone());
     // While this popup has the focus, the keys come here also when a later popup is over it.
     let mut over: Vec<_> = shared.slots.iter().flatten().filter(|p| p.order > order && p.id.is_some()).filter_map(|p| Some((p.order, p.keys.clone()?))).collect();
     over.sort_by_key(|o| o.0);
+    for (key, a) in &mut shared.anchors {
+        match cx.window_layout(key) {
+            Some(r) => a.at = Some((me.clone(), r)),
+            None => { a.at.take_if(|(popup, _)| *popup == me); }
+        }
+    }
     drop(shared);
     let content = later.map_or(content, |build| build(s, cx));
     // A press on what takes no focus leaves it where it is, as in the app's root (`ruwel::popup`).
-    el().w_full().h_full().preserve_focus_on_press(true).child(content)
+    // Int UI animates no change of state. Rune builds this view after a change in the window without the `Tx::instant` of the
+    // handler, so the popup says it itself. Content that animates on its own account uses `El::animated_changes`.
+    el().w_full().h_full().instant_changes().preserve_focus_on_press(true).child(content)
         .children(over.into_iter().map(|o| o.1))
         // A press here is outside the other popups.
         .on_any_press(move |_: &mut S, button, e: rune::PointerEvent, _| {

@@ -47,6 +47,8 @@ class Gnome:
         self.p = subprocess.Popen([sys.executable, sys.argv[4]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=base); procs.append(self.p)
         self.p.stdout.readline()
         warm = spawn([APP], self.env, 'warm'); time.sleep(3); self.send('overview off'); time.sleep(1); self.move(500, 350); self.button(1, 1); self.button(1, 0); self.key('Up'); warm.terminate(); time.sleep(1)
+        # On a busy machine the click can open the calendar of the shell or its overview, which then cover the window.
+        self.key('Escape'); self.send('overview off'); time.sleep(1)
     def send(self, line):
         self.p.stdin.write(line + '\n'); self.p.stdin.flush(); r = self.p.stdout.readline().strip()
         if not r.startswith(('ok', 'overview')): print('driver:', r)
@@ -180,6 +182,9 @@ def context(a):
     a.click('area', 3); a.want('a secondary click opens it', 'context=true'); a.drawn('the context menu', 'copy')
     a.key('Down', 'Return'); a.want('Down and Enter pick', 'context=false', r'picked=\["cut"\]')
     a.click('area', 3); a.click('tipped'); a.want('a click outside closes it', 'context=false')
+def inactive(a):
+    a.click('menu'); a.want('a click opens the menu', 'menu=true')
+    other = spawn([APP], a.desk.env, 'other'); time.sleep(4); a.want('another window gets the focus, and the menu goes', 'menu=false'); other.terminate(); time.sleep(.5)
 def find(a):
     a.click('find'); a.want('a click opens a popup with a text field', 'find=true'); a.drawn('the popup', 'go')
     a.key('h', 'i'); a.want('the keyboard types in it', 'query="hi"'); a.shot('typed')
@@ -189,7 +194,7 @@ def find(a):
     a.key('h'); a.want('the window has the keys again', 'query="hii"')
 try:
     desk = {'x11': X11, 'gnome': Gnome, 'macos': MacOS, 'windows': Windows}[KIND]()
-    for f in (tooltip, combo, menu, submenu, context, find):
+    for f in (tooltip, combo, menu, submenu, context, find) + ((inactive,) if KIND in ('x11', 'gnome') else ()):
         a = None
         try: a = Run(desk, f.__name__); f(a)
         except Exception as e: print('SCRIPT ERROR', repr(e), flush=True); failed.append(f.__name__)

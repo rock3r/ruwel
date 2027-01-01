@@ -494,20 +494,23 @@ pub fn popup_view<S: HasIx>(s: &S, cx: &Cx<S>, key: impl Into<UiKey>, props: Pop
                               placement: PopupPlacement, content: impl Fn(&S, &Cx<S>) -> El + 'static) -> El {
     if props.modal || !shares::<S>() { return popup_layer(cx, key, props, handlers, placement, || content(s, cx)) }
     let content: Content<S> = Rc::new(content);
-    let own = super::shared_popup::of::<S>().map(super::shared_popup::Opener);
+    let own = super::shared_popup::of::<S>().map(|p| super::shared_popup::Opener(p, true));
     layer(cx, key.into(), props, handlers, placement, || content(s, cx), own, Some(content.clone()))
 }
 
 /// [`popup_layer`] for a popup without a text field: in an app that `ruwel::shared_popup::connect` got, Rune's own host shows it.
 pub(crate) fn shared_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
                                      placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
-    let own = shares::<S>().then(super::shared_popup::of::<S>).flatten().map(super::shared_popup::Opener);
+    let own = shares::<S>().then(super::shared_popup::of::<S>).flatten().map(|p| super::shared_popup::Opener(p, true));
     layer(cx, key.into(), props, handlers, placement, content, own, None)
 }
 
 /// Whether Rune's own host shows what the view opens now with [`shared_layer`]. Rune's host has no modal popup over a window
-/// (`El::modal`), so what a modal popup opens stays with it.
-pub(crate) fn shares<S: HasIx>() -> bool { MODAL_PARENT.with(|m| m.borrow().is_none()) && super::shared_popup::of::<S>().is_some() }
+/// (`El::modal`), so what a modal popup opens stays with it, also when the view builds it with the control that opens it.
+pub(crate) fn shares<S: HasIx>() -> bool {
+    let in_modal = MODAL_PARENT.with(|m| m.borrow().is_some()) || super::interaction::current_popup_scope().is_some_and(|scope| MODALS.with(|m| m.borrow().contains(&scope)));
+    !in_modal && super::shared_popup::of::<S>().is_some()
+}
 
 #[allow(clippy::too_many_arguments)]
 fn layer<S: HasIx>(cx: &Cx<S>, key: UiKey, props: PopupProperties, handlers: PopupHandlers<S>, placement: PopupPlacement,
@@ -516,7 +519,9 @@ fn layer<S: HasIx>(cx: &Cx<S>, key: UiKey, props: PopupProperties, handlers: Pop
     let screen = match &own { Some(own) => own.0.borrow().screen(cx.env().scale), None => screen(cx) };
     let size = match &own { Some(own) => own.0.borrow().size(cx, &key), None => cx.layout(&key).map(|r| [r[2], r[3]]) }.unwrap_or([0.0, 0.0]);
     let anchor = match &placement { PopupPlacement::Anchored { anchor, .. } | PopupPlacement::Provider { anchor, .. } => anchor };
-    let anchor_rect = cx.window_layout(anchor);
+    // A submenu's item is in the tree of its menu's popup.
+    let anchor_rect = cx.window_layout(anchor).or_else(|| own.as_ref().and_then(|own| own.0.borrow_mut().anchor(anchor)));
+    let own = own.map(|own| super::shared_popup::Opener(own.0, anchor_rect.is_some()));
     // Until the anchor is laid out, the popup waits at the window's origin, unmeasured; the view runs
     // again in the same commit once it is.
     let (request, work) = match (&placement, anchor_rect) {
