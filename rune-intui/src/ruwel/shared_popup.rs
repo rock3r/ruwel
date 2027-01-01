@@ -164,27 +164,62 @@ thread_local! {
     static COVERS: RefCell<HashMap<TypeId, Cover>> = RefCell::default();
     /// The popups of each app that [`connect`] got, by its type of state.
     static CONNECTED: RefCell<HashMap<TypeId, Rc<RefCell<Shared>>>> = RefCell::default();
+    /// The [`OnEvent`] of each app that has one of its own.
+    static OWN: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
     /// The buttons that went up in the window, and how many turns each still waits.
     static RELEASED: RefCell<Vec<(PointerButton, u8)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Lets Rune's own host show the tooltips, combo box lists and menus of `app`'s window. It uses the app's `on_window`,
-/// `on_window_event` and `popup_host`, so the app can't have its own. A second window with the same type of state isn't covered.
-pub fn connect<S: 'static>(app: rune::App<S>) -> rune::App<S> {
+/// What an app does with an event of its window, as in Rune's `App::on_window_event`.
+type OnEvent<S> = fn(&mut S, &rune::WindowEvent, &mut Tx) -> bool;
+
+/// Lets Rune's own host show the tooltips, combo box lists and menus of `app`'s window. It uses the app's `popup_host`, so the app
+/// can't have its own. It also uses `on_window` and `on_window_event`, and keeps what `app` has there. After this call, an app adds
+/// its own with [`on_window`] and [`on_window_event`]. A second window with the same type of state isn't covered.
+pub fn connect<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
     CONNECTED.with_borrow_mut(|c| c.insert(TypeId::of::<S>(), Rc::default()));
     let handle = app.handle();
     WAKES.with_borrow_mut(|w| w.insert(TypeId::of::<S>(), Rc::new(move || handle.wake())));
+    #[cfg(not(target_arch = "wasm32"))]
+    set_own::<S>(app.on_window_event.take());
     // The host has no size, so making one costs nothing.
-    app.popup_host(|_: &mut S| Box::leak(Box::new(Connection))).on_window_event(|_, event, _| {
-        // Rune has no handler of an element for a release elsewhere. The turn comes after what the click landed on heard it.
-        let wakes = match event {
-            rune::WindowEvent::PointerButton { button, pressed: false, .. } => { note_release(*button); true }
-            rune::WindowEvent::Focused(_) => true,
-            _ => false,
-        };
-        if wakes && let Some(wake) = WAKES.with_borrow(|w| w.get(&TypeId::of::<S>()).cloned()) { wake() }
-        false
-    }).on_window(|window| WINDOWS.with_borrow_mut(|w| { w.insert(TypeId::of::<S>(), window.clone()); }))
+    let app = app.popup_host(|_: &mut S| Box::leak(Box::new(Connection))).on_window_event(window_event::<S>);
+    on_window(app, |window| WINDOWS.with_borrow_mut(|w| { w.insert(TypeId::of::<S>(), window.clone()); }))
+}
+
+/// Rune's `App::on_window_event` for an app of [`connect`]. Rune keeps one handler, and Ruwel needs it to close its popups, so a
+/// call to Rune's own method takes Ruwel's handler away. Here both run, `f` first. A later call replaces `f`.
+///
+/// An event that `f` consumes by returning `true` also does nothing to Ruwel's popups.
+#[must_use]
+pub fn on_window_event<S: 'static>(app: rune::App<S>, f: OnEvent<S>) -> rune::App<S> {
+    if !connected::<S>() { return app.on_window_event(f) }
+    set_own::<S>(Some(f));
+    app
+}
+
+/// Rune's `App::on_window`, but what `app` already does with its new window stays, such as what [`connect`] does. `f` runs last.
+#[must_use]
+pub fn on_window<S: 'static>(mut app: rune::App<S>, mut f: impl FnMut(&WindowHandle) + 'static) -> rune::App<S> {
+    let mut before = app.on_window.take();
+    app.on_window(move |window| { if let Some(before) = &mut before { before(window) } f(window) })
+}
+
+fn set_own<S: 'static>(f: Option<OnEvent<S>>) {
+    OWN.with_borrow_mut(|o| match f { Some(f) => o.insert(TypeId::of::<S>(), Rc::new(f)), None => o.remove(&TypeId::of::<S>()) });
+}
+
+fn window_event<S: 'static>(s: &mut S, event: &rune::WindowEvent, tx: &mut Tx) -> bool {
+    let own = OWN.with_borrow(|o| o.get(&TypeId::of::<S>()).cloned());
+    let consumed = own.and_then(|f| f.downcast_ref::<OnEvent<S>>().copied()).is_some_and(|f| f(s, event, tx));
+    // Rune has no handler of an element for a release elsewhere. The turn comes after what the click landed on heard it.
+    let wakes = match event {
+        rune::WindowEvent::PointerButton { button, pressed: false, .. } if !consumed => { note_release(*button); true }
+        rune::WindowEvent::Focused(_) => true,
+        _ => false,
+    };
+    if wakes && let Some(wake) = WAKES.with_borrow(|w| w.get(&TypeId::of::<S>()).cloned()) { wake() }
+    consumed
 }
 
 /// Notes that `button` went up in the window. A headless run calls no `App::on_window_event`, so its tests call this.

@@ -199,6 +199,19 @@ menus and the menu bar of the app's window. It also shows the dialogs, the popup
 command palette, the list of the background tasks, the Got It tooltips, the input of the speed search, and the popups that
 the app opens with `popup::popup_view`.
 
+Ruwel needs the app's `on_window_event` and `on_window` for this, and Rune keeps only one handler of each. So
+an app that wants its own sets them through Ruwel, and both run:
+
+```rust
+let app = ruwel::shared_popup::connect(ruwel::fonts::app(spec));
+let app = ruwel::shared_popup::on_window_event(app, |s: &mut App, event, tx| s.note(event, tx));
+ruwel::shared_popup::on_window(app, |window| remember(window.clone())).run()
+```
+
+**Don't call Rune's `App::on_window_event` or `App::on_window` after `connect`.** They take Ruwel's handlers away. Then
+popups don't follow the window or don't open, and a release outside a popup doesn't close it. Handlers
+that the app set before `connect` stay.
+
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:
 
