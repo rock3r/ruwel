@@ -232,6 +232,10 @@ and on the desktop of macOS and Windows.
 simulated host. After each step, the state, the focus, the place and text of each element, and every pixel of each popup
 must be the same. Rune's CPU painter draws both pictures, because Rune has no other way to read a popup of its own host.
 
+**On macOS the letters in these popups can be a fraction of a pixel away from Jewel's.** Ruwel places the letters of a window
+as Jewel does, with a patch to Rune (`App::skia_pens`). A popup of Rune's host doesn't get that setting. This small difference
+is accepted, because Ruwel will drop that patch (#915). The test turns the setting off on both sides.
+
 A popup of Rune's host doesn't take over how the window applies a change, so Rune would fade a changed highlight there. The
 root of each popup turns that off (`El::instant_changes` and no spring). Content that animates on its own account sets its own
 spring.
