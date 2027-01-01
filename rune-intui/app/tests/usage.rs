@@ -162,13 +162,12 @@ fn the_app_translates_the_text_and_the_tooltip() {
         },
         ..AppTexts::default()
     });
-    // A little more than a quarter: with 3 cores, exactly 0.75 of them would round up or down.
-    let busy = cores() as f64 * 0.252;
-    process.cpu.set(Duration::from_secs(2).mul_f64(busy));
+    // One core for two seconds. The clock runs a little longer, and 1.0 and its share of the computer are far from where they round.
+    process.cpu.set(Duration::from_secs(2));
     run(&mut rt, 2.0);
-    assert_eq!(shown(&rt).as_deref(), Some("25 % ; 1,5 Go"));
-    let busy = format!("{busy:.1}").replace('.', ",");
-    let lines = ["Mémoire : 1,5 Go".to_owned(), format!("Processeur : {busy} sur {}, 25 %", cores())];
+    let share = format!("{:.0} %", 100.0 / cores() as f64);
+    assert_eq!(shown(&rt), Some(format!("{share} ; 1,5 Go")));
+    let lines = ["Mémoire : 1,5 Go".to_owned(), format!("Processeur : 1,0 sur {}, {share}", cores())];
     let label = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(INDICATOR)).and_then(|e| e.label);
     assert_eq!(label, Some(lines.join(". ")));
     let (x, y) = rt.find(INDICATOR).unwrap();

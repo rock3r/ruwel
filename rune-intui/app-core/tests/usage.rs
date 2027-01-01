@@ -7,9 +7,9 @@ use std::{hint::black_box, time::{Duration, Instant}};
 #[test]
 fn memory_and_cpu_time_grow_by_what_the_process_uses() {
     const SIZE: usize = 200 << 20;
+    let start = Instant::now();
     let before = read().expect("this system says what a process uses");
     let filled = black_box(vec![1_u8; SIZE]);
-    let start = Instant::now();
     let mut turns = 0_u64;
     while read().unwrap().cpu - before.cpu < Duration::from_millis(300) {
         turns = black_box(turns + 1);

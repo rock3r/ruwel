@@ -1,19 +1,22 @@
-# The checks of each pull request, on GitHub's own runners. They need no secret and can only read the repository, so they are safe
-# for a pull request from a fork. They also run on `main`, because a pull request can use only the caches of `main`. See docs/CI.md.
-name: Pull request
+# The checks that need nobody's desktop, on GitHub's own runners: on Linux for each pull request, and once a night on macOS and Windows.
+# They need no secret and can only read the repository, so they are safe for a pull request from a fork. The Linux checks also run on
+# `main`, because a pull request can use only its own caches and those of `main`. See docs/CI.md.
+name: Checks
 
 on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *" # after the nightly run has started
+  workflow_dispatch: # macOS and Windows, as at night
 
 permissions:
   contents: read
 
 concurrency:
   # A new commit makes the run of the one before it useless. On `main` each run goes on, to fill the caches.
-  group: pull-request-${{ github.event.pull_request.number || github.sha }}
+  group: checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -39,11 +42,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, what: clippy, run: "cargo clippy --all-targets -- -D warnings" }
-          - { os: ubuntu-latest, what: tests, run: 'cargo test --no-fail-fast --config "$OPTIMIZE"' }
-          - { os: macos-26, what: tests, run: 'cargo test --no-fail-fast --config "$OPTIMIZE"' }
-          - { os: windows-latest, what: tests, run: 'cargo test --no-fail-fast --config "$OPTIMIZE"' }
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && '[{"os":"macos-26","what":"tests"},{"os":"windows-latest","what":"tests"}]'
+          || '[{"os":"ubuntu-latest","what":"clippy"},{"os":"ubuntu-latest","what":"tests"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -55,10 +56,6 @@ jobs:
         run: git config --global core.autocrlf false
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Free disk space
-        if: runner.os == 'Linux'
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
 
       - name: Cache Rune checkout and icons JAR
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -90,12 +87,18 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rune-intui
-          shared-key: pull-request-${{ matrix.what }}
+          shared-key: checks-${{ matrix.what }}
           save-if: true # only to measure a run with a cache
 
-      - name: ${{ matrix.what }}
+      - name: Clippy
+        if: matrix.what == 'clippy'
         working-directory: rune-intui
-        run: ${{ matrix.run }}
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        if: matrix.what == 'tests'
+        working-directory: rune-intui
+        run: cargo test --no-fail-fast --config "$OPTIMIZE"
 
       - name: Space that is left
         if: always()

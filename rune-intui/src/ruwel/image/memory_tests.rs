@@ -1190,14 +1190,11 @@ fn noise_png(side: u32, seed: u32) -> Arc<[u8]> {
 #[test]
 fn a_request_cancelled_while_rune_decodes_frees_its_worker() {
     // The bytes first: making them takes longer than decoding them.
-    // Solid colours: little to hash, many pixels to decode.
-    let large: Vec<Arc<[u8]>> = (0..4u8)
-        .map(|i| {
-            let mut out = Vec::new();
-            image::RgbaImage::from_pixel(3000, 3000, image::Rgba([i, 9, 9, 255])).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
-            out.into()
-        })
-        .collect();
+    // One colour: little to hash, many pixels to decode. Each has another last byte, after the end of the PNG, so each is an image of its
+    // own.
+    let mut large = Vec::new();
+    image::RgbaImage::from_pixel(3000, 3000, image::Rgba([9, 9, 9, 255])).write_to(&mut std::io::Cursor::new(&mut large), image::ImageFormat::Png).unwrap();
+    let large: Vec<Arc<[u8]>> = (0..24u8).map(|i| [&large[..], &[i]].concat().into()).collect();
     let big = noise_png(800, 7);
     // Large images keep Rune's decoders busy.
     let busy_cache = ImageCache::new(Arc::new(|| {}));
@@ -1222,7 +1219,9 @@ fn a_request_cancelled_while_rune_decodes_frees_its_worker() {
     // The only worker takes the next request, whose fetcher gives its own image: no decode.
     let next = loader.execute(ImageRequest::new("https://example.com/next").fetcher_factory(Arc::new(OwnImage(image(5)))));
     assert!(matches!(next, ImageResult::Success(_)));
-    assert!(!busy.iter().any(Image::is_ready), "the worker was free before a decoder was free for the cancelled decode");
+    // Rune has at most four decoders, and decodes in order.
+    let left = busy.iter().filter(|image| !image.is_ready()).count();
+    assert!(left >= 4, "{left} are left: the worker was free before a decoder was free for the cancelled decode");
     // Rune skipped `big`: once the decoders are free, a small image queued after it is the only
     // decode that ends in its cache. The wait after it gives a decode of `big`, had it run, time
     // to end too.
