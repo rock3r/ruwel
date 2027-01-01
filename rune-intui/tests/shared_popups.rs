@@ -189,6 +189,48 @@ fn a_menu_goes_after_a_click_outside() {
     assert!(ui.id("menu.menu").is_none() && ui.rt.state.city.open);
 }
 
+/// An app's own window handlers run next to Ruwel's, if the app sets them before `connect` or after it. A headless run calls none
+/// of them, so the test does what Rune's window does with them.
+#[test]
+fn an_apps_own_window_handlers_leave_ruwel_s_alone() {
+    use ruwel::shared_popup::{connect, on_window, on_window_event};
+    use rune::WindowEvent;
+    use std::cell::Cell;
+    thread_local! { static HEARD: Cell<(u32, u32)> = const { Cell::new((0, 0)) }; static CONSUMES: Cell<bool> = const { Cell::new(false) }; }
+    fn event(_: &mut State, event: &WindowEvent, _: &mut rune::Tx) -> bool {
+        if matches!(event, WindowEvent::PointerButton { .. }) { HEARD.set((HEARD.get().0 + 1, HEARD.get().1)) }
+        CONSUMES.get()
+    }
+    fn window(_: &rune::WindowHandle) { HEARD.set((HEARD.get().0, HEARD.get().1 + 1)) }
+    fn plain() -> rune::App<State> { ruwel::fonts::app(rune::AppSpec::new("handlers", SIZE, State::default, shown::view)) }
+    fn before() -> rune::App<State> { connect(plain().on_window_event(event).on_window(window)) }
+    fn after() -> rune::App<State> { on_window(on_window_event(connect(plain()), event), window) }
+    for (name, app) in [("before", before as fn() -> rune::App<State>), ("after", after)] {
+        HEARD.set((0, 0));
+        CONSUMES.set(false);
+        let mut app = app();
+        let native = app.on_window_event.expect("a handler of window events");
+        app.on_window.as_mut().expect("a handler of the new window")(&rune::WindowHandle::new("test"));
+        let mut ui = Ui { rt: app.headless_runtime(SIZE, Env::new(false, 2.0)) };
+        ui.settle();
+        ui.click("menu");
+        let (x, y) = ui.rt.find("city").unwrap();
+        ui.rt.pointer_move(x, y);
+        ui.rt.pointer_down(x, y);
+        ui.settle();
+        ui.rt.pointer_up(x, y);
+        let release = WindowEvent::PointerButton { button: PointerButton::Primary, pressed: false, position: Some((x, y)), mods: Mods::default() };
+        for consumes in [true, false] {
+            CONSUMES.set(consumes);
+            let mut consumed = false;
+            ui.rt.update(|s, tx| consumed = native(s, &release, tx));
+            ui.settle();
+            assert_eq!((consumed, ui.id("menu.menu").is_some()), (consumes, consumes), "{name}: a consumed release doesn't close the menu, and any other does");
+        }
+        assert_eq!(HEARD.get(), (2, 1), "{name}: the app's own handlers");
+    }
+}
+
 #[test]
 fn a_secondary_press_opens_a_context_menu_at_the_pointer() {
     let mut ui = Ui::new();
