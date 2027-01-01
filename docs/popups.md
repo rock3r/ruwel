@@ -216,10 +216,8 @@ window has no copy of it:
   `shared_popup::passes_tab` tells which keys are theirs.
   A dialog keeps Tab in itself, so Tab doesn't get from it to its popups. If such a popup has the focus, for example after a
   click, Tab goes to the dialog's first control and Shift+Tab to its last. The patched popups do the same.
-- **Tab in the speed search.** The input hides when Tab leaves it, and the focus goes on from the list. There is one difference
-  from the patches: if the list is the last control of a dialog, Tab stops on the list first, and the next Tab goes to the
-  dialog's first control. Shift+Tab does the same on the first control. Rune can't take the focus from a control of
-  another tree without a new one for it (anomalyco/rune#13959, #915).
+- **Tab in the speed search.** The input hides when Tab leaves it, and the focus goes on from the list, in the window or in a
+  dialog. After the last control it goes to the first one, and with Shift+Tab the other way round.
 - **When a popup closes with the focus in it,** the focus goes back only if the component asks for it. A Got It tooltip gives it
   to its anchor.
 

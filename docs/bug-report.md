@@ -121,8 +121,8 @@ There are these ways to attach something:
 - a paste of files or of an image, also when a button has the focus. A paste with text in it goes into the description.
 
 In an app that uses `ruwel::shared_popup::connect` ([popups.md](popups.md)), the user can also drop files anywhere on the dialog,
-and the dialog says so. Without it, the dialog is a popup of Ruwel's patches to Rune, and that window gets no drop
-([#926](https://github.com/rock3r/ruwel/issues/926)).
+and the dialog says so. Without it, the dialog is a popup of Ruwel's patches to Rune. That window gets no drop on Linux and macOS, so the dialog says
+nothing of it ([#926](https://github.com/rock3r/ruwel/issues/926)).
 
 ![The dialog, light and dark, after a drop of a file. Next to the buttons it says that it takes a drop](img/bug-report-drop.png)
 

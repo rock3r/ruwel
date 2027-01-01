@@ -43,7 +43,7 @@ fn the_search_works_the_same_with_runes_own_popup_host() {
         ("e", |ui| ui.type_text("e")), ("backspace", |ui| ui.press("backspace")), ("click on a row", |ui| ui.click("apple")), ("click on a button", |ui| ui.click("after")),
         ("focus elsewhere", |ui| ui.update(|_, tx| tx.focus("before", true))), ("tab, tab", |ui| for _ in 0..2 { ui.press("tab") }),
         ("escape, tab", |ui| for keys in ["escape", "tab"] { ui.press(keys) }), ("tab, back, p", |ui| { for keys in ["tab", "shift+tab"] { ui.press(keys) } ui.type_text("p") })];
-    let run = |connect: bool| [(false, false), (true, false), (false, true)].map(|(dialog, last)| steps.iter().filter(|(name, _)| !last || name.contains("tab")).map(|(name, step)| {
+    let run = |connect: bool| [(false, false), (true, false), (false, true), (true, true)].map(|(dialog, last)| steps.iter().filter(|(name, _)| !last || name.contains("tab")).map(|(name, step)| {
         let app = ruwel::fonts::app(AppSpec::new("Test", (400.0, 400.0), state, view));
         let mut ui = TestWindow::new(400.0, 400.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
         ui.update(move |s, _| s.last = last);
