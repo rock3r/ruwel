@@ -1,9 +1,10 @@
 //! The balloons of the notifications, driven without a window. Rune's clock moves only with the frames of the tests.
-use rune::{AppSpec, Color, Cx, El, Env, Key, KeyEvent, LiveRegion, Mods, PaintCommand, PointerButton, Runtime, ScrollSpec, TextEdit, col, el, row};
+use rune::{App, AppSpec, Color, Cx, El, Env, Key, KeyEvent, LiveRegion, Mods, PaintCommand, PointerButton, Runtime, ScrollSpec, TextEdit, col, el, row};
 use ruwel::{AccessibilityValue, ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, TextField, Theme, button, icons::Embedded, popup::headless_host};
 use ruwel::theme::{AppTexts, NotificationTexts, Plural, Texts};
 use ruwel_app::notifications::{Balloons, MENU, MUTE, action_key, balloon_key, balloon_menu, balloons, close_key, focus, history, more_key, poll};
 use ruwel_app_core::notifications::{Group, Kind, Muted, Notification, NotificationId, Notifications, Show};
+use ruwel_test::{TestWindow, Ui, text};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -32,7 +33,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El { ruwel::app_view::run(s, cx, shown
 fn shown_view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let press = |key: &'static str| button(s, &t, key, key, ButtonKind::Outlined, true, move |s: &mut State| s.clicks.push(key));
-    col().w_full().h_full()
+    col().w_full().h_full().fill(t.global_colors.panel_background)
         .child(row().gap(8.0).child(TextField::new("field").on_edit(|s: &mut State| &mut s.field).view(s, &t, &s.field).w(200.0)).child(press("other")))
         .child(col().key("list").grow(1.0).w_full().scroll(ScrollSpec { stick_bottom: false })
             .on_secondary_press(|s: &mut State, _, _| s.clicks.push("right")).on_middle_press(|s: &mut State| s.clicks.push("middle"))
@@ -45,16 +46,20 @@ fn shown_view(s: &State, cx: &mut Cx<State>) -> El {
 fn start() -> Rt { start_in(SIZE) }
 fn start_in(size: (f32, f32)) -> Rt { start_with(size, view) }
 fn start_with(size: (f32, f32), view: fn(&State, &mut Cx<State>) -> El) -> Rt {
+    let mut rt = app(size, view).headless_runtime(size, Env::new(false, 2.0));
+    headless_host(&mut rt);
+    settle(&mut rt);
+    rt
+}
+/// A window with either popup host, for a test that opens a menu.
+fn window() -> Ui<State> { TestWindow::new(SIZE.0, SIZE.1).open_app(app(SIZE, view)) }
+fn app(size: (f32, f32), view: fn(&State, &mut Cx<State>) -> El) -> App<State> {
     let state = || {
         let groups = [Group::new("build", "Build", Show::Balloon), Group::new("sync", "Sync", Show::Sticky), Group::new("log", "Log", Show::HistoryOnly)];
         let list = Balloons::new(Notifications::new(groups, Muted::default()), |s: &mut State, _| s.saved = s.list.notifications.muted().to_string());
         State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list, field: TextEdit::default(), clicks: Vec::new(), saved: String::new(), dark: false, scrolls: Scrolls::default(), panel: false, texts: AppTexts::default() }
     };
-    let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, &s.texts.clone(), |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
-    let mut rt = app.headless_runtime(size, Env::new(false, 2.0));
-    headless_host(&mut rt);
-    settle(&mut rt);
-    rt
+    ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, &s.texts.clone(), |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) })
 }
 
 fn settle(rt: &mut Rt) { for _ in 0..4 { rt.frame(0.001); } }
@@ -87,6 +92,8 @@ fn key(rt: &mut Rt, key: Key, mods: Mods) {
 }
 /// The key of what has the focus. In a text field, that is an element without a key inside it.
 fn focused(rt: &Rt) -> String { rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.path.rsplit('/').find(|part| !part.starts_with('#')).map(str::to_owned)).unwrap_or_default() }
+/// The same, also in a popup.
+fn focused_in(ui: &Ui<State>) -> String { ui.focused().unwrap_or_default() }
 fn shows(rt: &Rt, id: NotificationId) -> bool { rt.find(&balloon_key(id)).is_some() }
 
 /// The names of the nodes of the accessibility tree with this role.
@@ -297,66 +304,62 @@ fn the_close_button_closes_its_own_balloon() {
 
 #[test]
 fn the_menu_mutes_a_notification() {
-    let mut rt = start();
+    let mut ui = window();
     let slow = || Notification::new("build", Kind::Warning, "It took 4 minutes.").mute_as("build.slow", "Slow builds");
     // With the pointer, while the user types in the field.
-    click(&mut rt, "field");
-    let id = notify(&mut rt, slow());
-    click(&mut rt, &more_key(id));
-    rt.pointer_move(1.0, 300.0);
-    settle(&mut rt);
-    pass(&mut rt, 100.0);
-    assert!(rt.find(MENU).is_some() && shows(&rt, id), "the time stops while the menu is open");
-    click(&mut rt, &more_key(id));
-    assert!(rt.find(MENU).is_none() && shows(&rt, id));
-    assert_eq!(focused(&rt), "field");
-    click(&mut rt, &more_key(id));
-    click(&mut rt, MUTE);
-    assert!(rt.find(MENU).is_none() && !shows(&rt, id));
-    assert_eq!((rt.state.saved.as_str(), focused(&rt).as_str()), ("mute build.slow Slow builds\n", "field"));
+    ui.click("field");
+    let id = notify(&mut ui.rt, slow());
+    ui.click(more_key(id));
+    ui.hover((1.0, 300.0));
+    ui.advance(100.0);
+    assert!(ui.has(MENU) && shows(&ui.rt, id), "the time stops while the menu is open");
+    ui.click(more_key(id));
+    assert!(!ui.has(MENU) && shows(&ui.rt, id));
+    assert_eq!(focused_in(&ui), "field");
+    ui.click(more_key(id));
+    ui.click(MUTE);
+    assert!(!ui.has(MENU) && !shows(&ui.rt, id));
+    assert_eq!((ui.rt.state.saved.as_str(), focused_in(&ui).as_str()), ("mute build.slow Slow builds\n", "field"));
 
     // With the keyboard.
-    rt.update(|s, _| s.list.notifications.muted_mut().remove("build.slow"));
-    rt.state.saved.clear();
-    let id = notify(&mut rt, slow());
-    rt.update(|s, tx| focus(s, tx, |s| &mut s.list));
-    settle(&mut rt);
-    assert_eq!(focused(&rt), more_key(id));
-    key(&mut rt, Key::Enter, Mods::NONE);
-    key(&mut rt, Key::Escape, Mods::NONE);
-    assert!(rt.find(MENU).is_none() && shows(&rt, id), "Escape closes only the menu");
-    assert_eq!(focused(&rt), more_key(id));
-    key(&mut rt, Key::Enter, Mods::NONE);
-    key(&mut rt, Key::Down, Mods::NONE);
-    key(&mut rt, Key::Enter, Mods::NONE);
-    assert!(rt.find(MENU).is_none() && !shows(&rt, id));
-    assert_eq!((rt.state.saved.as_str(), focused(&rt).as_str()), ("mute build.slow Slow builds\n", "field"));
+    ui.update(|s, _| s.list.notifications.muted_mut().remove("build.slow"));
+    ui.rt.state.saved.clear();
+    let id = notify(&mut ui.rt, slow());
+    ui.update(|s, tx| focus(s, tx, |s| &mut s.list));
+    assert_eq!(focused_in(&ui), more_key(id));
+    ui.press("enter");
+    ui.press("escape");
+    assert!(!ui.has(MENU) && shows(&ui.rt, id), "Escape closes only the menu");
+    assert_eq!(focused_in(&ui), more_key(id));
+    ui.press("enter");
+    ui.press("down");
+    ui.press("enter");
+    assert!(!ui.has(MENU) && !shows(&ui.rt, id));
+    assert_eq!((ui.rt.state.saved.as_str(), focused_in(&ui).as_str()), ("mute build.slow Slow builds\n", "field"));
 }
 
 #[test]
 fn muting_closes_the_other_balloon_too_and_gives_its_focus_back() {
-    let mut rt = start();
-    click(&mut rt, "field");
-    let [first, second] = [0, 1].map(|_| notify(&mut rt, note("sync", "Conflict", "Two files.")));
-    rt.update(|s, tx| focus(s, tx, |s| &mut s.list));
-    settle(&mut rt);
-    assert_eq!(focused(&rt), more_key(second));
-    click(&mut rt, &more_key(first));
-    click(&mut rt, MUTE);
-    assert!(!shows(&rt, first) && !shows(&rt, second));
-    assert_eq!(focused(&rt), "field");
+    let mut ui = window();
+    ui.click("field");
+    let [first, second] = [0, 1].map(|_| notify(&mut ui.rt, note("sync", "Conflict", "Two files.")));
+    ui.update(|s, tx| focus(s, tx, |s| &mut s.list));
+    assert_eq!(focused_in(&ui), more_key(second));
+    ui.click(more_key(first));
+    ui.click(MUTE);
+    assert!(!shows(&ui.rt, first) && !shows(&ui.rt, second));
+    assert_eq!(focused_in(&ui), "field");
 }
 
 #[test]
 fn the_menu_goes_with_its_balloon() {
-    let mut rt = start();
-    let id = notify(&mut rt, note("sync", "Conflict", "Two files."));
-    click(&mut rt, &more_key(id));
-    assert!(rt.find(MENU).is_some());
-    rt.update(|s, _| s.list.notifications.clear());
-    settle(&mut rt);
-    assert!(rt.find(MENU).is_none());
-    assert_eq!(rt.state.ix.popup, None);
+    let mut ui = window();
+    let id = notify(&mut ui.rt, note("sync", "Conflict", "Two files."));
+    ui.click(more_key(id));
+    assert!(ui.has(MENU));
+    ui.update(|s, _| s.list.notifications.clear());
+    assert!(!ui.has(MENU));
+    assert_eq!(ui.rt.state.ix.popup, None);
 }
 
 #[test]
@@ -498,14 +501,14 @@ fn italian() -> AppTexts {
 
 #[test]
 fn the_app_translates_a_balloon_and_its_menu() {
-    let mut rt = start();
-    rt.state.texts = italian();
-    let id = notify(&mut rt, Notification::new("build", Kind::Error, "3 errori.").title("{kind} non riuscita"));
-    assert_eq!(rt.take_announcements(), [("Errore. {kind} non riuscita. 3 errori.".to_owned(), LiveRegion::Assertive)]);
-    assert!(names(&rt, "group").contains(&"{kind} non riuscita (Errore)".to_owned()), "{:?}", names(&rt, "group"));
-    assert_eq!(names(&rt, "button")[3..], ["Altro su {kind} non riuscita", "Chiudi {kind} non riuscita"]);
-    click(&mut rt, &more_key(id));
-    assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Non mostrare più")));
+    let mut ui = window();
+    ui.rt.state.texts = italian();
+    let id = notify(&mut ui.rt, Notification::new("build", Kind::Error, "3 errori.").title("{kind} non riuscita"));
+    assert_eq!(ui.rt.take_announcements(), [("Errore. {kind} non riuscita. 3 errori.".to_owned(), LiveRegion::Assertive)]);
+    assert!(names(&ui.rt, "group").contains(&"{kind} non riuscita (Errore)".to_owned()), "{:?}", names(&ui.rt, "group"));
+    assert_eq!(names(&ui.rt, "button")[3..], ["Altro su {kind} non riuscita", "Chiudi {kind} non riuscita"]);
+    ui.click(more_key(id));
+    assert!(ui.has(text("Non mostrare più")));
 }
 
 #[test]

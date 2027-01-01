@@ -1,8 +1,9 @@
 //! The indicator of the memory and the CPU, driven without a window, with readings that the test makes up.
-use rune::{AppSpec, Color, Cx, El, Env, Runtime, col, render::Kind, row};
+use rune::{App, AppSpec, Color, Cx, El, Env, Runtime, col, render::Kind, row};
 use ruwel::{HasIx, Ix, Theme, popup::headless_host, theme::{AppTexts, Plural, Texts, UsageTexts}};
 use ruwel_app::usage::{INDICATOR, TOOLTIP, UsageIndicator, usage_indicator, usage_tooltip};
 use ruwel_app_core::usage::{Usage, cores};
+use ruwel_test::{TestWindow, Ui, text};
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 /// What the process uses, and how many times the indicator asked.
@@ -22,7 +23,7 @@ fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.views.set(s.views.get() + 1);
     let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
-    col().w_full().h_full().justify_end()
+    col().w_full().h_full().fill(t.global_colors.panel_background).justify_end()
         .child(row().key("bar").w_full().h(30.0).center_y().justify_end().children(s.shown.then(|| usage_indicator(&t, &s.usage, |s: &mut State| &mut s.usage)).flatten()))
         .children(usage_tooltip(s, cx, &t, &s.usage))
 }
@@ -40,9 +41,12 @@ fn state() -> State {
     State { ix: Ix::default(), usage: UsageIndicator::new(read), shown: true, dark: false, views: Cell::new(0), texts: AppTexts::default() }
 }
 
-fn start() -> Rt {
+fn app() -> App<State> {
     let poll = |s: &mut State, _, tx: &mut rune::Tx| { let presses = s.ix.presses; s.usage.poll(&theme(s.dark).tooltip, presses, tx) };
-    let mut rt = ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("Test", (600.0, 300.0), state, view) }).headless_runtime((600.0, 300.0), Env::new(false, 2.0));
+    ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("Test", (600.0, 300.0), state, view) })
+}
+fn start() -> Rt {
+    let mut rt = app().headless_runtime((600.0, 300.0), Env::new(false, 2.0));
     headless_host(&mut rt);
     run(&mut rt, 0.2);
     rt
@@ -50,6 +54,17 @@ fn start() -> Rt {
 /// Lets this much time go by.
 fn run(rt: &mut Rt, seconds: f32) { for _ in 0..(seconds * 60.0).round() as u32 { rt.frame(1.0 / 60.0); } }
 fn shown(rt: &Rt) -> Option<String> { rt.elements().into_iter().find(|e| e.key.as_deref() == Some(INDICATOR)).and_then(|e| e.text) }
+
+/// A window with either popup host.
+fn open() -> Ui<State> { TestWindow::new(600.0, 300.0).open_app(app()) }
+/// Keeps the pointer on the indicator until the tooltip shows, which has these two lines.
+#[track_caller]
+fn tooltip_says(ui: &mut Ui<State>, lines: [String; 2]) {
+    ui.hover(INDICATOR);
+    ui.advance(1.5);
+    let [first, second] = lines.map(|line| ui.get(text(line).inside(TOOLTIP)).bounds[1]);
+    assert!(first < second, "{first} {second}");
+}
 
 #[test]
 fn the_text_has_the_memory_and_the_share_of_the_whole_computer() {
@@ -117,15 +132,11 @@ fn a_system_that_does_not_say_has_no_indicator() {
 fn the_tooltip_explains_the_numbers() {
     let process = process();
     process.memory.set(312 * MB);
-    let mut rt = start();
+    let mut ui = open();
     process.cpu.set(Duration::from_secs(1));
-    run(&mut rt, 2.0);
-    let (x, y) = rt.find(INDICATOR).unwrap();
-    rt.pointer_move(x, y);
-    run(&mut rt, 1.5);
-    let texts: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains(TOOLTIP)).filter_map(|e| e.text).collect();
+    ui.advance(2.0);
     let cores = cores();
-    assert_eq!(texts, ["Memory that only this app uses: 312 MB".to_owned(), format!("CPU: 0.5 of {cores} cores, {:.0}% of this computer", 50.0 / cores as f64)]);
+    tooltip_says(&mut ui, ["Memory that only this app uses: 312 MB".to_owned(), format!("CPU: 0.5 of {cores} cores, {:.0}% of this computer", 50.0 / cores as f64)]);
 }
 
 /// IntelliJ's status bar has its texts in the small font, in the colour of a label.
@@ -153,8 +164,8 @@ fn it_looks_like_the_other_texts_of_a_status_bar() {
 fn the_app_translates_the_text_and_the_tooltip() {
     let process = process();
     process.memory.set(1536 * MB);
-    let mut rt = start();
-    rt.update(|s, _| s.texts = AppTexts {
+    let mut ui = open();
+    ui.update(|s, _| s.texts = AppTexts {
         language: "fr".into(),
         usage: UsageTexts {
             short: "{share} ; {memory}".into(), memory: "Mémoire : {memory}".into(), cpu: Plural::new("Processeur : {busy} sur {count}, {share}"),
@@ -164,18 +175,14 @@ fn the_app_translates_the_text_and_the_tooltip() {
     });
     // One core for two seconds. The clock runs a little longer, and 1.0 and its share of the computer are far from where they round.
     process.cpu.set(Duration::from_secs(2));
-    run(&mut rt, 2.0);
+    ui.advance(2.0);
     let share = format!("{:.0} %", 100.0 / cores() as f64);
-    assert_eq!(shown(&rt), Some(format!("{share} ; 1,5 Go")));
+    assert_eq!(shown(&ui.rt), Some(format!("{share} ; 1,5 Go")));
     let lines = ["Mémoire : 1,5 Go".to_owned(), format!("Processeur : 1,0 sur {}, {share}", cores())];
-    let label = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(INDICATOR)).and_then(|e| e.label);
+    let label = ui.get(INDICATOR).info.label;
     assert_eq!(label, Some(lines.join(". ")));
-    let (x, y) = rt.find(INDICATOR).unwrap();
-    rt.pointer_move(x, y);
-    run(&mut rt, 1.5);
-    let texts: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains(TOOLTIP)).filter_map(|e| e.text).collect();
-    assert_eq!(texts, lines);
+    tooltip_says(&mut ui, lines);
     process.memory.set(300 * MB);
-    run(&mut rt, 2.0);
-    assert!(shown(&rt).unwrap().ends_with("300 Mo"));
+    ui.advance(2.0);
+    assert!(shown(&ui.rt).unwrap().ends_with("300 Mo"));
 }

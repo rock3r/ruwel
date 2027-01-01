@@ -10,6 +10,7 @@ use ruwel_app_core::{
     notifications::{Group, Muted, NotificationId, Notifications, Show},
     redact::Redactor,
 };
+use ruwel_test::{TestWindow, Ui};
 use std::{cell::Cell, fs, panic, path::PathBuf, sync::{Arc, Mutex, MutexGuard}};
 
 struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, notes: Balloons<App>, field: TextEdit, saved: u32, clicks: u32, breaks: Cell<u32>, lines: usize, dark: bool, texts: AppTexts }
@@ -26,7 +27,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
         s.breaks.set(s.breaks.get() - 1);
         panic!("the view broke{}", "\n".repeat(s.lines - 1));
     }
-    col().w_full().h_full()
+    col().w_full().h_full().fill(t.global_colors.panel_background)
         .child(row().gap(8.0)
             .child(TextField::new("field").on_edit(|s: &mut App| &mut s.field).view(s, &t, &s.field).w(200.0))
             .child(button(s, &t, "fine", "Fine", ButtonKind::Outlined, true, |s: &mut App| s.clicks += 1))
@@ -64,6 +65,24 @@ impl Hook {
     fn start(&self) -> Rt { self.start_in(false) }
 
     fn start_in(&self, dark: bool) -> Rt {
+        let mut rt = Self::app().headless_runtime((900.0, 700.0), Env::new(dark, 2.0));
+        self.set_up(&mut rt.state);
+        rt.state.dark = dark;
+        settle(&mut rt);
+        rt
+    }
+
+    /// A window with either popup host.
+    fn open(&self) -> Ui<App> {
+        let mut ui = TestWindow::new(900.0, 700.0).open_app(Self::app());
+        self.set_up(&mut ui.rt.state);
+        ui.settle();
+        ui
+    }
+
+    fn set_up(&self, s: &mut App) { s.report = BugReport::new("Notes", Vec::new).redactor(Redactor::none()).crashes(&self.crashes) }
+
+    fn app() -> rune::App<App> {
         let state = || App {
             ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), scrolls: Scrolls::default(),
             report: BugReport::new("Notes", Vec::new),
@@ -71,16 +90,11 @@ impl Hook {
             field: TextEdit::default(), saved: 0, clicks: 0, breaks: Cell::new(0), lines: 1, dark: false, texts: AppTexts::ENGLISH,
         };
         let poll = |s: &mut App, _, tx: &mut Tx| notifications::poll(s, tx, &AppTexts::ENGLISH, |s| &mut s.notes) | s.report.poll(tx, &AppTexts::ENGLISH);
-        let app = ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("Notes", (900.0, 700.0), state, view) })
+        ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("Notes", (900.0, 700.0), state, view) })
             .recover_panics_with(|s, panic, cx| error_page(s, panic, cx, &theme(s), |s| &s.report, |s| &mut s.report))
             .on_panic(|s, panic, tx| if caught(s, panic, tx, &s.texts.clone(), |s| &mut s.report) {
                 notify_error(&mut s.notes.notifications, "errors", tx, &s.texts, |s: &mut App| &mut s.report);
-            });
-        let mut rt = app.headless_runtime((900.0, 700.0), Env::new(dark, 2.0));
-        rt.state.report = BugReport::new("Notes", Vec::new).redactor(Redactor::none()).crashes(&self.crashes);
-        rt.state.dark = dark;
-        settle(&mut rt);
-        rt
+            })
     }
 }
 
@@ -122,14 +136,15 @@ fn the_app_goes_on_after_a_panic_in_a_handler() {
 #[test]
 fn the_notification_opens_the_bug_report_with_all_errors() {
     let hook = Hook::new("report");
-    let mut rt = hook.start();
-    click(&mut rt, "bad");
-    later(&mut rt);
-    click(&mut rt, "bad");
-    assert!(!balloon(&rt, 0) && balloon(&rt, 1), "one balloon is enough");
-    click(&mut rt, &notifications::action_key(NotificationId(1), 0));
-    assert!(rt.state.report.is_open() && !balloon(&rt, 1));
-    assert_eq!(texts(&rt).iter().filter(|text| text.starts_with("panic-")).count(), 2, "{:?}", texts(&rt));
+    let mut ui = hook.open();
+    ui.click("bad");
+    // A panic soon after another one is a repeated one.
+    ui.advance(6.0);
+    ui.click("bad");
+    assert!(!balloon(&ui.rt, 0) && balloon(&ui.rt, 1), "one balloon is enough");
+    ui.click(notifications::action_key(NotificationId(1), 0));
+    assert!(ui.rt.state.report.is_open() && !balloon(&ui.rt, 1));
+    assert_eq!(ui.tree().matches("list-item \"panic-").count(), 2, "{}", ui.tree());
 }
 
 #[test]
