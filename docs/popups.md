@@ -186,9 +186,8 @@ ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
 
 Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
 menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, the
-command palette, the list of the background tasks, the Got It tooltips, and the popups that the app opens with
-`popup::popup_view`. These popups still use the patches: what the app opens with `popup::popup_layer`, and the speed
-search.
+command palette, the list of the background tasks, the Got It tooltips, the input of the speed search, and the popups that
+the app opens with `popup::popup_view`. What the app opens with `popup::popup_layer` still uses the patches.
 
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:
@@ -208,6 +207,10 @@ window has no copy of it:
   `shared_popup::passes_tab` tells which keys are theirs.
   A dialog keeps Tab in itself, so Tab doesn't get from it to its popups. If such a popup has the focus, for example after a
   click, Tab goes to the dialog's first control and Shift+Tab to its last. The patched popups do the same.
+- **Tab in the speed search.** The input hides when Tab leaves it, and the focus goes on from the list. There is one difference
+  from the patches: if the list is the last control of a dialog, Tab stops on the list first, and the next Tab goes to the
+  dialog's first control. Shift+Tab does the same on the first control. Rune can't take the focus from a control of
+  another tree without a new one for it.
 - **When a popup closes with the focus in it,** the focus goes back only if the component asks for it. A Got It tooltip gives it
   to its anchor.
 

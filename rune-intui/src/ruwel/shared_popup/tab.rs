@@ -64,12 +64,16 @@ pub(in crate::ruwel) fn in_window<S: 'static>(popup: &UiKey) -> El {
     })
 }
 
-/// Gives the focus to the element of the window keyed `from`, and then moves it on from there. For Tab in a popup that closes when it
+/// Gives the focus to the element keyed `from`, which the popup hangs from, and then moves it on from there. For Tab in a popup that closes when it
 /// loses the focus, so that no element of its own can pass it on.
 pub(in crate::ruwel) fn tab_from<S: 'static>(from: &str, back: bool, tx: &mut Tx) {
     let Some(shared) = of::<S>() else { return };
-    shared.borrow_mut().tab = Some(Pass { from: from.to_owned(), popup: None, back, out: true, arrives: true, turns: Some(TURNS), round: false, blurred: false });
-    tx.focus(from.to_owned(), true);
+    super::focus_anchor::<S>(from, true, tx);
+    let mut shared = shared.borrow_mut();
+    match shared.popup_of(from) {
+        Some(dialog) => shared.to_dialog = Some((dialog, back)),
+        None => shared.tab = Some(Pass { from: from.to_owned(), popup: None, back, out: true, arrives: true, turns: Some(TURNS), round: false, blurred: false }),
+    }
 }
 
 /// `content` of the popup keyed `popup`, with the elements before and after it.
@@ -98,6 +102,8 @@ pub(super) fn to_dialog<S: 'static>(dialog: UiKey) -> impl Fn(&mut S, &KeyEvent,
 
 /// Moves the focus on if it is still on the element in the window. Returns whether another turn has to come.
 pub(super) fn turn(shared: &mut Shared, tx: &mut Tx) -> bool {
+    // A control of the dialog that waits for the focus gets it first.
+    if shared.to_dialog.is_some() && shared.focus_back.is_some() { return true }
     if let Some((dialog, back)) = shared.to_dialog.take() { go(dialog.as_str(), back, tx); return true }
     let gone = shared.tab.as_ref().and_then(|p| p.popup.as_ref()).is_some_and(|key| !shared.slots.iter().flatten().any(|s| s.key == *key));
     let Some(p) = &mut shared.tab else { return false };
@@ -118,17 +124,12 @@ pub(super) fn turn(shared: &mut Shared, tx: &mut Tx) -> bool {
     }
     p.turns = Some(TURNS);
     let back = p.back;
-    match p.popup.clone().filter(|_| !p.out) { Some(popup) => go(popup.as_str(), back, tx), None => shared.go_on(back, tx) }
+    match p.popup.clone().filter(|_| !p.out) { Some(popup) => go(popup.as_str(), back, tx), None => go(shared.root.as_deref().unwrap_or(ROOT), back, tx) }
     true
 }
 
 /// The key that the window's root gets if the app gave it none: `Tx::focus_next_in` finds an element only by its key.
 const ROOT: &str = "ruwel_window";
-
-impl Shared {
-    /// Moves the focus to the next control of the window, or to the first one if none has it.
-    fn go_on(&self, back: bool, tx: &mut Tx) { go(self.root.as_deref().unwrap_or(ROOT), back, tx) }
-}
 
 /// `root`, which the app's view shows in its window, with a key.
 pub(in crate::ruwel) fn named_root<S: 'static>(root: El) -> El {

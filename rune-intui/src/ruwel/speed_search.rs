@@ -392,7 +392,7 @@ pub(crate) fn list_key_preview<S: super::HasIx, L: ListAccessor<S>, Q: SearchAcc
     if was_visible && !visible {
         dismissed(s, target);
         search.get_mut(s).returning = true;
-        tx.focus(key, false);
+        super::shared_popup::focus_anchor::<S>(key, false, tx);
     }
     out.took
 }
@@ -491,7 +491,7 @@ fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>,
             dismissed(s, target);
             refresh(s, target, search);
             search.get_mut(s).returning = true;
-            tx.focus(list_key, false);
+            super::shared_popup::focus_anchor::<S>(list_key, false, tx);
         }
     });
     if super::popup::shares::<S>() {
@@ -540,6 +540,7 @@ fn input_field<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>, T: Tre
             target.key_down(s, k, tx, list_key, search, row_h);
             true
         })
+        .on_mount({ let field = search_input_key(list_key); move |_: &mut S, tx| if shared { tx.focus(field.clone(), false) } })
         // `dismissOnLoseFocus`: the focus going elsewhere hides the search.
         .chain_on_focus_change(move |s: &mut S, focused, _| { if !focused { hide_on_focus_loss(s, target, search) } })
 }
