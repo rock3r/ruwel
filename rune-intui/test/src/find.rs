@@ -53,7 +53,7 @@ pub struct Element {
     pub name: String,
     /// The text that the element itself shows. A button has its text in an element of its own.
     pub text: String,
-    /// The value that a screen reader says, such as the text in a text field.
+    /// The value that a screen reader says, such as the text in a text field, or `40` for a progress bar at 40%.
     pub value: String,
     /// `[x, y, width, height]` in points, from the top left corner of the window. A popup can reach out of it.
     pub bounds: [f32; 4],
@@ -155,7 +155,8 @@ pub(crate) fn element<S: 'static>(ui: &Ui<S>, info: ElementInfo) -> Element {
         role: or(of("role"), info.role),
         name: or(of("name"), info.accessible_name.as_deref().unwrap_or_default()),
         text: info.text.clone().unwrap_or_default(),
-        value: of("value"),
+        // A bar or a slider has a number, with the lowest and the highest one: `[now, from, to, step]`.
+        value: or(of("value"), &node.and_then(|n| n["range"][0].as_f64()).map(|now| now.to_string()).unwrap_or_default()),
         bounds: info.rect,
         states: node.map(states).unwrap_or_default().into_iter().map(str::to_owned).collect(),
         info,

@@ -14,6 +14,12 @@ fn open() -> Rt {
     settle(&mut rt);
     rt
 }
+/// The same, for a test that opens a menu.
+fn panel() -> Ui<State> {
+    let mut ui = window();
+    ui.update(|s, _| s.panel = true);
+    ui
+}
 /// These notifications are only in the history, the last one is the newest.
 fn log(rt: &mut Rt, count: usize) -> Vec<NotificationId> { (0..count).map(|i| notify(rt, note("log", &format!("Title {i}"), "One line."))).collect() }
 #[track_caller]
@@ -193,53 +199,45 @@ fn a_closing_action_leaves_the_focus_on_its_entry() {
 
 #[test]
 fn one_entry_can_go_and_the_focus_goes_to_the_next_one() {
-    let mut rt = open();
-    let ids = log(&mut rt, 4);
-    tab_to_the_list(&mut rt);
-    key(&mut rt, Key::Delete, Mods::NONE);
-    assert_eq!(focused(&rt), entry_key(ids[2]));
-    key(&mut rt, Key::End, Mods::NONE);
-    key(&mut rt, Key::Backspace, Mods::NONE);
-    assert_eq!(focused(&rt), entry_key(ids[1]));
+    let mut ui = panel();
+    let ids = log(&mut ui.rt, 4);
+    tab_to_the_list(&mut ui.rt);
+    ui.press("delete");
+    assert_eq!(focused_in(&ui), entry_key(ids[2]));
+    ui.press("end");
+    ui.press("backspace");
+    assert_eq!(focused_in(&ui), entry_key(ids[1]));
     // By its menu.
-    key(&mut rt, Key::Up, Mods::NONE);
-    key(&mut rt, Key::Tab, Mods::NONE);
-    key(&mut rt, Key::Enter, Mods::NONE);
-    assert!(rt.find(MENU).is_some());
-    click(&mut rt, REMOVE);
-    assert!(rt.find(MENU).is_none());
-    assert_eq!((rt.state.list.notifications.history().len(), focused(&rt)), (1, entry_key(ids[1])));
-    key(&mut rt, Key::Delete, Mods::NONE);
-    assert!(focused(&rt).is_empty() && rt.elements().iter().any(|e| e.text.as_deref() == Some("Events and errors will appear here")));
+    ui.press("up");
+    ui.press("tab");
+    ui.press("enter");
+    assert!(ui.has(MENU));
+    ui.click(REMOVE);
+    assert!(!ui.has(MENU));
+    assert_eq!((ui.rt.state.list.notifications.history().len(), focused_in(&ui)), (1, entry_key(ids[1])));
+    ui.press("delete");
+    assert!(focused_in(&ui).is_empty() && ui.has(text("Events and errors will appear here")));
 }
 
 #[test]
 fn the_menu_of_an_entry_mutes_too() {
-    let mut rt = open();
-    let first = notify(&mut rt, note("sync", "Conflict", "Two files."));
-    let second = notify(&mut rt, note("sync", "Conflict", "Two files."));
-    // The pointer shows the button.
-    let menu = |rt: &mut Rt, id| {
-        let (x, y) = rt.find(&entry_more_key(id)).unwrap();
-        rt.pointer_move(x, y);
-        settle(rt);
-        click_at(rt, x, y);
-    };
-    menu(&mut rt, first);
-    let ([_, y, _, h], popup) = (rect(&rt, &entry_more_key(first)), rect(&rt, MENU));
-    assert!((popup[1] - y - h).abs() < 10.0 && rt.find(REMOVE).is_some(), "{y} {h} {popup:?}");
-    click(&mut rt, MUTE);
-    assert!(!shows(&rt, first) && !shows(&rt, second));
-    assert_eq!((rt.state.saved.as_str(), rt.state.list.notifications.history().len()), ("mute sync Sync\n", 2));
-    assert_eq!(focused(&rt), entry_key(first));
+    let mut ui = panel();
+    let first = notify(&mut ui.rt, note("sync", "Conflict", "Two files."));
+    let second = notify(&mut ui.rt, note("sync", "Conflict", "Two files."));
+    ui.click(entry_more_key(first));
+    let ([_, y, _, h], popup) = (ui.get(entry_more_key(first)).bounds, ui.get(MENU).bounds);
+    assert!((popup[1] - y - h).abs() < 10.0 && ui.has(REMOVE), "{y} {h} {popup:?}");
+    ui.click(MUTE);
+    assert!(!shows(&ui.rt, first) && !shows(&ui.rt, second));
+    assert_eq!((ui.rt.state.saved.as_str(), ui.rt.state.list.notifications.history().len()), ("mute sync Sync\n", 2));
+    assert_eq!(focused_in(&ui), entry_key(first));
     // Nothing is left to mute.
-    menu(&mut rt, second);
-    click(&mut rt, MUTE);
-    assert!(rt.find(MENU).is_some());
+    ui.click(entry_more_key(second));
+    ui.click(MUTE);
+    assert!(ui.has(MENU));
     // The menu goes with the panel.
-    rt.update(|s, _| s.panel = false);
-    settle(&mut rt);
-    assert!(rt.find(MENU).is_none() && rt.state.ix.popup.is_none());
+    ui.update(|s, _| s.panel = false);
+    assert!(!ui.has(MENU) && ui.rt.state.ix.popup.is_none());
 }
 
 #[test]
@@ -351,26 +349,20 @@ fn the_app_translates_the_history() {
     for _ in 0..2 { log(&mut rt, 1); buttons.push(name(&rt, HISTORY_BUTTON)); }
     assert_eq!(buttons[1..], ["Notifiche, una da leggere", "Notifiche, 2 da leggere"]);
 
-    let mut rt = open();
-    rt.update(|s, _| s.texts = italian());
-    settle(&mut rt);
-    let says = |rt: &Rt, text: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(text));
-    assert!(says(&rt, "Niente di nuovo"));
-    rt.set_system_hour_cycle(HourCycle::H24);
-    rt.set_wall_time(afternoon());
-    let old = notify(&mut rt, Notification::new("log", Kind::Info, "Tutto a posto."));
-    rt.update(|s, _| s.list.notifications.mark_all_read());
-    let id = notify(&mut rt, Notification::new("log", Kind::Warning, "3 file.").title("Conflitto"));
-    assert_eq!(names(&rt, "list-item"), ["Da leggere: 14:05, Avviso: Conflitto. 3 file", "14:05, Notifica: Tutto a posto"]);
-    assert_eq!(names(&rt, "list"), ["Notifiche"]);
-    assert!(says(&rt, "Notifiche") && says(&rt, "Cancella tutto"));
-    assert_eq!(name(&rt, &entry_more_key(old)), "Altro su Tutto a posto.");
-    // The pointer shows the button.
-    let (x, y) = rt.find(&entry_more_key(id)).unwrap();
-    rt.pointer_move(x, y);
-    settle(&mut rt);
-    click_at(&mut rt, x, y);
-    assert!(says(&rt, "Rimuovi") && says(&rt, "Non mostrare più"));
+    let mut ui = panel();
+    ui.update(|s, _| s.texts = italian());
+    assert!(ui.has(text("Niente di nuovo")));
+    ui.rt.set_system_hour_cycle(HourCycle::H24);
+    ui.rt.set_wall_time(afternoon());
+    let old = notify(&mut ui.rt, Notification::new("log", Kind::Info, "Tutto a posto."));
+    ui.update(|s, _| s.list.notifications.mark_all_read());
+    let id = notify(&mut ui.rt, Notification::new("log", Kind::Warning, "3 file.").title("Conflitto"));
+    assert_eq!(names(&ui.rt, "list-item"), ["Da leggere: 14:05, Avviso: Conflitto. 3 file", "14:05, Notifica: Tutto a posto"]);
+    assert_eq!(names(&ui.rt, "list"), ["Notifiche"]);
+    assert!(ui.has(text("Notifiche")) && ui.has(text("Cancella tutto")));
+    assert_eq!(name(&ui.rt, &entry_more_key(old)), "Altro su Tutto a posto.");
+    ui.click(entry_more_key(id));
+    assert!(ui.has(text("Rimuovi")) && ui.has(text("Non mostrare più")));
 }
 
 /// The language says how a date looks. The clock is the one of the system, also when the language has the other one.
