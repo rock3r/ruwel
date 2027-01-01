@@ -186,9 +186,9 @@ ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
 
 Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
 menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, the
-command palette, the list of the background tasks, and the popups that the app opens with `popup::popup_view`.
-These popups still use the patches: what the app opens with `popup::popup_layer`, the Got It tooltips and the
-speed search.
+command palette, the list of the background tasks, the Got It tooltips, and the popups that the app opens with
+`popup::popup_view`. These popups still use the patches: what the app opens with `popup::popup_layer`, and the speed
+search.
 
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:
@@ -201,6 +201,15 @@ window has no copy of it:
   an element of a popup, and the other way round. The keys, the text and the input method follow it.
 - **The first key.** When a menu opens, the button that opened it keeps the focus, as in Jewel. An
   element with no size in the window takes the keys for the menu then.
+- **Tab to a popup that isn't focusable.** The user gets to the controls of a [Got It tooltip](got-it-tooltip.md) with Tab,
+  after the controls of the window, and back with Shift+Tab. Rune moves Tab inside one tree only. So Ruwel puts an
+  element that draws nothing in the window for such a popup, and one before and one after the popup's content. When one of them
+  gets the focus, Ruwel moves it on at once. A screen reader doesn't find them. If your test lists the elements,
+  `shared_popup::passes_tab` tells which keys are theirs.
+  A dialog keeps Tab in itself, so Tab doesn't get from it to its popups. If such a popup has the focus, for example after a
+  click, Tab goes to the dialog's first control and Shift+Tab to its last. The patched popups do the same.
+- **When a popup closes with the focus in it,** the focus goes back only if the component asks for it. A Got It tooltip gives it
+  to its anchor.
 
 `Tx::scroll_to_y`, `Tx::focus_next_in` and `Tx::focus_previous_in` work in the same way: they find an element
 in the window and in its popups.

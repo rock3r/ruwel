@@ -163,8 +163,14 @@ impl<S: 'static> Ui<S> {
         let has_dialog = a11y_audit::has_dialog(self.rt.core());
         // As `a11y_audit::audit` does for the window.
         self.rt.core_mut().set_preserve_host_focus(true);
-        let press = |ui: &mut Self, key| { ui.rt.key(key); ui.frame(1.0 / 60.0) };
-        problems.extend(a11y_audit::tab_order(self, has_dialog, |ui| elements(&ui.rt), press, prefix));
+        fn passes(e: &ElementInfo) -> bool { e.key.as_deref().is_some_and(shared_popup::passes_tab) }
+        // Between the window and a popup, the focus takes some frames.
+        let press = |ui: &mut Self, key| {
+            ui.rt.key(key);
+            ui.frame(1.0 / 60.0);
+            while shared_popup::tab_passes::<S>() { ui.frame(1.0 / 60.0) }
+        };
+        problems.extend(a11y_audit::tab_order(self, has_dialog, |ui| elements(&ui.rt).into_iter().filter(|e| !passes(e)).collect(), press, prefix));
         self.rt.core_mut().set_preserve_host_focus(false);
         problems
     }

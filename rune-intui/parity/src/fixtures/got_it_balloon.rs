@@ -54,8 +54,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     for (i, o) in OPENERS.iter().enumerate() {
         if !s.shown[i] { continue }
         // Jewel's `Text` in the balloon's foreground, at most 280 pt wide.
-        let text = || ruwel::wrapping::wrapping_text(&t.default_text_style, scale, "Press Tab to move on").color(style.colors.foreground).shrink().max_w(280.0);
-        root = root.child(got_it_balloon(cx, style, o.balloon, o.open, Some(o.container.into()), o.position, o.alignment, 0.0, text));
+        let (font, color) = (t.default_text_style.clone(), style.colors.foreground);
+        let text = move |_: &State, _: &Cx<State>| ruwel::wrapping::wrapping_text(&font, scale, "Press Tab to move on").color(color).shrink().max_w(280.0);
+        root = root.child(got_it_balloon(s, cx, style, o.balloon, o.open, Some(o.container.into()), o.position, o.alignment, 0.0, text));
     }
     root
 }

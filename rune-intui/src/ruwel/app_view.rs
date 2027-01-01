@@ -44,7 +44,7 @@ thread_local! {
 /// What `view` shows, with what Ruwel asks of Rune in each run of a view. For a view that Rune runs as it is: the view of an app
 /// that is built with the `hot` feature, or the view of a runtime that [`fonts::runtime`](super::fonts::runtime) didn't make. Inside a
 /// view that has it already, this only runs `view`.
-pub fn run<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> El {
+pub fn run<S: 'static>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> El {
     let inside = setup().borrow().inside;
     if inside { view(s, cx) } else { set_up(s, cx, view) }
 }
@@ -77,7 +77,7 @@ pub(crate) fn window_keys() -> super::window_keys::Shared { setup().borrow().win
 /// it on itself (`Cx::reduced_motion`) counts from its next run.
 pub(crate) fn reduced_motion() -> bool { setup().borrow().reduced }
 
-fn set_up<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> El {
+fn set_up<S: 'static>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> El {
     #[cfg(test)]
     tests::SET_UPS.set(tests::SET_UPS.get() + 1);
     /// Ends `inside`, also when the view panics, as Rune can go on after that.
@@ -92,7 +92,7 @@ fn set_up<S>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -> El) -> 
     setup.borrow_mut().modal = false;
     if cx.is_reduced_motion() { setup.borrow_mut().reduced = true }
     let inside = Inside(setup.clone());
-    let root = view(s, cx);
+    let root = super::shared_popup::named_root::<S>(view(s, cx));
     drop(inside);
     let root = if setup.borrow().modal { root.inert() } else { root };
     let reduced = cx.is_reduced_motion();

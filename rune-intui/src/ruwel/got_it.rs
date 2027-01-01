@@ -25,7 +25,7 @@
 use super::button::styled_button;
 use super::link::{external_link_with_style, link_with_style};
 use super::fonts::CODE_LIGATURES;
-use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, popup_layer};
+use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, popup_view};
 use super::theme::{GotItTooltipStyle, LinkStyle};
 use super::icons::IconHints;
 use super::wrapping::{boxed_shifts, wrapping, wrapping_boxed, wrapping_text};
@@ -118,23 +118,37 @@ fn arrow_centre(len: f32, corner: f32, from_end: bool) -> f32 {
 /// its arrow at `alignment`'s point (biases, as [`GotItBalloonProvider::anchor`]), `offset` further
 /// away; `content` is what it holds. `container_key` keys the balloon itself, arrow included, as a
 /// test tag in the `modifier` Jewel's `GotItTooltip` takes marks it. Attach it at the window root
-/// while it is open.
+/// while it is open. `content` takes the state and the context of its own popup, as with [`popup_view`].
 #[allow(clippy::too_many_arguments)]
-pub fn got_it_balloon<S: HasIx>(cx: &Cx<S>, style: &GotItTooltipStyle, key: impl Into<UiKey>, anchor: impl Into<UiKey>,
+pub fn got_it_balloon<S: HasIx>(s: &S, cx: &Cx<S>, style: &GotItTooltipStyle, key: impl Into<UiKey>, anchor: impl Into<UiKey>,
                                 container_key: Option<UiKey>, position: GotItBalloonPosition, alignment: (f32, f32),
-                                offset: f32, content: impl FnOnce() -> El) -> El {
+                                offset: f32, content: impl Fn(&S, &Cx<S>) -> El + 'static) -> El {
     let (key, anchor): (UiKey, UiKey) = (key.into(), anchor.into());
     let scale = cx.env().scale;
     let provider = GotItBalloonProvider { position, anchor: alignment, offset, scale };
+    let (style, popup, back) = (style.clone(), key.clone(), anchor.clone());
+    let (inside, to) = (key.clone(), anchor.clone());
+    let handlers = PopupHandlers::dismiss(|_: &mut S, _| {});
+    let balloon = popup_view(s, cx, key, GOT_IT_POPUP, handlers, PopupPlacement::Provider { anchor, provider: Rc::new(provider) }, move |s, cx| {
+        let size = cx.layout(&popup).map(|r| (r[2], r[3]));
+        let mut panel = balloon_panel(&style, position, size, content(s, cx));
+        if let Some(k) = &container_key { panel = panel.key(k.clone()) }
+        // Tab gets to the tooltip's controls, which Jewel leaves out of the keyboard's reach (#982). When the
+        // tooltip goes with the focus in it, the control that it points at gets the focus.
+        panel.focus_return(back.as_str())
+    });
+    // Rune's own host shows the popup in a tree that doesn't have the anchor.
+    super::shared_popup::returns_focus::<S>(&inside, to);
+    balloon
+}
+
+/// The balloon around `content`, with its arrow once the popup has its `size`.
+fn balloon_panel(style: &GotItTooltipStyle, position: GotItBalloonPosition, size: Option<(f32, f32)>, content: El) -> El {
     let (c, m) = (&style.colors, &style.metrics);
     let corner = m.corner_radius;
-    let size = cx.layout(&key).map(|r| (r[2], r[3]));
     // `popupShadowAndBorder`: the border, and no shadow in a native popup's content, whose window the
     // system draws the shadow of (#389).
     let pad = &m.content_padding;
-    // The content is built in the popup's scope, as `popup_layer` builds what it is given: a press on
-    // one of its controls then takes the focus in the popup (`Ix::focused_in`).
-    let content = super::interaction::in_popup_scope(key.clone(), content);
     let body = col().fill(c.background).radius(corner).border(if super::popup::paints_border(super::popup::on_dark(c.background)) { 1.0 } else { 0.0 }, c.balloon_border_color)
         .pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom).child(content);
     // The panel leaves the arrow's height on its side, as Jewel's container pads it.
@@ -175,12 +189,7 @@ pub fn got_it_balloon<S: HasIx>(cx: &Cx<S>, style: &GotItTooltipStyle, key: impl
         };
         panel = panel.child(arrow.a11y_hidden());
     }
-    if let Some(k) = container_key { panel = panel.key(k) }
-    // Tab gets to the tooltip's controls, which Jewel leaves out of the keyboard's reach (#982). When the
-    // tooltip goes with the focus in it, the control that it points at gets the focus.
-    panel = panel.focus_return(anchor.as_str());
-    let handlers = PopupHandlers::dismiss(|_: &mut S, _| {});
-    popup_layer(cx, key, GOT_IT_POPUP, handlers, PopupPlacement::Provider { anchor, provider: Rc::new(provider) }, move || panel)
+    panel
 }
 
 /// Jewel's `GotItIconOrStep`: what goes before the header and the body.
@@ -263,8 +272,8 @@ enum Inline<'a> {
 /// A Got It tooltip's body: plain text, or Jewel's `GotItBody` built with `buildGotItBody`, a run of
 /// plain, bold, link, code, browser link and icon segments. A `&'static str` is a body of plain
 /// text.
-#[derive(Clone)]
 pub struct GotItBody<S> { pub segments: Vec<GotItSegment<S>> }
+impl<S> Clone for GotItBody<S> { fn clone(&self) -> Self { GotItBody { segments: self.segments.clone() } } }
 
 impl<S> Default for GotItBody<S> { fn default() -> Self { GotItBody { segments: Vec::new() } } }
 
@@ -389,6 +398,15 @@ pub struct GotItContent<S> {
     /// Jewel's `image`: shown above the rest, whose width it sets, which turns off `max_width` and
     /// the widening.
     pub image: Option<GotItImage>,
+}
+impl<S> Clone for GotItContent<S> {
+    fn clone(&self) -> Self {
+        GotItContent {
+            body_key: self.body_key.clone(), body: self.body.clone(), header: self.header.clone(), icon_or_step: self.icon_or_step.clone(),
+            link: self.link.clone(), primary: self.primary.clone(), secondary: self.secondary.clone(), max_width: self.max_width,
+            timeout: self.timeout, image: self.image.clone(),
+        }
+    }
 }
 
 /// Jewel's `GotItImage`: a bitmap shown above a Got It tooltip's content at its size in pixels taken
@@ -776,10 +794,13 @@ pub fn got_it_tooltip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
                                 on_dismiss: impl Fn(&mut S) + Clone + 'static, anchor: El) -> (El, Option<El>) {
     let anchor = got_it_anchor(anchor, visible, tip.on_escape.clone(), on_dismiss.clone());
     if !visible { return (anchor, None) }
-    let content = || got_it_content(s, cx, t, icons, scale, &tip.content, on_dismiss.clone());
-    let mut balloon = got_it_balloon(cx, &t.got_it_tooltip, tip.key.clone(), tip.anchor_key.clone(), tip.container_key.clone(), tip.position, tip.alignment, tip.offset, content);
-    // Escape in the tooltip, where Tab gets to and Jewel's doesn't (#982).
-    balloon = closed_by_escape(balloon, tip.on_escape.clone(), on_dismiss.clone());
+    let (theme, icons, content, on_escape) = (t.clone(), icons.clone(), tip.content.clone(), tip.on_escape.clone());
+    let content = move |s: &S, cx: &Cx<S>| {
+        let content = got_it_content(s, cx, &theme, &icons, scale, &content, on_dismiss.clone());
+        // Escape in the tooltip, where Tab gets to and Jewel's doesn't (#982).
+        closed_by_escape(content, on_escape.clone(), on_dismiss.clone())
+    };
+    let mut balloon = got_it_balloon(s, cx, &t.got_it_tooltip, tip.key.clone(), tip.anchor_key.clone(), tip.container_key.clone(), tip.position, tip.alignment, tip.offset, content);
     if let Some(f) = tip.on_show.clone() { balloon = balloon.on_mount(move |s: &mut S, _| f(s)) }
     (anchor, Some(balloon))
 }
@@ -1080,9 +1101,10 @@ mod tests {
             let body: &'static str = Box::leak(WORDS.split(' ').take(s.words).collect::<Vec<_>>().join(" ").into_boxed_str());
             let icon = s.icon.then(|| ("icon".into(), GotItIconOrStep::Icon(Rc::new(|| el().size(60.0, 16.0)))));
             let tip = GotItContent::<St> { body_key: "body".into(), body: body.into(), header: None, icon_or_step: icon, link: None, primary: None, secondary: None, max_width: None, timeout: None, image: None };
-            let content = || got_it_content(s, cx, &t, &s.icons, 2.0, &tip, |_| {});
+            let theme = t.clone();
+            let content = move |s: &St, cx: &rune::Cx<St>| got_it_content(s, cx, &theme, &s.icons, 2.0, &tip, |_| {});
             col().w_full().h_full().child(el().key("anchor").size(20.0, 20.0))
-                .child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "anchor", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content))
+                .child(got_it_balloon(s, cx, &t.got_it_tooltip, "tip", "anchor", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content))
         }
         let words_text = |n: usize| WORDS.split(' ').take(n).collect::<Vec<_>>().join(" ");
         let plain = |n: usize| GotItBody::<St>::from(&*Box::leak(words_text(n).into_boxed_str()));
