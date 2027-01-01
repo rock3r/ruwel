@@ -16,13 +16,17 @@ pub mod popup_hosts;
 const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/rune");
 pub(crate) const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenarios");
 
-pub fn runtime<S: Spec>() -> Runtime<S> {
+pub fn runtime<S: Spec>() -> Runtime<S> { runtime_with(|_| ()) }
+
+/// The same, with `set_up` before the first frame.
+pub fn runtime_with<S: Spec>(set_up: fn(&mut Runtime<S>)) -> Runtime<S> {
     // A caret holds still in the parity runs, as the oracles' does (`NoCaretBlink`, #239).
     ruwel::caret::set_blink(false);
     let mut rt = ruwel::fonts::runtime(S::default(), S::view, S::SIZE, Env::new(false, 2.0));
     // A clocked fixture's poll hook passes the frame clock to Spec::tick (#168), as in the
     // tooling's runs; without it a clock step would move nothing.
     if crate::fixtures::paused_clock::<S>() { rt.poll = crate::fixtures::spec::<S>().poll; }
+    set_up(&mut rt);
     rt.frame(0.0);
     rt
 }
