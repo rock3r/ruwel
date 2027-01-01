@@ -12,11 +12,12 @@ struct State { ix: Ix, open: Vec<&'static str>, pressed: Vec<&'static str>, name
 impl HasIx for State { fn ix(&self) -> &Ix { &self.ix } fn ix_mut(&mut self) -> &mut Ix { &mut self.ix } }
 
 fn close(s: &mut State, tx: &mut Tx) { s.open.pop(); closed(s, tx) }
+fn close_one(s: &mut State, tx: &mut Tx) { s.open.retain(|dialog| *dialog != "one"); closed(s, tx) }
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = &Theme::light();
     let mut root = col().w_full().h_full().child(button_tx(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut State, _: &mut Tx| { s.pressed.push("open"); s.open.push("one"); opened(s, "one") }));
     if s.open.contains(&"one") {
-        root = root.child(dialog_view(s, cx, t, DialogSpec::new("one", "One", 300.0), close, |s, _| TextField::new("name").label("Name").on_edit(|s: &mut State| &mut s.name).view(s, &Theme::light(), &s.name), |s, _| vec![
+        root = root.child(dialog_view(s, cx, t, DialogSpec::new("one", "One", 300.0), close_one, |s, _| TextField::new("name").label("Name").on_edit(|s: &mut State| &mut s.name).view(s, &Theme::light(), &s.name), |s, _| vec![
             button_tx(s, &Theme::light(), "count", "Count", ButtonKind::Outlined, true, |s: &mut State, _: &mut Tx| s.pressed.push("count")),
             button_tx(s, &Theme::light(), "more", "More", ButtonKind::Default, true, |s: &mut State, _: &mut Tx| { s.open.push("two"); opened(s, "two") })].into_iter().enumerate().map(|(i, b)| if s.plain || i == 0 { b } else { b.autofocus() }).collect()));
     }
@@ -93,4 +94,33 @@ fn the_first_control_gets_the_focus_when_none_asks_for_it() {
     ui.0.click("open"); ui.settle();
     ui.key(Key::Text("h".into()));
     assert_eq!(ui.0.state.name.text.to_string(), "h");
+}
+
+/// Rune's host takes a limited number of popups, and refuses the dialogs after that.
+#[test]
+fn a_dialog_that_rune_refuses_leaves_what_is_under_it_usable_and_escape_closes_it() {
+    let mut ui = Ui::new();
+    let spec = rune::PopupSpec::new(rune::PopupPlacement::at_point(0.0, 0.0, (10.0, 10.0)));
+    let host = ui.0.state.ix.popups.host();
+    let all: Vec<_> = std::iter::from_fn(|| host.open(&spec).into_handle()).map(|h| h.id()).collect();
+
+    ui.0.click("open"); ui.settle();
+    assert_eq!(ruwel::shared_popup::id::<State>("one"), None, "Rune refused it");
+    ui.key(Key::Enter); ui.0.key_up(KeyEvent { key: Key::Enter, mods: Mods::default() }); ui.settle();
+    ui.0.click("open"); ui.settle();
+    assert_eq!(ui.0.state.pressed, ["open"; 3], "the window takes keys and clicks");
+    ui.key(Key::Escape);
+    assert!(ui.0.state.open.is_empty());
+
+    // Room for one dialog, and not for the one over it.
+    ui.0.state.ix.popups.host().dismiss(all[0], rune::PopupDismissReason::Programmatic);
+    ui.0.click("open"); ui.settle();
+    ui.click("one", "more");
+    assert_eq!((ruwel::shared_popup::id::<State>("two"), ui.focus()), (None, vec!["more".to_string()]));
+    ui.click("one", "count");
+    assert_eq!(ui.0.state.pressed.last(), Some(&"count"), "the dialog below takes clicks");
+    ui.key(Key::Escape);
+    assert_eq!(ui.0.state.open, ["one"], "Escape closes the dialog that nobody sees first");
+    ui.key(Key::Escape);
+    assert!(ui.0.state.open.is_empty());
 }

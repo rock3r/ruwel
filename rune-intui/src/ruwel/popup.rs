@@ -579,11 +579,14 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
     });
     if let Some(own) = own {
         let (scope, shown) = (key.clone(), handlers.clone());
+        // Nobody sees a dialog that Rune refused, so what is under it stays usable. Only Escape is still the dialog's.
+        let unseen = props.modal && own.refused(key);
         let keys = props.focusable.then(|| el().key(format!("{key}__keys")).absolute(0.0, 0.0).size(0.0, 0.0).a11y_hidden()
-            .key_layer(move |s: &mut S, k, tx| outer_keys(s, k, tx, props, &handlers, &scope)));
+            .key_layer(move |s: &mut S, k, tx| (!unseen || k.key == Key::Escape) && outer_keys(s, k, tx, props, &handlers, &scope)));
         let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(rune::Transition::none());
-        // The dialog is in a tree of its own, so nothing in the window's tree may take input.
-        if props.modal { super::app_view::note_modal() }
+        // The dialog is in a tree of its own, so nothing in the window's tree may take input while it is there. Not before: Rune
+        // can still refuse it, and what is inert loses the focus.
+        if props.modal && super::shared_popup::id::<S>(key).is_some() { super::app_view::note_modal() }
         let native = own.root(cx, key, request, max, panel, keys, props.modal, later);
         return match outside_clicks(cx, key, props, &shown, Some(&own)) { Some(observer) => layer.child(observer).child(native), None => layer.child(native) };
     }

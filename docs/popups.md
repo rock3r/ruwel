@@ -219,6 +219,7 @@ field would lose the focus at once.
 A dialog with a text field needs `dialog::dialog_view` for the same reason ([dialogs.md](dialogs.md#a-dialog-with-a-text-field)).
 
 If Rune refuses a popup, Ruwel prints one line on stderr and doesn't draw it in the window.
+If that popup is a dialog, the window and the dialogs under it stay usable, and Escape closes the dialog that isn't shown.
 
 `tests/shared_popups.rs` runs these popups with Rune's simulated host. `trials/shared-popups/shown.py`
 drives the same app with a real pointer and keyboard: on X11 and on GNOME, each on a desktop of its own,

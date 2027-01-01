@@ -231,7 +231,7 @@ fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
                 _ => continue,
             }),
             PopupNotification::FallbackRequired { id, reason } => {
-                if let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.id == Some(id)) { p.id = None; p.refuse(&format!("{reason:?}")) }
+                if let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.id == Some(id)) { p.id = None; p.refuse(&format!("{reason:?}")); changed = true }
                 continue;
             }
             _ => continue,
@@ -246,7 +246,7 @@ impl Popups {
     /// Rune's host. Tests read the popups' trees and pixels from it.
     pub fn host(&mut self) -> &mut PopupHost { self.host.get_or_insert_with(PopupHost::new) }
 
-    /// Opens, moves and closes the native popups so that they are what the view wants.
+    /// Opens, moves and closes the native popups so that they are what the view wants. Returns whether a view has to run again.
     fn settle<S: HasIx>(&mut self, tx: &mut Tx) -> bool {
         let Some(shared) = of::<S>() else { return false };
         if let Some(window) = WINDOWS.with_borrow_mut(|w| w.remove(&TypeId::of::<S>())) {
@@ -263,7 +263,7 @@ impl Popups {
             shared.anchors.retain(|_, a| a.at.as_ref().is_none_or(|(popup, _)| slots.iter().flatten().any(|p| p.key == *popup)));
         }
         for id in gone { self.host().dismiss(id, PopupDismissReason::Programmatic) }
-        let mut opened = false;
+        let mut changed = false;
         let count = shared.borrow().slots.len();
         for n in 0..count {
             let (id, wanted, with_window) = match &shared.borrow().slots[n] {
@@ -289,7 +289,7 @@ impl Popups {
                 None => {
                     let spec = PopupSpec::new(place).dismiss_on_outside_click(false).dismiss_on_escape(false).dismiss_on_parent_deactivate(with_window);
                     match self.host().open_shared(&spec, views::<S>()[n]) {
-                        PopupOutcome::Native(handle) => { opened = true; Ok(handle.id()) }
+                        PopupOutcome::Native(handle) => { changed = true; Ok(handle.id()) }
                         // Before the first frame of the window there is no renderer yet.
                         PopupOutcome::FallbackInWindow(PopupFallbackReason::NoSurfaceRenderer) => { tx.wake_after(SOON); continue }
                         PopupOutcome::FallbackInWindow(why) => Err(format!("{why:?}")),
@@ -297,10 +297,10 @@ impl Popups {
                 }
             };
             if let Some(p) = &mut shared.borrow_mut().slots[n] {
-                match result { Ok(id) => { p.id = Some(id); p.asked = Some(place) } Err(why) => p.refuse(&why) }
+                match result { Ok(id) => { p.id = Some(id); p.asked = Some(place) } Err(why) => { p.refuse(&why); changed = true } }
             }
         }
-        opened
+        changed
     }
 }
 
@@ -395,6 +395,8 @@ impl Shared {
 pub(super) struct Opener(pub Rc<RefCell<Shared>>, pub bool);
 
 impl Opener {
+    /// Whether Rune refused the popup keyed `key`, which is still open for the app.
+    pub(super) fn refused(&self, key: &UiKey) -> bool { self.0.borrow().slots.iter().flatten().any(|p| p.key == *key && p.refused) }
 
     /// The part of the window's tree that opens and moves the native popup keyed `key`, with `panel` in it. `max` is the room of
     /// the screen, and `keys` what takes the keys for the popup in the trees under it.
@@ -509,7 +511,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
     let (at, order, content) = (p.at.unwrap_or_default(), p.order, p.content.clone());
     // While this popup has the focus, the keys come here also when a later popup is over it.
-    let mut over: Vec<_> = shared.slots.iter().flatten().filter(|p| p.order > order && p.id.is_some()).filter_map(|p| Some((p.order, p.keys.clone()?))).collect();
+    let mut over: Vec<_> = shared.slots.iter().flatten().filter(|p| p.order > order && (p.id.is_some() || p.modal && p.refused)).filter_map(|p| Some((p.order, p.keys.clone()?))).collect();
     over.sort_by_key(|o| o.0);
     for (key, a) in &mut shared.anchors {
         match cx.window_layout(key) {
@@ -518,7 +520,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
         }
     }
     // Each popup is a tree of its own, so a modal one that opened later makes this tree inert, as it does the window's.
-    let covered = shared.slots.iter().flatten().any(|p| p.modal && p.order > order && p.mounted > 0);
+    let covered = shared.slots.iter().flatten().any(|p| p.modal && p.id.is_some() && p.order > order && p.mounted > 0);
     if let Some((key, ready)) = &mut shared.focus_back && !covered && cx.window_layout(key).is_some() { *ready = true }
     drop(shared);
     let content = later.map_or(content, |build| build(s, cx));
