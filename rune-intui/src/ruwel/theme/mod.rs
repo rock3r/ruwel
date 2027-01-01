@@ -236,17 +236,17 @@ impl Tokens for Theme {
     }
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 type Change = std::rc::Rc<dyn Fn(&mut Theme)>;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 thread_local! {
     static CHANGE: std::cell::RefCell<Option<Change>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Runs `f` with every built-in theme changed by `change` on this thread, to test which values the parity fixtures draw. Only in
-/// debug builds.
+/// debug builds, and in the tests of this crate.
 #[doc(hidden)]
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 pub fn with_changed_themes<R>(change: impl Fn(&mut Theme) + 'static, f: impl FnOnce() -> R) -> R {
     struct Before(Option<Change>);
     impl Drop for Before { fn drop(&mut self) { CHANGE.set(self.0.take()) } }
@@ -254,9 +254,9 @@ pub fn with_changed_themes<R>(change: impl Fn(&mut Theme) + 'static, f: impl FnO
     f()
 }
 
-#[cfg_attr(not(debug_assertions), allow(unused_mut))]
+#[cfg_attr(not(any(debug_assertions, test)), allow(unused_mut))]
 fn changed(mut theme: Theme) -> Theme {
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, test))]
     if let Some(change) = CHANGE.with_borrow(Clone::clone) { change(&mut theme) }
     theme
 }

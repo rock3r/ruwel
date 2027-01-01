@@ -90,7 +90,10 @@ mod tests {
 
     const STEP: Duration = Duration::from_millis(20);
 
-    fn row(n: &u32) -> El { sleep(STEP); text(format!("Row {n}")) }
+    /// Much longer than [`STEP`]: a busy machine ends a sleep late.
+    const ROW: Duration = Duration::from_millis(300);
+
+    fn row(n: &u32) -> El { sleep(ROW); text(format!("Row {n}")) }
 
     fn view(n: &u32, _: &mut Cx<u32>) -> El {
         timed("list", || {
@@ -109,7 +112,7 @@ mod tests {
         let builds = stop();
         let names: Vec<&str> = builds.iter().map(|b| &*b.name).collect();
         assert_eq!(names, ["row 1", "list"], "row 0 is the same, so nothing built it");
-        assert!(builds.iter().all(|b| b.own >= STEP && b.own < STEP * 2), "the list's time is without its row: {builds:?}");
+        assert!(builds[0].own >= ROW && (STEP..ROW).contains(&builds[1].own), "the list's time is without its row: {builds:?}");
         assert!(builds.iter().all(|b| b.place.file.ends_with("view_times.rs")), "the app's place, not one in memo.rs: {builds:?}");
         assert!(builds[1].at < builds[0].at);
         rt.update(|n, _| *n = 2);

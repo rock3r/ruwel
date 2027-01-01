@@ -13,12 +13,18 @@ use crate::fixtures::{self, Fixture, Spec};
 use rune::{Color, Cx, El, Runtime, TextEdit, col, el, row};
 use ruwel::{ComponentState, HasIx, HasScrolls, IconButton, Icons, Ix, ScrollKeys, Scrolls, button::styled_button, clickable_badge, text_field::TextArea, title_bar, vertically_scrollable_container};
 use ruwel::IconButtonKind as Kind;
-use ruwel::theme::{CornerSize, IconButtonStyle, ScrollbarPlatform, Theme, TokenMut, TrackClickBehavior, VisibilityKind, with_changed_themes};
+use ruwel::theme::{CornerSize, IconButtonStyle, ScrollbarPlatform, Theme, TokenMut, TrackClickBehavior, VisibilityKind};
+#[cfg(debug_assertions)]
+use ruwel::theme::with_changed_themes;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+
+/// A release build's themes can't change, so only a debug build can run the check.
+#[cfg(not(debug_assertions))]
+fn with_changed_themes<R>(_: impl Fn(&mut Theme) + 'static, _: impl FnOnce() -> R) -> R { panic!("this check needs a debug build") }
 
 /// One settled frame of a fixture.
 pub struct Drawn {
