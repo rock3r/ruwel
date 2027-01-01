@@ -371,6 +371,10 @@ jobs:
             # The image loader's browser checks are not in a normal web build, so nothing else compiles them.
             (cd rune-intui && cargo check --lib -p ruwel-showcase --target wasm32-unknown-unknown --features web-checks) 2>&1 | tee -a out-web.log; s=${PIPESTATUS[0]}
           fi
+          if [ $s -eq 0 ]; then
+            # Only the build: rune-intui/tests/web/fixtures.mjs, which opens it, needs a GPU.
+            ./web.sh --fixtures 2>&1 | tee -a out-web.log; s=${PIPESTATUS[0]}
+          fi
           echo "step=web-build status=$s" >> nightly-status.txt
           if [ $s -eq 0 ]; then
             echo "Web build size: $(du -sh out/web | cut -f1) on disk, wasm gzipped $(gzip -c out/web/*.wasm | wc -c | awk '{printf "%.1f MB", $1/1048576}')" >> "$GITHUB_STEP_SUMMARY"
