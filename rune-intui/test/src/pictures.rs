@@ -1,5 +1,6 @@
 //! The pixels of the open popups, to compare the two ways to show them: Ruwel's patches to Rune, and Rune's own host
 //! (`ruwel::shared_popup`).
+use crate::Ui;
 use ruwel::shared_popup;
 use rune::Runtime;
 use rune::render::cpu_boot::{CpuPainter, Scene, Target};
@@ -8,6 +9,14 @@ use std::collections::BTreeMap;
 
 /// The pixels of an open popup: its width, its height, and straight sRGB RGBA8.
 pub type Picture = (u32, u32, Vec<u8>);
+
+impl<S: 'static> Ui<S> {
+    /// [`popup_pictures`] of this window, with a caret that doesn't blink. Take it at the end of a test.
+    pub fn popup_pictures(&mut self) -> BTreeMap<String, Picture> {
+        self.keep_caret();
+        popup_pictures(&mut self.rt)
+    }
+}
 
 /// What each open popup draws on its own surface, by its key. Rune's CPU painter draws them all, because
 /// `PopupHost::capture_popup` has no other.

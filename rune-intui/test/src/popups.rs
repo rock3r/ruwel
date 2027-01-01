@@ -32,6 +32,9 @@ struct Seen {
     /// The problems that a check finds, while the driver asks for them.
     /// Rune can read a tree twice in a frame, so the last answer of each popup counts.
     problems: RefCell<Option<(Check, Found)>>,
+    /// The caret of a popup shows all the time, as in the window.
+    #[cfg(feature = "shared-popups")]
+    still_caret: Cell<bool>,
 }
 
 /// A check of one popup's tree.
@@ -170,6 +173,15 @@ impl<S: 'static> Ui<S> {
     pub(crate) fn frame(&mut self, seconds: f64) {
         self.popups.clock.set(self.popups.start + Duration::from_secs_f64(self.rt.clock() + seconds));
         self.rt.frame(seconds);
+    }
+
+    /// Shows the caret of the popups all the time from now on. Not from the start: Rune's clock of a popup stands still while
+    /// nothing moves in it, and then it takes two slow clicks for a double click (anomalyco/rune#13917).
+    #[cfg(feature = "shared-popups")]
+    pub(crate) fn keep_caret(&mut self) {
+        self.popups.seen.still_caret.set(true);
+        // A popup draws again when its caret comes or goes, each half second.
+        for _ in 0..3 { self.frame(0.5) }
     }
 
     /// How long the popups have nothing to do.
