@@ -136,31 +136,6 @@ fn a_dialog_that_rune_refuses_leaves_what_is_under_it_usable_and_escape_closes_i
     assert!(ui.0.state.open.is_empty());
 }
 
-/// An app that gave its popups to Rune's host, with a modal popup that it opens with `popup_layer`, which the patches show.
-fn patched_view(s: &State, cx: &mut Cx<State>) -> El {
-    use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, child_popups, popup_layer};
-    const PLACE: fn(&'static str) -> PopupPlacement = |anchor| PopupPlacement::Anchored { anchor: anchor.into(), side: rune::Side::Bottom, align: rune::Align::Start, gap: 0.0 };
-    let t = &Theme::light();
-    let button = |key: &'static str, label: &'static str| button_tx(s, t, key, label, ButtonKind::Outlined, true, move |s: &mut State, _: &mut Tx| s.pressed.push(key));
-    let modal = PopupProperties { modal: true, dismiss_on_click_outside: false, ..PopupProperties::FOCUSABLE };
-    let root = col().w_full().h_full().child(button("behind", "Behind"));
-    if s.open.is_empty() { return root }
-    root.child(popup_layer(cx, "ask", modal, PopupHandlers::dismiss(close), PLACE("behind"), || button("answer", "Answer")))
-        .child(child_popups(cx, "ask", || vec![ruwel::popup::popup_view(s, cx, "hint", PopupProperties::NOT_FOCUSABLE, PopupHandlers::dismiss(|_: &mut State, _| {}), PLACE("answer"),
-            |s, _| button_tx(s, &Theme::light(), "pick", "Pick", ButtonKind::Outlined, true, |s: &mut State, _: &mut Tx| s.pressed.push("pick")))]))
-}
-
-#[test]
-fn a_modal_popup_of_the_patches_blocks_the_window_also_in_an_app_that_uses_runes_host() {
-    let state = || State { open: vec!["ask"], ..State::default() };
-    let mut rt = ruwel::shared_popup::connect(ruwel::fonts::app(AppSpec::new("patched", SIZE, state, patched_view))).headless_runtime(SIZE, Env::new(false, 2.0));
-    ruwel::popup::headless_host(&mut rt);
-    let mut ui = Ui(rt);
-    ui.settle();
-    for key in ["behind", "answer", "pick"] { ui.0.click(key); ui.settle(); }
-    assert_eq!(ui.0.state.pressed, ["answer", "pick"]);
-}
-
 /// The dialog's own view builds the button and its menu too, with other coordinates than the window's. When the two disagree about
 /// the place of the menu, it moves to and fro and the window never comes to rest.
 #[test]

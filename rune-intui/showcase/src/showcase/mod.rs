@@ -1590,13 +1590,16 @@ fn popups_page(s: &App, t: &Theme, body: El) -> El {
 /// window's shadow.
 fn popup_menu(s: &App, cx: &Cx<App>, t: &Theme) -> El {
     let bg = if t.is_dark { t.palette.gray(2) } else { t.palette.gray(14) };
-    let item = |key: &'static str, label: &'static str, pick: fn(&mut App)| button(s, t, key, label, ButtonKind::Outlined, true, pick).w_full();
-    popup::popup_layer(cx, "sc_popup", PopupProperties::FOCUSABLE, popup_handlers(),
+    let t = t.clone();
+    popup::popup_view(s, cx, "sc_popup", PopupProperties::FOCUSABLE, popup_handlers(),
         PopupPlacement::Anchored { anchor: "sc_popup_open".into(), side: Side::Bottom, align: Align::Start, gap: 2.0 },
-        || col().w(140.0).padding(8.0).gap(6.0).fill(bg).border(popup::native_border(t).0, popup::native_border(t).1).radius(8.0)
-            .child(item("sc_popup_cut", "Cut", |s| s.picked = Some("Cut")))
-            .child(item("sc_popup_copy", "Copy", |s| s.picked = Some("Copy")))
-            .child(item("sc_popup_paste", "Paste", |s| s.picked = Some("Paste"))))
+        move |s, _| {
+            let item = |key: &'static str, label: &'static str, pick: fn(&mut App)| button(s, &t, key, label, ButtonKind::Outlined, true, pick).w_full();
+            col().w(140.0).padding(8.0).gap(6.0).fill(bg).border(popup::native_border(&t).0, popup::native_border(&t).1).radius(8.0)
+                .child(item("sc_popup_cut", "Cut", |s| s.picked = Some("Cut")))
+                .child(item("sc_popup_copy", "Copy", |s| s.picked = Some("Copy")))
+                .child(item("sc_popup_paste", "Paste", |s| s.picked = Some("Paste")))
+        })
 }
 
 /// The Dialogs page's section.

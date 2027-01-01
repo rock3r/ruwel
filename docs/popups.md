@@ -148,9 +148,9 @@ window, the window does not draw them, and `--snap` writes each popup as a frame
 let open = button(s, t, "open", "Open", ButtonKind::Outlined, true, |s| { s.open = true; popup::opened(s, "menu") });
 root = root.child(popup::button_opener(open, "open", |s| s.open, PopupProperties::FOCUSABLE, handlers()));
 if s.open {
-    root = root.child(popup::popup_layer(cx, "menu", PopupProperties::FOCUSABLE, handlers(),
-        PopupPlacement::Anchored { anchor: "open", side: Side::Bottom, align: Align::Start, gap: 2.0 },
-        || col().child(menu_items(s, t))));
+    root = root.child(popup::popup_view(s, cx, "menu", PopupProperties::FOCUSABLE, handlers(),
+        PopupPlacement::Anchored { anchor: "open".into(), side: Side::Bottom, align: Align::Start, gap: 2.0 },
+        |s, _| col().child(menu_items(s, &Theme::light()))));
 }
 ```
 
@@ -159,8 +159,9 @@ is in.
 
 `handlers()` gives the popup's `on_dismiss`, which sets `open` to false and calls `popup::closed`,
 and its key handlers. The popup is attached at the window root, after everything it covers. Its
-content is built inside the closure, so that its controls take hover. Content built later, such as
-virtual rows, must be built inside `ruwel::interaction::in_popup_scope` too.
+content is built inside the closure, so that its controls take hover. Ruwel can call the closure again
+later, so it reads the state that it gets, and it keeps no reference to what is around it. Content built
+outside it, such as virtual rows, must be built inside `ruwel::interaction::in_popup_scope` too.
 
 The anchor's rectangle is where it is drawn, after the scrolling of every container around it
 (`Cx::window_layout`), as Compose places a popup from its anchor's position in the window: a menu
@@ -171,7 +172,7 @@ scroll (#306). A popup is at most as large as the screen, as Jewel's native popu
 
 `ruwel::in_window_popup::in_window_popup_layer` draws a popup inside its window, over the window's
 content, as Compose's in-window `Popup` does. It takes the same properties and handlers as
-`popup_layer`. It is not recommended, and no Ruwel component uses it: such a popup is clipped to the
+`popup_view`. It is not recommended, and no Ruwel component uses it: such a popup is clipped to the
 window, cannot reach past its edges, and looks and behaves unlike Jewel's popups. It is there only
 for an app's own special case, such as a popup that must stay inside its window.
 
@@ -196,7 +197,7 @@ ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
 Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
 menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, the
 command palette, the list of the background tasks, the Got It tooltips, the input of the speed search, and the popups that
-the app opens with `popup::popup_view`. What the app opens with `popup::popup_layer` still uses the patches.
+the app opens with `popup::popup_view`.
 
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:

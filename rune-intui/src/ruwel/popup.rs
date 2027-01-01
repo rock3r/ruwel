@@ -482,14 +482,14 @@ pub(crate) fn shield<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, 
 
 /// The popup keyed `key`, with the content `content` builds inside it, as a native popup window,
 /// to attach at the window root after everything it covers. Keep it mounted only while the popup is
-/// open, between [`opened`] and [`closed`] for a focusable popup.
+/// open, between [`opened`] and [`closed`] for a focusable popup. An app uses [`popup_view`].
 ///
 /// What it builds: an element keyed `<key>__layer` that fills the window, holding the observer that
 /// dismisses a focusable popup after a click outside it ([`outside_clicks`]) and, last, the popup's
 /// native root (`El::native_popup(key)`), which
 /// holds the panel keyed `key`. The panel is at most as large as the screen, as Jewel's native popup
 /// is, and is placed on the screen by `placement` ([`place`]).
-pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
+pub(crate) fn popup_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
                                placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
     layer(cx, key.into(), props, handlers, placement, content, None, None)
 }
@@ -497,7 +497,10 @@ pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProp
 /// What builds the content of a popup from the app's state.
 type Content<S> = Rc<dyn Fn(&S, &Cx<S>) -> El>;
 
-/// [`popup_layer`] with content that can be built at any time, also after the window's view ran. In an app that
+/// The popup keyed `key`, with the content that `content` builds inside it, as a native popup window, to attach at the window root
+/// after everything it covers. Keep it mounted only while the popup is open, between [`opened`] and [`closed`] for a focusable popup.
+///
+/// The content can be built at any time, also after the window's view ran. In an app that
 /// `ruwel::shared_popup::connect` got, Rune's own host shows the popup, unless a modal popup of the patches opens it.
 ///
 /// There the popup runs a view of its own. Rune keeps the focus and the text of a field in the app's state, so a popup with a

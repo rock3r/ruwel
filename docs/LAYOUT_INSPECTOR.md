@@ -245,7 +245,7 @@ flowchart LR
    (such as `showcase/mod.rs:186`) rather than the widget helper inside `button.rs`.
 3. **Popup-preserving pick.** While `Ctrl+Alt` or pick mode is active, `render_pick_veil` mounts a
    transparent raised overlay with `preserve_focus_on_press(true)` and `keeps_text_selection()`,
-   and `popup_layer` checks `inspector::is_picking_active()` before dismissing on outside presses.
+   and a popup checks `inspector::is_picking_active()` before dismissing on outside presses.
    Both primary clicks and macOS `Control+Click` secondary presses pick inside or outside open
    cascading menus without closing them.
 4. **Chrome stripping and digest.** `build_snapshot` removes `__insp_*` nodes, strips the docked
