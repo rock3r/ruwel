@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
-index 9018c541c83e0306c12009e00cf1a3e0b152e48a..fe84b844c581f72ff30d8c8987486c64be24984a 100644
+index 82e5a6decbd965e45b0f1cec5792a917b7919a56..03c759f94ecdfbc3466a6493b7aabbaff3494da9 100644
 --- a/crates/rune-el/src/el.rs
 +++ b/crates/rune-el/src/el.rs
 @@ -43,6 +43,8 @@ mod isolates;
@@ -309,10 +309,10 @@ index 0cfadc4f954da7ceecebb8a8bb58727e3c60ebfd..46a6ad8254089434f5aac2d9f24edddf
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index db4b7ace046f42988e610c15f6764111dd0ae434..3164130eddd501c4f655effd524bf41f1bb584cf 100644
+index f75c98394000ac120643cd54d8e4cb992710a334..c55d360e0b4743ce4d616272db8e63731d71cd8f 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -88,6 +88,7 @@ impl RuntimeCore {
+@@ -89,6 +89,7 @@ impl RuntimeCore {
              ambient: None,
              double_click_interval: 0.5,
              help_delay: 0.5,
@@ -1869,7 +1869,7 @@ index 0000000000000000000000000000000000000000..1efecb5e00f2821a99dbe73657997c3a
 +    assert!(rt.instances.iter().any(|i| i.spatial_id() != 0), "the popup is gone: the window's scroller has its node again");
 +}
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 867ca6f3c338b8e23687c611d125619e72e62676..40d2b6df8cc034dbd5831c3955ced3f263fed5e8 100644
+index b1ac57a0cf3a00f665ee68e44c46708e68651f53..26f040da903f13b2926df1303ed8f5d448e28c0f 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
 @@ -3,6 +3,9 @@

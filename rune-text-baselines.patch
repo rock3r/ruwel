@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
-index e3a40e44be243979bdffa7ede3cd5e2928af3b74..1ab599afd87cc529162dc316f0d4a34a3caf7122 100644
+index 314055b2933dc241fc1580778f708fb3b39f3a54..fe1077f31f2cbeb6fc6b846f1e20476528555185 100644
 --- a/crates/rune-el/src/el.rs
 +++ b/crates/rune-el/src/el.rs
 @@ -139,7 +139,7 @@ pub use selection_scope::{apply_selection_off, freeze_selected, selection_off};
