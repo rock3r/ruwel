@@ -1,7 +1,8 @@
 //! The driver gives the same answers for both ways to show a popup: Rune's patches, and Rune's own host (`ruwel::shared_popup`).
-use rune::{AppSpec, Color, Cx, El, Phase, Tx, col, el};
+use rune::{Align, AppSpec, Color, Cx, El, Phase, Side, Tx, col, el};
 use ruwel::dialog::{DialogSpec, closed, dialog_popups, dialog_view, opened};
 use ruwel::menu::{MenuButton, MenuButtonState, MenuButtonView, MenuEntry, MenuItem};
+use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, popup_view};
 use ruwel::{ButtonKind, HasIx, Ix, ListComboBoxProps, ListComboState, TextField, Theme, TooltipState, button, button::button_tx};
 use ruwel_test::{TestWindow, Ui, role, text};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -228,4 +229,30 @@ fn a_dialogs_field_uses_the_clipboard_of_the_test() {
         ui.press("mod+c");
         assert_eq!(ui.clipboard().as_deref(), Some("Ada"));
     });
+}
+
+/// Two popups that aren't focusable, over a button. The second one stays after a click outside.
+fn with_hints(app: &App, cx: &mut Cx<App>) -> El {
+    let t = &Theme::light();
+    let hint = |key: &'static str, at: f32, props| popup_view(app, cx, key, props, PopupHandlers::dismiss(move |app: &mut App, _| { app.open.retain(|open| *open != key); app.log.push(format!("{key} closed")) }),
+        PopupPlacement::Anchored { anchor: "anchor".into(), side: Side::Bottom, align: Align::Start, gap: at },
+        move |app: &App, _: &Cx<App>| button(app, &Theme::light(), format!("in_{key}"), "Apply", ButtonKind::Outlined, true, move |app: &mut App| app.log.push(format!("in {key}"))));
+    let mut root = col().w_full().h_full().fill(Color::WHITE).child(el().key("anchor").size(60.0, 20.0))
+        .child(button(app, t, "behind", "Behind", ButtonKind::Outlined, true, |app: &mut App| app.log.push("behind".into())).absolute(180.0, 150.0));
+    if app.open.contains(&"hint") { root = root.child(hint("hint", 0.0, PopupProperties::NOT_FOCUSABLE)) }
+    if app.open.contains(&"kept") { root = root.child(hint("kept", 100.0, PopupProperties { dismiss_on_click_outside: false, ..PopupProperties::NOT_FOCUSABLE })) }
+    root
+}
+
+/// The popup is gone before the click gets to what it lands on. The patches have a test of their own (`ruwel::popup`).
+#[test]
+fn a_press_outside_closes_a_popup_that_is_not_focusable() {
+    for (place, log) in [("behind", vec!["hint closed", "behind"]), ("in_kept", vec!["hint closed", "in kept"]), ("in_hint", vec!["in hint"])] {
+        let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, with_hints));
+        let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(ruwel::shared_popup::connect(app));
+        ui.update(|app, _| app.open = vec!["hint", "kept"]);
+        ui.click(place);
+        assert_eq!(ui.rt.state.log, log, "a click on {place}");
+        assert!(ui.has("in_kept"), "a click on {place}");
+    }
 }

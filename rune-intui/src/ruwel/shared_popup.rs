@@ -758,9 +758,10 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
         })
         .children(over.into_iter().map(|o| o.1))
         // A press here is outside the other popups.
-        .on_any_press(move |_: &mut S, button, e: rune::PointerEvent, _| {
+        .on_any_press(move |s: &mut S, button, e: rune::PointerEvent, tx| {
             let hear: Vec<Observer> = of::<S>().map_or_else(Vec::new, |p| p.borrow().observers.values().cloned().collect());
             for f in hear { f(button, [at[0] + e.window_x, at[1] + e.window_y]) }
+            popup::went_down(s, button, tx);
         })
         // The window hears no button of a popup, so what the press was outside of hears here that it ended.
         .on_any_release(|_: &mut S, button, _| note_release(button))

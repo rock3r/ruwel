@@ -219,6 +219,9 @@ window has no copy of it:
   the popup opens. This content has no handlers, draws nothing and takes no focus, and a screen reader
   doesn't find it. After that, the size comes from the popup itself. When the content grows, the popup
   grows.
+- **A press outside.** Ruwel closes the popup itself, and Rune closes none. The observer described above is there for a popup that isn't
+  focusable too. It also hears a press in another popup. A popup that isn't focusable closes as the button goes down, before the click gets
+  to what it lands on.
 - **Focus.** There is one focus for the window and its popups. `Tx::focus` in the window can give it to
   an element of a popup, and the other way round. The keys, the text and the input method follow it.
 - **The first key.** When a menu opens, the button that opened it keeps the focus, as in Jewel. An
