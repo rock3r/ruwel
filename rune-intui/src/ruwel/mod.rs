@@ -131,13 +131,14 @@ pub trait AccessibilityValue {
 impl<S: 'static> AccessibilityValue for rune::Runtime<S> {
     fn accessibility_value(&self) -> serde_json::Value { self.core().accessibility_value() }
 }
+/// Rune's `accessibility_json` of a tree with these elements, as [`AccessibilityValue`] has it.
+fn accessibility_value(json: &str, elements: &[rune::ElementInfo]) -> serde_json::Value {
+    let mut tree = serde_json::from_str(json).expect("Rune's accessibility tree is valid JSON");
+    let parts: Vec<_> = elements.iter().map(|e| field_keys::Part { path: &e.path, key: e.key.as_deref(), role: e.role, rect: e.rect.map(f64::from) }).collect();
+    field_keys::give_fields_their_keys(&mut tree, &parts);
+    tree
+}
 /// The tree of a window, or of a popup that Rune's own host shows.
 impl AccessibilityValue for rune_host::runtime::RuntimeCore {
-    fn accessibility_value(&self) -> serde_json::Value {
-        let mut tree = serde_json::from_str(&self.accessibility_json().to_string()).expect("Rune's accessibility tree is valid JSON");
-        let elements = self.elements();
-        let parts: Vec<_> = elements.iter().map(|e| field_keys::Part { path: &e.path, key: e.key.as_deref(), role: e.role, rect: e.rect.map(f64::from) }).collect();
-        field_keys::give_fields_their_keys(&mut tree, &parts);
-        tree
-    }
+    fn accessibility_value(&self) -> serde_json::Value { accessibility_value(&self.accessibility_json().to_string(), &self.elements()) }
 }
