@@ -53,6 +53,9 @@ pub enum LoadError {
     ///
     /// [`ImageData::Widths`]: super::ImageData::Widths
     NoWidths,
+    /// The request sends the browser's cookies, and the app gave it no partition (#637). See
+    /// [`ImageRequest::web_credentials`].
+    CredentialsWithoutPartition,
     /// The dispatcher had no task thread to run the request on, or the app's code, such as a decoder,
     /// panicked while the request ran.
     Dispatch(String),
@@ -73,6 +76,7 @@ impl fmt::Display for LoadError {
             LoadError::Interceptor(m) => write!(f, "interceptor error: {m}"),
             LoadError::Cancelled => write!(f, "the request was cancelled"),
             LoadError::NoWidths => write!(f, "the request's list of widths is empty"),
+            LoadError::CredentialsWithoutPartition => write!(f, "a request with web_credentials needs a partition that names the session"),
             LoadError::Dispatch(m) => write!(f, "dispatch failed: {m}"),
         }
     }

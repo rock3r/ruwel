@@ -441,9 +441,9 @@ pub struct HttpFetcher {
 pub(super) fn disk_key(url: &str, options: &Options) -> Option<String> {
     let plain = options.method.eq_ignore_ascii_case("GET") && options.body.is_none();
     let mut key = options.disk_cache_key.clone().or_else(|| plain.then(|| url.to_owned()))?;
-    if let Some(partition) = &options.partition {
-        key += "\0partition=";
-        key += partition;
+    if !options.partition.is_shared() {
+        key += "\0partition-v2=";
+        key += &options.partition.encoded();
     }
     if let Some(identity) = &options.own_fetcher {
         key += "\0fetcher=";
@@ -462,6 +462,7 @@ fn store(disk: &DiskStore, key: &str, body: &[u8], metadata: &HttpMetadata) -> s
 impl HttpFetcher {
     fn result(&self, body: Vec<u8>, content_type: Option<&str>, data_source: DataSource, vary: Vary) -> Option<FetchResult> {
         let mime_type = mime_type(&self.url, content_type);
+        let vary = self.options.response_vary(vary);
         Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(body.into()), mime_type, data_source, vary }))
     }
 }

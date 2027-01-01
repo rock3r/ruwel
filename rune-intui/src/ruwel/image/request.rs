@@ -2,7 +2,7 @@
 //! policies, extras and a listener. Mirrors Coil 3.2.0's `coil3.request.ImageRequest`.
 //!
 //! Coil is Copyright 2025 Coil Contributors, under the Apache License 2.0.
-use super::components::{DecoderFactory, FetcherFactory};
+use super::components::{DecoderFactory, FetcherFactory, Vary};
 use super::listener::RequestListener;
 use super::memory::MemoryCacheKey;
 use super::transform::Transformation;
@@ -221,6 +221,59 @@ impl PartialEq for Extras {
 /// The headers whose values are private by default: they put a request in a partition of its own.
 pub const DEFAULT_PRIVATE_HEADERS: [&str; 3] = ["authorization", "cookie", "proxy-authorization"];
 
+/// Whether the browser sends its cookies with a request on the web. `fetch`'s `credentials`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum WebCredentials {
+    /// Never.
+    #[default]
+    Omit,
+    /// Only to the page's own origin.
+    SameOrigin,
+    /// To every origin. The server must allow it, and the browser may still hold back a cookie.
+    Include,
+}
+
+/// What keeps one user's results away from another's: every cache keys by it. It has three parts:
+/// the app's own [`partition`](ImageRequest::partition), a hash of the private headers' values, and
+/// the [`web_credentials`](ImageRequest::web_credentials). Two partitions are equal when all three
+/// are. Only a request's builder methods make one with more than the app's part, so a request that
+/// sends cookies cannot lose what keeps its result apart.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Partition {
+    app: Option<Arc<str>>,
+    private_headers: Option<Arc<str>>,
+    web_credentials: WebCredentials,
+}
+
+impl Partition {
+    /// True for a request that has none of the parts, whose results every such request shares.
+    pub fn is_shared(&self) -> bool { *self == Partition::default() }
+    /// The app's own part.
+    pub fn app(&self) -> Option<&str> { self.app.as_deref() }
+    /// Whether the request sends the browser's cookies.
+    pub fn web_credentials(&self) -> WebCredentials { self.web_credentials }
+    /// False when the request sends the browser's cookies and the app gave no partition. An empty one
+    /// names no session: it is what an app gives before the user signs in.
+    pub(super) fn names_its_session(&self) -> bool { self.web_credentials == WebCredentials::Omit || self.app.as_ref().is_some_and(|p| !p.is_empty()) }
+    /// The partition as one string, for the disk cache's key. The length before the app's part keeps
+    /// two partitions from giving the same string.
+    pub(super) fn encoded(&self) -> String {
+        let app = self.app.as_ref().map(|app| format!("app:{}:{app}", app.len()));
+        let headers = self.private_headers.as_ref().map(|hash| format!("private-headers:sha256:{hash}"));
+        let credentials = match self.web_credentials {
+            WebCredentials::Omit => None,
+            WebCredentials::SameOrigin => Some("web-credentials:same-origin".to_string()),
+            WebCredentials::Include => Some("web-credentials:include".to_string()),
+        };
+        [app, headers, credentials].into_iter().flatten().collect::<Vec<_>>().join("+")
+    }
+}
+
+/// A partition with only the app's part.
+impl<S: Into<String>> From<S> for Partition {
+    fn from(app: S) -> Self { Partition { app: Some(app.into().into()), ..Partition::default() } }
+}
+
 /// A request to load one image. Build it with [`ImageRequest::new`] and the builder methods; read
 /// it through its fields. Each builder method has the name of the field it sets.
 ///
@@ -254,12 +307,8 @@ pub struct ImageRequest {
     pub disk_cache_policy: CachePolicy,
     /// Whether the network is read, and whether its responses are stored.
     pub network_cache_policy: CachePolicy,
-    /// The partition that separates users' results. The loader keys every cache by it. It comes
-    /// from [`partition`](Self::partition) and from a hash of the private headers' values; the
-    /// builder methods keep it up to date (#627).
-    pub partition: Option<String>,
-    /// The partition the app gave, before the private headers' hash.
-    app_partition: Option<String>,
+    /// What separates users' results. The builder methods keep it up to date (#627).
+    partition: Partition,
     /// The HTTP method, in upper case. `GET` by default.
     pub method: String,
     /// The request headers, with lower-case names, in the order they were added.
@@ -309,8 +358,7 @@ impl ImageRequest {
             memory_cache_policy: CachePolicy::Enabled,
             disk_cache_policy: CachePolicy::Enabled,
             network_cache_policy: CachePolicy::Enabled,
-            partition: None,
-            app_partition: None,
+            partition: Partition::default(),
             method: "GET".into(),
             headers: Vec::new(),
             private_headers: Vec::new(),
@@ -389,8 +437,19 @@ impl ImageRequest {
     /// a session identity. A request with private headers also gets a partition from a hash of
     /// their values (see [`header`](Self::header)).
     pub fn partition(mut self, partition: impl Into<String>) -> Self {
-        self.app_partition = Some(partition.into());
-        self.refresh_partition();
+        self.partition.app = Some(partition.into().into());
+        self
+    }
+    /// All that separates this request's results from other users': see [`Partition`].
+    pub fn full_partition(&self) -> &Partition { &self.partition }
+    /// Sends the browser's cookies with this request on the web. By default, none are sent.
+    ///
+    /// Ruwel cannot see those cookies, so the request also needs a [`partition`](Self::partition)
+    /// from the app that names the session. Without one it fails on every platform, with
+    /// [`LoadError::CredentialsWithoutPartition`](super::LoadError::CredentialsWithoutPartition).
+    /// Otherwise this changes nothing outside the web, where there is no browser to hold cookies.
+    pub fn web_credentials(mut self, credentials: WebCredentials) -> Self {
+        self.partition.web_credentials = credentials;
         self
     }
     /// The HTTP method, such as `POST`. Only `GET` requests with no body use the caches, unless the
@@ -405,7 +464,7 @@ impl ImageRequest {
     /// and the caches keep only the hash.
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.headers.push((name.into().to_ascii_lowercase(), value.into()));
-        self.refresh_partition();
+        self.refresh_private_headers();
         self
     }
     /// Marks the header `name` as private, so its value takes part in the partition.
@@ -414,7 +473,7 @@ impl ImageRequest {
         if !self.private_headers.contains(&name) {
             self.private_headers.push(name);
         }
-        self.refresh_partition();
+        self.refresh_private_headers();
         self
     }
     /// The HTTP request body.
@@ -430,8 +489,7 @@ impl ImageRequest {
     }
     /// True when `name` is a private header for this request.
     pub fn is_private_header(&self, name: &str) -> bool {
-        let name = name.to_ascii_lowercase();
-        DEFAULT_PRIVATE_HEADERS.contains(&name.as_str()) || self.private_headers.contains(&name)
+        is_private(name, &self.private_headers)
     }
     /// True when the request has a private header.
     pub fn has_private_headers(&self) -> bool { self.headers.iter().any(|(n, _)| self.is_private_header(n)) }
@@ -439,30 +497,8 @@ impl ImageRequest {
     /// "Request identity and isolation").
     pub fn is_safe(&self) -> bool { self.method == "GET" && self.body.is_none() }
 
-    /// The partition from the app's partition and the private headers' hash.
-    ///
-    /// The hash covers each private header's name, and all its values in the order they were added.
-    /// Names are sorted, so the order of different headers does not matter; the order of one
-    /// header's values does, because it decides which value is effective.
-    fn refresh_partition(&mut self) {
-        let private: Vec<String> = {
-            let mut names: Vec<&str> = self.headers.iter().map(|(n, _)| n.as_str()).filter(|n| self.is_private_header(n)).collect();
-            names.sort_unstable();
-            names.dedup();
-            names
-                .into_iter()
-                .map(|name| {
-                    let values: Vec<&str> = self.headers.iter().filter(|(n, _)| n == name).map(|(_, v)| v.as_str()).collect();
-                    format!("{name}\n{}", values.join("\n"))
-                })
-                .collect()
-        };
-        let hash = (!private.is_empty()).then(|| super::memory::sha256_hex(private.join("\n\n").as_bytes()));
-        self.partition = match (&self.app_partition, hash) {
-            (app, None) => app.clone(),
-            (None, Some(h)) => Some(format!("private-headers:sha256:{h}")),
-            (Some(app), Some(h)) => Some(format!("{app}+private-headers:sha256:{h}")),
-        };
+    fn refresh_private_headers(&mut self) {
+        self.partition.private_headers = hash_private_headers(&self.headers, |n| self.is_private_header(n));
     }
     /// A fetcher factory that goes before the loader's own, for this request only. Coil's
     /// `ImageRequest.Builder.fetcherFactory` (`EngineInterceptor.kt:118-123`).
@@ -538,7 +574,6 @@ impl PartialEq for ImageRequest {
             && self.disk_cache_policy == other.disk_cache_policy
             && self.network_cache_policy == other.network_cache_policy
             && self.partition == other.partition
-            && self.app_partition == other.app_partition
             && self.method == other.method
             && self.headers == other.headers
             && self.private_headers == other.private_headers
@@ -548,6 +583,27 @@ impl PartialEq for ImageRequest {
             && self.transformations == other.transformations
             && self.extras == other.extras
     }
+}
+
+fn is_private(name: &str, marked: &[String]) -> bool { DEFAULT_PRIVATE_HEADERS.iter().copied().chain(marked.iter().map(String::as_str)).any(|p| p.eq_ignore_ascii_case(name)) }
+
+/// The private headers' part of the partition.
+///
+/// The hash covers each private header's name, and all its values in the order they were added.
+/// Names are sorted, so the order of different headers does not matter; the order of one
+/// header's values does, because it decides which value is effective.
+fn hash_private_headers(headers: &[(String, String)], is_private: impl Fn(&str) -> bool) -> Option<Arc<str>> {
+    let mut names: Vec<&str> = headers.iter().map(|(n, _)| n.as_str()).filter(|n| is_private(n)).collect();
+    names.sort_unstable();
+    names.dedup();
+    let private: Vec<String> = names
+        .into_iter()
+        .map(|name| {
+            let values: Vec<&str> = headers.iter().filter(|(n, _)| n == name).map(|(_, v)| v.as_str()).collect();
+            format!("{name}\n{}", values.join("\n"))
+        })
+        .collect();
+    (!private.is_empty()).then(|| super::memory::sha256_hex(private.join("\n\n").as_bytes()).into())
 }
 
 impl fmt::Debug for ImageRequest {
@@ -570,6 +626,9 @@ impl fmt::Debug for ImageRequest {
 
 /// What components get with the data: the resolved size and the request's settings. Coil's
 /// `coil3.request.Options`.
+///
+/// What the network gets is read-only, so it always fits the partition that the caches key by. A
+/// fetcher that sends another header makes its options with [`with_header`](Self::with_header).
 #[derive(Clone, Debug)]
 pub struct Options {
     pub size: Size,
@@ -579,18 +638,21 @@ pub struct Options {
     pub memory_cache_policy: CachePolicy,
     pub disk_cache_policy: CachePolicy,
     pub network_cache_policy: CachePolicy,
-    pub partition: Option<String>,
-    /// The HTTP method, headers and body, for a fetcher that sends them.
-    pub method: String,
-    pub headers: Vec<(String, String)>,
-    /// The names of the private headers among `headers` (see
-    /// [`ImageRequest::private_header`]). A fetcher must not send them to another origin.
-    pub private_headers: Vec<String>,
-    pub body: Option<Arc<[u8]>>,
+    /// What separates users' results, and whether the browser sends its cookies.
+    pub(super) partition: Partition,
+    pub(super) method: String,
+    pub(super) headers: Vec<(String, String)>,
+    /// The names of the private headers among `headers`.
+    pub(super) private_headers: Vec<String>,
+    /// The names that the request marked as private, also of headers it does not have.
+    pub(super) marked_private: Vec<String>,
+    /// True when the partition is not the request's (see [`with_header`](Self::with_header)).
+    pub(super) is_repartitioned: bool,
+    pub(super) body: Option<Arc<[u8]>>,
     /// The request's own fetcher factory, with the identity it declares, if it has one. The disk
     /// cache keeps a response apart for each identity, and keeps none for a factory with no
     /// identity.
-    pub own_fetcher: Option<Option<String>>,
+    pub(super) own_fetcher: Option<Option<String>>,
     /// The request's transformations. A decoder runs them and sets
     /// [`DecodeResult::is_transformed`](super::DecodeResult::is_transformed).
     pub transformations: Vec<Arc<dyn Transformation>>,
@@ -614,11 +676,45 @@ impl Options {
             method: request.method.clone(),
             headers: request.headers.clone(),
             private_headers: request.headers.iter().map(|(n, _)| n).filter(|n| request.is_private_header(n)).cloned().collect(),
+            marked_private: request.private_headers.clone(),
+            is_repartitioned: false,
             body: request.body.clone(),
             own_fetcher: request.fetcher_factory.as_ref().map(|f| f.identity()),
             transformations: request.transformations.clone(),
             extras: request.extras.clone(),
             cancel: super::CancelToken::new(),
         }
+    }
+    /// What separates users' results, and whether the browser sends its cookies.
+    pub fn partition(&self) -> &Partition { &self.partition }
+    /// `vary` for a response to these options: [`Vary::Any`] when it answers another user than the
+    /// loader's request.
+    pub(super) fn response_vary(&self, vary: Vary) -> Vary { if self.is_repartitioned { Vary::Any } else { vary } }
+    /// The HTTP method, for a fetcher that sends it.
+    pub fn method(&self) -> &str { &self.method }
+    /// The HTTP headers, with lower-case names.
+    pub fn headers(&self) -> &[(String, String)] { &self.headers }
+    /// True when `name` is private (see [`ImageRequest::private_header`]). A fetcher must not send
+    /// such a header to another origin.
+    pub fn is_private_header(&self, name: &str) -> bool { is_private(name, &self.marked_private) }
+    /// The HTTP body.
+    pub fn body(&self) -> Option<&Arc<[u8]>> { self.body.as_ref() }
+    /// These options with `value` as the only value of the header `name`, for a fetcher that hands
+    /// them to Ruwel's network fetcher.
+    ///
+    /// A private header changes the partition, so the response is another user's and not the answer
+    /// to the loader's request. Its
+    /// [`vary`](super::SourceFetchResult::vary) is [`Vary::Any`](super::Vary::Any), so neither the
+    /// memory cache nor an equal request gets it. The disk cache keeps it in the new partition. A
+    /// fetcher that builds its own result from it must pass that `vary` on.
+    pub fn with_header(mut self, name: &str, value: impl Into<String>) -> Options {
+        let name = name.to_ascii_lowercase();
+        self.headers.retain(|(n, _)| *n != name);
+        self.headers.push((name, value.into()));
+        let hash = hash_private_headers(&self.headers, |n| self.is_private_header(n));
+        self.is_repartitioned |= hash != self.partition.private_headers;
+        self.partition.private_headers = hash;
+        self.private_headers = self.headers.iter().map(|(n, _)| n).filter(|n| self.is_private_header(n)).cloned().collect();
+        self
     }
 }

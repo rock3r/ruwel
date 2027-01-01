@@ -34,7 +34,7 @@ mod memory;
 mod occurrences;
 mod request;
 mod result;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "web-checks"))]
 pub mod web_check;
 #[cfg(target_arch = "wasm32")]
 mod web_fetch;
@@ -73,7 +73,7 @@ pub use memory::{
 };
 pub use occurrences::{MarkdownImageState, MarkdownImages};
 pub use source::{DefaultImageSourceResolver, ImageSourceResolver, ResolveCapability};
-pub use request::{DEFAULT_CROSSFADE_MILLIS, DEFAULT_PRIVATE_HEADERS, CachePolicy, Dimension, DynValue, ExtraKey, Extras, ImageData, ImageRequest, Options, Precision, Scale, Size, SizeSpec};
+pub use request::{DEFAULT_CROSSFADE_MILLIS, DEFAULT_PRIVATE_HEADERS, CachePolicy, Dimension, DynValue, ExtraKey, Extras, ImageData, ImageRequest, Options, Partition, Precision, Scale, Size, SizeSpec, WebCredentials};
 pub use result::{DataSource, ErrorResult, ImageResult, LoadError, SuccessResult};
 pub use sizing::{ANIMATE, DEFAULT_MAX_SIZE, MAX_SIZE};
 pub use slot::{ImageSlot, ImageState, SlotSnapshot};

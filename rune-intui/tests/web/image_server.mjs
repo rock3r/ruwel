@@ -68,6 +68,9 @@ function cookies(header) {
     return Object.fromEntries((header ?? '').split(';').map((c) => c.trim().split('=')).filter(([k]) => k));
 }
 
+/** The colour of a `Cookie` header's `colour` cookie, black without one. */
+export function cookieColour(header) { return rgb(cookies(header).colour ?? '000000'); }
+
 export async function startImageServer() {
     let log = [];
     let serial = 0;
@@ -103,7 +106,7 @@ export async function startImageServer() {
         const answer = () => {
             if (url.pathname === '/png') {
                 const colour = q.get('serial') === '1' ? serialColour(serial++)
-                    : q.get('cookie') === '1' ? rgb(cookies(req.headers.cookie).colour ?? '000000')
+                    : q.get('cookie') === '1' ? cookieColour(req.headers.cookie)
                     : rgb(q.get('c') ?? 'ff0000');
                 const body = png(Number(q.get('w') ?? 8), Number(q.get('h') ?? 8), colour);
                 return res.writeHead(200, { ...headers, 'content-type': 'image/png', 'content-length': body.length }).end(body);

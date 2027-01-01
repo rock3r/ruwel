@@ -89,6 +89,12 @@ fn engine(chain: Chain<'_>) -> ImageResult {
         return cancelled(request);
     }
 
+    // Ruwel cannot see the browser's cookies, so the app must name their session (#637). This comes
+    // before the memory cache and the merging, so no request gets past it.
+    if !request.full_partition().names_its_session() {
+        return ImageResult::Error(ErrorResult { request, error: LoadError::CredentialsWithoutPartition });
+    }
+
     // An empty list of widths has no source to pick (#637).
     if matches!(&request.data, ImageData::Widths(widths) if widths.is_empty()) {
         return ImageResult::Error(ErrorResult { request, error: LoadError::NoWidths });
@@ -206,7 +212,7 @@ pub(super) fn full_key(request: &ImageRequest, base: String, size: Size) -> Memo
         extras.insert(EXTRA_ANIMATED.into(), "true".into());
     }
     transform::add_key_extras(&mut extras, request, size);
-    MemoryCacheKey { key: base, extras, partition: request.partition.clone() }
+    MemoryCacheKey { key: base, extras, partition: request.full_partition().clone() }
 }
 
 /// The request's own key, or the keyers' key, with the key extras and the request's partition. A

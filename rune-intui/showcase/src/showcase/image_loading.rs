@@ -9,7 +9,8 @@
 //! makes of each (#643). The network row loads images from the network (#631), only when its
 //! button is pressed or its scene is shown; in tests, stand-ins answer its URLs. The last one (#629) loads
 //! an account's image into two slots with one fetch, lists the work in flight, and switches the
-//! account. The loader runs the requests on its workers, writes each result into its slot and
+//! account. A row before the accounts asks for the browser's cookies, with and without the
+//! partition that they need (#637). The loader runs the requests on its workers, writes each result into its slot and
 //! wakes the window; the page's `poll` sees the slots' revisions move and runs the view again.
 //!
 //! Jewel's standalone sample has no image loading page: Jewel's only Coil user is the Markdown
@@ -21,7 +22,7 @@ use crate::ruwel::image::{
     ImageSourceResolver,
     Bitmap, ComponentRegistry, DataSource, DefaultImageSourceResolver, EventListener, ExtraKey, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlot,
     ImageSource, ImageState, InFlight, LoadError, MemoryCache, MemoryCacheStats, Options, RealMemoryCache, ResourceFetcherFactory, RuneDecoderFactory, Size, SizeSpec, SourceFetchResult,
-    SuccessResult, ErrorResult, Transformation, Vary, WakerRegistration,
+    SuccessResult, ErrorResult, Transformation, Vary, WakerRegistration, WebCredentials,
 };
 use crate::ruwel::{ButtonKind, HasIx, Theme, segmented_control};
 use rune::{El, Image, ImageCache, SurfaceFit, Waker, col, el, row, text};
@@ -160,6 +161,12 @@ fn local_requests() -> [ImageData; 4] {
 
 /// The transformation picker's choices: a key and a name.
 pub const TRANSFORMS: [(&str, &str); 4] = [("sc_img_tf_none", "None"), ("sc_img_tf_gray", "Grayscale"), ("sc_img_tf_blur", "Blur"), ("sc_img_tf_both", "Both")];
+/// The cookie picker's choices: a key and a name, in [`CREDENTIALS`]'s order.
+const COOKIES: [(&str, &str); 3] = [("sc_img_cookies_omit", "Omit"), ("sc_img_cookies_same_origin", "SameOrigin"), ("sc_img_cookies_include", "Include")];
+const CREDENTIALS: [WebCredentials; 3] = [WebCredentials::Omit, WebCredentials::SameOrigin, WebCredentials::Include];
+/// The cookie row's tiles: a key and a name.
+const COOKIE_TILES: [(&str, &str); 2] = [("sc_img_cookies_named", "With a partition"), ("sc_img_cookies_unnamed", "No partition")];
+
 /// The transformed row's tile keys, for the first three sources of the sizing row.
 const TRANSFORMED: [&str; 3] = ["sc_img_tf_png", "sc_img_tf_jpeg", "sc_img_tf_svg"];
 
@@ -343,7 +350,7 @@ impl FetcherFactory for DelayFetchers {
         let ImageData::Url(url) = data else { return None };
         let wanted = url.strip_prefix("demo://")?.split('/').next()?;
         let (colour, delay) = if data == &ImageData::Url(ACCOUNT_URL.into()) {
-            let (_, account) = options.headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("authorization"))?;
+            let (_, account) = options.headers().iter().find(|(name, _)| name.eq_ignore_ascii_case("authorization"))?;
             (ACCOUNTS.iter().find(|(name, ..)| name == account)?.1, ACCOUNT_DELAY)
         } else {
             let &(_, _, colour, delay) = IMAGES.iter().find(|(_, n, _, _)| n.eq_ignore_ascii_case(wanted))?;
@@ -410,6 +417,10 @@ pub struct ImageLoadingState {
     pub transform_slots: [ImageSlot; 3],
     /// The picker's choice, an index into [`TRANSFORMS`].
     pub transform: usize,
+    /// The cookie row's slots: with a partition, and without.
+    pub cookie_slots: [ImageSlot; 2],
+    /// The cookie picker's choice, an index into [`CREDENTIALS`].
+    pub cookies: usize,
     /// The network row's slots, in [`REMOTE`]'s order.
     pub remote_slots: [ImageSlot; 3],
     /// The slots of the account's two views.
@@ -427,7 +438,7 @@ pub struct ImageLoadingState {
     round: u32,
     /// What the view last showed: the log's total, each slot's revision, the cache's stats and the
     /// work in flight.
-    seen: (u64, [u64; 20], MemoryCacheStats, Vec<InFlight>),
+    seen: (u64, [u64; 22], MemoryCacheStats, Vec<InFlight>),
     registration: Option<WakerRegistration>,
     hold: Arc<AtomicBool>,
 }
@@ -458,7 +469,7 @@ impl Default for ImageLoadingState {
             .event_listener(Arc::new(LogListener(log.clone())))
             .max_workers(WORKERS)
             .build();
-        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), transform_slots: Default::default(), transform: 0, remote_slots: Default::default(), account_slots: Default::default(), account: 0, policy: 0, disk: false, cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
+        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), transform_slots: Default::default(), transform: 0, cookie_slots: Default::default(), cookies: 2, remote_slots: Default::default(), account_slots: Default::default(), account: 0, policy: 0, disk: false, cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
     }
 }
 
@@ -485,6 +496,21 @@ impl ImageLoadingState {
             self.loader.load_into(slot, ImageRequest::new(data).size(SizeSpec::Fixed(Size::new(SIDE, SIDE))));
         }
         self.load_transformed();
+        self.load_cookies();
+    }
+
+    /// Loads the cookie row with the picker's choice. The fetcher is the sizing row's, which sends
+    /// nothing: the rule about the partition is the loader's.
+    fn load_cookies(&self) {
+        let request = ImageRequest::new("size://0").size(SizeSpec::Fixed(Size::new(SIDE, SIDE))).web_credentials(CREDENTIALS[self.cookies]);
+        self.loader.load_into(&self.cookie_slots[0], request.clone().partition("account-42"));
+        self.loader.load_into(&self.cookie_slots[1], request);
+    }
+
+    /// Picks the cookies at `index` of [`CREDENTIALS`].
+    pub fn pick_cookies(&mut self, index: usize) {
+        self.cookies = index;
+        self.load_cookies();
     }
 
     /// Loads the transformed row with the picker's transformations.
@@ -504,7 +530,7 @@ impl ImageLoadingState {
     /// The bare page's scene: waits until the sizing row loaded.
     pub fn show_sizes(&mut self) {
         self.load_sizes();
-        self.settle(|s| s.size_slots.iter().chain(&s.local_slots).chain(&s.transform_slots).all(ended));
+        self.settle(|s| s.size_slots.iter().chain(&s.local_slots).chain(&s.transform_slots).chain(&s.cookie_slots).all(ended));
         self.poll();
     }
 
@@ -671,7 +697,7 @@ impl ImageLoadingState {
     /// The poll hook: true when a slot or the log moved since the last poll.
     pub fn poll(&mut self) -> bool {
         let total = self.log.0.lock().unwrap_or_else(|e| e.into_inner()).total;
-        let slots: Vec<&ImageSlot> = self.slots.iter().chain(&self.size_slots).chain(&self.local_slots).chain(&self.transform_slots).chain(&self.remote_slots).chain(&self.account_slots).collect();
+        let slots: Vec<&ImageSlot> = self.slots.iter().chain(&self.size_slots).chain(&self.local_slots).chain(&self.transform_slots).chain(&self.cookie_slots).chain(&self.remote_slots).chain(&self.account_slots).collect();
         let seen = (total, std::array::from_fn(|i| slots[i].revision()), self.cache.stats(), self.loader.in_flight());
         let moved = self.seen != seen;
         self.seen = seen;
@@ -854,6 +880,11 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         transformed = transformed.child(size_tile(t, TRANSFORMED[i], SIZES[i].1, slot.try_snapshot().as_ref()));
     }
     let picker = segmented_control(s, t, "sc_img_tf", &TRANSFORMS, state.transform, true, move |s: &mut S, i| get(s).pick_transform(i));
+    let cookie_picker = segmented_control(s, t, "sc_img_cookies", &COOKIES, state.cookies, true, move |s: &mut S, i| get(s).pick_cookies(i));
+    let mut cookies = row().gap(16.0).items_start();
+    for (slot, (key, name)) in state.cookie_slots.iter().zip(COOKIE_TILES) {
+        cookies = cookies.child(local_tile(t, key, name, slot.try_snapshot().as_ref()));
+    }
     let mut remote = row().gap(16.0).items_start();
     for (slot, (key, name, _)) in state.remote_slots.iter().zip(REMOTE) {
         remote = remote.child(local_tile(t, key, name, slot.try_snapshot().as_ref()));
@@ -937,6 +968,9 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
             get(s).load_remote();
         }))
         .child(disk_panel(s, state, t, get))
+        .child(caption(t, "Cookies on the web: a request can ask the browser to send its cookies, to the page's own origin or to every origin. Ruwel cannot see them, so it asks for a partition that names the account. Without one the request fails, on the desktop too. These images are made here, and send no cookies.").wrap().w(420.0))
+        .child(cookie_picker)
+        .child(cookies)
         .child(caption(t, if web { "Accounts: both views make the same request. Switch account clears them at once, and no account gets another's image." } else { "Accounts: both views make the same request at once, so they share one fetch. Switch account clears them at once, and no account gets another's image." }).wrap().w(420.0))
         .child(views)
         .child(row().gap(8.0)
@@ -955,6 +989,18 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cookie row shows the rule: with cookies, only the request with a partition loads (#637).
+    #[test]
+    fn a_request_with_cookies_loads_only_with_a_partition() {
+        let mut state = ImageLoadingState::default();
+        for (index, unnamed_loads) in [(0, true), (1, false), (2, false)] {
+            state.pick_cookies(index);
+            state.settle(|s| s.cookie_slots.iter().all(ended));
+            let loads = state.cookie_slots.each_ref().map(|slot| matches!(slot.state(), ImageState::Success { .. }));
+            assert_eq!(loads, [true, unnamed_loads], "{}", COOKIES[index].1);
+        }
+    }
 
     /// The network scene loads its row twice. It is set up only when the second load ended, not
     /// while a slot still shows the first one's image (#793): the page would change its height later.

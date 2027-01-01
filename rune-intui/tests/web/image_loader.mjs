@@ -1,5 +1,5 @@
 // The image loader's browser checks (#637, part 1). Serves the web build in ../../out/web (make it
-// with ./web.sh), opens `#image-loader-check` and `#image-loader-frames` in headless Chromium, and
+// with ./web.sh --features web-checks), opens `#image-loader-check` and `#image-loader-frames` in headless Chromium, and
 // fails unless every check passes. It also starts the scripted image server of image_server.mjs on
 // a second origin, and gives the page that origin as `?images=ORIGIN`, for the network checks.
 // Then it checks what reached that server for each check's tag (see web_check.rs). It opens the
@@ -15,7 +15,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startImageServer } from './image_server.mjs';
+import { cookieColour, png, startImageServer } from './image_server.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../out/web');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.ttf': 'font/ttf' };
@@ -24,6 +24,10 @@ const FRAME_LIMIT_MS = 50;
 
 function serve() {
     const server = createServer(async (req, res) => {
+        // An image with the colour of the page's own cookie, for the same-origin checks.
+        if (req.url.startsWith('/cookie.png')) {
+            return res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }).end(png(8, 8, cookieColour(req.headers.cookie)));
+        }
         const path = join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
         if (!path.startsWith(ROOT)) return res.writeHead(403).end();
         const file = path.endsWith('/') ? join(path, 'index.html') : path;
@@ -41,8 +45,10 @@ function serve() {
 // With `runners` false, the page starts no task runners, so nothing in it may wait.
 async function run(browser, origin, images, hash, last, timeoutMs, runners = true) {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
-    // A cookie for the image server, which a fetch with credentials would send.
+    // A cookie for the image server, which only a fetch with credentials sends. A cookie's host has no port, so the page's own server gets it too.
     await page.context().addCookies([{ name: 'colour', value: '00ff00', url: images.origin }]);
+    // And one for the same server as `localhost`, another site, which a redirect leads to. It allows use from other sites.
+    await page.context().addCookies([{ name: 'colour', value: '0000ff', url: 'https://localhost', secure: true, sameSite: 'None' }]);
     // Every frame's start time, from the first script on.
     await page.addInitScript(() => {
         window.__frames = [];
@@ -77,6 +83,13 @@ const SERVER_CHECKS = {
     png: (r) => r.length === 1 || `${r.length} requests`,
     headers: (r) => r[0]?.headers['x-ruwel'] === '1' || `x-ruwel: ${r[0]?.headers['x-ruwel']}`,
     cookie: (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-include': (r) => r[0]?.headers.cookie === 'colour=00ff00' || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-same-origin': (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-header': (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-wrapped': (r) => r.length === 0 || `${r.length} requests`,
+    'cookie-redirected': (r) => r[0]?.headers.cookie === 'colour=0000ff' || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-redirected-refused': (r) => r[0]?.headers.cookie === 'colour=0000ff' || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-no-partition': (r) => r.length === 0 || `${r.length} requests`,
     forbidden: (r) => r.length === 0 || `${r.length} requests`,
     shared: (r) => r.length === 1 || `${r.length} requests, not 1: the browser's cache did not answer the second`,
     partitioned: (r) => r.length === 2 || `${r.length} requests, not 2: the browser's cache answered a request with a partition`,
@@ -216,6 +229,13 @@ try {
         console.log(line);
         if (line.includes(' fail ')) failed = true;
     }
+    // A link can name any server as `images`. The page uses only one on this computer's 127.0.0.1, so no link makes it
+    // send cookies to a server of somebody else's.
+    images.reset();
+    await run(browser, origin, { origin: images.origin.replace('127.0.0.1', 'localhost') }, 'image-loader-check', 'RUWEL-CHECK done', 60_000);
+    const other = images.requests().length;
+    console.log(other === 0 ? 'RUWEL-SERVER ok another server' : `RUWEL-SERVER fail another server: ${other} requests`);
+    if (other !== 0) failed = true;
     // A transformed image also loads in a page where nothing may wait. The network needs the task runners, so its checks fail there.
     const waitless = await run(browser, origin, images, 'image-loader-check', 'RUWEL-CHECK done', 60_000, false);
     const transformed = waitless.lines.filter((l) => l.includes(' transformed_'));

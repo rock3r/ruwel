@@ -92,7 +92,8 @@ A request carries:
 | `placeholder_memory_cache_key` | none | An image from the memory cache to show while the request loads |
 | `memory_cache_policy`, `disk_cache_policy`, `network_cache_policy` | `Enabled` | Turn reads and writes on or off |
 | `partition` | none | Keeps one user's results away from another's. It is part of every memory cache key, so a request never gets an image that another partition cached. Private headers add to it (see [Partitions](#partitions)) |
-| `method`, `body`, headers | `GET`, none, none | The HTTP request. A fetcher reads them from its `Options`. Only a `GET` with no body uses the caches by default |
+| `web_credentials` | `Omit` | Whether the browser sends its cookies on the web. Anything but `Omit` needs a `partition` (see [Cookies on the web](#cookies-on-the-web)). |
+| `method`, `body`, headers | `GET`, none, none | The HTTP request. A fetcher reads them from its `Options`, and sends another header with `Options::with_header`. Only a `GET` with no body uses the caches by default |
 | `animate` | `false` | Plays an animated image. The memory cache keeps a still result apart from an animated one |
 | `transformations` | empty | Changes to the decoded pixels, in order (see [Transform the pixels](#transform-the-pixels)) |
 | `fetcher_factory`, `decoder_factory` | none | A factory that goes before the loader's own, for this request only |
@@ -568,7 +569,8 @@ The partition keeps users apart in every cache. A request gets one in two ways:
   values. The private headers are `Authorization`, `Cookie` and `Proxy-Authorization`, and any
   header that the app marks with `private_header(name)`.
 
-When both apply, the partition holds both: `session-42+private-headers:sha256:<hash>`. Header names
+A request's `full_partition()` holds both parts, and a third for a request that sends the browser's
+cookies ([below](#cookies-on-the-web)). Two partitions are equal only when every part is. Header names
 are not case-sensitive. The partition and the caches keep only the hash, never a header's value.
 
 ```rust
@@ -999,9 +1001,11 @@ What the browser's `fetch` gets, and what differs from Coil's network fetcher on
 - **Method, headers and body** are the request's. A header that needs it gets a CORS preflight.
   A server that sends no CORS headers for the page's origin gets a refused response, which fails
   with a `LoadError::Fetch`.
-- **No cookies.** Each `fetch` has `credentials: "omit"`. Coil sends the page's cookies to its own
-  origin (`same-origin`). Ruwel leaves them out, because its caches cannot see them and would
-  share one user's image with another.
+- **No cookies, unless the request asks.** A `fetch` has `credentials: "omit"`. Coil sends the page's
+  cookies to its own origin (`same-origin`). Ruwel leaves them out, because its caches cannot see
+  them and would share one user's image with another. See [Cookies on the web](#cookies-on-the-web).
+- **Some headers never leave the page.** The browser drops a header that a page may not set, such as
+  `Cookie`, `Host` or `Origin`, and reports no error. The browser checks measure this for `Cookie`.
 - **No browser cache for a partition.** A request with a partition, from the app or from a private
   header, has `cache: "no-store"`, so the browser's HTTP cache cannot answer it with another
   user's response. Other requests use the browser's cache as usual. Coil uses it for every
@@ -1024,6 +1028,65 @@ What the browser's `fetch` gets, and what differs from Coil's network fetcher on
 - **Not on the web:** `HttpSettings` (timeouts, the response size limit, proxies, DNS and
   certificates are the browser's), the disk cache and the per-host limits.
 
+#### Cookies on the web
+
+Some servers know the user by a cookie. A request can ask the browser to send it:
+
+```rust
+use ruwel::image::{ImageRequest, WebCredentials};
+
+let avatar = ImageRequest::new("https://example.com/me/avatar.png")
+    .web_credentials(WebCredentials::SameOrigin)
+    .partition(format!("account-{account_id}"));
+```
+
+| `WebCredentials` | The browser sends its cookies |
+| --- | --- |
+| `Omit`, the default | never |
+| `SameOrigin` | only to the page's own origin |
+| `Include` | to every origin |
+
+Use `SameOrigin` if the images come from the page's own origin. With `Include`, a redirect can lead to
+another server, and the browser then sends that server's cookies too. It does so even if that server does
+not let the page read the answer: CORS decides who reads an answer, not whether the request is sent.
+
+**The partition is required.** Ruwel cannot see these cookies, so it cannot tell two users apart. Without
+a partition, or with an empty one, the request fails with `LoadError::CredentialsWithoutPartition` and
+nothing is fetched. This also holds for a preload, and for a request with an `Authorization` header: the
+cookies can change while that header stays the same. Name the account with an identifier that is not
+secret, and never with a session token: the partition shows in a request's `Debug` text.
+
+The rule is the same on the desktop, so you see the error there too. The desktop has no browser cookies
+to send, but the setting is still part of the partition there: an image that loaded with `Include` does
+not answer a request with `Omit`, also when they share a `memory_cache_key`. On the web the browser's
+HTTP cache is not used either.
+
+**When the account changes**, do these steps in this order:
+
+1. Stop making requests for the old account, and cancel those that have not ended. Cancel a preload
+   through its handle.
+2. Change the cookies, by signing out or in.
+3. Make the new requests, with the new account's partition.
+
+The browser reads the cookies when a fetch starts, not when the app makes the request. Without the first
+step, a request that still waits in the queue gets the new user's image, and the cache keeps it under the
+old account's partition. Another tab can also change the cookies. Ruwel does not notice, so the app must
+find out and then do steps 1 and 3.
+
+**What the server must send** for `Include` to another origin:
+
+- `Access-Control-Allow-Origin` with the page's exact origin. The browser refuses `*`, and the request
+  fails with a `LoadError::Fetch`.
+- `Access-Control-Allow-Credentials: true`.
+
+The browser still decides which cookies it sends. A cookie's `SameSite` attribute, or a browser setting
+that blocks third-party cookies, can hold one back. The server then sees a request without it. A response
+to a request with cookies can also set new ones.
+
+The showcase's Image loading page has a row with the three modes, with and without a partition:
+
+![The cookie row, with Include selected: the request with a partition loads, and the one without fails](img/image-cookies.png)
+
 #### Decoding on the web
 
 Rune decodes a PNG, an APNG and an SVG on the browser's thread, in one piece, so no frame draws
@@ -1042,7 +1105,7 @@ the decoded image, the loader's steps included: six page loads of the release bu
 Chrome 159 on an Apple M1 Max, at a display scale of 2. Until Rune decodes off the browser's thread ([WEB_DECODE_OFF_THREAD.md](rune-requests/WEB_DECODE_OFF_THREAD.md)), an app
 on the web should ask for images at the size it draws them, not at the 4096 px maximum.
 
-The web build runs the loader's browser checks instead of the showcase when the URL ends in
+A web build with the `web-checks` feature runs the loader's browser checks instead of the showcase when the URL ends in
 `#image-loader-check`, `#image-loader-frames` or `#image-loader-draw`. `rune-intui/tests/web/image_loader.mjs`
 serves `out/web`, opens them in headless Chromium through Playwright, fails if a check fails, and prints the
 frame times above. It also opens the showcase's Images page (`#images`) and fails unless each
@@ -1052,17 +1115,19 @@ first frame with animation off and plays with it on, one over the maximum size s
 frame, and a 6000 px PNG shows whole:
 
 ```sh
-./web.sh
+./web.sh --features web-checks
 node rune-intui/tests/web/image_loader.mjs
 ```
 
 The script also starts `rune-intui/tests/web/image_server.mjs` on a second origin and gives it to
-the page as `?images=ORIGIN`, so the network checks fetch cross-origin, under CORS. The server
+the page as `?images=ORIGIN`, so the network checks fetch cross-origin, under CORS. The page takes only
+an origin on `127.0.0.1`, and a build without the feature has no checks, so a link can never make a
+published showcase send these requests. The server
 answers with PNGs of a given size and colour, statuses, redirects and a login cookie. Each request
 can be delayed, and can carry or leave out CORS, `Vary` and `Cache-Control` headers. The server
 records every request it gets, with its headers, and marks a request the client aborted. After the
-checks, the script looks at what reached the server for each network check: the headers, no
-cookie, two requests for a partition, an abort on a cancel, and nothing for a request the policy
+checks, the script looks at what reached the server for each network check: the headers, a cookie
+only when the request asks for it, two requests for a partition, an abort on a cancel, and nothing for a request the policy
 forbids or that was cancelled before it ran. Its own
 tests run with `node --test rune-intui/tests/web/`.
 
@@ -1662,7 +1727,7 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | The file fetcher reads the whole file in the fetch step, so a missing file fails there, after `fetchStart`. Coil opens the file in the decoder, so its error comes after `decodeStart` | Ruwel's decoders take bytes; a missing file is the fetcher's error, with `is_not_found` | #630 |
 | Embedded resources come from a table the app gives, with the `Memory` data source. Coil on the JVM reads Compose resources from the app's jar (`JarFileFetcher`), with `DISK` | A Rust app embeds its images in its binary | #630 |
 | On the web, the file fetcher declines. Coil reads files on every platform | A path on the web is a URL that the browser fetches | #637 |
-| On the web, `fetch` sends no cookies (`credentials: "omit"`). Coil's Ktor engine leaves the browser's default, which sends them to the page's own origin | The caches cannot see cookies, so they would share one user's image with another | #637 |
+| On the web, `fetch` sends no cookies unless the request asks with `web_credentials` and has a partition from the app. Coil's Ktor engine leaves the browser's default, which sends them to the page's own origin | The caches cannot see cookies, so they would share one user's image with another | #637 |
 | On the web, a request with a partition skips the browser's HTTP cache (`cache: "no-store"`). Coil uses that cache for every request | The browser's cache does not know the partition, and could answer one user with another's response | #637 |
 | On the web, the memory cache does not reuse a cross-origin response whose `Vary` the browser hides. Coil keys only by URL | Such a response might vary on anything, as `Vary: *` does | #637 |
 | On the web, a request with a private header other than `Authorization`, `Cookie` or `Proxy-Authorization` fails on a redirect. Coil follows it | The browser would send that header on to another origin, which native Ruwel never does | #637 |
