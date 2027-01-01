@@ -523,6 +523,8 @@ pub struct BugReportTexts {
     pub attach_title: Label,
     /// Next to the buttons that attach.
     pub paste_hint: Label,
+    /// The same when the dialog also takes a drop of files: with Rune's own popup host (`ruwel::shared_popup`).
+    pub drop_hint: Label,
     /// Over the dialog while files are over it.
     pub drop: Label,
     /// The list, for a screen reader.
@@ -1029,6 +1031,7 @@ impl AppTexts {
             attach_files: Label::Borrowed("Attach Files…"),
             attach_title: Label::Borrowed("Attach Files"),
             paste_hint: Label::Borrowed("You can also paste files or an image."),
+            drop_hint: Label::Borrowed("You can also drop files here, or paste files or an image."),
             drop: Label::Borrowed("Drop the files to attach them"),
             attachments: Label::Borrowed("Attachments"),
             remove: Label::Borrowed("Remove {file}"),

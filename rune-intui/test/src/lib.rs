@@ -237,6 +237,16 @@ impl<S: 'static> Ui<S> {
         self.clicked();
     }
 
+    /// Drags files from another app over the middle of an element, and drops them there.
+    #[track_caller]
+    pub fn drop_files(&mut self, find: impl Into<Find>, files: impl IntoIterator<Item = impl Into<PathBuf>>) {
+        let (at, files) = (self.point(&find.into()), files.into_iter().map(Into::into).collect::<Vec<_>>());
+        self.files_at(at, |tree, at| tree.drag_files(files.clone(), at));
+        self.frame(FRAME);
+        self.files_at(at, |tree, at| tree.drop_files(files.clone(), at));
+        self.settle();
+    }
+
     /// Turns the wheel over an element, by points: a positive `dy` shows what is further down, and a positive `dx`
     /// what is further right.
     #[track_caller]

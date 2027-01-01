@@ -223,6 +223,16 @@ impl<S: 'static> Ui<S> {
         }
     }
 
+    /// Files of another app are at this place: `event` tells the tree of the popup there, or the window's.
+    pub(crate) fn files_at(&mut self, at: (f32, f32), event: impl FnOnce(&mut RuntimeCore, Option<(f32, f32)>)) {
+        let (popup, x, y) = self.surface(at);
+        #[cfg(feature = "shared-popups")]
+        if let Some(tree) = popup.and_then(|id| hooks::tree(self.host()?, id)) { return event(tree, Some((x, y))) }
+        #[cfg(not(feature = "shared-popups"))]
+        let _ = popup;
+        event(self.rt.core_mut(), Some((x, y)));
+    }
+
     pub(crate) fn pointer_wheel(&mut self, at: (f32, f32), dx: f32, dy: f32) {
         let (popup, x, y) = self.surface(at);
         match (popup, self.host()) { (Some(id), Some(host)) => { host.simulate_wheel(id, x, y, dx, dy); } _ => self.rt.wheel_xy(x, y, dx, dy) }

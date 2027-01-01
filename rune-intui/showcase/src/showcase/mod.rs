@@ -1012,6 +1012,7 @@ fn italian() -> Texts {
                 attach_files: "Allega file…".into(),
                 attach_title: "Allega file".into(),
                 paste_hint: "Puoi anche incollare file o un'immagine.".into(),
+                drop_hint: "Puoi anche trascinare qui dei file, o incollare file o un'immagine.".into(),
                 drop: "Rilascia i file per allegarli".into(),
                 attachments: "Allegati".into(),
                 remove: "Rimuovi {file}".into(),
