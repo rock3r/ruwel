@@ -67,6 +67,9 @@ menu, and the menu closes its submenus.
 
 `rune-intui/src/ruwel/popup.rs` names the Jewel and Compose source of each rule.
 
+- **The window moves or changes its size:** the popup stays open and goes with the window, as Jewel's popups do. macOS and Wayland
+  move a popup with its window. On Windows and X11, Ruwel places it again.
+
 ## How the popup host works
 
 A popup's content stays part of the window's element tree, with the same keys as before. Ruwel

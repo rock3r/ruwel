@@ -288,6 +288,11 @@ fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
     let Some(shared) = of::<S>() else { return false };
     for note in host(s).take_notifications() {
         let (id, reason) = match note {
+            // The app didn't close it, so it opens again at its place in the window. Rune's Windows host closes all popups when the window moves.
+            PopupNotification::Dismissed { id, reason: PopupDismissReason::ParentMoved | PopupDismissReason::ParentResized } => {
+                if let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.id == Some(id)) { p.id = None; p.asked = None; tx.wake_after(SOON) }
+                continue;
+            }
             PopupNotification::Dismissed { id, reason } => (id, match reason {
                 PopupDismissReason::OutsideClick => DismissReason::OutsideClick,
                 PopupDismissReason::Escape => DismissReason::Escape,
@@ -567,7 +572,7 @@ impl Opener {
         let wanted = size.filter(|_| self.1).map(|size| match known {
             Some(_) => PopupPlacement::at_point(at[0], at[1], (size[0], size[1])).flip_x(false).flip_y(false).slide_x(false).slide_y(false),
             None => placement(anchor, &request.position, size),
-        });
+        }.reactive(request.position.reactive));
         let holder = move |panel: El| el().absolute(0.0, 0.0).size(max.0, max.1).child(panel.max_w(max.0).max_h(max.1).absolute(0.0, 0.0));
         let content = holder(panel);
         let later = later.map(|panel| Rc::new(Rc::new(move |s: &S, cx: &Cx<S>| holder(panel(s, cx))) as Later<S>) as Rc<dyn Any>);
