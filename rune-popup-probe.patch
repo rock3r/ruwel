@@ -574,7 +574,7 @@ index ac645b821f84ac6ffbf791e4e8bb14684c4303c8..cce573fc1df6b42a58fb5aa9daae1ed5
                      let first = conn.sample(p.root);
                      trace!("sample name={} at=map changed-from-under={} of={}", p.name, changed(&under, &first), first.len());
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 834350467ef86fb2f0a59bee101215445696c8e6..632e5172eed850e4ef78dd43b8a616804d2d0067 100644
+index 3ff1c94c9578b5e95964a7bffbfd5f6f6eafbe5d..70322a4e34278ec4b859fd747e6bbcb4ae2cf478 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
 @@ -148,6 +148,9 @@ pub mod motion_gate {

@@ -18,10 +18,10 @@ index d8fe79b969097bacd73bb0f404fb7192861652f9..9ccb90377e9796055db1526b8ab24af8
      /// `On` by default on macOS and in a Mac's browser, `WindfoilChromium` elsewhere.
      /// `OverlaySpec::font_smoothing` overrides it per overlay, and
 diff --git a/crates/rune-host/src/window/spec.rs b/crates/rune-host/src/window/spec.rs
-index 767501babe3d5094685948133e92a85b7fc6dc97..2812f90ebcab514cda560ce67f4fe2b1ceb64e54 100644
+index 695e4f94898918ed2649364fb36e7a386730f7f3..fcc8892c5a4b984716e3ea2813a9efb28dd33756 100644
 --- a/crates/rune-host/src/window/spec.rs
 +++ b/crates/rune-host/src/window/spec.rs
-@@ -146,6 +146,8 @@ impl<S: 'static> WindowSpec<S> {
+@@ -148,6 +148,8 @@ impl<S: 'static> WindowSpec<S> {
          /// Mount this window onto an existing `<canvas id="…">` on web, like [`App::canvas_id`].
          /// Ignored on native.
          canvas_id(id: impl Into<String>);
@@ -31,10 +31,10 @@ index 767501babe3d5094685948133e92a85b7fc6dc97..2812f90ebcab514cda560ce67f4fe2b1
          fit_content_height();
          /// Which edge or corner stays fixed when Rune resizes this window, like [`App::resize_anchor`].
 diff --git a/crates/rune-runtime/src/runtime/api/config.rs b/crates/rune-runtime/src/runtime/api/config.rs
-index 25f7641f20fe1fa0b5597f9c53e5f301a08153b0..85db2769ac9bb187abb06db2fab38f907f171347 100644
+index 6c223c6955db8262304a2d5cf923617a625e1d06..30454f3cc37852873b9d4ec671ed3745da01e890 100644
 --- a/crates/rune-runtime/src/runtime/api/config.rs
 +++ b/crates/rune-runtime/src/runtime/api/config.rs
-@@ -226,6 +226,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+@@ -227,6 +227,8 @@ impl<S: 'static> Default for RuntimeConfig<S> {
      #[doc(hidden)] pub key_scroll: crate::KeyScroll,
      #[doc(hidden)] pub focus_reveal: crate::FocusReveal,
      #[doc(hidden)] pub test_id_attribute: Option<String>,
@@ -43,7 +43,7 @@ index 25f7641f20fe1fa0b5597f9c53e5f301a08153b0..85db2769ac9bb187abb06db2fab38f90
      #[doc(hidden)] pub dev_stats: Option<fn() -> String>,
      #[doc(hidden)] pub scene_setup: Option<crate::SceneSetup>,
      #[doc(hidden)] pub recover_panics: bool,
-@@ -361,6 +363,7 @@ fn default_core_config() -> CoreConfig {
+@@ -363,6 +365,7 @@ fn default_core_config() -> CoreConfig {
          key_scroll: crate::KeyScroll::new(),
          focus_reveal: crate::FocusReveal::new(),
          test_id_attribute: None,
@@ -52,10 +52,10 @@ index 25f7641f20fe1fa0b5597f9c53e5f301a08153b0..85db2769ac9bb187abb06db2fab38f90
          scene_setup: None,
          recover_panics: false,
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 2e944d9e176edf1ec6aaa706233465ad340d7d3d..121b2757842b527278d6985f9714e27e7f425a1c 100644
+index 2eaf92f6e6077002cda2cc1e023793dec6e14d95..e03290031aa56a88514590b5eb321091c83ad168 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -139,6 +139,7 @@ impl RuntimeCore {
+@@ -140,6 +140,7 @@ impl RuntimeCore {
              key_scroll,
              focus_reveal,
              test_id_attribute,
@@ -63,7 +63,7 @@ index 2e944d9e176edf1ec6aaa706233465ad340d7d3d..121b2757842b527278d6985f9714e27e
              dev_stats,
              scene_setup,
              recover_panics,
-@@ -160,6 +161,7 @@ impl RuntimeCore {
+@@ -161,6 +162,7 @@ impl RuntimeCore {
          self.set_respect_user_font_smoothing(respect_user_font_smoothing);
          self.set_font_smoothing(font_smoothing);
          self.set_text_tuning(text_tuning);
