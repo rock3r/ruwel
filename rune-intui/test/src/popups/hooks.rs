@@ -1,7 +1,7 @@
 //! What needs the hooks of Rune's own tests (the feature `test-hooks` of `rune-shell`).
 use super::{Popups, Seen};
 use ruwel::popup::HEADLESS_SCREEN_MARGIN;
-use ruwel::{AccessibilityValue, layout_lint::lint_core, shared_popup};
+use ruwel::{AccessibilityValue, shared_popup};
 use rune::clipboard::MemoryClipboard;
 use rune::runtime::popup_api::{Monitor, ScreenGeometry};
 use rune::{PopupAnchorRect, PopupHost, PopupId, Runtime};
@@ -19,7 +19,7 @@ impl MockPopupA11y for Reader {
     fn receive_core(&mut self, _: &mut RuntimeCore, _: &str) -> bool { false }
     fn sync_core(&mut self, tree: &mut RuntimeCore) {
         self.seen.trees.borrow_mut().insert(self.id, tree.accessibility_value());
-        if let Some(problems) = &mut *self.seen.problems.borrow_mut() { problems.extend(lint_core(tree, tree.viewport)) }
+        if let Some((check, problems)) = &mut *self.seen.problems.borrow_mut() { problems.insert(self.id, check(tree)); }
     }
 }
 

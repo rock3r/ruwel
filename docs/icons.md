@@ -6,8 +6,8 @@ built, and why, is in [docs/ICONS_ARCHITECTURE.md](ICONS_ARCHITECTURE.md).
 
 ## Show an icon
 
-Each window needs one `Icons` value. Create it in the app's setup function, when the window
-starts:
+Each window needs one `Icons` value, also for its dialogs. A clone shares the cache and the waker, so a closure can own one. Create
+it in the app's setup function, when the window starts:
 
 ```rust
 let icons = Icons::new(waker); // in AppSpec::setup

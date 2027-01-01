@@ -353,7 +353,7 @@ let root = [
 (WRAP.get(&s.preferences.flags).then_some(open), root)
 ```
 
-- **A page that you draw** has other components in place of `ui.options(page)`. `ui.option(id)` draws the control for one flag, and
+- **A page that you draw** has other components in place of `ui.options(page)`, made from `ui.state()`, `ui.cx()` and `ui.theme()`. `ui.option(id)` draws the control for one flag, and
   `ui.mark(id, element)` lets the search find an option of yours.
 - **A page that changes something else than flags** needs `Settings::own_page`, with what Apply and Reset do. See `docs/settings.md` in
   Ruwel's repository.

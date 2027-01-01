@@ -957,7 +957,7 @@ pub(super) struct A11yNode<'a> {
 }
 
 /// Every node that a screen reader gets for the frame (`els` are its elements), parents first.
-pub(super) fn a11y_nodes<'a, S: 'static>(rt: &Runtime<S>, els: &'a [ElementInfo]) -> Vec<A11yNode<'a>> {
+pub(super) fn a11y_nodes<'a>(rt: &RuntimeCore, els: &'a [ElementInfo]) -> Vec<A11yNode<'a>> {
     fn add<'a>(walk: &A11yWalk<'a>, node: &Value, out: &mut Vec<A11yNode<'a>>) {
         let text = |field: &str| node.get(field).and_then(Value::as_str).map(str::to_owned);
         let list = |field: &str| node.get(field).and_then(Value::as_array).into_iter().flatten();
@@ -1527,10 +1527,10 @@ fn paint_ctx<'a>(rt: &RuntimeCore, instances: &'a [Instance], els: &'a [ElementI
 }
 
 /// The contrast of each enabled text in the frame (`els` are its elements), translucent text too.
-pub(super) fn contrasts<'a, S: 'static>(rt: &Runtime<S>, els: &'a [ElementInfo]) -> Vec<TextContrast<'a>> {
+pub(super) fn contrasts<'a>(rt: &RuntimeCore, els: &'a [ElementInfo]) -> Vec<TextContrast<'a>> {
     let disabled_paths = lint_a11y(&rt.accessibility_value(), els, &mut Vec::new());
-    let instances = window_instances(rt);
-    text_contrasts(&paint_ctx(rt.core(), &instances, els, &disabled_paths), els, &clips_and_opacities(&instances), true)
+    let instances = core_instances(rt);
+    text_contrasts(&paint_ctx(rt, &instances, els, &disabled_paths), els, &clips_and_opacities(&instances), true)
 }
 
 /// The clip and the opacity that each instance is drawn with, with those of the layers around it.

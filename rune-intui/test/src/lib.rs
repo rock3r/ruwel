@@ -29,7 +29,7 @@ pub use find::{Element, Find, key, role, text};
 
 use rune::clipboard::MemoryClipboard;
 use rune::{App, Cx, El, ElementInfo, Env, KeyEvent, Mods, PhysicalInput, PointerButton, Runtime, Tx};
-use ruwel::layout_lint::{AllowEntry, LintLedger, Scope, Violation, lint_runtime, load_allowances};
+use ruwel::layout_lint::{AllowEntry, LintLedger, Scope, Violation, lint_core, lint_runtime, load_allowances};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -358,8 +358,7 @@ impl<S: 'static> Ui<S> {
     /// [`TestWindow::allowed_lint`]. It presses Tab until the focus comes round, so the focus can be elsewhere afterwards.
     #[track_caller]
     pub fn check_accessibility(&mut self) {
-        assert!(!popups::any(&self.rt), "check_accessibility doesn't look into the popups of Rune's own host yet (docs/testing-apps.md in Ruwel). Close them first, or open the app without ruwel::shared_popup::connect");
-        let problems = ruwel::a11y_audit::audit(&mut self.rt);
+        let problems = self.accessibility_problems();
         self.judge(problems, "the window has accessibility problems (docs/testing-apps.md in Ruwel explains the rules)");
     }
 
@@ -367,7 +366,7 @@ impl<S: 'static> Ui<S> {
     fn lint(&mut self) {
         if self.allowed.is_none() { return }
         let mut problems = lint_runtime(&self.rt, self.rt.viewport());
-        problems.extend(self.popup_problems());
+        problems.extend(self.popup_problems(|popup| lint_core(popup, popup.viewport)));
         self.judge(problems, "the layout has problems (docs/LAYOUT_LINT.md in Ruwel explains the rules)")
     }
 

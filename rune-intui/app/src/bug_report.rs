@@ -21,7 +21,7 @@ use rune::{
 use ruwel::{
     BannerIcon, BannerKind, BannerLink, ButtonKind, HasIx, HasScrolls, Icons, ScrollKeys, Theme, UiKey,
     button::button_tx,
-    checkbox, default_banner, dialog::{self, BUTTON_GAP, DialogSpec, PADDING, dialog},
+    checkbox, default_banner, dialog::{self, BUTTON_GAP, DialogSpec, PADDING, dialog_view},
     icon_button::IconButton,
     icons::AllIconsKeys,
     image::sizing::read_header,
@@ -759,7 +759,6 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
     if !report.open { return None }
     let app = t.texts.app.clone();
     let texts = &t.texts.app.bug_report;
-    let ui = Ui { s, cx, t, icons, scale: cx.env().scale, get, get_mut, report, app: app.clone() };
     let window = cx.window_size();
     let width = if report.asking { QUESTION_WIDTH } else { (window.0 - 2.0 * PADDING).clamp(MIN_WIDTH, WIDTH) };
     let title = match &report.step {
@@ -772,7 +771,7 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
         Step::Send(_, Sending::Kept(Item { state: State::Queued(Some(_)), .. })) => texts.title_waits.to_string(),
         Step::Send(..) => texts.title_sending.to_string(),
     };
-    let over = (report.drop && !report.asking && matches!(report.step, Step::Write)).then(|| ui.drop_target());
+    let over = (report.drop && !report.asking && matches!(report.step, Step::Write)).then(|| Ui::new(s, cx, t, icons, get, get_mut).drop_target());
     let takes_files = !report.asking && matches!(report.step, Step::Write);
     let marks = !report.asking && matches!(report.step, Step::Mark(_));
     let hidden = report.capturing.is_some();
@@ -800,9 +799,13 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
                 pastes
             })
     };
-    // The dialog calls `body` and `buttons` itself: a control that is built before that is one behind the dialog.
-    Some(dialog(cx, t, DialogSpec::new(BUG_REPORT, title, width).around(around), move |s: &mut S, tx| leave(s, tx, &app, get_mut),
-        || ui.body(window.1, width - 2.0 * PADDING), || vec![row().gap(BUTTON_GAP).children(ui.buttons())]))
+    // The dialog builds its content itself, from the state of that moment: a text field that is built here takes no text in a window
+    // of its own.
+    let look = Rc::new((t.clone(), icons.clone()));
+    let for_buttons = look.clone();
+    let body = move |s: &S, cx: &Cx<S>| Ui::new(s, cx, &look.0, &look.1, get, get_mut).body(window.1, width - 2.0 * PADDING);
+    let buttons = move |s: &S, cx: &Cx<S>| vec![row().gap(BUTTON_GAP).children(Ui::new(s, cx, &for_buttons.0, &for_buttons.1, get, get_mut).buttons())];
+    Some(dialog_view(s, cx, t, DialogSpec::new(BUG_REPORT, title, width).around(around), move |s: &mut S, tx| leave(s, tx, &app, get_mut), body, buttons))
 }
 
 fn save_options(app: &AppTexts, report: &BugReport) -> FileDialogOptions {
@@ -823,7 +826,11 @@ fn ask_where<S: 'static>(s: &mut S, tx: &mut Tx, app: SharedAppTexts, get: impl 
 /// What the parts of the view need.
 struct Ui<'a, S: 'static, G, M> { s: &'a S, cx: &'a Cx<S>, t: &'a Theme, icons: &'a Icons, scale: f32, get: G, get_mut: M, report: &'a BugReport, app: SharedAppTexts }
 
-impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
+impl<'a, S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'a, S, G, M> {
+    fn new(s: &'a S, cx: &'a Cx<S>, t: &'a Theme, icons: &'a Icons, get: G, get_mut: M) -> Self {
+        Self { s, cx, t, icons, scale: cx.env().scale, get, get_mut, report: get(s), app: t.texts.app.clone() }
+    }
+
     fn info(&self, label: &str) -> El { wrapping_text(&self.t.default_text_style, self.scale, label).color(self.t.global_colors.text.info) }
 
     fn line(&self, label: &str) -> El { text(label.to_owned()).font(self.t.body()).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).single_line().color(self.t.content_color) }

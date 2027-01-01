@@ -7,7 +7,7 @@ use ruwel::{
     BannerIcon, BannerKind, ButtonKind, HasIx, HasScrolls, IconHints, Icons, ListComboBoxProps, ListComboState, Orientation, Panes, ScrollKeys, SearchKeys, SearchTextField, SplitKeys, Theme,
     button::button_tx,
     checkbox_with,
-    dialog::{self, DialogSpec, PADDING, dialog, dialog_popups},
+    dialog::{self, DialogSpec, PADDING, dialog_popups, dialog_view},
     divider, horizontal_split_layout,
     icons::AllIconsKeys,
     inline_banner,
@@ -151,6 +151,12 @@ impl<S> Settings<S> {
     }
 
     pub fn is_open(&self) -> bool { self.open }
+
+    /// The pages with a change that is not saved.
+    fn changed_pages(&self, s: &S, draft: &Draft) -> HashSet<&str> {
+        let is_changed = |page: &&Page| page.options().iter().any(|option| draft.is_changed(option.id())) || self.own.get(page.id()).is_some_and(|own| (own.is_changed)(s));
+        self.pages.iter().filter(is_changed).map(Page::id).collect()
+    }
 
     /// Forgets the changes that are not in `draft`, and shows it in the controls.
     fn fill(&mut self, draft: Draft) {
@@ -355,10 +361,11 @@ fn apply<S>(s: &mut S, get_mut: GetMut<S>, app: &AppTexts, tx: &mut Tx) -> bool 
 }
 
 /// The dialog, for the root of the window, or `None` while it is closed. `page` draws the page with the id that it gets:
-/// [`PageUi::options`] draws all of its options. Put [`settings_popups`] after the dialog.
+/// [`PageUi::options`] draws all of its options. The dialog is a window of its own, so a control of the page is made from the
+/// [`PageUi::state`] and the [`PageUi::cx`] of that moment. Put [`settings_popups`] after the dialog.
 #[allow(clippy::too_many_arguments)]
 pub fn settings_dialog<S: HasIx + HasScrolls + 'static>(
-    s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: fn(&S) -> &Settings<S>, get_mut: fn(&mut S) -> &mut Settings<S>, page: impl FnOnce(&PageUi<S>, &str) -> El,
+    s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, get: fn(&S) -> &Settings<S>, get_mut: fn(&mut S) -> &mut Settings<S>, page: impl Fn(&PageUi<S>, &str) -> El + 'static,
 ) -> Option<El> {
     let settings = get(s);
     if !settings.open { return None }
@@ -367,9 +374,6 @@ pub fn settings_dialog<S: HasIx + HasScrolls + 'static>(
     // With the space around the options and the scrollbar.
     let page_width = (width * (1.0 - settings.split)).max(MIN_PANES.1);
     let stacked = page_width < LABELS + 8.0 + FIELD + 48.0;
-    let ui = PageUi { s, t, icons, scale: cx.env().scale, get, get_mut, draft: settings.draft(), stacked, app: t.texts.app.clone() };
-    let changed = ui.changed_pages();
-    let can_apply = !changed.is_empty();
     // A text field with the focus gives this key only to a preview.
     let keys = move |content: El| content.on_key_preview(move |_: &mut S, k, tx| {
         let search = k.is_command('f') && !k.mods.shift && !k.mods.alt;
@@ -377,22 +381,32 @@ pub fn settings_dialog<S: HasIx + HasScrolls + 'static>(
         search
     });
     let texts = &t.texts.app.settings;
-    let app = ui.app.clone();
+    let app = t.texts.app.clone();
     let leave = move |s: &mut S, tx: &mut Tx| {
         let settings = get_mut(s);
         if settings.search.text.is_empty() { close(s, get_mut, tx) } else { settings.end_search(&app, tx) }
     };
-    let (for_apply, for_ok) = (ui.app.clone(), ui.app.clone());
-    let buttons = || vec![
-        button_tx(s, t, CANCEL, texts.cancel.clone(), ButtonKind::Outlined, true, move |s: &mut S, tx: &mut Tx| close(s, get_mut, tx)),
-        button_tx(s, t, APPLY, texts.apply.clone(), ButtonKind::Outlined, can_apply, move |s: &mut S, tx: &mut Tx| {
-            // The button is disabled now.
-            if apply(s, get_mut, &for_apply, tx) { tx.focus(OK, tx.by_keys()) }
-        }),
-        button_tx(s, t, OK, texts.ok.clone(), ButtonKind::Default, true, move |s: &mut S, tx: &mut Tx| if apply(s, get_mut, &for_ok, tx) { close(s, get_mut, tx) }).default_button(),
-    ];
-    let body = || {
-        let panes = Panes { first: tree_side(&ui, cx, &changed), second: page_side(&ui, cx, &changed, page), first_min: Some(MIN_PANES.0), second_min: Some(MIN_PANES.1) };
+    let (for_body, for_buttons, icons) = (t.clone(), t.clone(), icons.clone());
+    let buttons = move |s: &S, _: &Cx<S>| {
+        let t = &for_buttons;
+        let texts = &t.texts.app.settings;
+        let (for_apply, for_ok) = (t.texts.app.clone(), t.texts.app.clone());
+        let can_apply = !get(s).changed_pages(s, &get(s).draft()).is_empty();
+        vec![
+            button_tx(s, t, CANCEL, texts.cancel.clone(), ButtonKind::Outlined, true, move |s: &mut S, tx: &mut Tx| close(s, get_mut, tx)),
+            button_tx(s, t, APPLY, texts.apply.clone(), ButtonKind::Outlined, can_apply, move |s: &mut S, tx: &mut Tx| {
+                // The button is disabled now.
+                if apply(s, get_mut, &for_apply, tx) { tx.focus(OK, tx.by_keys()) }
+            }),
+            button_tx(s, t, OK, texts.ok.clone(), ButtonKind::Default, true, move |s: &mut S, tx: &mut Tx| if apply(s, get_mut, &for_ok, tx) { close(s, get_mut, tx) }).default_button(),
+        ]
+    };
+    let body = move |s: &S, cx: &Cx<S>| {
+        let (t, settings) = (&for_body, get(s));
+        let texts = &t.texts.app.settings;
+        let ui = PageUi { s, cx, t, icons: &icons, scale: cx.env().scale, get, get_mut, draft: settings.draft(), stacked, app: t.texts.app.clone() };
+        let changed = settings.changed_pages(s, &ui.draft);
+        let panes = Panes { first: tree_side(&ui, cx, &changed), second: page_side(&ui, cx, &changed, &page), first_min: Some(MIN_PANES.0), second_min: Some(MIN_PANES.1) };
         let keys = SplitKeys { container: "settings.split", handle: "settings.split.handle", label: texts.resize_pages.clone() };
         let split = horizontal_split_layout(cx, t, ui.scale, keys, settings.split, move |s: &mut S, split| get_mut(s).split = split, panes);
         col().w_full().h(height).gap(8.0)
@@ -400,7 +414,7 @@ pub fn settings_dialog<S: HasIx + HasScrolls + 'static>(
             .children(ui.warning())
             .children(ui.problem())
     };
-    Some(dialog(cx, t, DialogSpec::new(SETTINGS, texts.title.clone(), width).around(keys), leave, body, buttons))
+    Some(dialog_view(s, cx, t, DialogSpec::new(SETTINGS, texts.title.clone(), width).around(keys), leave, body, buttons))
 }
 
 /// The open lists of the dialog, for the root of the window after the dialog, or `None` while the dialog is closed. `own`
@@ -547,6 +561,7 @@ fn page_side<S: HasIx + HasScrolls + 'static>(ui: &PageUi<S>, cx: &Cx<S>, change
 /// What draws the options of a page.
 pub struct PageUi<'a, S: 'static> {
     s: &'a S,
+    cx: &'a Cx<S>,
     t: &'a Theme,
     icons: &'a Icons,
     scale: f32,
@@ -560,11 +575,13 @@ pub struct PageUi<'a, S: 'static> {
 }
 
 impl<S: HasIx + 'static> PageUi<'_, S> {
-    fn changed_pages(&self) -> HashSet<&str> {
-        let settings = (self.get)(self.s);
-        let is_changed = |page: &&Page| page.options().iter().any(|option| self.draft.is_changed(option.id())) || settings.own.get(page.id()).is_some_and(|own| (own.is_changed)(self.s));
-        settings.pages.iter().filter(is_changed).map(Page::id).collect()
-    }
+    /// The app's state, as it is when the page is drawn.
+    pub fn state(&self) -> &S { self.s }
+
+    /// The context of the dialog, which is a window of its own.
+    pub fn cx(&self) -> &Cx<S> { self.cx }
+
+    pub fn theme(&self) -> &Theme { self.t }
 
     /// All options of a page, in their order. For a page without options, links to the pages under it.
     pub fn options(&self, page: &str) -> El {
@@ -584,7 +601,7 @@ impl<S: HasIx + 'static> PageUi<'_, S> {
     /// The control for a flag, by its type: a checkbox, a text field, or a combo box, with the title and the description of
     /// the flag.
     pub fn option(&self, id: &str) -> El {
-        let &Self { s, t, icons, scale, get, get_mut, ref draft, stacked, ref app } = self;
+        let &Self { s, t, icons, scale, get, get_mut, ref draft, stacked, ref app, .. } = self;
         let settings = get(s);
         let body = |label: String| wrapping_text(&t.default_text_style, scale, label);
         let Some(state) = settings.flags.state(id) else { return body(format!("There is no setting `{id}`.")).color(t.global_colors.text.error) };

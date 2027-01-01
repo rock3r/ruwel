@@ -84,12 +84,13 @@ pub fn page<S: HasSettingsPage>(s: &S, t: &Theme) -> El {
 
 /// The dialog and its lists, while it is open.
 pub fn popup<S: HasSettingsPage>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons) -> Vec<El> {
-    let page = |ui: &PageUi<S>, id: &str| if id == SIGNATURE { signature(s, cx, t, ui) } else { ui.options(id) };
+    let page = |ui: &PageUi<S>, id: &str| if id == SIGNATURE { signature(ui) } else { ui.options(id) };
     let dialog = settings::settings_dialog(s, cx, t, icons, dialog, dialog_mut, page);
     dialog.into_iter().chain(settings::settings_popups(s, cx, t, self::dialog, dialog_mut, Vec::new)).collect()
 }
 
-fn signature<S: HasSettingsPage>(s: &S, cx: &Cx<S>, t: &Theme, ui: &PageUi<S>) -> El {
+fn signature<S: HasSettingsPage>(ui: &PageUi<S>) -> El {
+    let (s, cx, t) = (ui.state(), ui.cx(), ui.theme());
     let keys = ScrollKeys { container: "st_signature".into(), content: "st_signature.content".into(), scrollbar: "st_signature.scrollbar".into() };
     let area = TextArea::new(keys).label("Signature").on_edit(|s: &mut S| &mut s.settings_page_mut().signature).view(s, cx, t, &s.settings_page().signature);
     col().w_full().padding(16.0).child(ui.mark(SIGNATURE, col().w_full().gap(6.0)

@@ -1,9 +1,10 @@
 //! The popups that Rune's own host shows (`ruwel::shared_popup`): each is a tree of its own, with its own points. Here they are
 //! part of the window, in the window's points, as the popups of Rune's patches are.
 use crate::Ui;
-use ruwel::{AccessibilityValue, layout_lint::Violation, shared_popup};
+use ruwel::{AccessibilityValue, a11y_audit, layout_lint::Violation, shared_popup};
 use rune::clipboard::MemoryClipboard;
 use rune::{ElementInfo, PointerButton, PopupHost, PopupId, Runtime};
+use rune_host::runtime::RuntimeCore;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -28,9 +29,15 @@ pub(crate) struct Popups {
 #[derive(Default)]
 struct Seen {
     trees: RefCell<HashMap<PopupId, Value>>,
-    /// The layout problems, while the driver asks for them.
-    problems: RefCell<Option<Vec<Violation>>>,
+    /// The problems that a check finds, while the driver asks for them.
+    /// Rune can read a tree twice in a frame, so the last answer of each popup counts.
+    problems: RefCell<Option<(Check, Found)>>,
 }
+
+/// A check of one popup's tree.
+type Check = fn(&RuntimeCore) -> Vec<Violation>;
+/// What it finds in each popup.
+type Found = HashMap<PopupId, Vec<Violation>>;
 
 /// An open popup, and its place in the window's points.
 struct Open { key: String, id: PopupId, rect: [f32; 4] }
@@ -43,6 +50,9 @@ impl Open {
     /// What the paths of its elements begin with.
     fn prefix(&self) -> String { format!("popup {}/", self.key) }
 }
+
+/// The [`Open::prefix`] of an element's path.
+fn prefix(path: &str) -> Option<&str> { path.starts_with("popup ").then(|| path.split_inclusive('/').next()).flatten() }
 
 /// The open popups, the lowest first.
 fn open<S: 'static>(rt: &Runtime<S>) -> Vec<Open> {
@@ -101,8 +111,6 @@ pub(crate) fn all_by_role<S: 'static>(rt: &Runtime<S>, role: &str, name: &str) -
     all
 }
 
-pub(crate) fn any<S: 'static>(rt: &Runtime<S>) -> bool { !open(rt).is_empty() }
-
 /// Whether a popup is at this place.
 pub(crate) fn at<S: 'static>(rt: &Runtime<S>, place: (f32, f32)) -> bool { open(rt).iter().any(|popup| popup.has(place)) }
 
@@ -113,6 +121,11 @@ impl<S: 'static> Ui<S> {
         let popups = open(&self.rt).into_iter().map(|popup| {
             let mut tree = self.popups.seen.trees.borrow().get(&popup.id).cloned().unwrap_or_default();
             shift(&mut tree, popup.rect);
+            // Ruwel's own name for the frame around a dialog. With the patches it has none.
+            let frame = format!("{}__dialog", popup.key);
+            for child in tree["children"].as_array_mut().into_iter().flatten() {
+                if child["key"] == frame.as_str() && let Some(child) = child.as_object_mut() { child.remove("key"); }
+            }
             json!({"role": "group", "key": format!("rune.native_popup/{}", popup.key), "children": tree["children"].take()})
         }).collect::<Vec<_>>();
         if !popups.is_empty() {
@@ -129,12 +142,28 @@ impl<S: 'static> Ui<S> {
         tree
     }
 
-    /// The layout problems of the popups.
-    pub(crate) fn popup_problems(&mut self) -> Vec<Violation> {
-        if open(&self.rt).is_empty() { return Vec::new() }
-        *self.popups.seen.problems.borrow_mut() = Some(Vec::new());
+    /// What `check` finds in the popups.
+    pub(crate) fn popup_problems(&mut self, check: Check) -> Vec<Violation> {
+        let open = open(&self.rt);
+        if open.is_empty() { return Vec::new() }
+        *self.popups.seen.problems.borrow_mut() = Some((check, Found::new()));
         self.frame(0.0);
-        self.popups.seen.problems.take().unwrap_or_default()
+        let mut found = self.popups.seen.problems.take().map_or_else(Found::new, |(_, found)| found);
+        open.iter().filter_map(|popup| found.remove(&popup.id)).flatten().collect()
+    }
+
+    /// The accessibility problems of the window and of its popups.
+    pub(crate) fn accessibility_problems(&mut self) -> Vec<Violation> {
+        if open(&self.rt).is_empty() { return a11y_audit::audit(&mut self.rt) }
+        let mut problems = a11y_audit::audit_core(self.rt.core());
+        problems.extend(self.popup_problems(a11y_audit::audit_core));
+        let has_dialog = a11y_audit::has_dialog(self.rt.core());
+        // As `a11y_audit::audit` does for the window.
+        self.rt.core_mut().set_preserve_host_focus(true);
+        let press = |ui: &mut Self, key| { ui.rt.key(key); ui.frame(1.0 / 60.0) };
+        problems.extend(a11y_audit::tab_order(self, has_dialog, |ui| elements(&ui.rt), press, prefix));
+        self.rt.core_mut().set_preserve_host_focus(false);
+        problems
     }
 
     /// Draws the window and its popups, this much later.

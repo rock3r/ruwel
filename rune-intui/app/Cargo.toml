@@ -33,7 +33,7 @@ rune-update = { workspace = true, features = ["authenticode", "win-install"], op
 [dev-dependencies]
 # Reads the PNG of a screenshot back.
 image = { version = "0.25", default-features = false, features = ["png"] }
-ruwel-test = { path = "../test" }
+ruwel-test = { path = "../test", features = ["shared-popups"] }
 log = { version = "0.4", features = ["std"] }
 # The tests of the bug report read the zip that it saves. The same version as in `ruwel-app-core`.
 zip = { version = "=9.3.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
