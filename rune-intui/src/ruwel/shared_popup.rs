@@ -37,6 +37,8 @@ pub(super) use tab::{in_window as tab_stop, named_root, tab_from};
 const SLOTS: usize = 32;
 /// How soon to look again at a popup that has to wait: about a frame.
 const SOON: Duration = Duration::from_millis(16);
+/// When Ruwel tries again to open a popup of a window that shows none for some time.
+const LATER: Duration = Duration::from_millis(250);
 
 /// How many turns a release waits: in a quick click it comes before the press has reached its handlers, and the focus that a
 /// handler asked for comes one turn later.
@@ -79,6 +81,8 @@ struct Popup {
     left: bool,
     /// Whether Rune refused it. It isn't asked for again until the popup closes.
     refused: bool,
+    /// How often Rune said that the window can't have popups now.
+    tries: u8,
     /// The element of the window that gets the focus when the popup closes around it.
     back: Option<UiKey>,
     /// Whether the focus is in it.
@@ -362,8 +366,14 @@ impl Popups {
                     let spec = PopupSpec::new(place).dismiss_on_outside_click(false).dismiss_on_escape(false).dismiss_on_parent_deactivate(with_window);
                     match self.host().open_shared(&spec, views::<S>()[n]) {
                         PopupOutcome::Native(handle) => { changed = true; Ok(handle.id()) }
-                        // Before the first frame of the window there is no renderer yet.
+                        // Before the first frame of the window there is no renderer yet, and Windows shows the window only after it.
                         PopupOutcome::FallbackInWindow(PopupFallbackReason::NoSurfaceRenderer) => { tx.wake_after(SOON); continue }
+                        // A minimised window can't have popups either, and it can stay so for long.
+                        PopupOutcome::FallbackInWindow(PopupFallbackReason::ParentNotAvailable) => {
+                            let tries = shared.borrow_mut().slots[n].as_mut().map_or(0, |p| { p.tries = p.tries.saturating_add(1); p.tries });
+                            tx.wake_after(if tries < 120 { SOON } else { LATER });
+                            continue;
+                        }
                         PopupOutcome::FallbackInWindow(why) => Err(format!("{why:?}")),
                     }
                 }
@@ -584,7 +594,7 @@ impl Opener {
                 None => {
                     shared.opened += 1;
                     let order = shared.opened;
-                    let popup = Some(Popup { key: key.clone(), content: content.clone(), drawn: None, later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false, back: None, focused: false, tab: false, dialog: None });
+                    let popup = Some(Popup { key: key.clone(), content: content.clone(), drawn: None, later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, tries: 0, refused: false, back: None, focused: false, tab: false, dialog: None });
                     match shared.slots.iter().position(Option::is_none) {
                         Some(free) => shared.slots[free] = popup,
                         None if shared.slots.len() < SLOTS => shared.slots.push(popup),
