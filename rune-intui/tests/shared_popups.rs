@@ -138,6 +138,21 @@ fn a_popup_that_changes_does_not_animate() {
     assert!(ui.texts("menu.menu").contains(&"New".to_owned()));
 }
 
+/// The highlight goes to the next item at once, as in Int UI.
+#[test]
+fn the_highlight_of_an_item_does_not_fade() {
+    let mut ui = Ui::new();
+    ui.click("menu");
+    for step in 0..3 {
+        ui.rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+        ui.rt.key_up(KeyEvent { key: Key::Down, mods: Mods::default() });
+        for frame in 0..12 {
+            ui.rt.frame(1.0 / 60.0);
+            assert_eq!(ui.rt.state.ix_mut().popups.host().next_motion_delay(), None, "step {step}, frame {frame}");
+        }
+    }
+}
+
 /// An item whose submenu closed can move. The view doesn't ask for its place any more, and it still runs once for it, not for ever.
 #[test]
 fn an_item_that_moves_after_its_submenu_closed_leaves_the_window_at_rest() {

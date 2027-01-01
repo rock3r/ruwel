@@ -495,8 +495,9 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let content = later.map_or(content, |build| build(s, cx));
     // A press on what takes no focus leaves it where it is, as in the app's root (`ruwel::popup`).
     // Int UI animates no change of state. Rune builds this view after a change in the window without the `Tx::instant` of the
-    // handler, so the popup says it itself. Content that animates on its own account uses `El::animated_changes`.
-    el().w_full().h_full().instant_changes().preserve_focus_on_press(true).child(content)
+    // handler, so the popup says it itself: `instant_changes` for places and sizes, and no spring for colours. Content that animates
+    // on its own account uses `El::animated_changes` and `El::motion`.
+    el().w_full().h_full().instant_changes().motion(rune::Spring::NONE).preserve_focus_on_press(true).child(content)
         .children(over.into_iter().map(|o| o.1))
         // A press here is outside the other popups.
         .on_any_press(move |_: &mut S, button, e: rune::PointerEvent, _| {

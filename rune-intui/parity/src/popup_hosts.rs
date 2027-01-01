@@ -112,8 +112,7 @@ fn patched_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
     }).collect()
 }
 
-/// The popups of Rune's host, at rest. Its clock is the real one, and a scroll bar fades there as in the window. Rune fades a changed
-/// colour there too, which Int UI doesn't (docs/popups.md, "Rune's own popup host").
+/// The popups of Rune's host, at rest. Its clock is the real one, and a scroll bar fades there as in the window.
 fn shared_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
     for _ in 0..200 {
         if rt.state.ix_mut().popups.host().next_motion_delay().is_none() { break }

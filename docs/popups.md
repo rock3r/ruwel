@@ -228,9 +228,9 @@ and on the desktop of macOS and Windows.
 simulated host. After each step, the state, the focus, the place and text of each element, and every pixel of each popup
 must be the same. Rune's CPU painter draws both pictures, because Rune has no other way to read a popup of its own host.
 
-**One difference is left: a change of colour fades in these popups.** When the state changes, a highlight in an open popup
-takes a moment to follow. The patched popups and Int UI change at once. Rune has no setting for it, so the test waits until
-the popup is at rest before it compares the pixels. This must be solved before this host can be the default (#1076).
+A popup of Rune's host doesn't take over how the window applies a change, so Rune would fade a changed highlight there. The
+root of each popup turns that off (`El::instant_changes` and no spring). Content that animates on its own account sets its own
+spring.
 
 A screen reader finds each item of such a popup once, and hears which one has the focus.
 
