@@ -98,3 +98,29 @@ fn a_press_while_picking_selects_a_control_of_a_popup() {
     assert_eq!(patched, [picks("item"), picks("open"), picks("item"), (None, None, true, 1, 0)]);
     assert_eq!(shared, patched, "Rune's own host, and the patches");
 }
+
+/// The cover of a popup is drawn on the popup's own surface.
+#[test]
+fn the_outline_of_a_picked_control_is_in_the_picture_of_its_popup() {
+    let mut ui = open(true, false);
+    // A pixel in the middle of the button's top border.
+    let edge = |ui: &mut Ui<App>| {
+        let ([x, y, w, _], [left, top, ..]) = (ui.get("item").bounds, ui.get("popup").bounds);
+        let (width, _, rgba) = ui.popup_pictures().remove("popup").expect("the popup's picture");
+        let at = (((y - top) * 2.0) as usize * width as usize + ((x - left + w / 2.0) * 2.0) as usize) * 4;
+        format!("#{:02X}{:02X}{:02X}", rgba[at], rgba[at + 1], rgba[at + 2])
+    };
+    let before = edge(&mut ui);
+    sync_runtime(&mut ui.rt);
+    ui.update(|s, tx| s.inspector.set_ctrl_alt(true, tx));
+    ui.click("item");
+    ui.update(|s, tx| s.inspector.set_ctrl_alt(false, tx));
+    sync_runtime(&mut ui.rt);
+    ui.settle();
+    let picked = edge(&mut ui);
+    ui.update(|s, _| s.inspector.open = false);
+    // A button under the pointer has another border.
+    ui.hover((600.0, 500.0));
+    let outline = ruwel::inspector::format_color(Theme::light().global_colors.outlines.focused);
+    assert_eq!([before.as_str(), &picked, &edge(&mut ui)], ["#C9CCD6", &outline, "#C9CCD6"]);
+}
