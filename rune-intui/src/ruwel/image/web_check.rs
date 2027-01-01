@@ -16,7 +16,7 @@
 use rune::{App as RuneApp, AppSpec, Cx, El, Image, ImageCache, SurfaceFit, Waker, el, row};
 use super::{
     CachePolicy, ComponentRegistry, ContentScale, ImageData, ImageLoader, ImagePresentation, ImageRequest, ImageSlot, ImageState, LoadError, ResourceFetcherFactory, RuneDecoderFactory, Scale, Size,
-    SizeSpec, Transformation, WakerRegistration, async_image, transform::Bitmap,
+    SizeSpec, Transformation, WakerRegistration, WebCredentials, async_image, transform::Bitmap,
 };
 use std::sync::Arc;
 
@@ -25,6 +25,7 @@ export function ruwelLog(line) { console.log(line); }
 export function ruwelNow() { return performance.now(); }
 export function ruwelHash() { return location.hash.slice(1); }
 export function ruwelRunners() { return new URLSearchParams(location.search).get('runners') !== '0'; }
+export function ruwelOrigin() { return location.origin; }
 export function ruwelImages() { return new URLSearchParams(location.search).get('images') ?? ''; }
 ")]
 extern "C" {
@@ -36,6 +37,8 @@ extern "C" {
     fn hash() -> String;
     #[wasm_bindgen(js_name = ruwelRunners)]
     fn runners() -> bool;
+    #[wasm_bindgen(js_name = ruwelOrigin)]
+    fn page_origin() -> String;
     #[wasm_bindgen(js_name = ruwelImages)]
     fn images_origin() -> String;
 }
@@ -403,6 +406,19 @@ fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
         start("network_headers", ImageRequest::new(url("tag=headers")).header("x-ruwel", "1"), Expect::Size([8, 8])),
         // The page has a cookie for the server, which the fetch leaves out.
         start("network_no_cookie", ImageRequest::new(url("cookie=1&cred=1&tag=cookie")), Expect::Size([8, 8])),
+        // With `Include` and a partition, the fetch sends it: the image has the cookie's colour.
+        start("network_cookie", ImageRequest::new(url("cookie=1&cred=1&tag=cookie-include")).web_credentials(WebCredentials::Include).partition("a"), Expect::Pixel([8, 8], [0, 255, 0, 255])),
+        // `SameOrigin` sends it only to the page's own origin, which the server is not.
+        start("network_cookie_same_origin", ImageRequest::new(url("cookie=1&cred=1&tag=cookie-same-origin")).web_credentials(WebCredentials::SameOrigin).partition("a"), Expect::Pixel([8, 8], [0, 0, 0, 255])),
+        // Without a partition nothing reaches the server.
+        start("network_cookie_no_partition", ImageRequest::new(url("cookie=1&cred=1&tag=cookie-no-partition")).web_credentials(WebCredentials::Include), Expect::ErrorLike("CredentialsWithoutPartition")),
+        // A server that allows every origin with `*` does not allow cookies: the browser refuses.
+        start("network_cookie_any_origin", ImageRequest::new(url("cookie=1&tag=cookie-any-origin")).web_credentials(WebCredentials::Include).partition("a"), Expect::ErrorLike("Fetch(")),
+        // The browser drops a `Cookie` header that the app sets, without an error.
+        start("network_cookie_header_dropped", ImageRequest::new(url("cookie=1&tag=cookie-header")).header("cookie", "colour=0000ff"), Expect::Pixel([8, 8], [0, 0, 0, 255])),
+        // The page's own server gives the same cookie image, for `SameOrigin` and for no credentials.
+        start("network_cookie_own_origin", ImageRequest::new(format!("{}/cookie.png?same-origin", page_origin())).web_credentials(WebCredentials::SameOrigin).partition("a"), Expect::Pixel([8, 8], [0, 255, 0, 255])),
+        start("network_no_cookie_own_origin", ImageRequest::new(format!("{}/cookie.png?omit", page_origin())), Expect::Pixel([8, 8], [0, 0, 0, 255])),
         // A redirect to another origin (the same server as `localhost`): the browser follows it
         // without the request's `Authorization`.
         start(

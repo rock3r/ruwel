@@ -15,7 +15,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startImageServer } from './image_server.mjs';
+import { cookieColour, png, startImageServer } from './image_server.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../out/web');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.ttf': 'font/ttf' };
@@ -24,6 +24,10 @@ const FRAME_LIMIT_MS = 50;
 
 function serve() {
     const server = createServer(async (req, res) => {
+        // An image with the colour of the page's own cookie, for the same-origin checks.
+        if (req.url.startsWith('/cookie.png')) {
+            return res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }).end(png(8, 8, cookieColour(req.headers.cookie)));
+        }
         const path = join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
         if (!path.startsWith(ROOT)) return res.writeHead(403).end();
         const file = path.endsWith('/') ? join(path, 'index.html') : path;
@@ -41,7 +45,7 @@ function serve() {
 // With `runners` false, the page starts no task runners, so nothing in it may wait.
 async function run(browser, origin, images, hash, last, timeoutMs, runners = true) {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
-    // A cookie for the image server, which a fetch with credentials would send.
+    // A cookie for the image server, which only a fetch with credentials sends. A cookie's host has no port, so the page's own server gets it too.
     await page.context().addCookies([{ name: 'colour', value: '00ff00', url: images.origin }]);
     // Every frame's start time, from the first script on.
     await page.addInitScript(() => {
@@ -77,6 +81,10 @@ const SERVER_CHECKS = {
     png: (r) => r.length === 1 || `${r.length} requests`,
     headers: (r) => r[0]?.headers['x-ruwel'] === '1' || `x-ruwel: ${r[0]?.headers['x-ruwel']}`,
     cookie: (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-include': (r) => r[0]?.headers.cookie === 'colour=00ff00' || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-same-origin': (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-header': (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
+    'cookie-no-partition': (r) => r.length === 0 || `${r.length} requests`,
     forbidden: (r) => r.length === 0 || `${r.length} requests`,
     shared: (r) => r.length === 1 || `${r.length} requests, not 1: the browser's cache did not answer the second`,
     partitioned: (r) => r.length === 2 || `${r.length} requests, not 2: the browser's cache answered a request with a partition`,

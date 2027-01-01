@@ -5,7 +5,8 @@
 //! runners from a `#[wasm_bindgen(jspi)]` entry (`lib.rs`). Where task work cannot wait (a
 //! browser without JS Promise Integration, or no runners), a network request fails at once.
 //!
-//! Each `fetch` sends no cookies (`credentials: "omit"`), and one with a partition skips the
+//! A `fetch` sends cookies only if the request asks for it with
+//! [`web_credentials`](super::ImageRequest::web_credentials), and one with a partition skips the
 //! browser's HTTP cache (`cache: "no-store"`), so the browser cannot answer one user's request
 //! with another's response. A cancel aborts the `fetch` through its `AbortController`. A response
 //! whose `Vary` the page cannot read, from another origin or behind a redirect, is never reused. The
@@ -13,7 +14,7 @@
 //! with another private header fails on a redirect, since the browser would send that header on.
 use super::components::{FetchResult, Fetcher, FetcherFactory, ImageSource, SourceFetchResult, Vary};
 use super::fetch::{mime_type, scheme};
-use super::request::{DEFAULT_PRIVATE_HEADERS, ImageData, Options};
+use super::request::{DEFAULT_PRIVATE_HEADERS, ImageData, Options, WebCredentials};
 use super::result::{DataSource, LoadError};
 use super::ImageLoader;
 use std::cell::{Cell, RefCell};
@@ -21,9 +22,9 @@ use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(inline_js = r#"
-export function ruwelFetch(url, method, headers, body, noStore, follow) {
+export function ruwelFetch(url, method, headers, body, credentials, noStore, follow) {
     const controller = new AbortController();
-    const init = { method, headers, credentials: 'omit', redirect: follow ? 'follow' : 'error', signal: controller.signal };
+    const init = { method, headers, credentials, redirect: follow ? 'follow' : 'error', signal: controller.signal };
     if (body !== undefined) init.body = body;
     if (noStore) init.cache = 'no-store';
     const response = (async () => {
@@ -40,7 +41,7 @@ extern "C" {
     /// Starts a `fetch`: its `AbortController`, and a promise of `[status]` for a status other
     /// than 2xx, else `[status, bytes, content type, vary, response type, redirected]`.
     #[wasm_bindgen(js_name = ruwelFetch)]
-    fn start_fetch(url: &str, method: &str, headers: js_sys::Array, body: Option<js_sys::Uint8Array>, no_store: bool, follow: bool) -> js_sys::Array;
+    fn start_fetch(url: &str, method: &str, headers: js_sys::Array, body: Option<js_sys::Uint8Array>, credentials: &str, no_store: bool, follow: bool) -> js_sys::Array;
     #[wasm_bindgen(js_name = ruwelAbort)]
     fn abort(controller: &JsValue);
 }
@@ -86,7 +87,12 @@ impl Fetcher for WebFetcher {
         }
         let body = o.body.as_ref().map(|b| js_sys::Uint8Array::from(&b[..]));
         let follow = o.private_headers.iter().all(|p| DEFAULT_PRIVATE_HEADERS.iter().any(|d| d.eq_ignore_ascii_case(p)));
-        let started = start_fetch(&self.url, &o.method, headers, body, o.partition.is_some(), follow);
+        let credentials = match o.web_credentials {
+            WebCredentials::Omit => "omit",
+            WebCredentials::SameOrigin => "same-origin",
+            WebCredentials::Include => "include",
+        };
+        let started = start_fetch(&self.url, &o.method, headers, body, credentials, o.partition.is_some(), follow);
         let id = NEXT.replace(NEXT.get() + 1);
         RUNNING.with(|r| r.borrow_mut().insert(id, started.get(0)));
         o.cancel.on_cancel(move || RUNNING.with(|r| r.borrow().get(&id).map(abort)).unwrap_or_default());

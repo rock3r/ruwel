@@ -263,7 +263,8 @@ impl ImageLoader {
     /// - the data is not null, and the loader has no interceptors and no mappers, and has not shut
     ///   down;
     /// - the size is fixed or original, and the memory cache policy allows reads;
-    /// - the request has no private headers, no placeholder key, and may use the memory cache;
+    /// - the request has no private headers, no placeholder key, a partition from the app if it
+    ///   sends cookies, and may use the memory cache;
     /// - the key needs no keyer of the app's, no file system call and no hash: the request gives
     ///   its own memory cache key, or the app added no keyer and the data is a URL, a resource or
     ///   an absolute file path without its modification time (not bytes or a `data:` URL);
@@ -281,6 +282,7 @@ impl ImageLoader {
             && !self.is_shut_down()
             && request.memory_cache_policy.read_enabled()
             && !request.has_private_headers()
+            && request.names_its_session()
             && request.placeholder_memory_cache_key.is_none()
             && intercept::may_use_memory_cache(request);
         if !ready {

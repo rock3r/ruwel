@@ -581,6 +581,51 @@ fn private_headers_derive_the_partition() {
     assert_eq!(ImageRequest::new("u").partition("session-1").partition.as_deref(), Some("session-1"));
 }
 
+/// A request that sends the browser's cookies needs the app's partition (#637): Ruwel cannot see the
+/// cookies. Without one it fetches nothing, whether a view, a preload or `execute` makes it. The
+/// partition from a private header is not enough, as the cookies can change without it.
+#[test]
+fn credentials_need_a_partition_from_the_app() {
+    let rig = Rig::new();
+    let loader = rig.loader(ImageLoader::builder());
+    let request = |credentials| ImageRequest::new("https://example.com/a.png").fetcher_factory(Arc::new(rig.red.clone())).web_credentials(credentials);
+    for credentials in [WebCredentials::SameOrigin, WebCredentials::Include] {
+        for request in [request(credentials), request(credentials).header("Authorization", "t"), request(credentials).partition("")] {
+            let ImageResult::Error(error) = loader.execute(request.clone()) else { panic!("{request:?} loaded") };
+            assert_eq!(error.error, LoadError::CredentialsWithoutPartition);
+            loader.preload(request.clone()).wait();
+            let slot = ImageSlot::new();
+            load(&loader, &slot, request);
+            assert!(matches!(slot.state(), ImageState::Error { error: LoadError::CredentialsWithoutPartition }), "{:?}", slot.state());
+        }
+        assert_eq!(rig.red.fetches(), 0);
+    }
+    let alice = loader.execute(request(WebCredentials::Include).partition("alice")).into_success().request;
+    assert_eq!(rig.red.fetches(), 1);
+    // The fast path keeps the rule too: the field alone, with no partition from the app, gets no hit.
+    let mut unnamed = request(WebCredentials::Include);
+    unnamed.partition = alice.partition;
+    let slot = ImageSlot::new();
+    load(&loader, &slot, unnamed);
+    assert!(matches!(slot.state(), ImageState::Error { error: LoadError::CredentialsWithoutPartition }), "{:?}", slot.state());
+}
+
+/// An image that loaded with the browser's cookies answers only a request that sends them in the
+/// same way, for the same session, also under a memory cache key of the app's own (#637).
+#[test]
+fn an_image_loaded_with_cookies_stays_in_its_session() {
+    let rig = Rig::new();
+    let loader = rig.loader(ImageLoader::builder());
+    let source = |credentials, session: &str| {
+        let request = ImageRequest::new("https://example.com/a.png").memory_cache_key("avatar").fetcher_factory(Arc::new(rig.red.clone()));
+        loader.execute(request.partition(session).web_credentials(credentials)).into_success().data_source
+    };
+    for (credentials, session) in [(WebCredentials::Include, "alice"), (WebCredentials::Include, "bob"), (WebCredentials::SameOrigin, "alice"), (WebCredentials::Omit, "alice")] {
+        assert_eq!(source(credentials, session), DataSource::Network, "{credentials:?} {session}");
+    }
+    assert_eq!(source(WebCredentials::Include, "alice"), DataSource::MemoryCache);
+}
+
 /// A placeholder key is read in the request's partition, so another user's image never shows.
 #[test]
 fn a_placeholder_is_read_in_the_requests_partition() {

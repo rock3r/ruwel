@@ -89,6 +89,12 @@ fn engine(chain: Chain<'_>) -> ImageResult {
         return cancelled(request);
     }
 
+    // Ruwel cannot see the browser's cookies, so the app must name their session (#637). This comes
+    // before the memory cache and the merging, so no request gets past it.
+    if !request.names_its_session() {
+        return ImageResult::Error(ErrorResult { request, error: LoadError::CredentialsWithoutPartition });
+    }
+
     // An empty list of widths has no source to pick (#637).
     if matches!(&request.data, ImageData::Widths(widths) if widths.is_empty()) {
         return ImageResult::Error(ErrorResult { request, error: LoadError::NoWidths });
