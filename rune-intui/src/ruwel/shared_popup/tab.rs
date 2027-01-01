@@ -122,8 +122,10 @@ pub(super) fn turn(shared: &mut Shared, in_dialog: bool, tx: &mut Tx) -> bool {
     match &mut p.turns {
         Some(0) if !here => { shared.tab = None; return false }
         Some(turns) if *turns > 0 => { *turns -= 1; return true }
-        // No control after it in the window or the dialog. Without a focus, the next one is the first.
+        // It is the only control, so it keeps the focus. The element that nobody sees doesn't.
+        Some(_) if p.out && p.round && p.popup.is_none() => { shared.tab = None; return false }
         Some(_) if p.out && p.round => { tx.blur(); shared.tab = None; return true }
+        // No control after it in the window or the dialog. Without a focus, the next one is the first.
         Some(_) if p.out => { tx.blur(); (p.turns, p.round, p.blurred) = (Some(TURNS), true, true); return true }
         // No control in the popup.
         Some(_) => p.out = true,

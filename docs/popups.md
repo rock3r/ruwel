@@ -217,7 +217,9 @@ window has no copy of it:
   A dialog keeps Tab in itself, so Tab doesn't get from it to its popups. If such a popup has the focus, for example after a
   click, Tab goes to the dialog's first control and Shift+Tab to its last. The patched popups do the same.
 - **Tab in the speed search.** The input hides when Tab leaves it, and the focus goes on from the list, in the window or in a
-  dialog. After the last control it goes to the first one, and with Shift+Tab the other way round.
+  dialog. After the last control it goes to the first one, and with Shift+Tab the other way round. There is one difference
+  from the patches: if the list is the only control, the input hides and the list keeps the focus. With the patches, Tab does
+  nothing then. Here the input has to hide before the focus can go on, and only then is it clear that there is no other control.
 - **When a popup closes with the focus in it,** the focus goes back only if the component asks for it. A Got It tooltip gives it
   to its anchor.
 
