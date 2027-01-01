@@ -52,10 +52,10 @@ index 25f7641f20fe1fa0b5597f9c53e5f301a08153b0..85db2769ac9bb187abb06db2fab38f90
          scene_setup: None,
          recover_panics: false,
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index b0e0dec5ea9cff22eb463b6dce0cb51569ffb0bc..a996fdfdf3409fbdfeee5e068350471a1fb869b4 100644
+index 2e944d9e176edf1ec6aaa706233465ad340d7d3d..121b2757842b527278d6985f9714e27e7f425a1c 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -138,6 +138,7 @@ impl RuntimeCore {
+@@ -139,6 +139,7 @@ impl RuntimeCore {
              key_scroll,
              focus_reveal,
              test_id_attribute,
@@ -63,7 +63,7 @@ index b0e0dec5ea9cff22eb463b6dce0cb51569ffb0bc..a996fdfdf3409fbdfeee5e068350471a
              dev_stats,
              scene_setup,
              recover_panics,
-@@ -159,6 +160,7 @@ impl RuntimeCore {
+@@ -160,6 +161,7 @@ impl RuntimeCore {
          self.set_respect_user_font_smoothing(respect_user_font_smoothing);
          self.set_font_smoothing(font_smoothing);
          self.set_text_tuning(text_tuning);
@@ -179,7 +179,7 @@ index 52a668bfa9f8e2d919b8cadd520a4c268d612893..dd5855fc74634a19869d09035ae20087
  
      /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
 diff --git a/crates/rune-text/src/lite_api/system.rs b/crates/rune-text/src/lite_api/system.rs
-index dbbb4611fa6fffcac33ac2ad0c18c09dd5cc174b..00a752d5ecf63fd25b7080b2bb25f1640acdfa83 100644
+index 1a3a992de1700a4df51c194319f90d40238d28e1..d62da0e8662d5cf8ddbe6d6182ca6678932be2cc 100644
 --- a/crates/rune-text/src/lite_api/system.rs
 +++ b/crates/rune-text/src/lite_api/system.rs
 @@ -133,6 +133,7 @@ pub struct TextSystem {
@@ -198,7 +198,7 @@ index dbbb4611fa6fffcac33ac2ad0c18c09dd5cc174b..00a752d5ecf63fd25b7080b2bb25f164
              respect_user_smoothing: false,
              per_glyph_letter_spacing: false,
              emit: Emit::Atlas,
-@@ -484,6 +486,8 @@ impl TextSystem {
+@@ -488,6 +490,8 @@ impl TextSystem {
      pub fn apple_pipeline(&self) -> ApplePipeline { self.apple_pipeline }
      pub fn set_apple_pipeline(&mut self, pipeline: ApplePipeline) { self.apple_pipeline = pipeline; }
      pub fn set_glide(&mut self, _glide: [f32; 2]) {}

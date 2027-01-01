@@ -1137,10 +1137,10 @@ index a340c6567c1183ba0be2c23a50edcf629f0c2861..30ec06c1f6a6bd2b84499a8612b6df33
          self.step_placeholder_clearance();
          let mut post_anim = build_anim | self.paint.drawn_rect_wrote | pre_obs_dirty | scroll_tell_followup | read_followup;
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index 3164130eddd501c4f655effd524bf41f1bb584cf..b0e0dec5ea9cff22eb463b6dce0cb51569ffb0bc 100644
+index c55d360e0b4743ce4d616272db8e63731d71cd8f..2e944d9e176edf1ec6aaa706233465ad340d7d3d 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -89,6 +89,7 @@ impl RuntimeCore {
+@@ -90,6 +90,7 @@ impl RuntimeCore {
              double_click_interval: 0.5,
              help_delay: 0.5,
              popup_runs: Default::default(),

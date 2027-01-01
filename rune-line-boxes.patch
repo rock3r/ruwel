@@ -316,7 +316,7 @@ index 0922b25f431a8e076b524a59fedf311b49810f0b..f8c4074ddc279f0bf611d2f68f7814a6
              out.push([x0, y0, (bb.x1 - bb.x0) / s, (bb.y1 - bb.y0) / s]);
          }
 diff --git a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
-index 86c53411456d5e207a52469a62d274107a921b7e..dd5d8d21d0e4b52b6ffa16c069770b8c21824ff0 100644
+index ec90ba7a74984ce97040535819a7e294a4443b62..0d29eac48ba5beedf21b5a6df27da8841adb8a89 100644
 --- a/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
 +++ b/crates/rune-runtime/src/runtime/selection/selectable/runs.rs
 @@ -69,6 +69,7 @@ fn clamp_vertical_overlap_excluding(

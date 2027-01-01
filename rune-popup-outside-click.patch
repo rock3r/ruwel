@@ -1,5 +1,5 @@
 diff --git a/crates/rune-el/src/el.rs b/crates/rune-el/src/el.rs
-index fe84b844c581f72ff30d8c8987486c64be24984a..e3a40e44be243979bdffa7ede3cd5e2928af3b74 100644
+index 03c759f94ecdfbc3466a6493b7aabbaff3494da9..314055b2933dc241fc1580778f708fb3b39f3a54 100644
 --- a/crates/rune-el/src/el.rs
 +++ b/crates/rune-el/src/el.rs
 @@ -93,7 +93,7 @@ pub use direction::Direction;
@@ -63,7 +63,7 @@ index 7d92194209070478f1e85f3bd7f83b2e11569ea0..176b82562096636070d748ad09a7e41d
      /// and Down call `f` with -1, Right and Up with +1, Page Down with -10 and Page Up with +10,
      /// repeating while held. On a text field, Left and Right stay with the caret while Up, Down,
 diff --git a/crates/rune-el/src/memo/verify/diff/handlers.rs b/crates/rune-el/src/memo/verify/diff/handlers.rs
-index 0c2009630e32412d21efb5cdb3b7d1bbb8044666..54d3b8c6fc459ddaf660a90b7d4476d1c3b6368e 100644
+index c3484c05389e6b2eecef31a3983d0dc73a3a05b5..d61037c37045e0174d586071ed64bbba5d1bf256 100644
 --- a/crates/rune-el/src/memo/verify/diff/handlers.rs
 +++ b/crates/rune-el/src/memo/verify/diff/handlers.rs
 @@ -10,6 +10,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
@@ -112,7 +112,7 @@ index a485b0c1486caf24d648a6dc1097daedc9c280be..235240241a76d4579a2a6bf66c9cdb79
      #[doc(hidden)] pub popup_runs: popup_surface::Split,
      /// What the view asked of its popups and what is still to report (`popup_api`).
 diff --git a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
-index 465c0a634410933e57fad60ada361fa016a6dd95..858ac46fdd90b1d7667a5f14ba620d85782dc3cf 100644
+index 985e0c65234878bb8268234073ee7a45e37223bf..67c4331bd5dd251bcbda150b6619ca88bd800ab7 100644
 --- a/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 +++ b/crates/rune-runtime/src/runtime/commit/apply/keep_epoch/handler_eq.rs
 @@ -12,6 +12,7 @@ use super::*;
@@ -145,10 +145,10 @@ index 11aec68936a7f355ce1bf0dd8fc0c50fd3691f26..c80ecc76a9e678fecdc53c65696bf47e
          self.latch_requests(app, &mut tx);
          // A handler asked for a menu: the hover it takes ends in this commit, not a frame later.
 diff --git a/crates/rune-runtime/src/runtime/init.rs b/crates/rune-runtime/src/runtime/init.rs
-index a996fdfdf3409fbdfeee5e068350471a1fb869b4..d0aa5ea70730a011a8ff5d1ae273c6860f856467 100644
+index 121b2757842b527278d6985f9714e27e7f425a1c..7b13d5d41bffa6deaf5efbcc18bac3d534c17432 100644
 --- a/crates/rune-runtime/src/runtime/init.rs
 +++ b/crates/rune-runtime/src/runtime/init.rs
-@@ -88,6 +88,8 @@ impl RuntimeCore {
+@@ -89,6 +89,8 @@ impl RuntimeCore {
              ambient: None,
              double_click_interval: 0.5,
              help_delay: 0.5,
@@ -435,10 +435,10 @@ index 0000000000000000000000000000000000000000..e74a9269baa12d9872e1b54f32f497e0
 +    assert_eq!(rt.state.log, ["press Primary", "button click", "release Primary", "press Secondary", "release Secondary"]);
 +}
 diff --git a/crates/rune/tests/runtime_input.rs b/crates/rune/tests/runtime_input.rs
-index 99443a26dc058abf05aa9460eee3a1be52bded4b..81c204d132c56bf3fcb11c221f14247164e00969 100644
+index 3719c84fe3ea31a637c2c81e67a94dc0b3cec4eb..53b31924937f53389f9d10355194f40e9d9ebf82 100644
 --- a/crates/rune/tests/runtime_input.rs
 +++ b/crates/rune/tests/runtime_input.rs
-@@ -644,6 +644,11 @@ pub mod runtime {
+@@ -648,6 +648,11 @@ pub mod runtime {
              #[path = "input/pointer_lock_tests.rs"]
              mod tests;
          }

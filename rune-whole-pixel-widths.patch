@@ -30,7 +30,7 @@ index bf255cc28442825c247f9a4c3e8e8d83c23de2e7..10a93bed8bf39e16133a5058d32aa8fa
  
  /// Whether `l` carries text bytes or inline boxes rather than Parley's synthetic empty-string
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index 5a5af40d3fab24b36fc8c619149be14a57350b07..a09ebffc678e2412fc60b1b8ba7925ae1cacc47b 100644
+index 8685abf22efc325b60d472eb554ffe5faf19bd3a..26f459d8083464698623217ec0ac6dc49fce68e2 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
 @@ -77,6 +77,9 @@ mod system;
