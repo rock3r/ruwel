@@ -225,8 +225,12 @@ and on the desktop of macOS and Windows.
 
 **These popups behave as the patched ones, which the parity run compares with Jewel.** The test
 `rune_host_shows_the_popups_as_the_patches_do` plays each parity scenario that opens a popup in both ways, with Rune's
-simulated host. After each step, the state, the focus, and the place and text of each element must be the same. The
-pixels are not compared yet. That comes before this host can be the default (#1076).
+simulated host. After each step, the state, the focus, the place and text of each element, and every pixel of each popup
+must be the same. Rune's CPU painter draws both pictures, because Rune has no other way to read a popup of its own host.
+
+A popup of Rune's host doesn't take over how the window applies a change, so Rune would fade a changed highlight there. The
+root of each popup turns that off (`El::instant_changes` and no spring). Content that animates on its own account sets its own
+spring.
 
 A screen reader finds each item of such a popup once, and hears which one has the focus.
 
