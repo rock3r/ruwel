@@ -787,7 +787,7 @@ pub fn bug_report_dialog<S: HasIx + HasScrolls + 'static>(
             })
         }
         if !takes_files { return content }
-        // The dialog doesn't tell the user about a drop yet: its popup window gets none.
+        // Only a popup of Rune's own host gets a drop. See `texts.drop_hint`.
         content.children(over.clone())
             .on_drop_files(move |s: &mut S, files, tx| with(s, get_mut, |report| { report.drop = false; report.attach_files(files, tx, &dropped) }))
             .on_drop_hover(move |s: &mut S, over, tx| { tx.instant(); with(s, get_mut, |report| report.drop = over) })
@@ -958,7 +958,7 @@ impl<'a, S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'a, S, G, 
         });
         // Next to the buttons, it has many short lines in a narrow window.
         let hint = !(low && message && width < 460.0);
-        let hint = hint.then(|| self.info(&texts.paste_hint).grow(1.0).min_w(0.0));
+        let hint = hint.then(|| self.info(if ruwel::shared_popup::connected::<S>() { &texts.drop_hint } else { &texts.paste_hint }).grow(1.0).min_w(0.0));
         let attachments = (!report.attachments.is_empty()).then(|| {
             let list = col().w_full().pr(scrollbar_content_safe_padding(&t.scrollbar.system_style(self.cx))).children(report.attachments.iter().map(|attachment| self.attachment(attachment)));
             let most = match (low, message) { (true, true) => 1.0, (true, false) => 2.0, _ => 4.0 } * ATTACHMENT_HEIGHT;

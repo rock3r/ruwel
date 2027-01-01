@@ -16,7 +16,7 @@ with `.open(state, view)`, or a whole app with its poll and its keymap with `.op
 
 | Do | With |
 | --- | --- |
-| Act | `ui.click(..)`, `right_click`, `double_click`, `hover`, `drag`, `wheel`, `ui.type_text("Ada")`, `ui.press("shift+tab")`, `ui.press("mod+c")` |
+| Act | `ui.click(..)`, `right_click`, `double_click`, `hover`, `drag`, `drop_files`, `wheel`, `ui.type_text("Ada")`, `ui.press("shift+tab")`, `ui.press("mod+c")` |
 | Find | `"save"` (a key), `key("note*")`, `role("button", "Save")`, `text("Saved")`, and `.inside("dialog")`. Popups and menus are found too |
 | Check | `ui.has(..)`, `ui.get(..).is("checked")`, `.value`, `.name`, `ui.all(..)`, `ui.focused()`, `ui.clipboard()`, `ui.rt.state` |
 | Compare all of it | `ui.assert_snapshot("name")`. `RUWEL_UPDATE_SNAPSHOTS=1` writes the file |

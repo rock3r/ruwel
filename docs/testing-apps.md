@@ -112,6 +112,7 @@ such as `--snap`. Use `App::try_run` in such a test.
 | `click_with("shift", …)` | Clicks while a modifier is held. `"mod"` is ⌘ on macOS and Ctrl elsewhere |
 | `hover(…)` | Moves the pointer there and leaves it |
 | `drag(…, dx, dy)` | Presses the element, moves by this many points in eight steps, and lets go |
+| `drop_files(…, files)` | Drags files from another app over the element, and drops them there. In a real window, only a popup of Rune's own host gets such a drop ([popups.md](popups.md)) |
 | `wheel(…, dx, dy)` | Scrolls by points. A positive `dy` shows what is further down |
 | `type_text("Ada")` | Types into what has the focus |
 | `press("mod+shift+a")` | Presses keys. The names are those of an [action's shortcuts](actions.md): `enter`, `escape`, `tab`, `space`, `pagedown`, `f7` |

@@ -114,16 +114,17 @@ that hangs.
 
 The user needs a description or an attachment to go on. The description becomes `description.txt`.
 
-There are three ways to attach something:
+There are these ways to attach something:
 
 - the button **Attach Files…**, which opens the file dialog of the OS;
 - the button **Add Screenshot**, which takes a picture of the app's window. The user can [draw on it](#add-a-screenshot) first;
 - a paste of files or of an image, also when a button has the focus. A paste with text in it goes into the description.
 
-The dialog also has the code for a drop of files, but it does not say so, because a drop does not work yet. The dialog is a
-popup window of its own, and that window does not take drops. On Linux this was tried with a real window: Wayland and X11 both
-refuse the drop. On macOS and Windows it was only read in Rune's code, where only the main window asks for drops.
-[#926](https://github.com/rock3r/ruwel/issues/926) is about this.
+In an app that uses `ruwel::shared_popup::connect` ([popups.md](popups.md)), the user can also drop files anywhere on the dialog,
+and the dialog says so. Without it, the dialog is a popup of Ruwel's patches to Rune, and that window gets no drop
+([#926](https://github.com/rock3r/ruwel/issues/926)).
+
+![The dialog, light and dark, after a drop of a file. Next to the buttons it says that it takes a drop](img/bug-report-drop.png)
 
 **A file that does not fit is refused, with the reason.** A file can have at most 10 MB, and all files together 20 MB. The
 collector cuts what is longer, and a cut image or zip does not open. So the user hears about it before the report is made. The

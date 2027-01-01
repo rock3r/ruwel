@@ -48,8 +48,16 @@ fn app() -> App {
     }
 }
 
+/// The bug report says with Rune's host only that it takes a drop of files. That has a test of its own, so here both say the same.
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = &if cx.env().system_dark { Theme::dark() } else { Theme::light() };
+    let mut t = if cx.env().system_dark { Theme::dark() } else { Theme::light() };
+    let mut texts = (*t.texts.app).clone();
+    texts.bug_report.drop_hint = texts.bug_report.paste_hint.clone();
+    t.texts.app = texts.into();
+    with_theme(s, cx, &t)
+}
+
+fn with_theme(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
     let open = |key: &'static str, open: fn(&mut App)| button(s, t, key, key, ButtonKind::Outlined, true, open);
     col().w_full().h_full().fill(t.global_colors.panel_background)
         .child(open("open about", |s| about::open(s, About::new(system_info("Notes", "1.4")).link("Website", "https://example.com/notes"), |s| &mut s.about)))
@@ -169,6 +177,37 @@ fn a_bug_report_takes_a_description_and_asks_before_it_goes() {
         ((first, written, question, tree(ui)), ui.focused())
     });
     assert!(after.contains(r#"value="It is slow!""#), "{after}");
+}
+
+/// A popup of Rune's own host is a tree of its own, and the drop goes there.
+#[test]
+fn a_bug_report_takes_a_drop_and_says_why_it_refuses_a_file() {
+    let folder = std::env::temp_dir().join(format!("ruwel-native-drop-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (fits, large) = (folder.join("a.txt"), folder.join("big.mov"));
+    std::fs::write(&fits, "a").unwrap();
+    std::fs::File::create(&large).unwrap().set_len(bug_report::MAX_ATTACHMENT + 1).unwrap();
+    let (tree, _) = same(|ui| {
+        ui.click("open report");
+        ui.drop_files("bug_report.description", [&fits, &large]);
+        (tree(ui), ui.focused())
+    });
+    std::fs::remove_dir_all(&folder).unwrap();
+    for part in ["a.txt, 1 byte", "big.mov is too large. A file can have at most 10 MB."] { assert!(tree.contains(part), "{part} in {tree}") }
+    assert!(!tree.contains("Drop the files"), "{tree}");
+}
+
+/// A popup of Rune's patches gets no drop of files (#926).
+#[test]
+fn a_bug_report_says_that_it_takes_a_drop_only_with_runes_host() {
+    let hints = ["You can also paste files or an image.", "You can also drop files here, or paste files or an image."];
+    for connect in [false, true] {
+        let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, app, |s, cx| with_theme(s, cx, &Theme::light())));
+        let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
+        ui.click("open report");
+        assert_eq!(hints.map(|hint| ui.has(text(hint))), [!connect, connect], "Rune's host: {connect}");
+        ui.check_accessibility();
+    }
 }
 
 #[test]
