@@ -91,6 +91,9 @@ fn canonical_path(path: &str) -> String {
     path.strip_prefix(STAGE_PREFIX).unwrap_or(path).to_owned()
 }
 
+/// Whether the element at `path` is in a popup that Rune's own host shows ([`shared_popup::path_prefix`](super::shared_popup::path_prefix)).
+fn in_own_popup(path: &str) -> bool { path.starts_with("popup ") }
+
 /// Deterministic element key for a tree row so `Tx::scroll_center_in_instant` can reveal it.
 pub fn tree_row_key(path: &str) -> String {
     let mut h = DefaultHasher::new();
@@ -540,7 +543,7 @@ impl InspectorSnapshot {
 
     /// Paint-order hit test at `(x, y)` in window points over the inspected app's elements.
     pub fn pick_at(&self, x: f32, y: f32, prefer_component: bool) -> Option<&NodeRecord> {
-        let mut best: Option<(bool, usize)> = None;
+        let mut best: Option<((usize, bool), usize)> = None;
         for (i, n) in self.nodes.iter().enumerate() {
             let e = &n.info;
             if e.exiting || e.virtual_extent {
@@ -558,13 +561,8 @@ impl InspectorSnapshot {
             if invisible_wrapper || popup_scrim {
                 continue;
             }
-            let raised = self.is_in_raised_pass(i);
-            match best {
-                None => best = Some((raised, i)),
-                Some((prev_raised, _)) if raised && !prev_raised => best = Some((true, i)),
-                Some((prev_raised, _)) if raised == prev_raised => best = Some((raised, i)),
-                _ => {}
-            }
+            let layer = self.layer(i);
+            if best.is_none_or(|(top, _)| layer >= top) { best = Some((layer, i)) }
         }
         let mut idx = best?.1;
         if prefer_component && !self.nodes[idx].is_component {
@@ -580,16 +578,24 @@ impl InspectorSnapshot {
         self.nodes.get(idx)
     }
 
-    fn is_in_raised_pass(&self, mut idx: usize) -> bool {
+    /// What decides which of two elements is on top: first the popup it is in (a popup is over the whole window and over the
+    /// popups before it), then whether it is raised there.
+    fn layer(&self, mut idx: usize) -> (usize, bool) {
+        let mut raised = false;
         loop {
-            if self.nodes[idx].info.raised {
-                return true;
-            }
-            match self.nodes[idx].info.parent {
+            let e = &self.nodes[idx].info;
+            if e.path.rsplit('/').next().is_some_and(|name| name.starts_with("#!rune.native_popup")) { return (idx, raised) }
+            raised |= e.raised;
+            match e.parent {
                 Some(p) => idx = p,
-                None => return false,
+                None => return (if in_own_popup(&e.path) { idx } else { 0 }, raised),
             }
         }
+    }
+
+    /// The rectangle of the popup of Rune's own host that `node` is in.
+    fn popup_rect(&self, node: &NodeRecord) -> Option<[f32; 4]> {
+        in_own_popup(&node.info.path).then(|| self.ancestors(&node.info.path).first().map(|&root| self.nodes[root].info.rect))?
     }
 }
 
@@ -823,7 +829,9 @@ fn build_snapshot<S: HasIx>(rt: &Runtime<S>, bridge: &mut BridgeInner) -> Inspec
     }
 
     // Each popup of Rune's own host is a tree of its own.
-    for (key, rect, tree) in super::shared_popup::trees(&rt.state) {
+    for (key, rect, mut tree) in super::shared_popup::trees(&rt.state) {
+        // `popup_cover` is the last thing in the tree.
+        if let Some(own) = tree.iter().position(|e| is_inspector_chrome_path(&e.path)) { tree.truncate(own) }
         let prefix = super::shared_popup::path_prefix(key.as_str());
         violations.extend(layout_lint::lint(&tree, (rect[2], rect[3])).into_iter().map(|v| Violation { path: format!("{prefix}{}", v.path), ..v }));
         super::shared_popup::add_to_window(&mut clean_els, key.as_str(), rect, tree);
@@ -2221,6 +2229,7 @@ pub fn wrap<S: HasInspector>(
     });
     if !active {
         if insp.collect { animations::at_full_speed(insp) }
+        super::shared_popup::cover::<S>(None);
         return app_root;
     }
 
@@ -2240,6 +2249,7 @@ pub fn wrap<S: HasInspector>(
         .filter(covers)
         .filter(|h| sel_node.is_none_or(|sn| sn.info.path != h.info.path));
     let lint_mode = insp.filter.text.trim() == ":lint";
+    super::shared_popup::cover::<S>(Some(popup_cover::<S>(snap.clone(), [sel_node, hov_node].map(|n| n.map(|n| n.index)), lint_mode, outline_colors(t), picking)));
 
     let ghost = if insp.open && insp.animations && !picking { animations::ghost(cx, t, insp) } else { None };
     let docked = insp.open && insp.dock != DockMode::Window;
@@ -2261,7 +2271,7 @@ pub fn wrap<S: HasInspector>(
             ));
         }
         if picking {
-            stage = stage.child(render_pick_veil::<S>());
+            stage = stage.child(render_pick_veil::<S>([0.0, 0.0]));
         }
         return stage.children(layer);
     }
@@ -2286,7 +2296,7 @@ pub fn wrap<S: HasInspector>(
         ));
     }
     if picking {
-        stage = stage.child(render_pick_veil::<S>());
+        stage = stage.child(render_pick_veil::<S>([0.0, 0.0]));
     }
 
     let panel_size = insp.dock_size.clamp(300.0, 680.0);
@@ -2350,7 +2360,9 @@ fn render_dock_divider<S: HasInspector>(t: &Theme, vertical: bool) -> El {
 }
 
 /// Transparent full-stage veil mounted only while `Ctrl+Alt` or Pick Mode is active.
-fn render_pick_veil<S: HasInspector>() -> El {
+///
+/// `at` is the place of its tree in the window's points.
+fn render_pick_veil<S: HasInspector>(at: [f32; 2]) -> El {
     el().key(VEIL_KEY)
         .raise()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -2359,22 +2371,22 @@ fn render_pick_veil<S: HasInspector>() -> El {
         .preserve_focus_on_press(true)
         .cursor(Cursor::Crosshair)
         .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
-        .chain_on_pointer_move_local(|s: &mut S, p: PointerEvent, tx: &mut Tx| {
+        .chain_on_pointer_move_local(move |s: &mut S, p: PointerEvent, tx: &mut Tx| {
             tx.instant();
-            s.inspector_mut().hover_point(p.window_x, p.window_y);
+            s.inspector_mut().hover_point(at[0] + p.window_x, at[1] + p.window_y);
         })
-        .on_drag(|s: &mut S, d: &mut Drag, tx: &mut Tx| {
+        .on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
             if d.phase == Phase::Down {
                 tx.instant();
                 let [wx, wy] = d.window_point();
-                if let Some(path) = s.inspector_mut().pick_point(wx, wy) {
+                if let Some(path) = s.inspector_mut().pick_point(at[0] + wx, at[1] + wy) {
                     tx.scroll_center_in_instant(TREE_SCROLL_KEY, tree_row_key(&path));
                 }
             }
         })
-        .on_secondary_press(|s: &mut S, p: PointerPress, tx: &mut Tx| {
+        .on_secondary_press(move |s: &mut S, p: PointerPress, tx: &mut Tx| {
             tx.instant();
-            if let Some(path) = s.inspector_mut().pick_point(p.x, p.y) {
+            if let Some(path) = s.inspector_mut().pick_point(at[0] + p.x, at[1] + p.y) {
                 tx.scroll_center_in_instant(TREE_SCROLL_KEY, tree_row_key(&path));
             }
         })
@@ -2385,7 +2397,7 @@ fn render_pick_veil<S: HasInspector>() -> El {
 fn guide_container_bounds(
     snap: &InspectorSnapshot,
     node: &NodeRecord,
-    viewport: (f32, f32),
+    [left, top, right, bottom]: [f32; 4],
 ) -> [f32; 4] {
     let [_, _, w, h] = node.info.rect;
     let mut first_larger: Option<[f32; 4]> = None;
@@ -2405,14 +2417,13 @@ fn guide_container_bounds(
     }
     let [x0, y0, x1, y1] = chosen
         .or(first_larger)
-        .unwrap_or([0.0, 0.0, viewport.0.max(0.0), viewport.1.max(0.0)]);
-    let vw = viewport.0.max(0.0);
-    let vh = viewport.1.max(0.0);
+        .unwrap_or([left, top, right, bottom]);
+    let (right, bottom) = (right.max(left), bottom.max(top));
     [
-        x0.clamp(0.0, vw),
-        y0.clamp(0.0, vh),
-        x1.clamp(0.0, vw),
-        y1.clamp(0.0, vh),
+        x0.clamp(left, right),
+        y0.clamp(top, bottom),
+        x1.clamp(left, right),
+        y1.clamp(top, bottom),
     ]
 }
 
@@ -2448,26 +2459,13 @@ fn v_dashed_guide(x: f32, y0: f32, y1: f32, color: Color) -> Option<El> {
     Some(g)
 }
 
-/// Viewport highlight overlay:
-/// - **Hover**: 1-pt selection-blue outline only (no fill, no guides).
-/// - **Selection**: 1-pt outline + 10% selection-blue fill + quiet 1-pt dashed guides at 28%
-///   opacity stopped at the enclosing parent container's bounds (red guides only in `:lint` mode on
-///   an element that has a lint problem).
-/// - **Floating tag**: styled as a Ruwel tooltip (`t.tooltip`), UI font, `DefaultButton #ok · 72 × 28`,
-///   placed 4 pt above (or 4 pt below when near the top) and clamped inside the window so it never
-///   covers the element itself.
-fn render_viewport_overlay<S>(
-    cx: &Cx<S>,
-    t: &Theme,
-    snap: &InspectorSnapshot,
-    sel_node: Option<&NodeRecord>,
-    hov_node: Option<&NodeRecord>,
-    lint_mode: bool,
-) -> El {
-    let viewport = snap.summary.viewport;
-    let sel_blue = t.global_colors.outlines.focused;
-    let err_red = t.global_colors.outlines.error;
+/// The colours of the outlines: what is selected, and what has a layout problem.
+fn outline_colors(t: &Theme) -> [Color; 2] { [t.global_colors.outlines.focused, t.global_colors.outlines.error] }
 
+/// The outlines of the two elements, in a tree that is at `area` in the window's points.
+fn outlines(snap: &InspectorSnapshot, sel_node: Option<&NodeRecord>, hov_node: Option<&NodeRecord>, lint_mode: bool,
+            [sel_blue, err_red]: [Color; 2], [left, top, width, height]: [f32; 4]) -> El {
+    let local = |[x, y, w, h]: [f32; 4]| [x - left, y - top, w, h];
     let mut layer = el()
         .key(OVERLAY_KEY)
         .raise()
@@ -2477,12 +2475,13 @@ fn render_viewport_overlay<S>(
 
     // 1. Selected element: 10% fill + 1-pt outline + parent-bounded dashed guides outside [x, y, w, h].
     if let Some(node) = sel_node {
-        let [x, y, w, h] = node.info.rect;
+        let [x, y, w, h] = local(node.info.rect);
         if w > 0.0 && h > 0.0 {
             let use_red = lint_mode && !node.lints.is_empty();
             let line_col = if use_red { err_red } else { sel_blue };
             let guide_col = line_col.alpha(0.28);
-            let [gx0, gy0, gx1, gy1] = guide_container_bounds(snap, node, viewport);
+            let [gx0, gy0, gx1, gy1] = guide_container_bounds(snap, node, [left, top, left + width, top + height]);
+            let (gx0, gy0, gx1, gy1) = (gx0 - left, gy0 - top, gx1 - left, gy1 - top);
             let bottom_y = (y + h - 1.0).max(0.0);
             let right_x = (x + w - 1.0).max(0.0);
             for seg in [
@@ -2513,20 +2512,55 @@ fn render_viewport_overlay<S>(
 
     // 2. Hovered element (during pick or tree row hover): 1-pt selection-blue outline only.
     if let Some(node) = hov_node {
-        let [x, y, w, h] = node.info.rect;
+        let [x, y, w, h] = local(node.info.rect);
         if w > 0.0 && h > 0.0 {
             layer = layer.child(el().absolute(x, y).size(w, h).border(1.0, sel_blue).inert());
         }
     }
+    layer
+}
+
+/// What the inspector puts over the content of a popup that Rune's own host shows: the window's veil and overlay aren't over it.
+fn popup_cover<S: HasInspector>(snap: Arc<InspectorSnapshot>, nodes: [Option<usize>; 2], lint_mode: bool, colors: [Color; 2], picking: bool) -> super::shared_popup::Cover {
+    std::rc::Rc::new(move |key, area| {
+        let prefix = super::shared_popup::path_prefix(key);
+        let [sel_node, hov_node] = nodes.map(|n| n.map(|n| &snap.nodes[n]).filter(|n| n.info.path.starts_with(&prefix)));
+        let overlay = (sel_node.is_some() || hov_node.is_some()).then(|| outlines(&snap, sel_node, hov_node, lint_mode, colors, area));
+        overlay.into_iter().chain(picking.then(|| render_pick_veil::<S>([area[0], area[1]]))).collect()
+    })
+}
+
+/// Viewport highlight overlay:
+/// - **Hover**: 1-pt selection-blue outline only (no fill, no guides).
+/// - **Selection**: 1-pt outline + 10% selection-blue fill + quiet 1-pt dashed guides at 28%
+///   opacity stopped at the enclosing parent container's bounds (red guides only in `:lint` mode on
+///   an element that has a lint problem).
+/// - **Floating tag**: styled as a Ruwel tooltip (`t.tooltip`), UI font, `DefaultButton #ok · 72 × 28`,
+///   placed 4 pt above (or 4 pt below when near the top) and clamped inside the window so it never
+///   covers the element itself.
+fn render_viewport_overlay<S>(
+    cx: &Cx<S>,
+    t: &Theme,
+    snap: &InspectorSnapshot,
+    sel_node: Option<&NodeRecord>,
+    hov_node: Option<&NodeRecord>,
+    lint_mode: bool,
+) -> El {
+    let viewport = snap.summary.viewport;
+    let here = |n: &&NodeRecord| !in_own_popup(&n.info.path);
+    let layer = outlines(snap, sel_node.filter(here), hov_node.filter(here), lint_mode, outline_colors(t), [0.0, 0.0, viewport.0, viewport.1]);
 
     // 3. Tooltip-styled floating tag on the active target (`hov_node` if hovering, else `sel_node`).
     let Some(tag_node) = hov_node.or(sel_node) else {
         return layer;
     };
-    let [x, y, w, h] = tag_node.info.rect;
+    let [.., w, h] = tag_node.info.rect;
     if w <= 0.0 || h <= 0.0 {
         return layer;
     }
+    let dims = format!("· {} × {}", fmt_num(w), fmt_num(h));
+    // A popup of Rune's own host can be narrower than the tag, so the tag is in the window, beside the popup.
+    let [x, y, _, h] = snap.popup_rect(tag_node).unwrap_or(tag_node.info.rect);
 
     let (tm, tc) = (&t.tooltip.metrics, &t.tooltip.colors);
     let scale = cx.env().scale;
@@ -2548,7 +2582,6 @@ fn render_viewport_overlay<S>(
     };
     let hud_x = x.clamp(margin, (viewport.0 - tag_w - margin).max(margin));
 
-    let dims = format!("· {} × {}", fmt_num(w), fmt_num(h));
     let muted_key = t.palette.gray(8);
 
     let mut tag_row = row()
@@ -4887,7 +4920,7 @@ mod tests {
         settle(&mut rt);
         let snap = sync_runtime(&mut rt);
         let ok = snap.find("btn_ok").expect("btn_ok node");
-        let gb = guide_container_bounds(&snap, ok, snap.summary.viewport);
+        let gb = guide_container_bounds(&snap, ok, [0.0, 0.0, snap.summary.viewport.0, snap.summary.viewport.1]);
         assert!(
             gb[2] - gb[0] < snap.summary.viewport.0 || gb[3] - gb[1] < snap.summary.viewport.1,
             "guides should stop at enclosing parent container rather than full viewport: {gb:?} vs {:?}",
