@@ -107,7 +107,7 @@ fn find_popup(s: &State, cx: &Cx<State>) -> El {
     popup::popup_view(s, cx, "find_popup", PopupProperties::FOCUSABLE, find_handlers(), PopupPlacement::Anchored { anchor: "find".into(), side: rune::Side::Bottom, align: rune::Align::Start, gap: 2.0 }, content)
 }
 
-fn view(s: &State, cx: &mut Cx<State>) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     say(s);
     let t = &Theme::light();
     let scale = cx.env().scale;
