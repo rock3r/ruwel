@@ -112,13 +112,18 @@ fn patched_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
     }).collect()
 }
 
-/// The popups of Rune's host, at rest. Its clock is the real one, and a scroll bar fades there as in the window.
-fn shared_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
-    for _ in 0..200 {
-        if rt.state.ix_mut().popups.host().next_motion_delay().is_none() { break }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        rt.frame(0.0);
+/// Waits until nothing moves. On macOS a scroll bar goes some time after a scroll, by the scenario's clock in a patched popup and by the real
+/// one in a popup of Rune's host.
+fn rest<S: Spec>(rt: &mut Runtime<S>) {
+    for _ in 0..150 {
+        let popups = rt.state.ix_mut().popups.host().next_motion_delay();
+        if popups.is_none() && !rt.animating() && rt.next_wake().is_none() { break }
+        if let Some(delay) = popups { std::thread::sleep(std::time::Duration::from_secs_f64(delay.min(0.02))) }
+        rt.frame(1.0 / 60.0);
     }
+}
+
+fn shared_pictures<S: Spec>(rt: &mut Runtime<S>) -> BTreeMap<String, Picture> {
     ruwel::shared_popup::open::<S>().into_iter().map(|(key, id)| {
         let f = rt.state.ix_mut().popups.host().capture_popup(id).unwrap_or_else(|e| panic!("{key}: {e}"));
         (key.to_string(), (f.width, f.height, f.rgba.to_vec()))
@@ -142,12 +147,16 @@ pub struct Compared {
 /// the pixels of the popups of each.
 type Steps = Vec<(Value, BTreeMap<String, Shown>, [bool; 2], [BTreeMap<String, Picture>; 2])>;
 
-fn steps<S: Spec>(rt: Runtime<S>, sc: &Value) -> Steps {
+fn steps<S: Spec>(mut rt: Runtime<S>, sc: &Value) -> Steps {
+    // A popup of Rune's host doesn't get this setting of the window (docs/popups.md). It moves letters by less than a pixel on macOS.
+    rt.text.set_skia_pens(false);
     let mut seen = Vec::new();
     let (obs, _) = play_in::<S>(rt, &mut Hand::default(), sc, |_, _, rt| {
         let shared = !ruwel::shared_popup::open::<S>().is_empty();
         let all = elements(rt);
-        seen.push((shown(&all), [native_popups(&all), shared], [patched_pictures(rt), shared_pictures(rt)]));
+        let patched = native_popups(&all);
+        if patched || shared { rest(rt) }
+        seen.push((shown(&all), [patched, shared], [patched_pictures(rt), shared_pictures(rt)]));
     });
     obs.into_iter().zip(seen).map(|(o, (e, p, x))| (o, e, p, x)).collect()
 }
