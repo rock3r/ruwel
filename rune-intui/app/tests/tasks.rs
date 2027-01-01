@@ -8,6 +8,8 @@ use ruwel_test::{TestWindow, Ui};
 use serde_json::Value;
 use std::{sync::{Arc, mpsc::{self, Receiver, Sender}}, thread::sleep, time::{Duration, Instant}};
 
+mod pixels;
+
 struct State { ix: Ix, icons: Icons, list: TaskList<State>, ended: Vec<String>, other: u32, dark: bool, texts: AppTexts }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
@@ -19,7 +21,7 @@ const SHIFT: Mods = Mods { shift: true, ..Mods::NONE };
 fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() } }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
+    let t = theme(s.dark || cx.env().system_dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     col().w_full().h_full().fill(t.global_colors.panel_background).justify_between()
         .child(row().child(button(s, &t, "other", "Other", ButtonKind::Outlined, true, |s: &mut State| s.other += 1)))
         .child(row().w_full().justify_end().children(task_indicator(s, cx, &t, &s.icons, |s| &s.list, |s| &mut s.list)))
@@ -395,4 +397,25 @@ fn the_popup_works_the_same_with_runes_own_popup_host() {
     // The thread stays connected after the second one.
     let (patched, shared) = (steps(false), steps(true));
     for (i, (shared, patched)) in shared.iter().zip(&patched).enumerate() { assert_eq!(shared, patched, "step {i}"); }
+}
+
+#[test]
+fn the_popup_is_drawn_the_same_with_runes_own_popup_host() {
+    pixels::same((900.0, 700.0), || app((900.0, 700.0)), &[(POPUP, |ui: &mut Ui<State>| {
+        for title in ["Copy files", "Index"] {
+            ui.rt.state.list.tasks.start(title, |task| {
+                task.report(0.25, "1 of 4");
+                loop { task.check()?; sleep(Duration::from_millis(1)) }
+                #[allow(unreachable_code)]
+                Ok(())
+            }, |_: &mut State, _: Outcome<()>, _| {});
+        }
+        let start = Instant::now();
+        while !ui.rt.state.list.tasks.running().iter().all(|task| task.progress().text == "1 of 4") {
+            assert!(start.elapsed() < Duration::from_secs(20), "it takes too long");
+            ui.advance(0.02);
+            sleep(Duration::from_millis(1));
+        }
+        ui.click(SHOW);
+    })]);
 }

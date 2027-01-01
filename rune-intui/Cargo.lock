@@ -2612,6 +2612,7 @@ dependencies = [
  "rune",
  "ruwel",
  "ruwel-showcase",
+ "ruwel-test",
  "serde_json",
  "wasm-bindgen",
  "windows-sys 0.59.0",

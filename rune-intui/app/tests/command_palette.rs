@@ -5,6 +5,8 @@ use ruwel_app_core::{actions::{Action, Actions, Os}, keymap::{Keymap, UserKeymap
 use ruwel_test::{Find, TestWindow, Ui, text};
 use rune::{AppSpec, Cx, El, Key, KeyEvent, Mods, TextEdit, col, el};
 
+mod pixels;
+
 struct App { ix: Ix, scrolls: Scrolls, icons: Icons, palette: CommandPalette, actions: Actions, keymap: Keymap, copy: Binding, log: Vec<&'static str>,
              /// The pane is this text field.
              text: Option<TextEdit>,
@@ -35,7 +37,7 @@ fn bind_close(el: El, binding: Binding, place: &'static str) -> El { el.bind_act
 
 /// The window has a Copy of its own, and so has the pane, with Paste that only the pane has.
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = Theme::light().with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
+    let t = if cx.env().system_dark { Theme::dark() } else { Theme::light() }.with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let pane = match &s.text {
         Some(edit) => TextField::new("field").on_edit(|s: &mut App| s.text.as_mut().unwrap()).view(s, &t, edit).w(100.0),
         None => interactive::<App>(el().key("field").label("Pane").size(50.0, 20.0).focusable(true), "field", true),
@@ -406,4 +408,16 @@ fn a_picked_action_runs_or_not_the_same_with_runes_own_popup_host() {
             assert_eq!((ui.rt.state.log.as_slice(), ui.has(command_palette::PALETTE)), (*ran, false), "{case}, Rune's host: {connect}");
         }
     }
+}
+
+#[test]
+fn the_palette_is_drawn_the_same_with_runes_own_popup_host() {
+    pixels::same((700.0, 500.0), || ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view)), &[(command_palette::PALETTE, |ui| {
+        ui.update(|_, tx| tx.focus("field", false));
+        ui.update(|_, tx| tx.dispatch_action("find"));
+        // Rows that can't run, a selected one, and the letters that match.
+        ui.click("command_palette.disabled");
+        ui.click("command_palette.search");
+        ui.type_text("p");
+    })]);
 }

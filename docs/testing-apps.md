@@ -311,5 +311,8 @@ take a snapshot of a text that differs between computers, such as a path.
 - It was tried only on Linux: a small app without a display and a GPU gave the same picture twice. macOS and Windows
   were not tried.
 
+`ruwel_test::pictures`, which the feature `shared-popups` adds, is for Ruwel's own tests. It compares a popup of Rune's own host with
+the same popup through the patches, in one run on one computer. So it needs no files.
+
 For a picture to look at, start the app with `--snap out.png --size 420x320 --scale 2 --theme light`. For the colours in a
 test, read `ui.get(…).info`.

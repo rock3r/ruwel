@@ -14,6 +14,8 @@ use ruwel_update::{Checker, PrivateKey, Release, Version};
 use std::{fmt::Debug, time::Instant};
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering::SeqCst}, mpsc::{Sender, channel}};
 
+mod pixels;
+
 const SIZE: (f32, f32) = (900.0, 700.0);
 const WRAP: Flag<bool> = Flag::bool("editor.wrap", true).title("Wrap long lines");
 const FONT: Flag<str> = Flag::choice("editor.font", "Inter", &["Inter", "JetBrains Mono"]).title("Font");
@@ -47,7 +49,7 @@ fn app() -> App {
 }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = &Theme::light();
+    let t = &if cx.env().system_dark { Theme::dark() } else { Theme::light() };
     let open = |key: &'static str, open: fn(&mut App)| button(s, t, key, key, ButtonKind::Outlined, true, open);
     col().w_full().h_full().fill(t.global_colors.panel_background)
         .child(open("open about", |s| about::open(s, About::new(system_info("Notes", "1.4")).link("Website", "https://example.com/notes"), |s| &mut s.about)))
@@ -167,6 +169,27 @@ fn a_bug_report_takes_a_description_and_asks_before_it_goes() {
         ((first, written, question, tree(ui)), ui.focused())
     });
     assert!(after.contains(r#"value="It is slow!""#), "{after}");
+}
+
+#[test]
+fn the_dialogs_are_drawn_the_same_with_both_hosts() {
+    pixels::same(SIZE, || ruwel::fonts::app(AppSpec::new("Test", SIZE, app, view)), &[
+        (ABOUT, |ui: &mut Ui<App>| ui.click("open about")),
+        ("registry.question", |ui: &mut Ui<App>| {
+            ui.update(|s, _| s.flags = true);
+            ui.click(toggle_key("editor.wrap").as_str());
+            ui.click(RESET_ALL);
+        }),
+        (UPDATES, |ui: &mut Ui<App>| ui.click("open updates")),
+        (SETTINGS, |ui: &mut Ui<App>| {
+            ui.click("open settings");
+            ui.type_text("s");
+        }),
+        (BUG_REPORT, |ui: &mut Ui<App>| {
+            ui.click("open report");
+            ui.type_text("It is slow");
+        }),
+    ]);
 }
 
 struct Slow { ix: Ix, icons: Icons, icon: DeferredIcon, done: Sender<()>, rings: Arc<AtomicUsize> }

@@ -232,6 +232,7 @@ and on the desktop of macOS and Windows.
 `rune_host_shows_the_popups_as_the_patches_do` plays each parity scenario that opens a popup in both ways, with Rune's
 simulated host. After each step, the state, the focus, the place and text of each element, and every pixel of each popup
 must be the same. Rune's CPU painter draws both pictures, because Rune has no other way to read a popup of its own host.
+The tests of `ruwel-app` compare the pixels of its dialogs, its command palette and its list of the background tasks in the same way.
 
 **On macOS the letters in these popups can be a fraction of a pixel away from Jewel's.** Ruwel places the letters of a window
 as Jewel does, with a patch to Rune (`App::skia_pens`). A popup of Rune's host doesn't get that setting. This small difference

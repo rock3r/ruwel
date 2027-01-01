@@ -22,6 +22,8 @@
 //! ```
 mod find;
 mod keys;
+#[cfg(feature = "shared-popups")]
+pub mod pictures;
 mod popups;
 mod snapshot;
 
