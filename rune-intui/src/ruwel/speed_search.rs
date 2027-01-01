@@ -392,7 +392,7 @@ pub(crate) fn list_key_preview<S: super::HasIx, L: ListAccessor<S>, Q: SearchAcc
     if was_visible && !visible {
         dismissed(s, target);
         search.get_mut(s).returning = true;
-        super::shared_popup::focus_anchor::<S>(key, false, tx);
+        super::shared_popup::focus_anchor(s, key, false, tx);
     }
     out.took
 }
@@ -500,7 +500,7 @@ fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>,
             dismissed(s, target);
             refresh(s, target, search);
             search.get_mut(s).returning = true;
-            super::shared_popup::focus_anchor::<S>(list_key, false, tx);
+            super::shared_popup::focus_anchor(s, list_key, false, tx);
         }
     });
     if super::popup::shares::<S>() {
@@ -542,7 +542,7 @@ fn input_field<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>, T: Tre
                     // The list takes no focus while the search shows.
                     hide_on_focus_loss(s, target, search);
                     search.get_mut(s).returning = true;
-                    super::shared_popup::tab_from::<S>(list_key, k.mods.shift, tx);
+                    super::shared_popup::tab_from(s, list_key, k.mods.shift, tx);
                 }
                 return shared
             }

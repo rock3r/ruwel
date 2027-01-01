@@ -7,7 +7,7 @@
 //! Rune says nothing when there is no control to go to. So a turn later the focus can still be on the element in the window, and
 //! then it goes on in the window.
 use super::{Shared, of};
-use crate::ruwel::UiKey;
+use crate::ruwel::{HasIx, UiKey};
 use rune::{El, Key, KeyEvent, PopupHost, Tx, el};
 
 /// How many turns Rune gets to move the focus.
@@ -42,19 +42,19 @@ fn stop(key: String) -> El { el().key(key).absolute(0.0, 0.0).size(0.01, 0.01).f
 /// A test that lists the elements leaves it out.
 pub fn passes_tab(key: &str) -> bool { key == ROOT || ["__tab", "__tab_first", "__tab_last"].iter().any(|end| key.ends_with(end)) }
 
-/// Whether a Tab is on its way between the window and a popup of the app whose state is an `S`. A test waits for its end.
-pub fn tab_passes<S: 'static>() -> bool { of::<S>().is_some_and(|shared| shared.borrow().tab.is_some()) }
+/// Whether a Tab is on its way between the window of `state` and a popup. A test waits for its end.
+pub fn tab_passes<S: 'static>(state: &S) -> bool { super::of_state(state).is_some_and(|shared| shared.borrow().tab.is_some()) }
 
 fn stop_key(popup: &UiKey) -> String { format!("{popup}__tab") }
 
 fn go(scope: &str, back: bool, tx: &mut Tx) { if back { tx.focus_previous_in(scope, true) } else { tx.focus_next_in(scope, true) } }
 
 /// The element in the window for the popup keyed `popup`.
-pub(in crate::ruwel) fn in_window<S: 'static>(popup: &UiKey) -> El {
+pub(in crate::ruwel) fn in_window<S: HasIx>(popup: &UiKey) -> El {
     let popup = popup.clone();
-    stop(stop_key(&popup)).on_focus_change(move |_: &mut S, has, tx| {
+    stop(stop_key(&popup)).on_focus_change(move |s: &mut S, has, tx| {
         tx.live_only();
-        let (true, Some(shared)) = (has, of::<S>()) else { return };
+        let (true, Some(shared)) = (has, &s.ix().popups.shared) else { return };
         let mut shared = shared.borrow_mut();
         let (back, round) = match &shared.tab {
             Some(p) if p.arrives && p.popup.as_ref() == Some(&popup) => return,
@@ -68,20 +68,20 @@ pub(in crate::ruwel) fn in_window<S: 'static>(popup: &UiKey) -> El {
 
 /// Gives the focus to the element keyed `from`, which the popup hangs from, and then moves it on from there. For Tab in a popup that closes when it
 /// loses the focus, so that no element of its own can pass it on.
-pub(in crate::ruwel) fn tab_from<S: 'static>(from: &str, back: bool, tx: &mut Tx) {
-    let Some(shared) = of::<S>() else { return };
-    super::focus_anchor::<S>(from, true, tx);
+pub(in crate::ruwel) fn tab_from<S: HasIx>(s: &S, from: &str, back: bool, tx: &mut Tx) {
+    let Some(shared) = &s.ix().popups.shared else { return };
+    super::focus_anchor(s, from, true, tx);
     let mut shared = shared.borrow_mut();
     let dialog = shared.popup_of(from);
     shared.tab = Some(Pass { from: from.to_owned(), dialog, popup: None, back, out: true, arrives: true, turns: Some(TURNS), round: false, blurred: false });
 }
 
 /// `content` of the popup keyed `popup`, with the elements before and after it.
-pub(super) fn around<S: 'static>(popup: &UiKey, content: El) -> [El; 3] {
+pub(super) fn around<S: HasIx>(popup: &UiKey, content: El) -> [El; 3] {
     let end = |name: &str, back: bool| {
         let popup = popup.clone();
-        stop(format!("{popup}__tab_{name}")).on_focus_change(move |_: &mut S, has, tx| {
-            let (true, Some(shared)) = (has, of::<S>()) else { return };
+        stop(format!("{popup}__tab_{name}")).on_focus_change(move |s: &mut S, has, tx| {
+            let (true, Some(shared)) = (has, &s.ix().popups.shared) else { return };
             shared.borrow_mut().tab = Some(Pass { from: stop_key(&popup), dialog: None, popup: Some(popup.clone()), back, out: true, arrives: true, turns: Some(TURNS), round: false, blurred: false });
             tx.focus(stop_key(&popup), true);
         })
@@ -91,9 +91,9 @@ pub(super) fn around<S: 'static>(popup: &UiKey, content: El) -> [El; 3] {
 
 /// Takes Tab in a popup of the dialog keyed `dialog`. The dialog keeps the focus of Tab in itself, so it goes to the dialog's first control, or
 /// with Shift to its last.
-pub(super) fn to_dialog<S: 'static>(dialog: UiKey) -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static {
-    move |_, k, tx| {
-        let (true, Some(shared)) = (k.key == Key::Tab && !(k.mods.cmd || k.mods.ctrl || k.mods.alt), of::<S>()) else { return false };
+pub(super) fn to_dialog<S: HasIx>(dialog: UiKey) -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static {
+    move |s, k, tx| {
+        let (true, Some(shared)) = (k.key == Key::Tab && !(k.mods.cmd || k.mods.ctrl || k.mods.alt), &s.ix().popups.shared) else { return false };
         shared.borrow_mut().to_dialog = Some((dialog.clone(), k.mods.shift));
         tx.request_poll();
         true

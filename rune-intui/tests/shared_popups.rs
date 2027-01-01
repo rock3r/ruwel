@@ -25,7 +25,7 @@ impl Ui {
         self.rt.key(KeyEvent { key: key.clone(), mods: Mods::default() }); self.rt.key_up(KeyEvent { key, mods: Mods::default() });
         self.settle();
     }
-    fn id(&self, popup: &str) -> Option<PopupId> { ruwel::shared_popup::id::<State>(popup) }
+    fn id(&self, popup: &str) -> Option<PopupId> { ruwel::shared_popup::id(&self.rt.state, popup) }
     fn open(&self, popup: &str) -> PopupId { self.id(popup).unwrap_or_else(|| panic!("no native popup {popup}")) }
     /// Moves the pointer onto `key` in the native popup `popup`, and clicks it if `click`.
     fn point(&mut self, popup: &str, key: &str, click: bool) {
@@ -183,10 +183,41 @@ fn a_menu_goes_after_a_click_outside() {
     ui.settle();
     assert!(ui.id("menu.menu").is_some() && ui.rt.state.city.open, "the press opens the list, and the menu is still there");
     ui.rt.pointer_up(x, y);
-    ruwel::shared_popup::note_release(PointerButton::Primary);
+    ruwel::shared_popup::note_release(&ui.rt.state, PointerButton::Primary);
     ui.rt.invalidate();
     ui.settle();
     assert!(ui.id("menu.menu").is_none() && ui.rt.state.city.open);
+}
+
+/// Two windows of the same app, or of two apps, can have the same type of state. Each has popups of its own.
+#[test]
+fn two_windows_with_the_same_type_of_state_keep_their_popups_apart() {
+    let (mut one, mut two) = (Ui::new(), Ui::new());
+    one.click("menu");
+    two.settle();
+    assert!(one.id("menu.menu").is_some() && two.id("menu.menu").is_none(), "only the first window has the menu");
+    two.click("find");
+    one.settle();
+    assert_eq!((one.id("find_popup"), two.id("menu.menu")), (None, None));
+    assert!(one.id("menu.menu").is_some() && two.id("find_popup").is_some(), "both stay open");
+    two.key(Key::Text("h".into()));
+    one.point("menu.menu", "cut", true);
+    assert_eq!((one.rt.state.picked.as_slice(), two.rt.state.picked.as_slice()), (&["cut"][..], &[][..]), "a click picks in its own window");
+    assert_eq!((one.rt.state.query.text.to_string(), two.rt.state.query.text.to_string()), (String::new(), "h".to_string()), "the keys go to their own window");
+    assert!(one.id("menu.menu").is_none() && two.id("find_popup").is_some(), "the click closes only its own menu");
+
+    // The release of a click outside closes the menu of its own window, also when the other one has a turn first.
+    one.click("menu");
+    let (x, y) = one.rt.find("city").unwrap();
+    one.rt.pointer_move(x, y);
+    one.rt.pointer_down(x, y);
+    one.rt.pointer_up(x, y);
+    ruwel::shared_popup::note_release(&one.rt.state, PointerButton::Primary);
+    two.rt.invalidate();
+    two.settle();
+    one.rt.invalidate();
+    one.settle();
+    assert!(one.id("menu.menu").is_none() && two.id("find_popup").is_some());
 }
 
 /// An app's own window handlers run next to Ruwel's, if the app sets them before `connect` or after it. A headless run calls none

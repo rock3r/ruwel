@@ -41,10 +41,10 @@ fn a_dialog_of_the_patches_stays_open() {
 fn a_dialog_that_runes_host_closed_opens_again() {
     let mut ui = ui(TestWindow::new(400.0, 400.0), true);
     for (n, reason) in [(1, PopupDismissReason::ParentMoved), (2, PopupDismissReason::ParentResized)] {
-        let before = shared_popup::id::<App>("dlg").expect("a native popup");
+        let before = shared_popup::id(&ui.rt.state, "dlg").expect("a native popup");
         ui.rt.state.ix.popups.host().dismiss(before, reason);
         for _ in 0..3 { ui.settle() }
-        let after = shared_popup::id::<App>("dlg").unwrap_or_else(|| panic!("{reason:?} closed it"));
+        let after = shared_popup::id(&ui.rt.state, "dlg").unwrap_or_else(|| panic!("{reason:?} closed it"));
         assert_ne!(before, after);
         ui.click("press");
         assert_eq!((ui.rt.state.open, ui.rt.state.pressed), (true, n));
@@ -59,12 +59,12 @@ fn a_dialog_waits_for_its_window() {
     // The layout of a dialog that waits isn't checked: nobody sees it.
     let mut ui = ui(TestWindow::new(400.0, 400.0).without_lint(), true);
     ui.update(|s, tx| { s.open = false; closed(s, tx) });
-    assert_eq!(shared_popup::id::<App>("dlg"), None);
+    assert_eq!(shared_popup::id(&ui.rt.state, "dlg"), None);
     *ui.rt.state.ix.popups.host() = without_window;
     assert_eq!(ui.rt.state.ix.popups.host().open(&PopupSpec::new(PopupPlacement::at_point(0.0, 0.0, (9.0, 9.0)))).fallback_reason(), Some(PopupFallbackReason::ParentNotAvailable));
     ui.update(|s, _| { s.open = true; opened(s, "dlg") });
-    assert_eq!(shared_popup::id::<App>("dlg"), None);
+    assert_eq!(shared_popup::id(&ui.rt.state, "dlg"), None);
     ui.rt.state.ix.popups.host().bind_simulated(PopupAnchorRect::new(0.0, 0.0, 400.0, 400.0));
     for _ in 0..3 { ui.settle() }
-    assert!(shared_popup::id::<App>("dlg").is_some(), "it opens when it can");
+    assert!(shared_popup::id(&ui.rt.state, "dlg").is_some(), "it opens when it can");
 }

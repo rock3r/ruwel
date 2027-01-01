@@ -25,7 +25,7 @@ use rune::{Cx, El, ElementInfo, PointerButton, PopupAnchorEdge, PopupAnchorRect,
 use rune_host::runtime::api::shared_popup::{SharedPopupOp, SharedPopupOutcome};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -134,11 +134,25 @@ pub(super) struct Shared {
     to_dialog: Option<(UiKey, bool)>,
     /// The key of the window's root.
     root: Option<String>,
+    /// The buttons that went up in the window, and how many turns each still waits.
+    released: Vec<(PointerButton, u8)>,
+    /// What goes over the content of each popup.
+    cover: Option<Cover>,
 }
+
+/// The popups of the runtime whose view is running: of the window or, in the view of a popup, of the popup's window.
+#[derive(Default)]
+struct Here(Rc<RefCell<Shared>>);
 
 /// The native popups of a window. Part of [`Ix`](super::Ix), because Rune takes its host from the app's state.
 #[derive(Default)]
-pub struct Popups { host: Option<PopupHost> }
+pub struct Popups {
+    host: Option<PopupHost>,
+    /// The popups of the window that shows this state, since its first one. A handler gets the state, and no view is running then.
+    shared: Option<Rc<RefCell<Shared>>>,
+    /// The app in [`APPS`].
+    app: Option<u64>,
+}
 
 /// A copy of an app's state has no windows of its own.
 impl Clone for Popups { fn clone(&self) -> Self { Popups::default() } }
@@ -146,28 +160,33 @@ impl std::fmt::Debug for Popups { fn fmt(&self, f: &mut std::fmt::Formatter<'_>)
 
 /// What Ruwel does in a window's turn for the popups of one type of state.
 #[cfg(not(target_arch = "wasm32"))]
-type Turn<S> = fn(&mut S, SharedPopupOp, &mut Tx) -> SharedPopupOutcome;
+type Turn<S> = fn(&mut S, u64, SharedPopupOp, &mut Tx) -> SharedPopupOutcome;
 
-/// How to get from a state to its host.
-type Hosts<S> = (fn(&S) -> Option<&PopupHost>, fn(&mut S) -> &mut PopupHost);
+/// How to get from a state to its popups.
+type Access<S> = (fn(&S) -> &Popups, fn(&mut S) -> &mut Popups);
+
+/// An app that [`connect`] got. Two of them can have the same type of state.
+struct Connected {
+    /// Wakes its window. A wake that a window event handler asks for is lost when the handler changes nothing.
+    wake: Rc<dyn Fn()>,
+    /// Its window, until its host has it.
+    window: Option<WindowHandle>,
+}
+
+/// How many handlers of window events there can be for one type of state.
+const HANDLERS: usize = 8;
 
 thread_local! {
     /// The [`Turn`] of each type of state that has shown a popup. `fonts::app` knows only that a state is `'static`.
     static TURNS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
-    /// The [`Hosts`] of the same types of state, for a test that knows only that a state is `'static`.
-    static HOSTS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
-    /// The window of each app by its type of state, until its host has it.
-    static WINDOWS: RefCell<HashMap<TypeId, WindowHandle>> = RefCell::default();
-    /// What wakes the window of each app. A wake that a window event handler asks for is lost when the handler changes nothing.
-    static WAKES: RefCell<HashMap<TypeId, Rc<dyn Fn()>>> = RefCell::default();
-    /// The [`Cover`] of each type of state that has one.
-    static COVERS: RefCell<HashMap<TypeId, Cover>> = RefCell::default();
-    /// The popups of each app that [`connect`] got, by its type of state.
-    static CONNECTED: RefCell<HashMap<TypeId, Rc<RefCell<Shared>>>> = RefCell::default();
-    /// The [`OnEvent`] of each app that has one of its own.
-    static OWN: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
-    /// The buttons that went up in the window, and how many turns each still waits.
-    static RELEASED: RefCell<Vec<(PointerButton, u8)>> = const { RefCell::new(Vec::new()) };
+    /// The [`Access`] of the same types of state, for what knows only that a state is `'static`.
+    static ACCESS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
+    /// The types of state that [`connect`] got.
+    static CONNECTED: RefCell<HashSet<TypeId>> = RefCell::default();
+    static APPS: RefCell<HashMap<u64, Connected>> = RefCell::default();
+    /// The apps' own handlers (`Vec<OnEvent<S>>`) for each type of state `S`. Rune takes a plain function, which can hold no data, so
+    /// [`window_event`] runs its own place of this.
+    static OWN: RefCell<HashMap<TypeId, Box<dyn Any>>> = RefCell::default();
 }
 
 /// What an app does with an event of its window, as in Rune's `App::on_window_event`.
@@ -175,16 +194,29 @@ type OnEvent<S> = fn(&mut S, &rune::WindowEvent, &mut Tx) -> bool;
 
 /// Lets Rune's own host show the tooltips, combo box lists and menus of `app`'s window. It uses the app's `popup_host`, so the app
 /// can't have its own. It also uses `on_window` and `on_window_event`, and keeps what `app` has there. After this call, an app adds
-/// its own with [`on_window`] and [`on_window_event`]. A second window with the same type of state isn't covered.
+/// its own with [`on_window`] and [`on_window_event`].
+///
+/// A second window with a state of its own is an app too (`rune::WindowSpec`), so it also needs this call. It can have the same type of
+/// state. A `rune::SharedWindowSpec`, a second window of one state, can't show popups this way: Rune gives it no `popup_host`.
+#[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
 pub fn connect<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
-    CONNECTED.with_borrow_mut(|c| c.insert(TypeId::of::<S>(), Rc::default()));
+    CONNECTED.with_borrow_mut(|c| c.insert(TypeId::of::<S>()));
     let handle = app.handle();
-    WAKES.with_borrow_mut(|w| w.insert(TypeId::of::<S>(), Rc::new(move || handle.wake())));
+    let id = APPS.with_borrow_mut(|apps| {
+        let id = apps.len() as u64;
+        apps.insert(id, Connected { wake: Rc::new(move || handle.wake()), window: None });
+        id
+    });
     #[cfg(not(target_arch = "wasm32"))]
-    set_own::<S>(app.on_window_event.take());
-    // The host has no size, so making one costs nothing.
-    let app = app.popup_host(|_: &mut S| Box::leak(Box::new(Connection))).on_window_event(window_event::<S>);
-    on_window(app, |window| WINDOWS.with_borrow_mut(|w| { w.insert(TypeId::of::<S>(), window.clone()); }))
+    {
+        app.on_window_event = Some(handler::<S>(app.on_window_event));
+        // `App::popup_host` takes a plain function, which couldn't tell which app it is.
+        app.runtime.shared_popup_sync = Some(std::sync::Arc::new(move |s: &mut S, op: SharedPopupOp, tx: &mut Tx| {
+            let turn = TURNS.with_borrow(|t| t.get(&TypeId::of::<S>()).cloned());
+            turn.and_then(|t| t.downcast_ref::<Turn<S>>().copied()).map_or_else(SharedPopupOutcome::default, |turn| turn(s, id, op, tx))
+        }));
+    }
+    on_window(app, move |window| APPS.with_borrow_mut(|apps| if let Some(app) = apps.get_mut(&id) { app.window = Some(window.clone()) }))
 }
 
 /// Rune's `App::on_window_event` for an app of [`connect`]. Rune keeps one handler, and Ruwel needs it to close its popups, so a
@@ -193,9 +225,7 @@ pub fn connect<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
 /// An event that `f` consumes by returning `true` also does nothing to Ruwel's popups.
 #[must_use]
 pub fn on_window_event<S: 'static>(app: rune::App<S>, f: OnEvent<S>) -> rune::App<S> {
-    if !connected::<S>() { return app.on_window_event(f) }
-    set_own::<S>(Some(f));
-    app
+    app.on_window_event(if connected::<S>() { handler::<S>(Some(f)) } else { f })
 }
 
 /// Rune's `App::on_window`, but what `app` already does with its new window stays, such as what [`connect`] does. `f` runs last.
@@ -205,39 +235,43 @@ pub fn on_window<S: 'static>(mut app: rune::App<S>, mut f: impl FnMut(&WindowHan
     app.on_window(move |window| { if let Some(before) = &mut before { before(window) } f(window) })
 }
 
-fn set_own<S: 'static>(f: Option<OnEvent<S>>) {
-    OWN.with_borrow_mut(|o| match f { Some(f) => o.insert(TypeId::of::<S>(), Rc::new(f)), None => o.remove(&TypeId::of::<S>()) });
+/// Ruwel's handler of window events, with `own` before it.
+fn handler<S: 'static>(own: Option<OnEvent<S>>) -> OnEvent<S> {
+    let Some(own) = own else { return |s, event, tx| heard(s, event, None, tx) };
+    let places: [OnEvent<S>; HANDLERS] = [window_event::<S, 0>, window_event::<S, 1>, window_event::<S, 2>, window_event::<S, 3>, window_event::<S, 4>, window_event::<S, 5>, window_event::<S, 6>, window_event::<S, 7>];
+    let at = OWN.with_borrow_mut(|all| {
+        let all = all.entry(TypeId::of::<S>()).or_insert_with(|| Box::new(Vec::<OnEvent<S>>::new())).downcast_mut::<Vec<OnEvent<S>>>().expect("the handlers of S");
+        all.iter().position(|f| std::ptr::fn_addr_eq(*f, own)).unwrap_or_else(|| { all.push(own); all.len() - 1 })
+    });
+    places.get(at).copied().unwrap_or_else(|| {
+        popup::warn(&format!("ruwel: more than {HANDLERS} handlers of window events for {}, so popups don't hear the events of this window", std::any::type_name::<S>()));
+        own
+    })
 }
 
-fn window_event<S: 'static>(s: &mut S, event: &rune::WindowEvent, tx: &mut Tx) -> bool {
-    let own = OWN.with_borrow(|o| o.get(&TypeId::of::<S>()).cloned());
-    let consumed = own.and_then(|f| f.downcast_ref::<OnEvent<S>>().copied()).is_some_and(|f| f(s, event, tx));
+fn window_event<S: 'static, const N: usize>(s: &mut S, event: &rune::WindowEvent, tx: &mut Tx) -> bool {
+    let own = OWN.with_borrow(|all| all.get(&TypeId::of::<S>()).and_then(|f| f.downcast_ref::<Vec<OnEvent<S>>>()).and_then(|f| f.get(N).copied()));
+    heard(s, event, own, tx)
+}
+
+/// Does what Ruwel's popups need after `event`, which `own` hears first.
+fn heard<S: 'static>(s: &mut S, event: &rune::WindowEvent, own: Option<OnEvent<S>>, tx: &mut Tx) -> bool {
+    let consumed = own.is_some_and(|f| f(s, event, tx));
     // Rune has no handler of an element for a release elsewhere. The turn comes after what the click landed on heard it.
     let wakes = match event {
-        rune::WindowEvent::PointerButton { button, pressed: false, .. } if !consumed => { note_release(*button); true }
+        rune::WindowEvent::PointerButton { button, pressed: false, .. } if !consumed => { note_release(s, *button); true }
         rune::WindowEvent::Focused(_) => true,
         _ => false,
     };
-    if wakes && let Some(wake) = WAKES.with_borrow(|w| w.get(&TypeId::of::<S>()).cloned()) { wake() }
+    // Without an app there, the window has shown no popup yet.
+    if wakes && let Some(wake) = popups(s).and_then(|p| wake(p.app?)) { wake() }
     consumed
 }
 
-/// Notes that `button` went up in the window. A headless run calls no `App::on_window_event`, so its tests call this.
-pub fn note_release(button: PointerButton) { RELEASED.with_borrow_mut(|r| r.push((button, CLICK_TURNS))) }
+fn wake(app: u64) -> Option<Rc<dyn Fn()>> { APPS.with_borrow(|apps| apps.get(&app).map(|app| app.wake.clone())) }
 
-/// Rune asks for the app's host in each turn of the window.
-struct Connection;
-
-impl rune_host::app::SharedPopupHost for Connection {
-    /// Rune calls it only where there is no `shared_popup_op_for`.
-    fn sync_shared_for<S: 'static>(_: &mut S, _: fn(&mut S) -> &mut Self, _: u64, _: &mut Tx) -> bool { false }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn shared_popup_op_for<S: 'static>(state: &mut S, _: fn(&mut S) -> &mut Self, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutcome {
-        let turn = TURNS.with_borrow(|t| t.get(&TypeId::of::<S>()).cloned());
-        turn.and_then(|t| t.downcast_ref::<Turn<S>>().copied()).map_or_else(SharedPopupOutcome::default, |turn| turn(state, op, tx))
-    }
-}
+/// Notes that `button` went up in the window of `state`. A headless run calls no `App::on_window_event`, so its tests call this.
+pub fn note_release<S: 'static>(state: &S, button: PointerButton) { if let Some(shared) = of_state(state) { shared.borrow_mut().note_release(button) } }
 
 /// Where the native popup keyed `popup` is, in the window's points, if it is open.
 pub(super) fn rect<S: 'static>(popup: &str) -> Option<[f32; 4]> {
@@ -251,18 +285,20 @@ pub(super) fn rect<S: 'static>(popup: &str) -> Option<[f32; 4]> {
 fn host<S: HasIx>(s: &mut S) -> &mut PopupHost { s.ix_mut().popups.host() }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn turn<S: HasIx>(s: &mut S, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutcome {
+fn turn<S: HasIx>(s: &mut S, app: u64, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutcome {
     let run = <PopupHost as rune_host::app::SharedPopupHost>::shared_popup_op_for::<S>;
+    s.ix_mut().popups.app = Some(app);
     let SharedPopupOp::Sync(req) = &op else { return run(s, host::<S>, op, tx) };
     // Rune tells only the root element that the window is no longer the active one, and the root is the app's.
     let active = req.parent_window_focused;
-    let was_inactive = of::<S>().is_some_and(|shared| std::mem::replace(&mut shared.borrow_mut().inactive, !active));
+    let shared = s.ix().popups.shared.clone();
+    let was_inactive = shared.as_ref().is_some_and(|shared| std::mem::replace(&mut shared.borrow_mut().inactive, !active));
     if was_inactive == active { host(s).handle_parent_focus_changed(active) }
     left(s, tx);
     let opened = s.ix_mut().popups.settle::<S>(tx);
     let mut outcome = run(s, host::<S>, op, tx);
     let mut changed = opened | notes(s, tx);
-    if let Some(shared) = of::<S>() {
+    if let Some(shared) = &shared {
         let host = host(s);
         for p in shared.borrow_mut().slots.iter_mut().flatten() {
             let at = p.id.and_then(|id| host.root_relative_rect(id)).map(|r| [r.x(), r.y()]);
@@ -275,21 +311,22 @@ fn turn<S: HasIx>(s: &mut S, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutco
             if let Some(a) = shared.borrow_mut().anchors.get_mut(&key) { changed |= a.known != at; a.known = at }
         }
     }
-    if let Some(shared) = of::<S>() {
+    if let Some(shared) = &shared {
         let in_dialog = tab::in_dialog(&shared.borrow(), host(s));
         if tab::turn(&mut shared.borrow_mut(), in_dialog, tx) { tx.wake_after(SOON) }
     }
-    if let Some((key, _)) = of::<S>().and_then(|shared| shared.borrow_mut().focus_back.take_if(|f| f.1)) { tx.focus(key, false); changed = true }
-    if let Some(shared) = of::<S>() {
+    if let Some((key, _)) = shared.as_ref().and_then(|shared| shared.borrow_mut().focus_back.take_if(|f| f.1)) { tx.focus(key, false); changed = true }
+    if let Some(shared) = &shared {
         let mut shared = shared.borrow_mut();
         match &mut shared.focus_first {
             Some((_, turns)) if *turns > 0 => { *turns -= 1; changed = true }
             first => if let Some((dialog, _)) = first.take() { tx.focus_next_in(dialog, tx.focus_visible()); changed = true }
         }
     }
-    let (due, early): (Vec<_>, Vec<_>) = RELEASED.take().into_iter().partition(|r| r.1 == 0);
+    let released = shared.as_ref().map(|shared| std::mem::take(&mut shared.borrow_mut().released)).unwrap_or_default();
+    let (due, early): (Vec<_>, Vec<_>) = released.into_iter().partition(|r| r.1 == 0);
     changed |= !early.is_empty();
-    RELEASED.with_borrow_mut(|r| r.extend(early.into_iter().map(|(button, turns)| (button, turns - 1))));
+    if let Some(shared) = &shared { shared.borrow_mut().released.extend(early.into_iter().map(|(button, turns)| (button, turns - 1))) }
     for (button, _) in due { changed |= popup::released(s, button, tx) }
     outcome.mutated |= changed;
     outcome
@@ -298,7 +335,7 @@ fn turn<S: HasIx>(s: &mut S, op: SharedPopupOp, tx: &mut Tx) -> SharedPopupOutco
 /// Takes the hover and the focus from the popups that go in this turn. Their trees go with them, and nothing in them hears it.
 #[cfg(not(target_arch = "wasm32"))]
 fn left<S: HasIx>(s: &mut S, tx: &mut Tx) {
-    let Some(shared) = of::<S>() else { return };
+    let Some(shared) = s.ix().popups.shared.clone() else { return };
     let gone: Vec<_> = shared.borrow().slots.iter().flatten().filter(|p| p.left && p.mounted <= 0).map(|p| (p.key.clone(), p.back.clone().filter(|_| p.focused))).collect();
     for (key, back) in gone {
         let ix = s.ix_mut();
@@ -317,8 +354,8 @@ pub(super) fn returns_focus<S: 'static>(key: &UiKey, to: UiKey) {
 
 /// Gives the focus to the element keyed `key`, which a popup that closes now hangs from. In a dialog it waits for the dialog's tree, where the
 /// element may take no focus before.
-pub(super) fn focus_anchor<S: 'static>(key: &str, ring: bool, tx: &mut Tx) {
-    match of::<S>().filter(|shared| shared.borrow().popup_of(key).is_some()) {
+pub(super) fn focus_anchor<S: HasIx>(s: &S, key: &str, ring: bool, tx: &mut Tx) {
+    match s.ix().popups.shared.clone().filter(|shared| shared.borrow().popup_of(key).is_some()) {
         Some(shared) => { shared.borrow_mut().give_back(key.to_owned().into()); tx.request_poll() }
         None => tx.focus(key, ring),
     }
@@ -327,7 +364,7 @@ pub(super) fn focus_anchor<S: 'static>(key: &str, ring: bool, tx: &mut Tx) {
 /// Hears what became of the popups. Returns whether a view has to run again.
 fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
     let mut changed = false;
-    let Some(shared) = of::<S>() else { return false };
+    let Some(shared) = s.ix().popups.shared.clone() else { return false };
     for note in host(s).take_notifications() {
         let (id, reason) = match note {
             // The app didn't close it, so it opens again at its place in the window. Rune's Windows and X11 hosts do this when they can't place a popup again after the window moved.
@@ -355,15 +392,32 @@ fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
 }
 
 impl Popups {
+    /// Gives the focus to `key` in the dialog under the one that closes now.
+    pub(super) fn give_back(&self, key: UiKey) { if let Some(shared) = &self.shared { shared.borrow_mut().give_back(key) } }
+
+    /// Whether Rune's own host shows the popup keyed `key`.
+    pub(super) fn is_open(&self, key: &UiKey) -> bool { self.shared.as_ref().is_some_and(|shared| shared.borrow().id(key.as_str()).is_some()) }
+
+    /// Records that the app closed the popup keyed `key`, and with it what opened over it.
+    pub(super) fn note_closed(&self, key: &UiKey) {
+        let Some(shared) = &self.shared else { return };
+        let mut shared = shared.borrow_mut();
+        let Some(order) = shared.slots.iter().flatten().find(|p| p.key == *key).map(|p| p.order) else { return };
+        for p in shared.slots.iter_mut().flatten().filter(|p| p.order >= order) { p.closed = true }
+    }
+
+    /// Whether the app closed the popup keyed `key`, while Rune's own host still shows it.
+    pub(super) fn is_closed(&self, key: &UiKey) -> bool { self.shared.as_ref().is_some_and(|shared| shared.borrow().slots.iter().flatten().any(|p| p.key == *key && p.closed)) }
+
     /// Rune's host. Tests read the popups' trees and pixels from it.
     pub fn host(&mut self) -> &mut PopupHost { self.host.get_or_insert_with(PopupHost::new) }
 
     /// Opens, moves and closes the native popups so that they are what the view wants. Returns whether a view has to run again.
     fn settle<S: HasIx>(&mut self, tx: &mut Tx) -> bool {
-        let Some(shared) = of::<S>() else { return false };
-        if let Some(window) = WINDOWS.with_borrow_mut(|w| w.remove(&TypeId::of::<S>())) {
+        let Some(shared) = self.shared.clone() else { return false };
+        if let Some(app) = self.app && let Some(window) = APPS.with_borrow_mut(|apps| apps.get_mut(&app)?.window.take()) {
             self.host().bind_window(window);
-            if let Some(wake) = WAKES.with_borrow(|w| w.get(&TypeId::of::<S>()).cloned()) { self.host().set_waker(move || wake()) }
+            if let Some(wake) = wake(app) { self.host().set_waker(move || wake()) }
         }
         let set_up = shared.borrow_mut().set_up.take();
         if let Some(set_up) = set_up { set_up(self.host()) }
@@ -453,8 +507,20 @@ impl Shared {
     }
 }
 
-/// The popups of the app whose state is an `S`, if it is connected.
-pub(super) fn of<S: 'static>() -> Option<Rc<RefCell<Shared>>> { CONNECTED.with_borrow(|c| c.get(&TypeId::of::<S>()).cloned()) }
+/// The popups of the window whose view, or whose popup's view, is running, if [`connect`] got apps with this type of state. Only for a
+/// view: a handler takes them from its state ([`Popups::shared`]).
+pub(super) fn of<S: 'static>() -> Option<Rc<RefCell<Shared>>> { connected::<S>().then(|| rune::runtime_slot(Here::default, None).borrow().0.clone()) }
+
+/// [`of`] for a test, which has the window's runtime.
+fn of_runtime<S: 'static>(rt: &rune::Runtime<S>) -> Option<Rc<RefCell<Shared>>> {
+    let _slots = rt.host.companion.scope(rt.commit.commits);
+    of::<S>()
+}
+
+/// What `state` has of its window's popups, for what knows only that it is `'static`. `None` until an app with this type of state has shown a popup.
+fn popups<S: 'static>(state: &S) -> Option<&Popups> { Some(access::<S>()?.0(state)) }
+
+fn of_state<S: 'static>(state: &S) -> Option<Rc<RefCell<Shared>>> { popups(state)?.shared.clone() }
 
 /// The box of the element keyed `key` in the popup that it is in, in that popup's points. See [`Shared::anchor`].
 pub(super) fn in_own_popup<S: 'static>(key: &UiKey) -> Option<[f32; 4]> { of::<S>()?.borrow().anchors.get(key)?.at.as_ref().map(|at| at.1) }
@@ -466,29 +532,18 @@ pub(super) fn takes_tab<S: 'static>(key: &UiKey, dialog: Option<UiKey>) -> bool 
         .is_some_and(|p| { (p.tab, p.dialog) = (dialog.is_none(), dialog); p.tab }))
 }
 
-/// Records that the app closed the popup keyed `key`, and with it what opened over it.
-pub(super) fn note_closed<S: 'static>(key: &UiKey) {
-    let Some(shared) = of::<S>() else { return };
-    let mut shared = shared.borrow_mut();
-    let Some(order) = shared.slots.iter().flatten().find(|p| p.key == *key).map(|p| p.order) else { return };
-    for p in shared.slots.iter_mut().flatten().filter(|p| p.order >= order) { p.closed = true }
-}
-
-/// Whether the app closed the popup keyed `key`, while Rune's own host still shows it.
-pub(super) fn is_closed<S: 'static>(key: &UiKey) -> bool { of::<S>().is_some_and(|shared| shared.borrow().slots.iter().flatten().any(|p| p.key == *key && p.closed)) }
-
-/// Whether Rune's own host shows the popup keyed `key`, or is asked to.
+/// Whether Rune's own host shows the popup keyed `key`, or is asked to. For a view.
 pub(super) fn shows<S: 'static>(key: &UiKey) -> bool { of::<S>().is_some_and(|shared| shared.borrow().slots.iter().flatten().any(|p| p.key == *key)) }
 
-/// The native popup keyed `key` of the app whose state is an `S`, if it is open. Tests use it with [`Popups::host`].
-pub fn id<S: 'static>(key: &str) -> Option<PopupId> { of::<S>()?.borrow().slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
+/// The native popup keyed `key` in the window of `state`, if it is open. Tests use it with [`Popups::host`].
+pub fn id<S: 'static>(state: &S, key: &str) -> Option<PopupId> { of_state(state)?.borrow().id(key) }
 
 /// What the Layout Inspector puts over the content of a popup, from the popup's key and its place in the window's points.
 pub(super) type Cover = Rc<dyn Fn(&str, [f32; 4]) -> Vec<El>>;
 
-/// Puts `over` over the content of each popup of the app whose state is an `S`, until the next call.
+/// Puts `over` over the content of each popup of the window whose view is running, until the next call.
 pub(super) fn cover<S: 'static>(over: Option<Cover>) {
-    COVERS.with_borrow_mut(|c| match over { Some(over) => { c.insert(TypeId::of::<S>(), over); } None => { c.remove(&TypeId::of::<S>()); } });
+    if let Some(shared) = of::<S>() { shared.borrow_mut().cover = over }
 }
 
 /// What the path of each element of the popup keyed `key` begins with in [`elements`].
@@ -507,7 +562,7 @@ pub fn element_in_window(mut e: ElementInfo, popup: &str, at: [f32; 2]) -> Eleme
 /// Each open native popup, the lowest first: its key, its place in the window's points, and its elements in its own points.
 pub fn trees<S: 'static>(state: &S) -> Vec<(UiKey, [f32; 4], Vec<ElementInfo>)> {
     let Some(host) = host_in(state) else { return Vec::new() };
-    open::<S>().into_iter().filter_map(|(key, id)| {
+    open(state).into_iter().filter_map(|(key, id)| {
         let r = host.root_relative_rect(id)?;
         Some((key, [r.x(), r.y(), r.width(), r.height()], host.popup_elements(id)))
     }).collect()
@@ -515,13 +570,13 @@ pub fn trees<S: 'static>(state: &S) -> Vec<(UiKey, [f32; 4], Vec<ElementInfo>)> 
 
 /// What a screen reader gets of the native popup keyed `key`, whose elements are `tree`, in the popup's own points.
 pub(super) fn accessibility<S: 'static>(state: &S, key: &str, tree: &[ElementInfo]) -> Option<serde_json::Value> {
-    let json = host_in(state)?.popup_accessibility_json(id::<S>(key)?)?;
+    let json = host_in(state)?.popup_accessibility_json(id(state, key)?)?;
     Some(super::accessibility_value(&json.to_string(), tree))
 }
 
 /// What Rune drew last of the native popup keyed `key`.
 pub(super) fn drawn<S: 'static>(state: &S, key: &str) -> Option<super::layout_lint::Drawn> {
-    host_in(state)?.popup_scene(id::<S>(key)?).map(super::layout_lint::Drawn::of_popup)
+    host_in(state)?.popup_scene(id(state, key)?).map(super::layout_lint::Drawn::of_popup)
 }
 
 /// Adds the popup keyed `popup`, whose elements are `tree`, to the elements of the window in `all`.
@@ -530,26 +585,26 @@ pub fn add_to_window(all: &mut Vec<ElementInfo>, popup: &str, [x, y, ..]: [f32; 
     all.extend(tree.into_iter().map(|e| ElementInfo { parent: e.parent.map(|at| first + at), ..element_in_window(e, popup, [x, y]) }));
 }
 
-/// Places the native popups of the app whose state is an `S` on `screen`, for a headless run, which has no display.
-pub fn headless_screen<S: 'static>(screen: ScreenGeometry) { if let Some(shared) = of::<S>() { shared.borrow_mut().headless = Some(screen) } }
+/// Places the native popups of `rt` on `screen`, for a headless run, which has no display.
+pub fn headless_screen<S: 'static>(rt: &rune::Runtime<S>, screen: ScreenGeometry) { if let Some(shared) = of_runtime(rt) { shared.borrow_mut().headless = Some(screen) } }
 
-/// Whether the app whose state is an `S` got [`connect`].
-pub fn connected<S: 'static>() -> bool { of::<S>().is_some() }
+/// Whether [`connect`] got an app whose state is an `S`.
+pub fn connected<S: 'static>() -> bool { CONNECTED.with_borrow(|c| c.contains(&TypeId::of::<S>())) }
 
 /// Changes the host of a headless run before its first popup opens, as `ruwel-test` does for a clock of its own.
-pub fn on_headless_host<S: 'static>(set_up: impl FnOnce(&mut PopupHost) + 'static) { if let Some(shared) = of::<S>() { shared.borrow_mut().set_up = Some(Box::new(set_up)) } }
+pub fn on_headless_host<S: 'static>(rt: &rune::Runtime<S>, set_up: impl FnOnce(&mut PopupHost) + 'static) { if let Some(shared) = of_runtime(rt) { shared.borrow_mut().set_up = Some(Box::new(set_up)) } }
 
-fn hosts<S: 'static>() -> Option<Hosts<S>> { HOSTS.with_borrow(|h| h.get(&TypeId::of::<S>()).cloned())?.downcast_ref::<Hosts<S>>().copied() }
+fn access<S: 'static>() -> Option<Access<S>> { ACCESS.with_borrow(|a| a.get(&TypeId::of::<S>()).cloned())?.downcast_ref::<Access<S>>().copied() }
 
 /// Rune's host in `state`, for a test that doesn't know how the state holds it. `None` until the app has shown a popup.
-pub fn host_in<S: 'static>(state: &S) -> Option<&PopupHost> { hosts::<S>()?.0(state) }
+pub fn host_in<S: 'static>(state: &S) -> Option<&PopupHost> { popups(state)?.host.as_ref() }
 
 /// [`host_in`], to send input to a popup.
-pub fn host_in_mut<S: 'static>(state: &mut S) -> Option<&mut PopupHost> { Some(hosts::<S>()?.1(state)) }
+pub fn host_in_mut<S: 'static>(state: &mut S) -> Option<&mut PopupHost> { Some(access::<S>()?.1(state).host()) }
 
-/// The open native popups of the app whose state is an `S`, by key, the lowest first. Tests use it with [`Popups::host`].
-pub fn open<S: 'static>() -> Vec<(UiKey, PopupId)> {
-    let Some(shared) = of::<S>() else { return Vec::new() };
+/// The open native popups in the window of `state`, by key, the lowest first. Tests use it with [`Popups::host`].
+pub fn open<S: 'static>(state: &S) -> Vec<(UiKey, PopupId)> {
+    let Some(shared) = of_state(state) else { return Vec::new() };
     let mut open: Vec<_> = shared.borrow().slots.iter().flatten().filter_map(|p| Some((p.order, p.key.clone(), p.id?))).collect();
     open.sort_by_key(|p| p.0);
     open.into_iter().map(|(_, key, id)| (key, id)).collect()
@@ -559,6 +614,10 @@ pub fn open<S: 'static>() -> Vec<(UiKey, PopupId)> {
 const FAR: f32 = 1.0e5;
 
 impl Shared {
+    fn id(&self, key: &str) -> Option<PopupId> { self.slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
+
+    fn note_release(&mut self, button: PointerButton) { self.released.push((button, CLICK_TURNS)) }
+
     /// Gives the focus to `key`, in the dialog under the one that closes now. Rune gives the focus before it builds that
     /// dialog's tree again, which is still inert then, so the focus waits for the tree.
     pub(super) fn give_back(&mut self, key: UiKey) { self.focus_back = Some((key, false)) }
@@ -604,6 +663,9 @@ impl Shared {
 pub(super) struct Opener(pub Rc<RefCell<Shared>>, pub bool, pub bool);
 
 impl Opener {
+    /// Whether the popup keyed `key` is open.
+    pub(super) fn is_open(&self, key: &UiKey) -> bool { self.0.borrow().id(key.as_str()).is_some() }
+
     /// Whether Rune refused the popup keyed `key`, which is still open for the app.
     pub(super) fn refused(&self, key: &UiKey) -> bool { self.0.borrow().slots.iter().flatten().any(|p| p.key == *key && p.refused) }
 
@@ -614,7 +676,7 @@ impl Opener {
         let shared = &self.0;
         #[cfg(not(target_arch = "wasm32"))]
         TURNS.with_borrow_mut(|t| { t.entry(TypeId::of::<S>()).or_insert_with(|| Rc::new(turn::<S> as Turn<S>)); });
-        HOSTS.with_borrow_mut(|h| { h.entry(TypeId::of::<S>()).or_insert_with(|| { let hosts: Hosts<S> = (|s| s.ix().popups.host.as_ref(), host::<S>); Rc::new(hosts) }); });
+        ACCESS.with_borrow_mut(|a| { a.entry(TypeId::of::<S>()).or_insert_with(|| { let access: Access<S> = (|s| &s.ix().popups, |s| &mut s.ix_mut().popups); Rc::new(access) }); });
         let scale = cx.env().scale;
         let size = shared.borrow().size(cx, key).map(|r| [r[0].floor().max(1.0), r[1].floor().max(1.0)]);
         let known = shared.borrow().geometry(scale);
@@ -653,12 +715,16 @@ impl Opener {
             }
             shared.slots.iter().flatten().any(|p| p.key == *key && p.size.is_none() && !p.refused)
         };
-        let (came, left) = (key.clone(), key.clone());
+        let (came, left, here, there) = (key.clone(), key.clone(), shared.clone(), shared.clone());
         let measured = measures.then(|| el().absolute(at[0] - from[0], at[1] - from[1]).size(0.0, 0.0).clip_rounded(0.0).a11y_hidden().inert().child(bare(content)));
         el().key(format!("{key}__native")).role("presentation").absolute(0.0, 0.0).size(0.0, 0.0)
-            .on_mount(move |_: &mut S, _| held::<S>(&came, 1))
-            .on_unmount(move |_: &mut S, _| held::<S>(&left, -1))
-            .on_screen_layout(|_: &mut S, r| if let Some(shared) = of::<S>() { shared.borrow_mut().screen = Some(([r[0], r[1]], rune::displays())) })
+            .on_mount(move |s: &mut S, _| {
+                // Another window with the same state has no popups of Rune's host, and this state keeps those of the first.
+                s.ix_mut().popups.shared.get_or_insert_with(|| here.clone());
+                held(&here, &came, 1);
+            })
+            .on_unmount(move |_: &mut S, _| held(&there, &left, -1))
+            .on_screen_layout(|s: &mut S, r| if let Some(shared) = &s.ix().popups.shared { shared.borrow_mut().screen = Some(([r[0], r[1]], rune::displays())) })
             .children(measured).children(keys)
     }
 }
@@ -675,13 +741,12 @@ fn bare(mut e: El) -> El {
 pub(super) fn dialog<S: HasIx>(key: &UiKey) -> El {
     let me = format!("{key}__dialog");
     el().key(me.clone()).role("dialog").a11y_modal()
-        .on_mount(move |_: &mut S, _| if let Some(shared) = of::<S>() { shared.borrow_mut().focus_first = Some((me.clone(), 1)) })
-        .on_focus_within_change(|_: &mut S, within, _| if within && let Some(shared) = of::<S>() { shared.borrow_mut().focus_first = None })
+        .on_mount(move |s: &mut S, _| if let Some(shared) = &s.ix().popups.shared { shared.borrow_mut().focus_first = Some((me.clone(), 1)) })
+        .on_focus_within_change(|s: &mut S, within, _| if within && let Some(shared) = &s.ix().popups.shared { shared.borrow_mut().focus_first = None })
 }
 
 /// An element that holds the popup keyed `key` came (1) or went (-1).
-fn held<S: 'static>(key: &UiKey, by: i32) {
-    let Some(shared) = of::<S>() else { return };
+fn held(shared: &RefCell<Shared>, key: &UiKey, by: i32) {
     if let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.key == *key) { p.mounted += by; p.left |= by < 0 }
 }
 
@@ -713,7 +778,9 @@ type Later<S> = Rc<dyn Fn(&S, &Cx<S>) -> El>;
 /// The view of the native popup in slot `N`.
 fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     cx.no_focus_rescue();
-    let Some(popups) = of::<S>() else { return el() };
+    let Some(popups) = s.ix().popups.shared.clone() else { return el() };
+    // A popup has a runtime of its own, and the popups that open from it are its window's.
+    rune::runtime_slot(Here::default, None).borrow_mut().0 = popups.clone();
     let mut shared = popups.borrow_mut();
     let Some(p) = shared.slots.get_mut(N).and_then(Option::as_mut) else { return el() };
     if let Some(r) = cx.layout(&p.key) { p.size = Some([r[2], r[3]]) }
@@ -748,23 +815,23 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     // handler, so the popup says it itself: `instant_changes` for places and sizes, and no spring for colours. Content that animates
     // on its own account uses `El::animated_changes` and `El::motion`.
     let root = el().w_full().h_full().instant_changes().motion(rune::Spring::NONE).preserve_focus_on_press(true);
-    let cover = COVERS.with_borrow(|c| c.get(&TypeId::of::<S>()).cloned());
+    let cover = popups.borrow().cover.clone();
     let root = if covered { root.inert() } else { root };
     let content = if tab { tab::around::<S>(&key, content).into() } else { vec![content] };
     let root = match dialog { Some(dialog) => root.on_key(tab::to_dialog::<S>(dialog)), None => root };
     root.children(content)
-        .on_focus_within_change(move |_: &mut S, within, _| {
-            if let Some(shared) = of::<S>() && let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.key == key) { p.focused = within }
+        .on_focus_within_change(move |s: &mut S, within, _| {
+            if let Some(shared) = &s.ix().popups.shared && let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.key == key) { p.focused = within }
         })
         .children(over.into_iter().map(|o| o.1))
         // A press here is outside the other popups.
         .on_any_press(move |s: &mut S, button, e: rune::PointerEvent, tx| {
-            let hear: Vec<Observer> = of::<S>().map_or_else(Vec::new, |p| p.borrow().observers.values().cloned().collect());
+            let hear: Vec<Observer> = s.ix().popups.shared.as_ref().map_or_else(Vec::new, |p| p.borrow().observers.values().cloned().collect());
             for f in hear { f(button, [at[0] + e.window_x, at[1] + e.window_y]) }
             popup::went_down(s, button, tx);
         })
         // The window hears no button of a popup, so what the press was outside of hears here that it ended.
-        .on_any_release(|_: &mut S, button, _| note_release(button))
+        .on_any_release(|s: &mut S, button, _| note_release(s, button))
         .children(cover.map(|over| over(me.as_str(), [at[0], at[1], size[0], size[1]])).unwrap_or_default())
 }
 

@@ -21,7 +21,7 @@ pub fn same<S: 'static>(size: (f32, f32), app: impl Fn() -> App<S>, popups: &[(&
                 let mut ui = if dark { window.dark() } else { window }.open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
                 open(&mut ui);
                 let what = format!("{key} at scale {scale}, dark: {dark}");
-                assert_eq!(ruwel::shared_popup::id::<S>(key).is_some(), connect, "{what}: Rune's host shows it");
+                assert_eq!(ruwel::shared_popup::id(&ui.rt.state, key).is_some(), connect, "{what}: Rune's host shows it");
                 let picture = ui.popup_pictures().remove(*key).unwrap_or_else(|| panic!("{what}: no picture"));
                 assert!(picture.2.chunks(4).any(|p| p != &picture.2[..4]), "{what}: the picture is empty");
                 if !connect { patched.insert(what, picture); } else if let Some(apart) = pixels_apart(&patched[&what], &picture) { bad.push(format!("{what}: {apart}")) }

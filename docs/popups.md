@@ -212,6 +212,17 @@ ruwel::shared_popup::on_window(app, |window| remember(window.clone())).run()
 popups don't follow the window or don't open, and a release outside a popup doesn't close it. Handlers
 that the app set before `connect` stay.
 
+**Each window of an app needs `connect`.** A second window with a state of its own (Rune's `App::window`) is an app too, so connect it
+before you give it to the first one. Both can have the same type of state: each has popups of its own.
+
+```rust
+let mut app = ruwel::shared_popup::connect(ruwel::fonts::app(main));
+app.window(WindowSpec::from_app("second", ruwel::shared_popup::connect(ruwel::fonts::app(second))));
+```
+
+A second window of the *same* state (Rune's `App::shared_window`) can't show popups this way yet, because Rune gives such a window no popup host
+([anomalyco/rune#14028](https://github.com/anomalyco/rune/issues/14028)).
+
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:
 

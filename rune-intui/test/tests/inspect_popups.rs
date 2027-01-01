@@ -54,7 +54,7 @@ fn open(connect: bool, inspector: bool) -> Ui<App> {
     let app = ruwel::fonts::app(AppSpec::new("Test", (900.0, 600.0), state, view));
     let mut ui = TestWindow::new(900.0, 600.0).without_lint().open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
     ui.update(|s, _| s.inspector.open = inspector);
-    assert_eq!(ruwel::shared_popup::id::<App>("popup").is_some(), connect, "Rune's host shows it");
+    assert_eq!(ruwel::shared_popup::id(&ui.rt.state, "popup").is_some(), connect, "Rune's host shows it");
     ui
 }
 

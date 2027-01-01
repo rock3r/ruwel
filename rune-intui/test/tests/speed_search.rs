@@ -50,7 +50,7 @@ fn search(connect: bool, dialog: bool, others: Others) -> Ui<App> {
     ui.update(|_, tx| tx.focus("list", true));
     ui.type_text("p");
     ui.type_text("e");
-    assert_eq!(ruwel::shared_popup::id::<App>("input").is_some(), connect, "Rune's host shows it");
+    assert_eq!(ruwel::shared_popup::id(&ui.rt.state, "input").is_some(), connect, "Rune's host shows it");
     ui
 }
 
@@ -98,7 +98,7 @@ fn the_input_stays_on_the_screen() {
         let screen = || ScreenGeometry { origin: [0.0, 0.0], monitors: vec![Monitor::new([20.0, 60.0, 800.0, 600.0], 2.0)] };
         let app = ruwel::fonts::app(AppSpec::new("Test", (400.0, 400.0), state, view));
         let mut ui = TestWindow::new(400.0, 400.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
-        if connect { ruwel::shared_popup::headless_screen::<App>(screen()) } else { ui.rt.set_popup_screen(Some(screen()), true, false) }
+        if connect { ruwel::shared_popup::headless_screen(&ui.rt, screen()) } else { ui.rt.set_popup_screen(Some(screen()), true, false) }
         ui.update(|_, tx| tx.focus("list", true));
         ui.type_text("p");
         let [x, y, ..] = ui.get("input").bounds;

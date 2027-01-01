@@ -57,7 +57,7 @@ fn prefix(path: &str) -> Option<&str> { path.starts_with("popup ").then(|| path.
 /// The open popups, the lowest first.
 fn open<S: 'static>(rt: &Runtime<S>) -> Vec<Open> {
     let Some(host) = shared_popup::host_in(&rt.state) else { return Vec::new() };
-    shared_popup::open::<S>().into_iter().filter_map(|(key, id)| {
+    shared_popup::open(&rt.state).into_iter().filter_map(|(key, id)| {
         let r = host.root_relative_rect(id)?;
         Some(Open { key: key.as_str().to_owned(), id, rect: [r.x(), r.y(), r.width(), r.height()] })
     }).collect()
@@ -154,7 +154,7 @@ impl<S: 'static> Ui<S> {
         let press = |ui: &mut Self, key| {
             ui.rt.key(key);
             ui.frame(1.0 / 60.0);
-            while shared_popup::tab_passes::<S>() { ui.frame(1.0 / 60.0) }
+            while shared_popup::tab_passes(&ui.rt.state) { ui.frame(1.0 / 60.0) }
         };
         problems.extend(a11y_audit::tab_order(self, has_dialog, |ui| elements(&ui.rt).into_iter().filter(|e| !passes(e)).collect(), press, prefix));
         self.rt.core_mut().set_preserve_host_focus(false);
@@ -206,7 +206,7 @@ impl<S: 'static> Ui<S> {
             _ => {
                 self.rt.button_up(x, y, button);
                 // `App::on_window_event` tells an app of it, and a test has none.
-                if shared_popup::connected::<S>() { shared_popup::note_release(button); self.rt.invalidate() }
+                if shared_popup::connected::<S>() { shared_popup::note_release(&self.rt.state, button); self.rt.invalidate() }
             }
         }
     }

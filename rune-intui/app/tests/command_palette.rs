@@ -353,7 +353,7 @@ fn the_palette_works_the_same_with_runes_own_popup_host() {
             tx.focus("field", false)
         });
         ui.update(|_, tx| tx.dispatch_action("find"));
-        assert_eq!(ruwel::shared_popup::id::<App>(command_palette::PALETTE).is_some(), connect, "Rune's host shows it");
+        assert_eq!(ruwel::shared_popup::id(&ui.rt.state, command_palette::PALETTE).is_some(), connect, "Rune's host shows it");
         let mut seen = vec![(shown(&ui), ui.get(command_palette::PALETTE).bounds)];
         let mut see = |ui: &Ui<App>| seen.push((shown(ui), [ui.rt.state.scrolls.offset("command_palette.view"), 0.0, 0.0, 0.0]));
         for _ in 0..3 { ui.press("pagedown"); }

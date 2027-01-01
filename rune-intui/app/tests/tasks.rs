@@ -256,7 +256,7 @@ type Shape = ([f32; 2], Rgba, f32, Rgba);
 /// What the window and then its popups draw: the rectangles, and the colours of the text. A popup of Rune's host has a drawing of its own.
 fn drawing(ui: &Window) -> (Vec<Shape>, Vec<Rgba>) {
     let drawn = |c: [f32; 4]| c.map(|v| (v * 255.0).round() as u8);
-    let popup = shared_popup::host_in(&ui.rt.state).and_then(|host| host.popup_scene(shared_popup::id::<State>(POPUP)?));
+    let popup = shared_popup::host_in(&ui.rt.state).and_then(|host| host.popup_scene(shared_popup::id(&ui.rt.state, POPUP)?));
     let all: Vec<_> = ui.rt.instances.iter().chain(popup.iter().flat_map(|scene| scene.instances)).collect();
     let of = |kind| all.iter().filter(move |i| i.kind() == Some(kind));
     let shapes = of(Kind::Rect).map(|i| ([i.rect[2] / 2.0, i.rect[3] / 2.0], drawn(i.fill), i.params[0] / 2.0, drawn(i.border))).collect();
@@ -337,7 +337,7 @@ fn the_popup_works_the_same_with_runes_own_popup_host() {
         let mut see = |ui: &Ui<State>| seen.push((ui.tree(), ui.focused(), ui.has(POPUP).then(|| ui.get(POPUP).bounds), ui.rt.state.other));
         // Opened with the keys, from the button that gets the focus back.
         for keys in ["tab", "tab", "enter"] { ui.press(keys); }
-        assert_eq!(shared_popup::id::<State>(POPUP).is_some(), connected, "Rune's host shows it");
+        assert_eq!(shared_popup::id(&ui.rt.state, POPUP).is_some(), connected, "Rune's host shows it");
         see(&ui);
         for keys in ["tab", "tab", "tab", "tab", "shift+tab", "shift+tab"] { ui.press(keys); see(&ui); }
         report.send(0.5).unwrap();

@@ -982,7 +982,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
         })
         .chain_on_pointer_move_local(move |s: &mut S, p, tx| {
             // The pointer can move once more over a menu that a click has closed. It must not take the focus back from the opener.
-            if own_popup.as_ref().is_some_and(super::shared_popup::is_closed::<S>) { return }
+            if own_popup.as_ref().is_some_and(|popup| s.ix().popups.is_closed(popup)) { return }
             let key = &move_key;
             let covered = covers.iter().any(|r| p.window_x >= r[0] && p.window_x < r[0] + r[2] && p.window_y >= r[1] && p.window_y < r[1] + r[3]);
             if covered {

@@ -47,7 +47,7 @@ impl Ui {
     }
     fn settle(&mut self) { for _ in 0..12 { self.0.frame(1.0 / 60.0); } }
     fn click(&mut self, popup: &str, key: &str) {
-        let id = ruwel::shared_popup::id::<State>(popup).unwrap_or_else(|| panic!("no popup {popup}"));
+        let id = ruwel::shared_popup::id(&self.0.state, popup).unwrap_or_else(|| panic!("no popup {popup}"));
         let host = self.0.state.ix.popups.host();
         let (x, y) = host.popup_find(id, key).unwrap();
         host.simulate_pointer_move(id, x, y); host.simulate_click(id, x, y);
@@ -56,7 +56,7 @@ impl Ui {
     fn key(&mut self, key: Key) { self.0.key(KeyEvent { key, mods: Mods::default() }); self.settle() }
     fn focus(&mut self) -> Vec<String> {
         let mut all: Vec<_> = self.0.elements().into_iter().filter(|e| e.focused).filter_map(|e| e.key).map(|k| k.to_string()).collect();
-        for (_, id) in ruwel::shared_popup::open::<State>() { all.extend(self.0.state.ix.popups.host().popup_elements(id).into_iter().filter(|e| e.focused).filter_map(|e| e.key).map(|k| k.to_string())) }
+        for (_, id) in ruwel::shared_popup::open(&self.0.state) { all.extend(self.0.state.ix.popups.host().popup_elements(id).into_iter().filter(|e| e.focused).filter_map(|e| e.key).map(|k| k.to_string())) }
         all
     }
 }
@@ -94,7 +94,7 @@ fn a_dialog_stays_open_when_another_app_becomes_active() {
     ui.0.click("open"); ui.settle();
     ui.0.window_focus(false); ui.settle();
     ui.0.window_focus(true); ui.settle();
-    assert!(ruwel::shared_popup::id::<State>("one").is_some());
+    assert!(ruwel::shared_popup::id(&ui.0.state, "one").is_some());
     assert_eq!(ui.focus(), ["more"]);
 }
 
@@ -116,7 +116,7 @@ fn a_dialog_that_rune_refuses_leaves_what_is_under_it_usable_and_escape_closes_i
     let all: Vec<_> = std::iter::from_fn(|| host.open(&spec).into_handle()).map(|h| h.id()).collect();
 
     ui.0.click("open"); ui.settle();
-    assert_eq!(ruwel::shared_popup::id::<State>("one"), None, "Rune refused it");
+    assert_eq!(ruwel::shared_popup::id(&ui.0.state, "one"), None, "Rune refused it");
     ui.key(Key::Enter); ui.0.key_up(KeyEvent { key: Key::Enter, mods: Mods::default() }); ui.settle();
     ui.0.click("open"); ui.settle();
     assert_eq!(ui.0.state.pressed, ["open"; 3], "the window takes keys and clicks");
@@ -127,7 +127,7 @@ fn a_dialog_that_rune_refuses_leaves_what_is_under_it_usable_and_escape_closes_i
     ui.0.state.ix.popups.host().dismiss(all[0], rune::PopupDismissReason::Programmatic);
     ui.0.click("open"); ui.settle();
     ui.click("one", "more");
-    assert_eq!((ruwel::shared_popup::id::<State>("two"), ui.focus()), (None, vec!["more".to_string()]));
+    assert_eq!((ruwel::shared_popup::id(&ui.0.state, "two"), ui.focus()), (None, vec!["more".to_string()]));
     ui.click("one", "count");
     assert_eq!(ui.0.state.pressed.last(), Some(&"count"), "the dialog below takes clicks");
     ui.key(Key::Escape);
@@ -170,7 +170,7 @@ fn menus_view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// A press and release of `button` on `key`, in the popup `popup` of Rune's host or in the window's tree, and where it was in the window.
 fn press(rt: &mut Runtime<State>, popup: &str, key: &str, button: rune::PointerButton) -> (f32, f32) {
-    let id = ruwel::shared_popup::id::<State>(popup);
+    let id = ruwel::shared_popup::id(&rt.state, popup);
     let (x, y) = match id { Some(id) => rt.state.ix.popups.host().popup_find(id, key), None => rt.find(key) }.unwrap_or_else(|| panic!("no {key} in {popup}"));
     let corner = id.and_then(|id| rt.state.ix.popups.host().root_relative_rect(id)).map_or((0.0, 0.0), |r| (r.x(), r.y()));
     for down in [true, false] {
@@ -229,7 +229,7 @@ fn a_late_move_over_a_closed_menu_leaves_the_focus_at_its_button() {
     let mut ui = Ui::new();
     ui.0.click("open"); ui.settle();
     ui.click("one", "menu");
-    let id = ruwel::shared_popup::id::<State>("menu_popup").unwrap();
+    let id = ruwel::shared_popup::id(&ui.0.state, "menu_popup").unwrap();
     let host = ui.0.state.ix.popups.host();
     let (x, y) = host.popup_find(id, "copy").unwrap();
     host.simulate_pointer_move(id, x, y);
@@ -273,12 +273,12 @@ fn a_dialog_that_closes_keeps_its_last_content() {
         // It closes as soon as it is complete, when the window's view is the one that ran last.
         for _ in 0..30 { if HEIGHTS.with_borrow(|h| h.last() == Some(&80.0)) { break } ui.0.frame(1.0 / 60.0); }
         HEIGHTS.take();
-        let id = ruwel::shared_popup::id::<State>("one").unwrap();
+        let id = ruwel::shared_popup::id(&ui.0.state, "one").unwrap();
         let (x, y) = ui.0.state.ix.popups.host().popup_find(id, "done").unwrap();
         if by_key { ui.0.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); } else { ui.0.state.ix.popups.host().simulate_click(id, x, y); }
         ui.settle();
         assert_eq!(HEIGHTS.take(), Vec::<f32>::new(), "by_key={by_key}: its content has a new height");
-        assert!(ui.0.state.open.is_empty() && ruwel::shared_popup::id::<State>("one").is_none(), "by_key={by_key}: it closed");
+        assert!(ui.0.state.open.is_empty() && ruwel::shared_popup::id(&ui.0.state, "one").is_none(), "by_key={by_key}: it closed");
         let drawn = DRAWN.take();
         assert!(!drawn.is_empty() && drawn.iter().all(|open| *open), "by_key={by_key}: {drawn:?}");
     }

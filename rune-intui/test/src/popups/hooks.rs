@@ -29,9 +29,9 @@ impl MockPopupA11y for Reader {
 pub(super) fn set_up<S: 'static>(new: &Popups, rt: &Runtime<S>, clipboard: &MemoryClipboard) {
     let ((w, h), m) = (rt.viewport, HEADLESS_SCREEN_MARGIN);
     let screen = [w + 2.0 * m, h + 2.0 * m];
-    shared_popup::headless_screen::<S>(ScreenGeometry { origin: [m, m], monitors: vec![Monitor::new([0.0, 0.0, screen[0], screen[1]], rt.env.scale)] });
+    shared_popup::headless_screen(rt, ScreenGeometry { origin: [m, m], monitors: vec![Monitor::new([0.0, 0.0, screen[0], screen[1]], rt.env.scale)] });
     let (seen, clock, clipboard, scale) = (new.seen.clone(), new.clock.clone(), clipboard.clone(), rt.env.scale);
-    shared_popup::on_headless_host::<S>(move |host| {
+    shared_popup::on_headless_host(rt, move |host| {
         let bounds = PopupAnchorRect::new(-m, -m, screen[0], screen[1]);
         *host = PopupHost::with_mock_backend_and_clock(Box::new(SimulatedBackend::new(0, bounds)), clock);
         // It keeps the clock, and takes the input of `simulate_*`.
