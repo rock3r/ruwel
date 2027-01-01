@@ -241,7 +241,7 @@ pub fn list_combo_box_popup<S: HasIx + 'static, A: StateRef<S>, M: StateMut<S>>(
     let row_height = t.global_metrics.row_height;
     let rows = p.items.len().min(m.max_popup_row_count.max(0) as usize);
     let height = row_height * rows as f32 + pad.top + pad.bottom;
-    let width = cx.layout(&p.key).map(|r| r[2]);
+    let width = super::popup::control(cx, &p.key).map(|r| r[2]);
     let list_props = p.clone();
     let content = move || {
         let p = &list_props;

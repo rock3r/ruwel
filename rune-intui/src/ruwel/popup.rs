@@ -423,8 +423,15 @@ pub(crate) fn panel<S: HasIx>(key: &UiKey, props: PopupProperties, handlers: &Po
     // plain role of every popup's panel, as Jewel's popup has no role.
     let panel = if props.modal {
         let dismiss = handlers.on_dismiss.clone();
+        let panel0 = panel.clone();
         let modal = el().modal_tx(props.dismiss_on_click_outside, move |s: &mut S, tx| dismiss(s, tx)).child(panel);
-        match &handlers.label { Some(label) => modal.label(label.clone()), None => modal }
+        let modal = match &handlers.label { Some(label) => modal.label(label.clone()), None => modal };
+        // In a tree of its own the dialog has nothing to make inert, and `El::modal` would take the focus back from the popups
+        // that the dialog opens, which are in trees of their own too.
+        if super::shared_popup::of::<S>().is_some() {
+            let dialog = el().key(format!("{key}__dialog")).role("dialog").child(panel0);
+            match &handlers.label { Some(label) => dialog.label(label.clone()), None => dialog }
+        } else { modal }
     } else { panel };
     // A focusable popup takes the keys while it is open, wherever the focus is (#225); one that
     // isn't leaves them where they go.
@@ -492,7 +499,7 @@ type Content<S> = Rc<dyn Fn(&S, &Cx<S>) -> El>;
 /// text field has to build its content from the state of that moment. `cx` is then the popup's own.
 pub fn popup_view<S: HasIx>(s: &S, cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
                               placement: PopupPlacement, content: impl Fn(&S, &Cx<S>) -> El + 'static) -> El {
-    if props.modal || !shares::<S>() { return popup_layer(cx, key, props, handlers, placement, || content(s, cx)) }
+    if !shares::<S>() { return popup_layer(cx, key, props, handlers, placement, || content(s, cx)) }
     let content: Content<S> = Rc::new(content);
     let own = super::shared_popup::of::<S>().map(|p| super::shared_popup::Opener(p, true));
     layer(cx, key.into(), props, handlers, placement, || content(s, cx), own, Some(content.clone()))
@@ -508,8 +515,7 @@ pub(crate) fn shared_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: P
 /// Whether Rune's own host shows what the view opens now with [`shared_layer`]. Rune's host has no modal popup over a window
 /// (`El::modal`), so what a modal popup opens stays with it, also when the view builds it with the control that opens it.
 pub(crate) fn shares<S: HasIx>() -> bool {
-    let in_modal = MODAL_PARENT.with(|m| m.borrow().is_some()) || super::interaction::current_popup_scope().is_some_and(|scope| MODALS.with(|m| m.borrow().contains(&scope)));
-    !in_modal && super::shared_popup::of::<S>().is_some()
+    super::shared_popup::of::<S>().is_some()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -571,7 +577,9 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
         let keys = props.focusable.then(|| el().key(format!("{key}__keys")).absolute(0.0, 0.0).size(0.0, 0.0).a11y_hidden()
             .key_layer(move |s: &mut S, k, tx| outer_keys(s, k, tx, props, &handlers, &scope)));
         let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(rune::Transition::none());
-        let native = own.root(cx, key, request, max, panel, keys, later);
+        // The dialog is in a tree of its own, so nothing in the window's tree may take input.
+        if props.modal { super::app_view::note_modal() }
+        let native = own.root(cx, key, request, max, panel, keys, props.modal, later);
         return match outside_clicks(cx, key, props, &shown, Some(&own)) { Some(observer) => layer.child(observer).child(native), None => layer.child(native) };
     }
     // Jewel rounds the window's size down too, and the window cuts the content (#550). So the root is
@@ -637,6 +645,10 @@ pub fn child_popups<S: HasIx>(cx: &Cx<S>, modal: impl Into<UiKey>, popups: impl 
     // Where Rune places an overlay of no size on the panel's top-left corner: on it, unless that is
     // less than 8 points from the window's edge.
     let (side, align) = (rune::Side::Top, rune::Align::Start);
+    // The dialog is in a tree of its own, and the window's has no modal.
+    if super::shared_popup::of::<S>().is_some() {
+        return el().key(format!("{modal}__popups")).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).children(children);
+    }
     let at = cx.window_layout(&modal).map_or([0.0; 4], |p| rune::anchor_rect([p[0], p[1], p[0] + p[2], p[1] + p[3]], (0.0, 0.0), side, align, 0.0, window));
     // A press on what takes no focus in these popups (a combo box list's item) leaves the focus where
     // it is, as a press in a popup that isn't focusable does in Compose. Outside a modal, the app's
@@ -722,6 +734,11 @@ pub(super) fn released<S: HasIx>(s: &mut S, button: PointerButton, tx: &mut Tx) 
 
 /// Where the popup keyed `popup` is in the window's points, wherever it is shown.
 pub(crate) fn layout<S: 'static>(cx: &Cx<S>, popup: &UiKey) -> Option<[f32; 4]> { super::shared_popup::rect::<S>(popup).or_else(|| cx.layout(popup)) }
+
+/// Where the control keyed `key` is in the window's points, also when it is in a popup of Rune's own host.
+pub(crate) fn control<S: HasIx>(cx: &Cx<S>, key: &UiKey) -> Option<[f32; 4]> {
+    cx.window_layout(key).or_else(|| super::shared_popup::of::<S>()?.borrow_mut().anchor(key))
+}
 
 /// The screen Rune places popups against now ([`popup_api::screen`]), or the window alone outside a
 /// commit.

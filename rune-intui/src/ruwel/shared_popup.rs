@@ -60,6 +60,8 @@ struct Popup {
     known: Option<[f32; 2]>,
     /// What takes the keys for it in the trees under it, if it takes them.
     keys: Option<El>,
+    /// Whether it is a modal popup.
+    modal: bool,
     /// Which popup it is, counted as they open: a later one is over it.
     order: u64,
     /// Whether the popup goes when the window is no longer the active one.
@@ -382,7 +384,7 @@ impl Opener {
     /// The part of the window's tree that opens and moves the native popup keyed `key`, with `panel` in it. `max` is the room of
     /// the screen, and `keys` what takes the keys for the popup in the trees under it.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn root<S: HasIx>(&self, cx: &Cx<S>, key: &UiKey, request: &PopupRequest, max: (f32, f32), panel: El, keys: Option<El>, later: Option<Later<S>>) -> El {
+    pub(super) fn root<S: HasIx>(&self, cx: &Cx<S>, key: &UiKey, request: &PopupRequest, max: (f32, f32), panel: El, keys: Option<El>, modal: bool, later: Option<Later<S>>) -> El {
         let shared = &self.0;
         #[cfg(not(target_arch = "wasm32"))]
         TURNS.with_borrow_mut(|t| { t.entry(TypeId::of::<S>()).or_insert_with(|| Rc::new(turn::<S> as Turn<S>)); });
@@ -408,13 +410,13 @@ impl Opener {
         let later = later.map(|panel| Rc::new(Rc::new(move |s: &S, cx: &Cx<S>| holder(panel(s, cx))) as Later<S>) as Rc<dyn Any>);
         let measures = {
             let mut shared = shared.borrow_mut();
-            let with_window = request.input != PopupInput::None;
+            let with_window = request.input != PopupInput::None && !modal;
             match shared.slots.iter_mut().flatten().find(|p| p.key == *key) {
                 Some(p) => { p.content = content.clone(); p.later = later; p.with_window = with_window; p.wanted = wanted.or(p.wanted); p.keys = keys.clone(); p.known = p.size }
                 None => {
                     shared.opened += 1;
                     let order = shared.opened;
-                    let popup = Some(Popup { key: key.clone(), content: content.clone(), later, id: None, at: None, size: None, known: None, keys: keys.clone(), order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false });
+                    let popup = Some(Popup { key: key.clone(), content: content.clone(), later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, order, mounted: 0, left: false, asked: None, wanted, with_window, refused: false });
                     match shared.slots.iter().position(Option::is_none) {
                         Some(free) => shared.slots[free] = popup,
                         None if shared.slots.len() < SLOTS => shared.slots.push(popup),
@@ -479,9 +481,9 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let mut shared = shared.borrow_mut();
     let Some(p) = shared.slots.get_mut(N).and_then(Option::as_mut) else { return el() };
     if let Some(r) = cx.layout(&p.key) { p.size = Some([r[2], r[3]]) }
-    let me = p.key.clone();
+    let (me, me_key) = (p.key.clone(), p.key.clone());
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
-    let (at, order, content) = (p.at.unwrap_or_default(), p.order, p.content.clone());
+    let (at, order, content, modal) = (p.at.unwrap_or_default(), p.order, p.content.clone(), p.modal);
     // While this popup has the focus, the keys come here also when a later popup is over it.
     let mut over: Vec<_> = shared.slots.iter().flatten().filter(|p| p.order > order && p.id.is_some()).filter_map(|p| Some((p.order, p.keys.clone()?))).collect();
     over.sort_by_key(|o| o.0);
@@ -496,8 +498,8 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     // A press on what takes no focus leaves it where it is, as in the app's root (`ruwel::popup`).
     // Int UI animates no change of state. Rune builds this view after a change in the window without the `Tx::instant` of the
     // handler, so the popup says it itself. Content that animates on its own account uses `El::animated_changes`.
-    el().w_full().h_full().instant_changes().preserve_focus_on_press(true).child(content)
-        .children(over.into_iter().map(|o| o.1))
+    el().key(format!("{me_key}__tree")).w_full().h_full().instant_changes().preserve_focus_on_press(true).child(content)
+        .child(if modal { el().anchored(me_key.as_str(), rune::Side::Top, rune::Align::Start, 0.0).absolute(0.0, 0.0).size(0.0, 0.0).children(over.into_iter().map(|o| o.1)) } else { el().size(0.0, 0.0).absolute(0.0, 0.0).children(over.into_iter().map(|o| o.1)) })
         // A press here is outside the other popups.
         .on_any_press(move |_: &mut S, button, e: rune::PointerEvent, _| {
             let hear: Vec<Observer> = of::<S>().map_or_else(Vec::new, |p| p.borrow().observers.values().cloned().collect());

@@ -122,8 +122,24 @@ pub fn dialog<S: HasIx>(cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: imp
     // The anchor is the layer that fills the window under the popup (`popup::layer_key`): until it
     // is laid out, the dialog waits at the window's origin, and the view runs again in the same
     // commit once it is.
-    popup::popup_layer(cx, key.clone(), DIALOG, handlers,
+    popup::shared_layer(cx, key.clone(), DIALOG, handlers,
         PopupPlacement::Provider { anchor: popup::layer_key(&key).into(), provider: Rc::new(CentredInAnchor) }, content)
+}
+
+/// [`dialog`] for content that has to be built from the state of the moment, such as a text field. With Rune's own popup host
+/// ([`super::shared_popup`]) the dialog's tree builds it, and `cx` is that tree's.
+pub fn dialog_view<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: impl Fn(&mut S, &mut Tx) + 'static,
+                             body: impl Fn(&S, &Cx<S>) -> El + 'static, buttons: impl Fn(&S, &Cx<S>) -> Vec<El> + 'static) -> El {
+    let DialogSpec { key, title, width, .. } = spec;
+    let handlers = PopupHandlers::dismiss(on_dismiss).label(title.clone());
+    let (t, title_key) = (t.clone(), format!("{key}_title"));
+    popup::popup_view(s, cx, key.clone(), DIALOG, handlers, PopupPlacement::Provider { anchor: popup::layer_key(&key).into(), provider: Rc::new(CentredInAnchor) }, move |s, cx| {
+        let (m, c, border) = (&t.popup_container.metrics, &t.popup_container.colors, popup::native_border(&t));
+        col().w(width).padding(PADDING).items_start().fill(c.background).radius(m.corner_size.resolve(width, 0.0)).border(border.0, border.1)
+            .child(col().key(title_key.clone()).label(title.clone()).child(super::wrapping::wrapping_text(&t.typography.h4_text_style, cx.env().scale, title.clone()).color(t.content_color)))
+            .child(el().h(TITLE_GAP)).child(body(s, cx)).child(el().h(BUTTONS_GAP))
+            .child(row().w_full().justify_end().gap(BUTTON_GAP).center_y().children(buttons(s, cx)))
+    })
 }
 
 /// The popups that controls inside the dialog keyed `dialog` open, such as a combo box's list or a
