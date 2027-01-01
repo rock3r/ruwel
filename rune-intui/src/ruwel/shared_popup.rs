@@ -484,6 +484,11 @@ pub(super) fn accessibility<S: 'static>(state: &S, key: &str, tree: &[ElementInf
     Some(super::accessibility_value(&json.to_string(), tree))
 }
 
+/// What Rune drew last of the native popup keyed `key`.
+pub(super) fn drawn<S: 'static>(state: &S, key: &str) -> Option<super::layout_lint::Drawn> {
+    host_in(state)?.popup_scene(id::<S>(key)?).map(super::layout_lint::Drawn::of_popup)
+}
+
 /// Adds the popup keyed `popup`, whose elements are `tree`, to the elements of the window in `all`.
 pub fn add_to_window(all: &mut Vec<ElementInfo>, popup: &str, [x, y, ..]: [f32; 4], tree: Vec<ElementInfo>) {
     let first = all.len();

@@ -28,8 +28,24 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
                     .child(el().key("tiny").role("button").label("Close").w(8.0).h(8.0).on_press(|_: &mut App| {}))
                     // For a screen reader it has many lines, and it is as high as one.
                     .child(rune::text_input(&TextEdit::new("Ada"), TextStyle::new(13.0, 400.0)).key("one line").w(100.0).h(24.0).color(rune::Color::BLACK))
+                    // Rune draws it at its place in the list, and moves the list.
+                    .child(col().w(60.0).h(20.0).scroll(rune::ScrollSpec { stick_bottom: true }).a11y_clip().child(el().w(60.0).h(40.0))
+                        .child(el().key("unreadable").w(60.0).h(20.0).fill(rune::Color::BLACK).child(text("Black").color(rune::Color::BLACK))))
+                    .child(el().w(60.0).h(16.0)
+                        .child(el().key("stretched").role("icon").w(16.0).h(16.0).pixels(&icon(16)).absolute(0.0, 0.0))
+                        .child(el().key("between pixels").role("icon").w(16.0).h(16.0).pixel_snap(false).pixels(&icon(32)).absolute(24.25, 0.0)))
             }))
     })
+}
+
+/// A grey square of `size` pixels. At the tests' scale of 2, 32 pixels fill 16 points.
+fn icon(size: u32) -> rune::Pixels {
+    thread_local!(static ICONS: [rune::Pixels; 2] = [16, 32].map(|size: u32| {
+        let pixels = rune::Pixels::new();
+        pixels.set(size, size, vec![0x80; (size * size * 4) as usize]);
+        pixels
+    }));
+    ICONS.with(|icons| icons[usize::from(size == 32)].clone())
 }
 
 /// The app's window, with Rune's own popup host or the patches.
@@ -64,7 +80,8 @@ fn a_snapshot_has_what_is_in_a_popup() {
         let shown = (ui.get(tree_row_key(bad).as_str()).name, ui.has(ruwel_test::text("text-overflow")), ui.has(ruwel_test::text("The text overflows its container by 23 pt.")));
         (item, shown)
     });
-    for problem in [("text-overflow", "Cut off"), ("a11y-unnamed-control", "no name"), ("tiny-hit-target", "tiny"), ("a11y-input-role", "one line")] {
+    for problem in [("text-overflow", "Cut off"), ("a11y-unnamed-control", "no name"), ("tiny-hit-target", "tiny"), ("a11y-input-role", "one line"),
+        ("invisible-text-contrast", "Black"), ("icon-raster-mismatch", "stretched"), ("icon-pixel-grid", "between pixels")] {
         assert!(found[0].0.5.iter().any(|(rule, key)| rule == problem.0 && key.contains(problem.1)), "{problem:?} in {:?}", found[0].0.5);
     }
     assert!(found[0].0.4.is_some() && found[0].1 == ("text".to_owned(), true, true), "{:?}", found[0].1);
