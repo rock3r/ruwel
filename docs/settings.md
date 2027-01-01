@@ -74,7 +74,9 @@ the settings are those of the app, and so is the reason when a page of the app r
 
 ## Draw a page yourself
 
-The last closure of `settings_dialog` gets the id of the page and returns what is on it. Use any Ruwel component there:
+The last closure of `settings_dialog` gets a `PageUi` and the id of the page, and returns what is on it. The dialog can be a window of
+its own, which draws again without the app's view. So the closure owns what it uses, and takes the rest from the `PageUi`: `ui.state()`,
+`ui.cx()` and `ui.theme()`. Use any Ruwel component there:
 
 - `ui.option(id)` draws the control for one flag.
 - `ui.mark(id, element)` puts the frame of the search around an option that you draw. The option must be on the `Page`, with
