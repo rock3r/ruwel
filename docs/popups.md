@@ -70,10 +70,11 @@ menu, and the menu closes its submenus.
 
 `rune-intui/src/ruwel/popup.rs` names the Jewel and Compose source of each rule.
 
-**On Windows and Linux without a hardware GPU, as in many virtual machines, no popup opens.** Rune
-draws the window on the CPU there, and it can't open a native popup without a GPU. Until Rune
-changes this, start the app with the environment variable `RUNE_CPU_FIRST=off`: Rune then uses the
-software GPU of the system. Measured on Windows Server 2025 and on Linux with llvmpipe.
+**On Windows and Linux without a hardware GPU, as in many virtual machines, popups open only with
+Rune's own popup host** (`ruwel::shared_popup::connect`, below). Rune draws the window on the CPU there.
+Its own host draws popups on the CPU too, and Ruwel's patches need a GPU. An app that uses the
+patches can start with the environment variable `RUNE_CPU_FIRST=off`: Rune then uses the software GPU
+of the system. Measured on Linux with llvmpipe, with both hosts.
 
 ## How the popup host works
 
