@@ -31,7 +31,7 @@ use std::time::Duration;
 
 mod tab;
 pub use tab::{passes_tab, tab_passes};
-pub(super) use tab::{in_window as tab_stop, named_root};
+pub(super) use tab::{in_window as tab_stop, named_root, tab_from};
 
 /// How many popups there can be at a time: as many as Rune's `PopupHost` takes.
 const SLOTS: usize = 32;
@@ -480,8 +480,9 @@ impl Shared {
     pub(super) fn observe(&mut self, key: &UiKey, f: Observer) { self.observers.insert(key.clone(), f); }
 }
 
-/// What opens a popup of `shared`, and whether what it hangs from has a place yet. The popup opens once it has.
-pub(super) struct Opener(pub Rc<RefCell<Shared>>, pub bool);
+/// What opens a popup of `shared`, and whether what it hangs from has a place yet. The popup opens once it has. The last one is
+/// whether Tab goes from the window to its controls and back ([`tab_stop`]).
+pub(super) struct Opener(pub Rc<RefCell<Shared>>, pub bool, pub bool);
 
 impl Opener {
     /// Whether Rune refused the popup keyed `key`, which is still open for the app.

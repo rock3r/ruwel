@@ -13,15 +13,18 @@ use rune::{El, Tx, el};
 /// How many turns Rune gets to move the focus.
 const TURNS: u8 = 2;
 
-/// Where a Tab is that came to one of these elements.
+/// A Tab on its way from one tree to another.
 pub(super) struct Pass {
-    /// The popup, and whether the focus goes back (Shift+Tab).
-    popup: UiKey,
+    /// The element of the window that the focus goes on from.
+    from: String,
+    /// The popup of that element, if it is one of these.
+    popup: Option<UiKey>,
+    /// Whether the focus goes back (Shift+Tab).
     back: bool,
-    /// Whether the focus left the popup, and goes on in the window.
+    /// Whether the focus goes on in the window, and not into the popup.
     out: bool,
-    /// Whether the element in the window has the focus now.
-    here: bool,
+    /// Whether `from` still has to get the focus.
+    arrives: bool,
     /// How many turns Rune still gets to move the focus. `None` until it was asked to.
     turns: Option<u8>,
     /// Whether it began again at the first control of the window. It does that once: then nothing takes the focus.
@@ -48,19 +51,24 @@ fn go(scope: &str, back: bool, tx: &mut Tx) { if back { tx.focus_previous_in(sco
 pub(in crate::ruwel) fn in_window<S: 'static>(popup: &UiKey) -> El {
     let popup = popup.clone();
     stop(stop_key(&popup)).on_focus_change(move |_: &mut S, has, tx| {
-        let Some(shared) = of::<S>() else { return };
+        let (true, Some(shared)) = (has, of::<S>()) else { return };
         let mut shared = shared.borrow_mut();
-        if !has {
-            if let Some(p) = shared.tab.as_mut().filter(|p| p.popup == popup) {
-                p.here = false;
-                if std::mem::take(&mut p.blurred) { p.turns = None }
-            }
-            return;
-        }
-        let (back, out, round) = match &shared.tab { Some(p) => (p.back, p.out && !p.round && p.popup == popup, p.round), None => (tx.mods().shift, false, false) };
-        shared.tab = Some(Pass { popup: popup.clone(), back, out, here: true, turns: None, round, blurred: false });
+        let (back, round) = match &shared.tab {
+            Some(p) if p.arrives && p.popup.as_ref() == Some(&popup) => return,
+            Some(p) => (p.back, p.round),
+            None => (tx.mods().shift, false),
+        };
+        shared.tab = Some(Pass { from: stop_key(&popup), popup: Some(popup.clone()), back, out: false, arrives: false, turns: None, round, blurred: false });
         tx.request_poll();
     })
+}
+
+/// Gives the focus to the element of the window keyed `from`, and then moves it on from there. For Tab in a popup that closes when it
+/// loses the focus, so that no element of its own can pass it on.
+pub(in crate::ruwel) fn tab_from<S: 'static>(from: &str, back: bool, tx: &mut Tx) {
+    let Some(shared) = of::<S>() else { return };
+    shared.borrow_mut().tab = Some(Pass { from: from.to_owned(), popup: None, back, out: true, arrives: true, turns: Some(TURNS), round: false, blurred: false });
+    tx.focus(from.to_owned(), true);
 }
 
 /// `content` of the popup keyed `popup`, with the elements before and after it.
@@ -69,7 +77,7 @@ pub(super) fn around<S: 'static>(popup: &UiKey, content: El) -> [El; 3] {
         let popup = popup.clone();
         stop(format!("{popup}__tab_{name}")).on_focus_change(move |_: &mut S, has, tx| {
             let (true, Some(shared)) = (has, of::<S>()) else { return };
-            shared.borrow_mut().tab = Some(Pass { popup: popup.clone(), back, out: true, here: false, turns: Some(TURNS), round: false, blurred: false });
+            shared.borrow_mut().tab = Some(Pass { from: stop_key(&popup), popup: Some(popup.clone()), back, out: true, arrives: true, turns: Some(TURNS), round: false, blurred: false });
             tx.focus(stop_key(&popup), true);
         })
     };
@@ -78,13 +86,15 @@ pub(super) fn around<S: 'static>(popup: &UiKey, content: El) -> [El; 3] {
 
 /// Moves the focus on if it is still on the element in the window. Returns whether another turn has to come.
 pub(super) fn turn(shared: &mut Shared, tx: &mut Tx) -> bool {
-    let gone = shared.tab.as_ref().is_some_and(|p| !shared.slots.iter().flatten().any(|s| s.key == p.popup));
+    let gone = shared.tab.as_ref().and_then(|p| p.popup.as_ref()).is_some_and(|key| !shared.slots.iter().flatten().any(|s| s.key == *key));
     let Some(p) = &mut shared.tab else { return false };
     // The popup closed meanwhile, and its element went with the focus. So the next Tab starts at the window's first control, as with the
     // patches.
     if gone { shared.tab = None; return true }
+    let here = tx.focused().is_some_and(|key| *key == *p.from);
+    if p.arrives && here || p.blurred && !here { (p.arrives, p.blurred, p.turns) = (false, false, None) }
     match &mut p.turns {
-        Some(0) if !p.here => { shared.tab = None; return false }
+        Some(0) if !here => { shared.tab = None; return false }
         Some(turns) if *turns > 0 => { *turns -= 1; return true }
         // No control after the popup in the window. Without a focus, the next one is the first of the window.
         Some(_) if p.out && p.round => { tx.blur(); shared.tab = None; return true }
@@ -94,8 +104,8 @@ pub(super) fn turn(shared: &mut Shared, tx: &mut Tx) -> bool {
         None => {}
     }
     p.turns = Some(TURNS);
-    let (out, back, popup) = (p.out, p.back, p.popup.clone());
-    if out { shared.go_on(back, tx) } else { go(popup.as_str(), back, tx) }
+    let back = p.back;
+    match p.popup.clone().filter(|_| !p.out) { Some(popup) => go(popup.as_str(), back, tx), None => shared.go_on(back, tx) }
     true
 }
 
