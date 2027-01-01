@@ -12,8 +12,6 @@ use rune::{El, Tx, el};
 
 /// How many turns Rune gets to move the focus.
 const TURNS: u8 = 2;
-/// How often the focus can go on from one Tab: past each popup, and once round the window.
-const STEPS: u8 = super::SLOTS as u8 + 2;
 
 /// Where a Tab is that came to one of these elements.
 pub(super) struct Pass {
@@ -26,11 +24,21 @@ pub(super) struct Pass {
     here: bool,
     /// How many turns Rune still gets to move the focus. `None` until it was asked to.
     turns: Option<u8>,
-    steps: u8,
+    /// Whether it began again at the first control of the window. It does that once: then nothing takes the focus.
+    round: bool,
+    /// Whether it waits for the focus to go before it begins again: a step in the same turn would win over the blur.
+    blurred: bool,
 }
 
 /// Rune leaves an element without a size out of the order, so this one has the smallest that counts. A press never focuses it.
 fn stop(key: String) -> El { el().key(key).absolute(0.0, 0.0).size(0.01, 0.01).focusable(true).keyboard_focus_only().a11y_hidden() }
+
+/// Whether the element keyed `key` only passes Tab on between the window and a popup, or is the window's root, which got a key for that.
+/// A test that lists the elements leaves it out.
+pub fn passes_tab(key: &str) -> bool { key == ROOT || ["__tab", "__tab_first", "__tab_last"].iter().any(|end| key.ends_with(end)) }
+
+/// Whether a Tab is on its way between the window and a popup of the app whose state is an `S`. A test waits for its end.
+pub fn tab_passes<S: 'static>() -> bool { of::<S>().is_some_and(|shared| shared.borrow().tab.is_some()) }
 
 fn stop_key(popup: &UiKey) -> String { format!("{popup}__tab") }
 
@@ -42,9 +50,15 @@ pub(in crate::ruwel) fn in_window<S: 'static>(popup: &UiKey) -> El {
     stop(stop_key(&popup)).on_focus_change(move |_: &mut S, has, tx| {
         let Some(shared) = of::<S>() else { return };
         let mut shared = shared.borrow_mut();
-        if !has { if let Some(p) = shared.tab.as_mut().filter(|p| p.popup == popup) { p.here = false } return }
-        let (back, out, steps) = match &shared.tab { Some(p) => (p.back, p.out && p.popup == popup, p.steps), None => (tx.mods().shift, false, STEPS) };
-        shared.tab = Some(Pass { popup: popup.clone(), back, out, here: true, turns: None, steps });
+        if !has {
+            if let Some(p) = shared.tab.as_mut().filter(|p| p.popup == popup) {
+                p.here = false;
+                if std::mem::take(&mut p.blurred) { p.turns = None }
+            }
+            return;
+        }
+        let (back, out, round) = match &shared.tab { Some(p) => (p.back, p.out && !p.round && p.popup == popup, p.round), None => (tx.mods().shift, false, false) };
+        shared.tab = Some(Pass { popup: popup.clone(), back, out, here: true, turns: None, round, blurred: false });
         tx.request_poll();
     })
 }
@@ -55,7 +69,7 @@ pub(super) fn around<S: 'static>(popup: &UiKey, content: El) -> [El; 3] {
         let popup = popup.clone();
         stop(format!("{popup}__tab_{name}")).on_focus_change(move |_: &mut S, has, tx| {
             let (true, Some(shared)) = (has, of::<S>()) else { return };
-            shared.borrow_mut().tab = Some(Pass { popup: popup.clone(), back, out: true, here: false, turns: Some(TURNS), steps: STEPS });
+            shared.borrow_mut().tab = Some(Pass { popup: popup.clone(), back, out: true, here: false, turns: Some(TURNS), round: false, blurred: false });
             tx.focus(stop_key(&popup), true);
         })
     };
@@ -76,15 +90,14 @@ pub(super) fn turn(shared: &mut Shared, tx: &mut Tx) -> bool {
     match &mut p.turns {
         Some(0) if !p.here => { shared.tab = None; return false }
         Some(turns) if *turns > 0 => { *turns -= 1; return true }
-        // No control after the popup in the window. Without a focus, the next one is the first of the window. Rune takes only one of
-        // the two in a turn.
-        Some(_) if p.out => { tx.blur(); p.turns = None; return true }
+        // No control after the popup in the window. Without a focus, the next one is the first of the window.
+        Some(_) if p.out && p.round => { tx.blur(); shared.tab = None; return true }
+        Some(_) if p.out => { tx.blur(); (p.turns, p.round, p.blurred) = (Some(TURNS), true, true); return true }
         // No control in the popup.
         Some(_) => p.out = true,
         None => {}
     }
-    if p.steps == 0 { tx.blur(); shared.tab = None; return true }
-    (p.turns, p.steps) = (Some(TURNS), p.steps - 1);
+    p.turns = Some(TURNS);
     let (out, back, popup) = (p.out, p.back, p.popup.clone());
     if out { shared.go_on(back, tx) } else { go(popup.as_str(), back, tx) }
     true

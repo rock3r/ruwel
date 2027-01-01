@@ -30,6 +30,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 mod tab;
+pub use tab::{passes_tab, tab_passes};
 pub(super) use tab::{in_window as tab_stop, named_root};
 
 /// How many popups there can be at a time: as many as Rune's `PopupHost` takes.

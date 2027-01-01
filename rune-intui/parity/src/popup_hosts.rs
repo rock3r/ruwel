@@ -11,9 +11,10 @@ use std::collections::BTreeMap;
 /// A place for the pointer: in the window or, in that popup's own points, in a popup of Rune's host.
 pub type Place = (Option<PopupId>, f32, f32);
 
-/// The pointer of a scenario. Rune's host gives each popup its own pointer events, as the system does.
+/// The pointer of a scenario. Rune's host gives each popup its own pointer events, as the system does. While a button is down, they
+/// all go to the popup where it went down.
 #[derive(Default)]
-pub struct Hand { over: Option<PopupId> }
+pub struct Hand { over: Option<PopupId>, held: Option<PopupId> }
 
 impl Hand {
     pub fn point<S: Spec>(&self, rt: &mut Runtime<S>, step: &Value) -> Place {
@@ -34,7 +35,17 @@ impl Hand {
         (None, at.0, at.1)
     }
 
+    /// `place` in the points of the popup that holds the pointer, if one does.
+    fn held_at<S: Spec>(&self, rt: &mut Runtime<S>, (popup, x, y): Place) -> Option<(PopupId, f32, f32)> {
+        let held = self.held?;
+        let host = rt.state.ix_mut().popups.host();
+        let mut corner = |id| host.root_relative_rect(id).map_or((0.0, 0.0), |r| (r.x(), r.y()));
+        let (from, to) = (popup.map_or((0.0, 0.0), &mut corner), corner(held));
+        Some((held, x + from.0 - to.0, y + from.1 - to.1))
+    }
+
     pub fn move_to<S: Spec>(&mut self, rt: &mut Runtime<S>, (popup, x, y): Place) {
+        if let Some((id, x, y)) = self.held_at(rt, (popup, x, y)) { rt.state.ix_mut().popups.host().simulate_pointer_move(id, x, y); return }
         if self.over != popup {
             match self.over { Some(old) => { rt.state.ix_mut().popups.host().simulate_pointer_leave(old); } None => rt.pointer_leave() }
             self.over = popup;
@@ -42,7 +53,14 @@ impl Hand {
         match popup { Some(id) => { rt.state.ix_mut().popups.host().simulate_pointer_move(id, x, y); } None => rt.pointer_move(x, y) }
     }
 
-    pub fn button<S: Spec>(&self, rt: &mut Runtime<S>, (popup, x, y): Place, button: PointerButton, down: bool) {
+    pub fn button<S: Spec>(&mut self, rt: &mut Runtime<S>, (popup, x, y): Place, button: PointerButton, down: bool) {
+        if let Some((id, held_x, held_y)) = self.held_at(rt, (popup, x, y)) && !down {
+            rt.state.ix_mut().popups.host().simulate_pointer_button(id, held_x, held_y, button, false);
+            self.held = None;
+            if popup != Some(id) { self.move_to(rt, (popup, x, y)) }
+            return;
+        }
+        if down { self.held = popup }
         match (popup, button, down) {
             (Some(id), ..) => { rt.state.ix_mut().popups.host().simulate_pointer_button(id, x, y, button, down); }
             (None, PointerButton::Primary, true) => rt.pointer_down(x, y),
@@ -168,13 +186,10 @@ pub fn both<S: Spec>(sc: &Value) -> Option<Compared> {
                 Some(p) => if let Some(d) = pixels_apart(p, picture) { out.push(format!("step {n}: the pixels of {name}: {d}")) }
             }
         }
-        out.extend(b.1.keys().filter(|k| !a.1.contains_key(*k) && !only_shared(k)).map(|k| format!("step {n}: {k} is only in Rune's host")));
+        out.extend(b.1.keys().filter(|k| !a.1.contains_key(*k) && !ruwel::shared_popup::passes_tab(k)).map(|k| format!("step {n}: {k} is only in Rune's host")));
     }
     Some(Compared { shared: shared.iter().any(|s| s.2[1]), differences: out })
 }
-
-/// What Ruwel adds to the trees for Rune's own host: the key of the window's root, and what passes Tab on.
-fn only_shared(key: &str) -> bool { key == "ruwel_window" || ["__tab", "__tab_first", "__tab_last"].iter().any(|end| key.ends_with(end)) }
 
 /// The fixtures whose popups still take the way of the patches in every scenario (docs/popups.md, "Rune's own popup host").
 const PATCHES_ONLY: &[&str] = &["popups", "speed_search_lists", "speed_search_trees"];
