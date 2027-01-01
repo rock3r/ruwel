@@ -206,6 +206,8 @@ window has no copy of it:
   element that draws nothing in the window for such a popup, and one before and one after the popup's content. When one of them
   gets the focus, Ruwel moves it on at once. A screen reader doesn't find them. If your test lists the elements,
   `shared_popup::passes_tab` tells which keys are theirs.
+  A dialog keeps Tab in itself, so Tab doesn't get from it to its popups. If such a popup has the focus, for example after a
+  click, Tab goes to the dialog's first control and Shift+Tab to its last. The patched popups do the same.
 - **When a popup closes with the focus in it,** the focus goes back only if the component asks for it. A Got It tooltip gives it
   to its anchor.
 
