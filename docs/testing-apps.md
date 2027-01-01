@@ -86,12 +86,7 @@ test and `ui.tree()` show, such as `check-box`. Two things differ from what you 
 in them as it does in the main window, also where a popup reaches out of it.
 
 The same test works for an app that calls [`ruwel::shared_popup::connect`](popups.md): there Rune's own host shows the popups, and
-all places are still points of the main window. Turn on the feature `shared-popups`, and open the app with `open_app`:
-
-```toml
-[dev-dependencies]
-ruwel-test = { path = "../ruwel/rune-intui/test", features = ["shared-popups"] }
-```
+all places are still points of the main window. Open the app with `open_app`.
 
 `ui.check_accessibility()` also finds the same problems. Two things differ:
 
@@ -99,10 +94,6 @@ ruwel-test = { path = "../ruwel/rune-intui/test", features = ["shared-popups"] }
   at the end of the window. So a snapshot with such a line is for one of the two ways.
 - **A key that is in two popups** is not a layout problem, because each popup has a tree of its own. It is an error when a test
   asks for the key. Say which one with `inside`.
-
-To read these popups, the feature turns on `test-hooks` of `rune-shell`. Cargo turns that on for each crate that it builds
-together with your tests, and not for the app that you ship. With it, Rune stops an app that a test starts with `App::run` and a flag
-such as `--snap`. Use `App::try_run` in such a test.
 
 ## Use the mouse and the keyboard
 
@@ -312,7 +303,7 @@ take a snapshot of a text that differs between computers, such as a path.
 - It was tried only on Linux: a small app without a display and a GPU gave the same picture twice. macOS and Windows
   were not tried.
 
-`ruwel_test::pictures`, which the feature `shared-popups` adds, is for Ruwel's own tests. It compares a popup of Rune's own host with
+`ruwel_test::pictures` is for Ruwel's own tests. It compares a popup of Rune's own host with
 the same popup through the patches, in one run on one computer. So it needs no files.
 
 For a picture to look at, start the app with `--snap out.png --size 420x320 --scale 2 --theme light`. For the colours in a

@@ -55,7 +55,7 @@ use rune::render::{
     Instance, SpatialNode, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_LAYER,
     KIND_LAYER_END, KIND_RADIAL, KIND_RECT,
 };
-use rune::{ElementInfo, PopupScene, Runtime, TextStyle};
+use rune::{A11yAuditOptions, A11yIssue, ElementInfo, PopupHost, PopupId, PopupScene, Runtime, TextStyle};
 use rune_host::runtime::RuntimeCore;
 use serde_json::{Map, Value, json};
 use crate::ruwel::AccessibilityValue;
@@ -772,6 +772,30 @@ fn in_window(instances: &[Instance], nodes: &[SpatialNode]) -> Vec<Instance> {
     }).collect()
 }
 
+/// What the checks read of a frame: the tree of a window, or of an open popup that Rune's own host shows.
+#[derive(Clone, Copy)]
+pub enum Tree<'a> { Window(&'a RuntimeCore), Popup(&'a PopupHost, PopupId) }
+
+impl Tree<'_> {
+    pub(super) fn elements(&self) -> Vec<ElementInfo> {
+        match *self { Self::Window(rt) => rt.elements(), Self::Popup(host, id) => host.popup_elements(id) }
+    }
+    /// What a screen reader gets. `els` are the tree's elements.
+    fn accessibility(&self, els: &[ElementInfo]) -> Value {
+        match *self {
+            Self::Window(rt) => rt.accessibility_value(),
+            Self::Popup(host, id) => host.popup_accessibility_json(id).map_or(Value::Null, |json| super::accessibility_value(&json.to_string(), els)),
+        }
+    }
+    /// `None` for a popup that has drawn nothing yet.
+    fn drawn(&self) -> Option<Drawn> {
+        match *self { Self::Window(rt) => Some(Drawn::of(rt)), Self::Popup(host, id) => host.popup_scene(id).map(Drawn::of_popup) }
+    }
+    pub(super) fn issues(&self, rules: &A11yAuditOptions) -> Vec<A11yIssue> {
+        match *self { Self::Window(rt) => rt.a11y_audit_with(rules), Self::Popup(host, id) => host.popup_a11y_audit_with(id, rules).unwrap_or_default() }
+    }
+}
+
 /// What Rune drew of the window, or of a popup of its own host.
 pub(super) struct Drawn {
     /// As [`window_instances`] gives them.
@@ -793,15 +817,14 @@ impl Drawn {
 
 /// Lints one settled [`Runtime`] frame against all 18 rules: the eleven [`ElementInfo`] checks in
 /// [`lint`] plus seven checks over `Runtime::accessibility_value()` and `Runtime::instances` (#314).
-pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Violation> { lint_core(rt.core(), viewport) }
+pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Violation> { lint_tree(Tree::Window(rt.core()), viewport) }
 
 /// [`lint_runtime`] for the tree of a popup that Rune's own host shows. `ruwel-test` uses it.
-pub fn lint_core(rt: &RuntimeCore, viewport: (f32, f32)) -> Vec<Violation> {
-    let els = rt.elements();
+pub fn lint_tree(tree: Tree<'_>, viewport: (f32, f32)) -> Vec<Violation> {
+    let els = tree.elements();
     let mut out = lint(&els, viewport);
-    let a11y = rt.accessibility_value();
-    let disabled_paths = lint_a11y(&a11y, &els, &mut out);
-    lint_drawn(&Drawn::of(rt), &els, &disabled_paths, &mut out);
+    let disabled_paths = lint_a11y(&tree.accessibility(&els), &els, &mut out);
+    if let Some(drawn) = tree.drawn() { lint_drawn(&drawn, &els, &disabled_paths, &mut out) }
     #[cfg(debug_assertions)]
     out.extend(super::image::async_image_lint::stale().into_iter().map(|at| Violation {
         rule: "stale-image".into(),
@@ -973,7 +996,7 @@ pub(super) struct A11yNode<'a> {
 }
 
 /// Every node that a screen reader gets for the frame (`els` are its elements), parents first.
-pub(super) fn a11y_nodes<'a>(rt: &RuntimeCore, els: &'a [ElementInfo]) -> Vec<A11yNode<'a>> {
+pub(super) fn a11y_nodes<'a>(tree: Tree<'_>, els: &'a [ElementInfo]) -> Vec<A11yNode<'a>> {
     fn add<'a>(walk: &A11yWalk<'a>, node: &Value, out: &mut Vec<A11yNode<'a>>) {
         let text = |field: &str| node.get(field).and_then(Value::as_str).map(str::to_owned);
         let list = |field: &str| node.get(field).and_then(Value::as_array).into_iter().flatten();
@@ -988,7 +1011,7 @@ pub(super) fn a11y_nodes<'a>(rt: &RuntimeCore, els: &'a [ElementInfo]) -> Vec<A1
         for child in list("children") { add(walk, child, out) }
     }
     let mut out = Vec::new();
-    add(&A11yWalk::new(els), &rt.accessibility_value(), &mut out);
+    add(&A11yWalk::new(els), &tree.accessibility(els), &mut out);
     out
 }
 
@@ -1537,9 +1560,9 @@ pub(super) fn lint_drawn(drawn: &Drawn, els: &[ElementInfo], disabled_paths: &[S
 }
 
 /// The contrast of each enabled text in the frame (`els` are its elements), translucent text too.
-pub(super) fn contrasts<'a>(rt: &RuntimeCore, els: &'a [ElementInfo]) -> Vec<TextContrast<'a>> {
-    let disabled_paths = lint_a11y(&rt.accessibility_value(), els, &mut Vec::new());
-    let drawn = Drawn::of(rt);
+pub(super) fn contrasts<'a>(tree: Tree<'_>, els: &'a [ElementInfo]) -> Vec<TextContrast<'a>> {
+    let Some(drawn) = tree.drawn() else { return Vec::new() };
+    let disabled_paths = lint_a11y(&tree.accessibility(els), els, &mut Vec::new());
     text_contrasts(&PaintCtx { drawn: &drawn, disabled_paths: &disabled_paths }, els, &clips_and_opacities(&drawn.instances), true)
 }
 

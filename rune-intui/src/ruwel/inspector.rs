@@ -832,7 +832,7 @@ fn build_snapshot<S: HasIx>(rt: &Runtime<S>, bridge: &mut BridgeInner) -> Inspec
     for (key, rect, mut tree) in super::shared_popup::trees(&rt.state) {
         // The drawing has what `popup_cover` draws too, so these rules see the whole tree.
         let mut of_runtime = Vec::new();
-        let disabled = super::shared_popup::accessibility(&rt.state, key.as_str(), &tree).map(|a11y| layout_lint::lint_a11y(&a11y, &tree, &mut of_runtime)).unwrap_or_default();
+        let disabled = super::shared_popup::accessibility(&rt.state, key.as_str()).map(|a11y| layout_lint::lint_a11y(&a11y, &tree, &mut of_runtime)).unwrap_or_default();
         if let Some(drawn) = super::shared_popup::drawn(&rt.state, key.as_str()) { layout_lint::lint_drawn(&drawn, &tree, &disabled, &mut of_runtime) }
         // `popup_cover` is the last thing in the tree.
         if let Some(own) = tree.iter().position(|e| is_inspector_chrome_path(&e.path)) { tree.truncate(own) }

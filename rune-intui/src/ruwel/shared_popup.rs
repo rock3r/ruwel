@@ -568,10 +568,10 @@ pub fn trees<S: 'static>(state: &S) -> Vec<(UiKey, [f32; 4], Vec<ElementInfo>)> 
     }).collect()
 }
 
-/// What a screen reader gets of the native popup keyed `key`, whose elements are `tree`, in the popup's own points.
-pub(super) fn accessibility<S: 'static>(state: &S, key: &str, tree: &[ElementInfo]) -> Option<serde_json::Value> {
-    let json = host_in(state)?.popup_accessibility_json(id(state, key)?)?;
-    Some(super::accessibility_value(&json.to_string(), tree))
+/// What a screen reader gets of the native popup keyed `key`, in the popup's own points.
+pub fn accessibility<S: 'static>(state: &S, key: &str) -> Option<serde_json::Value> {
+    let (host, id) = (host_in(state)?, id(state, key)?);
+    Some(super::accessibility_value(&host.popup_accessibility_json(id)?.to_string(), &host.popup_elements(id)))
 }
 
 /// What Rune drew last of the native popup keyed `key`.
