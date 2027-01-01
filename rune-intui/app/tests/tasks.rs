@@ -364,8 +364,11 @@ fn the_popup_works_the_same_with_runes_own_popup_host() {
             }, |s: &mut State, outcome: Outcome<()>, _| s.ended.push(format!("{outcome:?}"))));
             ends.push(end);
         }
+        // A task that has not reported yet has a bar that moves without an end.
+        ui.allow_endless_motion(true);
         ui.update(|_, _| {});
         wait(&mut ui, |s| s.list.tasks.running().iter().all(|task| task.progress().text == "1 of 4"));
+        ui.allow_endless_motion(false);
         let mut seen = vec![];
         let mut see = |ui: &Ui<State>| seen.push((ui.tree(), ui.focused(), ui.has(POPUP).then(|| ui.get(POPUP).bounds), ui.rt.state.other));
         // Opened with the keys, from the button that gets the focus back.
