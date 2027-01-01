@@ -117,6 +117,7 @@ fn a_popup_is_found_clicked_and_read_also_below_the_window() {
     let app = || ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, view));
     for mut ui in [open(), TestWindow::new(SIZE.0, SIZE.1).open_app(app())] {
         ui.click("menu");
+        assert!(ruwel::shared_popup::id(&ui.rt.state, "menu.menu").is_some(), "Rune's own host shows the menu");
         let last = ui.get(text("Item 5"));
         assert!(last.bounds[1] > SIZE.1, "it is out of the window: {:?}", last.bounds);
         ui.click(text("Item 5"));

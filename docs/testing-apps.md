@@ -82,16 +82,11 @@ test and `ui.tree()` show, such as `check-box`. Two things differ from what you 
 - **The key of a text field is on the box around it.** `ui.click("new")` works, but the box has no value. Read the text
   with `ui.get(role("textbox", "New task")).value`.
 
-**Popups and menus work in the same way.** In Ruwel they are windows of their own. A test finds, clicks and reads what is
-in them as it does in the main window, also where a popup reaches out of it.
+**Popups and menus work in the same way.** In Ruwel they are windows of their own, which [Rune's popup host](popups.md) shows. A test
+finds, clicks and reads what is in them as it does in the main window, also where a popup reaches out of it. All places are points
+of the main window. Two things to know:
 
-The same test works for an app that calls [`ruwel::shared_popup::connect`](popups.md): there Rune's own host shows the popups, and
-all places are still points of the main window. Open the app with `open_app`.
-
-`ui.check_accessibility()` also finds the same problems. Two things differ:
-
-- **What a screen reader says without the focus**, the role `status`, is in `ui.tree()` inside the popup where the key was pressed, and not
-  at the end of the window. So a snapshot with such a line is for one of the two ways.
+- **What a screen reader says without the focus**, the role `status`, is in `ui.tree()` inside the popup where the key was pressed.
 - **A key that is in two popups** is not a layout problem, because each popup has a tree of its own. It is an error when a test
   asks for the key. Say which one with `inside`.
 

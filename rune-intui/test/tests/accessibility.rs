@@ -85,8 +85,8 @@ fn a_control_or_an_image_without_a_name_is_a_problem() {
     }
     let found = problems(window(view));
     let at = |rule: &str, path: &str| found.iter().any(|line| line.starts_with(rule) && line.contains(path));
-    assert!(at("unnamed-image", "(path #0/card/#0,"), "an image without a key is found by its place: {found:?}");
-    assert!(at("unnamed-control", "(path #0/name"), "{found:?}");
+    assert!(at("unnamed-image", "(path ruwel_window/card/#0,"), "an image without a key is found by its place: {found:?}");
+    assert!(at("unnamed-control", "(path ruwel_window/name"), "{found:?}");
     assert!(at("label-in-name-mismatch: save", "\"Save\""), "{found:?}");
     assert_eq!(found.len(), 3, "{found:?}");
 }
@@ -100,7 +100,7 @@ fn a_problem_of_a_button_without_a_key_says_where_the_button_is() {
     // The layout lint has a rule about the first one, which would stop here.
     let found = problems(TestWindow::new(340.0, 200.0).without_lint().open(App::default(), view));
     let at = |rule: &str, path: &str| found.iter().any(|line| line.starts_with(rule) && line.contains(path));
-    assert!(at("unnamed-control", "(path #0/nameless/#0,") && at("label-in-name-mismatch", "(path #0/named/#0,"), "{found:?}");
+    assert!(at("unnamed-control", "(path ruwel_window/nameless/#0,") && at("label-in-name-mismatch", "(path ruwel_window/named/#0,"), "{found:?}");
     assert_eq!(found.len(), 2, "{found:?}");
 }
 

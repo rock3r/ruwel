@@ -345,7 +345,7 @@ fn shown(ui: &Ui<App>) -> String {
 #[test]
 fn the_palette_works_the_same_with_runes_own_popup_host() {
     let steps = |connect: bool| {
-        let app = ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (700.0, 500.0), app, view));
         let mut ui = TestWindow::new(700.0, 500.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
         // More actions than the list shows.
         ui.update(|s, tx| {
@@ -399,7 +399,7 @@ fn a_picked_action_runs_or_not_the_same_with_runes_own_popup_host() {
     // The thread stays connected after the second one.
     for connect in [false, true] {
         for (case, in_pane, change, ran) in &cases {
-            let app = ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view));
+            let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (700.0, 500.0), app, view));
             let mut ui = TestWindow::new(700.0, 500.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
             if *in_pane { ui.update(|_, tx| tx.focus("field", false)); }
             ui.update(|_, tx| tx.dispatch_action("find"));
@@ -412,7 +412,7 @@ fn a_picked_action_runs_or_not_the_same_with_runes_own_popup_host() {
 
 #[test]
 fn the_palette_is_drawn_the_same_with_runes_own_popup_host() {
-    pixels::same((700.0, 500.0), || ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view)), &[(command_palette::PALETTE, |ui| {
+    pixels::same((700.0, 500.0), || ruwel::fonts::app_with_patches(AppSpec::new("Test", (700.0, 500.0), app, view)), &[(command_palette::PALETTE, |ui| {
         ui.update(|_, tx| tx.focus("field", false));
         ui.update(|_, tx| tx.dispatch_action("find"));
         // Rows that can't run, a selected one, and the letters that match.

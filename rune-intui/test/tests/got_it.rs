@@ -38,7 +38,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 fn a_got_it_tooltip_works_the_same_with_runes_own_popup_host() {
     let steps = |connect: bool| {
         let state = || App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), open: false, log: vec![], hint: false };
-        let app = ruwel::fonts::app(AppSpec::new("Test", (460.0, 360.0), state, view));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (460.0, 360.0), state, view));
         let mut ui = TestWindow::new(460.0, 360.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
         let mut seen = Vec::new();
         let mut see = |ui: &mut Ui<App>, what: &str| {
@@ -100,7 +100,7 @@ fn a_balloon_that_lost_the_focus_gives_none_back() {
     for connect in [false, true] {
         for (blurs, then) in [(false, Some("anchor")), (true, None)] {
             let state = || App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), open: true, log: vec![], hint: false };
-            let app = ruwel::fonts::app(AppSpec::new("Test", (300.0, 200.0), state, view));
+            let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (300.0, 200.0), state, view));
             let mut ui = TestWindow::new(300.0, 200.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
             ui.update(|_, tx| tx.focus("inside", true));
             if blurs { ui.press("escape") }

@@ -2903,40 +2903,36 @@ mod tests {
     /// The Background tasks page (#396): each button starts work that ends in its own way, and the popup cancels it.
     #[test]
     fn the_background_tasks_page_shows_each_outcome() {
+        use ruwel_test::{TestWindow, Ui, text};
         let app = crate::ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("Test", (900.0, 700.0), || App { section: BACKGROUND_TASKS, icons: Some(app_icons(std::sync::Arc::new(|| {})).blocking()), ..App::default() }, view) });
         background_tasks::connect(&app, |s| s.tasks_page.tasks());
-        let mut rt = app.headless_runtime((900.0, 700.0), Env::new(false, 2.0));
-        crate::ruwel::popup::headless_host(&mut rt);
-        let click = |rt: &mut Runtime<App>, key: &str| {
-            for _ in 0..5 { rt.frame(1.0 / 60.0); }
-            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
-            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
-            for _ in 0..5 { rt.frame(1.0 / 60.0); }
-        };
-        let wait = |rt: &mut Runtime<App>, shown: &str| {
+        // The spinner of a task never rests.
+        let mut ui = TestWindow::new(900.0, 700.0).scale(2.0).without_lint().open_app(app);
+        ui.allow_endless_motion(true);
+        let wait = |ui: &mut Ui<App>, shown: &str| {
             let started = std::time::Instant::now();
-            while !rt.elements().iter().any(|e| e.text.as_deref() == Some(shown)) {
+            while !ui.has(text(shown)) {
                 assert!(started.elapsed().as_secs() < 20, "no {shown:?}");
-                rt.frame(1.0 / 60.0);
+                ui.advance(1.0 / 60.0);
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
         };
         for (key, last) in [("bt_finish", "Copy files: finished with 40 files"), ("bt_unknown", "Count files: finished with 40 files"),
                             ("bt_fail", "Upload files: failed, because the server closed the connection"), ("bt_panic", "Sort files: panicked with \"The names of two files are the same\"")] {
             let hold = background_tasks::HOLD.lock().unwrap();
-            click(&mut rt, key);
-            assert!(rt.find("tasks").is_some(), "{key}: the indicator");
+            ui.click(key);
+            assert!(ui.has("tasks"), "{key}: the indicator");
             drop(hold);
-            wait(&mut rt, last);
-            assert!(rt.find("tasks").is_none(), "{key}: no indicator");
+            wait(&mut ui, last);
+            assert!(!ui.has("tasks"), "{key}: no indicator");
         }
         let hold = background_tasks::HOLD.lock().unwrap();
-        click(&mut rt, "bt_finish");
-        click(&mut rt, "tasks.show");
-        click(&mut rt, "tasks.popup.cancel.4");
+        ui.click("bt_finish");
+        ui.click("tasks.show");
+        ui.click("tasks.popup.cancel.4");
         drop(hold);
-        wait(&mut rt, "Copy files: cancelled");
-        assert!(rt.find("tasks.popup").is_none());
+        wait(&mut ui, "Copy files: cancelled");
+        assert!(!ui.has("tasks.popup"));
     }
 
     /// The Registry page (#397): the pretend app reads what the user changes there.

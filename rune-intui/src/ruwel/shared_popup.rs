@@ -260,7 +260,7 @@ fn connect_native<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
 }
 
 /// Lets Rune's own host show the popups of a second window of an app's one state, next to those of the app's other windows. The app
-/// itself needs [`connect`]. `open` gives `spec` to Rune:
+/// itself comes from `ruwel::fonts::app`. `open` gives `spec` to Rune:
 ///
 /// ```ignore
 /// shared_popup::shared_window(spec, |spec| app.shared_window(spec));

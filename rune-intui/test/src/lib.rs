@@ -29,8 +29,10 @@ mod snapshot;
 pub use find::{Element, Find, key, role, text};
 
 use rune::clipboard::MemoryClipboard;
-use rune::{App, Cx, El, ElementInfo, Env, KeyEvent, Mods, PhysicalInput, PointerButton, Runtime, Tx};
+use rune::{App, AppSpec, Cx, El, ElementInfo, Env, KeyEvent, Mods, PhysicalInput, PointerButton, Runtime, Tx};
 use ruwel::layout_lint::{AllowEntry, LintLedger, Scope, Violation, lint_runtime, lint_tree, load_allowances};
+use std::any::Any;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -78,17 +80,24 @@ impl TestWindow {
     /// Opens a view, on a runtime that `set_up` changes before the first frame. For a keymap: `|rt| rt.with_keymap(keys)`.
     #[track_caller]
     pub fn open_with<S: 'static>(self, state: S, view: fn(&S, &mut Cx<S>) -> El, set_up: impl FnOnce(Runtime<S>) -> Runtime<S>) -> Ui<S> {
-        let rt = ruwel::fonts::runtime(state, view, self.size, Env::new(self.dark, self.scale));
-        self.start(set_up(rt))
+        // An app makes its state with a plain function, which can hold no data.
+        thread_local! { static STATE: RefCell<Option<Box<dyn Any>>> = const { RefCell::new(None) } }
+        fn state_of_the_test<S: 'static>() -> S { *STATE.take().and_then(|state| state.downcast().ok()).expect("the state of the test") }
+        STATE.set(Some(Box::new(state)));
+        let app = ruwel::fonts::app(AppSpec::new("", self.size, state_of_the_test::<S>, view));
+        self.open_app_with(app, set_up)
     }
 
     /// Opens an app, made with `ruwel::fonts::app`: its own state, setup, `poll`, keymap and view. The size is the
     /// test's. `App::on_ready` doesn't run.
     #[track_caller]
-    pub fn open_app<S: 'static>(self, app: App<S>) -> Ui<S> {
+    pub fn open_app<S: 'static>(self, app: App<S>) -> Ui<S> { self.open_app_with(app, |rt| rt) }
+
+    #[track_caller]
+    fn open_app_with<S: 'static>(self, app: App<S>, set_up: impl FnOnce(Runtime<S>) -> Runtime<S>) -> Ui<S> {
         let mut rt = app.headless_runtime(self.size, Env::new(self.dark, self.scale));
         ruwel::popup::headless_host(&mut rt);
-        self.start(rt)
+        self.start(set_up(rt))
     }
 
     #[track_caller]

@@ -85,9 +85,14 @@ fn with_fonts<S: 'static>(mut spec: rune::AppSpec<S>) -> rune::AppSpec<S> {
 /// glyph pens on Skia's quarter pixels (`App::skia_pens(true)`), whole-pixel text widths and
 /// Unicode's line breaks ([`compose_text`]), gradients without dithering (`App::dither(false)`), and no
 /// focus after its element leaves ([`app_view`](super::app_view)). While a program can drive the app, the title says so
-/// ([`automation`](super::automation)).
+/// ([`automation`](super::automation)). Rune's own popup host shows its popups ([`shared_popup::connect`](super::shared_popup::connect)).
 /// Start every Ruwel app with it, or do the same on an `App` built another way.
-pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
+pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> { super::shared_popup::connect(app_with_patches(spec)) }
+
+/// [`app`] with the popups of Ruwel's patches to Rune. Only for what still compares them with Rune's own host, or with Jewel. It goes
+/// with the patches (#1113).
+#[doc(hidden)]
+pub fn app_with_patches<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
     compose_text();
     let spec = rune::AppSpec { title: super::automation::title(spec.title), ..spec };
     app_as_it_is(rune::AppSpec { view: super::app_view::with_setup(spec.view), ..spec })

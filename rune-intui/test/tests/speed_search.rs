@@ -43,7 +43,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 
 /// The list with "pe" in its search, in the window or in a dialog.
 fn search(connect: bool, dialog: bool, others: Others) -> Ui<App> {
-    let app = ruwel::fonts::app(AppSpec::new("Test", (400.0, 400.0), state, view));
+    let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (400.0, 400.0), state, view));
     let mut ui = TestWindow::new(400.0, 400.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
     ui.update(move |s, _| s.others = others);
     if dialog { ui.update(|s, _| { s.dialog = true; opened(s, "dlg") }) }
@@ -96,7 +96,7 @@ fn a_list_that_is_the_only_control_keeps_the_focus_after_tab() {
 fn the_input_stays_on_the_screen() {
     let at = [false, true].map(|connect| {
         let screen = || ScreenGeometry { origin: [0.0, 0.0], monitors: vec![Monitor::new([20.0, 60.0, 800.0, 600.0], 2.0)] };
-        let app = ruwel::fonts::app(AppSpec::new("Test", (400.0, 400.0), state, view));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (400.0, 400.0), state, view));
         let mut ui = TestWindow::new(400.0, 400.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
         if connect { ruwel::shared_popup::headless_screen(&ui.rt, screen()) } else { ui.rt.set_popup_screen(Some(screen()), true, false) }
         ui.update(|_, tx| tx.focus("list", true));

@@ -86,7 +86,7 @@ fn page(ui: &PageUi<App>, id: &str) -> El {
 #[track_caller]
 fn same<T: PartialEq + Debug>(steps: impl Fn(&mut Ui<App>) -> T) -> T {
     let open = |connect: bool| {
-        let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, app, view));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", SIZE, app, view));
         TestWindow::new(SIZE.0, SIZE.1).open_app(if connect { ruwel::shared_popup::connect(app) } else { app })
     };
     let patched = steps(&mut open(false));
@@ -202,7 +202,7 @@ fn a_bug_report_takes_a_drop_and_says_why_it_refuses_a_file() {
 fn a_bug_report_says_that_it_takes_a_drop_only_with_runes_host() {
     let hints = ["You can also paste files or an image.", "You can also drop files here, or paste files or an image."];
     for connect in [false, true] {
-        let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, app, |s, cx| with_theme(s, cx, &Theme::light())));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", SIZE, app, |s, cx| with_theme(s, cx, &Theme::light())));
         let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
         ui.click("open report");
         assert_eq!(hints.map(|hint| ui.has(text(hint))), [!connect, connect], "Rune's host: {connect}");
@@ -212,7 +212,7 @@ fn a_bug_report_says_that_it_takes_a_drop_only_with_runes_host() {
 
 #[test]
 fn the_dialogs_are_drawn_the_same_with_both_hosts() {
-    pixels::same(SIZE, || ruwel::fonts::app(AppSpec::new("Test", SIZE, app, view)), &[
+    pixels::same(SIZE, || ruwel::fonts::app_with_patches(AppSpec::new("Test", SIZE, app, view)), &[
         (ABOUT, |ui: &mut Ui<App>| ui.click("open about")),
         ("registry.question", |ui: &mut Ui<App>| {
             ui.update(|s, _| s.flags = true);
@@ -259,7 +259,7 @@ fn slow_view(s: &Slow, cx: &mut Cx<Slow>) -> El {
 #[test]
 fn an_icon_that_takes_time_shows_in_an_open_dialog() {
     for connect in [false, true] {
-        let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut Slow, clock, tx| s.icons.poll(clock, tx)), ..AppSpec::new("Test", SIZE, slow, slow_view) });
+        let app = ruwel::fonts::app_with_patches(AppSpec { poll: Some(|s: &mut Slow, clock, tx| s.icons.poll(clock, tx)), ..AppSpec::new("Test", SIZE, slow, slow_view) });
         let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
         assert_eq!(ui.get("slow").bounds[2..], [8.0, 8.0], "connect={connect}: its placeholder");
         let before = ui.rt.state.rings.load(SeqCst);
