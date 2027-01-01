@@ -157,6 +157,8 @@ pub struct Ix {
     pub focus_left: Option<FocusLeft>,
     /// The popup that the control in `focused` was built in.
     pub(super) focus_scope: Option<UiKey>,
+    /// The control in a popup that the pointer entered last, and that popup.
+    pub(super) hover_scope: Option<(UiKey, UiKey)>,
     /// A focus a Ruwel handler asked Rune for (`tx.focus`) that Rune hasn't reported yet: a menu
     /// item focuses itself as the pointer enters it, and a click on it in the same frame closes the
     /// menu before Rune moves the focus there. `ix.focused` mirrors only what Rune reports, so
@@ -193,7 +195,7 @@ pub struct Ix {
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, field_hovered: None, field_pressed: None, visited: Default::default(), focused_by_press: Vec::new(), window_active: true, tracks_activation: false, forced: None,
-             popup: None, popup_in_window: false, hover_behind: None, hover_in_popup: None, on_popup: 0, focused_behind: None, focused_in: None, focus_left: None, focus_scope: None, focus_requested: None, presses: 0,
+             popup: None, popup_in_window: false, hover_behind: None, hover_in_popup: None, on_popup: 0, focused_behind: None, focused_in: None, focus_left: None, focus_scope: None, hover_scope: None, focus_requested: None, presses: 0,
              hover_left: None, hover_kept: false, held_since: Default::default(), popup_scrolls: Default::default(), popups: Default::default() }
     }
 }
@@ -515,7 +517,7 @@ pub fn track_hover<S: HasIx>(el: El, key: impl Into<UiKey>) -> El {
         tx.instant();
         let ix = s.ix_mut();
         let behind = ix.popup.is_some() && ix.popup != popup;
-        if inside { ix.hover_kept = false }
+        if inside { ix.hover_kept = false; ix.hover_scope = popup.clone().map(|popup| (key.clone(), popup)) }
         if ix.popup.is_some() && !ix.popup_in_window {
             let slot = if behind { &mut ix.hover_behind } else { &mut ix.hover_in_popup };
             if inside { *slot = Some(key.clone()) } else if slot.as_ref() == Some(&key) { *slot = None }

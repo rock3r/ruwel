@@ -25,13 +25,14 @@ to introduce a feature, and stays until the app hides it. Ruwel is porting it in
 
 ```rust
 if s.tip_open {
-    let tip = || wrapping_text(&t.default_text_style, scale, "Press Tab to move to the next field")
-        .color(t.got_it_tooltip.colors.foreground).shrink().max_w(280.0);
-    root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", None,
+    let tip = |s: &App, cx: &Cx<App>| wrapping_text(&s.theme.default_text_style, cx.env().scale, "Press Tab to move to the next field")
+        .color(s.theme.got_it_tooltip.colors.foreground).shrink().max_w(280.0);
+    root = root.child(got_it_balloon(s, cx, &t.got_it_tooltip, "tip", "next_button", None,
         GotItBalloonPosition::Below, (0.0, 1.0), 0.0, tip));
 }
 ```
 
+- **Its content** is a closure that Ruwel can call again, as for `popup::popup_view` ([popups.md](popups.md#runes-own-popup-host)).
 - **Where it goes.** `GotItBalloonPosition` picks the side of the anchor: `Below` (Jewel's
   default), `Above`, `Start` or `End`. The alignment is the point of the anchor the arrow points at,
   as a Compose `BiasAlignment`'s biases: `(0.0, 1.0)` is the bottom centre. The arrow sits 24 pt
@@ -65,8 +66,8 @@ let tip = GotItContent {
     timeout: None,
     image: None,
 };
-let content = || got_it_content(s, cx, t, icons, scale, &tip, |s| s.tip_open = false);
-root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content));
+let content = move |s: &App, cx: &Cx<App>| got_it_content(s, cx, &s.theme, &s.icons, cx.env().scale, &tip, |s| s.tip_open = false);
+root = root.child(got_it_balloon(s, cx, &t.got_it_tooltip, "tip", "next_button", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content));
 ```
 
 A button's and a link's `label` is a `Label` (`Cow<'static, str>`): a literal with `.into()`, as

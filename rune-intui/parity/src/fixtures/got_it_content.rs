@@ -91,8 +91,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     for (i, tip) in TIPS.iter().enumerate() {
         if !s.shown[i] { continue }
         let c = content(i);
-        let inner = || got_it_content(s, cx, &t, &s.icons, scale, &c, DISMISS[i]);
-        root = root.child(got_it_balloon(cx, &t.got_it_tooltip, k(tip.name, ""), k(tip.name, "open"), Some(k(tip.name, "box").into()),
+        let theme = t.clone();
+        let inner = move |s: &State, cx: &Cx<State>| got_it_content(s, cx, &theme, &s.icons, scale, &c, DISMISS[i]);
+        root = root.child(got_it_balloon(s, cx, &t.got_it_tooltip, k(tip.name, ""), k(tip.name, "open"), Some(k(tip.name, "box").into()),
             GotItBalloonPosition::Below, (0.0, 1.0), 0.0, inner));
     }
     root
