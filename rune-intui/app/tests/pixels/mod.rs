@@ -14,8 +14,7 @@ pub fn same<S: 'static>(size: (f32, f32), app: impl Fn() -> App<S>, popups: &[(&
             for (scale, dark) in [(1.0, false), (2.0, false), (1.0, true), (2.0, true)] {
                 // A popup of Rune's host doesn't get this setting of the window (docs/popups.md).
                 let app = app().skia_pens(false);
-                // The other tests check the layout.
-                let window = TestWindow::new(size.0, size.1).scale(scale).without_lint();
+                let window = TestWindow::new(size.0, size.1).scale(scale);
                 let mut ui = if dark { window.dark() } else { window }.open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
                 open(&mut ui);
                 let what = format!("{key} at scale {scale}, dark: {dark}");

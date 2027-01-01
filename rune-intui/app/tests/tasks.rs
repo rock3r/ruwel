@@ -321,10 +321,13 @@ fn the_controls_are_drawn_in_the_colours_of_the_theme() {
         let (shapes, text) = drawing(&rt);
         let border = native_border(&t);
         let panel = shapes.iter().find(|(size, fill, ..)| size[0] == 360.0 && *fill == colour(t.popup_container.colors.background)).expect("the panel");
-        assert_eq!(panel.2, border.0);
-        if border.0 > 0.0 { assert_eq!(panel.3, colour(border.1)) }
         let lines = shapes.iter().filter(|(size, fill, ..)| *size == [360.0, t.divider.metrics.thickness] && *fill == colour(t.divider.color)).count();
         assert_eq!(lines, 1, "a line between the two tasks");
+        if border.0 > 0.0 {
+            let line = shapes.iter().position(|(size, fill, ..)| *size == [360.0, t.divider.metrics.thickness] && *fill == colour(t.divider.color));
+            let around = shapes.iter().position(|(size, _, width, color)| *size == panel.0 && (*width, *color) == (border.0, colour(border.1)));
+            assert!(around > line, "the border is over the line: {around:?} {line:?}");
+        }
         // "Other", "Copy files: 1 of 4", "Background tasks", "Copy files" and "Index", then "+1" and "1 of 4".
         let letters = |c: Color| text.iter().filter(|drawn| **drawn == colour(c)).count();
         assert_eq!((letters(t.content_color), letters(t.global_colors.text.info)), (5 + 14 + 15 + 9 + 5, 2 + 4), "dark: {dark}");
