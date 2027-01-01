@@ -108,7 +108,7 @@ impl Fixture {
         Fixture {
             name: S::NAME,
             scenes: || S::SCENES.iter().map(|(n, _)| *n).collect(),
-            run: |args| ruwel::fonts::app(spec::<S>()).args(run_args::<S>(args)).run(),
+            run: |args| ruwel::fonts::app(spec::<S>()).args(run_args::<S>(args)).try_run().unwrap_or_else(|e| panic!("{e}")),
             #[cfg(test)]
             scenario: crate::tests::run::<S>,
             #[cfg(test)]

@@ -1,18 +1,17 @@
 //! The popups that Rune's own host shows (`ruwel::shared_popup`): each is a tree of its own, with its own points. Here they are
 //! part of the window, in the window's points, as the popups of Rune's patches are.
 use crate::Ui;
-use ruwel::popup::HEADLESS_SCREEN_MARGIN;
-use ruwel::{AccessibilityValue, layout_lint::{Violation, lint_core}, shared_popup};
+use ruwel::{AccessibilityValue, layout_lint::Violation, shared_popup};
 use rune::clipboard::MemoryClipboard;
-use rune::runtime::popup_api::{Monitor, ScreenGeometry};
-use rune::{ElementInfo, PointerButton, PopupAnchorRect, PopupHost, PopupId, Runtime};
-use rune_host::runtime::RuntimeCore;
-use rune_shell::popup::host::{a11y::MockPopupA11y, simulated::SimulatedBackend};
+use rune::{ElementInfo, PointerButton, PopupHost, PopupId, Runtime};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+#[cfg(feature = "shared-popups")]
+mod hooks;
 
 /// What the driver keeps of the popups.
 pub(crate) struct Popups {
@@ -31,20 +30,6 @@ struct Seen {
     trees: RefCell<HashMap<PopupId, Value>>,
     /// The layout problems, while the driver asks for them.
     problems: RefCell<Option<Vec<Violation>>>,
-}
-
-/// Reads a popup's tree in the place of a screen reader: Rune has no other way to get it. It is a hook of Rune's own tests, so
-/// a public call takes its place when Rune has one.
-struct Reader { id: PopupId, seen: Rc<Seen> }
-
-impl MockPopupA11y for Reader {
-    fn focus(&mut self, _: bool) {}
-    fn bounds(&mut self, _: [f64; 4], _: [f64; 4]) {}
-    fn receive_core(&mut self, _: &mut RuntimeCore, _: &str) -> bool { false }
-    fn sync_core(&mut self, tree: &mut RuntimeCore) {
-        self.seen.trees.borrow_mut().insert(self.id, tree.accessibility_value());
-        if let Some(problems) = &mut *self.seen.problems.borrow_mut() { problems.extend(lint_core(tree, tree.viewport)) }
-    }
 }
 
 /// An open popup, and its place in the window's points.
@@ -69,23 +54,13 @@ fn open<S: 'static>(rt: &Runtime<S>) -> Vec<Open> {
 }
 
 impl Popups {
-    /// For an app that `ruwel::shared_popup::connect` got: the same screen as `ruwel::popup::headless_host`.
     pub(crate) fn new<S: 'static>(rt: &Runtime<S>, clipboard: &MemoryClipboard) -> Self {
         let start = Instant::now();
         let new = Self { seen: Rc::default(), clock: Rc::new(Cell::new(start)), start, over: None, held: None };
-        let ((w, h), m) = (rt.viewport, HEADLESS_SCREEN_MARGIN);
-        let screen = [w + 2.0 * m, h + 2.0 * m];
-        shared_popup::headless_screen::<S>(ScreenGeometry { origin: [m, m], monitors: vec![Monitor::new([0.0, 0.0, screen[0], screen[1]], rt.env.scale)] });
-        let (seen, clock, clipboard) = (new.seen.clone(), new.clock.clone(), clipboard.clone());
-        shared_popup::on_headless_host::<S>(move |host| {
-            let bounds = PopupAnchorRect::new(-m, -m, screen[0], screen[1]);
-            *host = PopupHost::with_mock_backend_and_clock(Box::new(SimulatedBackend::new(0, bounds)), clock);
-            // It keeps the clock, and takes the input of `simulate_*`.
-            host.bind_simulated(bounds);
-            // Without it, a copy in a popup goes to the clipboard of the computer.
-            host.use_memory_clipboard(&clipboard);
-            host.set_a11y_factory_for_test(move |id, _| Some(Box::new(Reader { id, seen: seen.clone() })));
-        });
+        #[cfg(feature = "shared-popups")]
+        hooks::set_up(&new, rt, clipboard);
+        #[cfg(not(feature = "shared-popups"))]
+        { let _ = (rt, clipboard); assert!(!shared_popup::connected::<S>(), "the app calls ruwel::shared_popup::connect: turn on the feature \"shared-popups\" of ruwel-test") }
         new
     }
 }

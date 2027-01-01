@@ -9,10 +9,19 @@ publish = false
 [dependencies]
 ruwel = { path = ".." }
 rune = { workspace = true }
-# A hook of Rune's tests reads the trees of the popups that Rune's own host shows. Without the hook this crate needs neither.
 rune-host = { workspace = true }
-rune-shell = { workspace = true, features = ["test-hooks"] }
+rune-shell = { workspace = true, optional = true }
 serde_json = "1"
+
+[features]
+# For an app that calls `ruwel::shared_popup::connect`: reads the popups that Rune's own host shows, through a hook of Rune's tests. Cargo
+# turns the hook on for all that it builds together with this crate, so it is not on by default: a plain build of this repository has
+# this crate in it, and must build what ships. `tests/hooks.rs` checks that.
+shared-popups = ["dep:rune-shell", "rune-shell/test-hooks"]
+
+[dev-dependencies]
+# Turns the feature on for the tests of this crate, and not for its build.
+ruwel-test = { path = ".", features = ["shared-popups"] }
 
 # A sample app with its tests in one file. `cargo test` runs them.
 [[example]]

@@ -47,7 +47,7 @@ fn view(app: &App, cx: &mut Cx<App>) -> El {
     if app.open.contains(&"one") {
         root = root.child(dialog_view(app, cx, t, DialogSpec::new("one", "One", 300.0), close, body, |app, cx| vec![
             menu(app, cx).button,
-            button_tx(app, &Theme::light(), "more", "More", ButtonKind::Default, true, |app: &mut App, _: &mut Tx| show(app, "two"))]))
+            button_tx(app, &Theme::light(), "more", "Reset All", ButtonKind::Default, true, |app: &mut App, _: &mut Tx| show(app, "two"))]))
             .child(dialog_popups(cx, "one", || menu(app, cx).menu.into_iter().collect()));
     }
     if app.open.contains(&"two") {
