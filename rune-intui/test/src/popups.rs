@@ -31,11 +31,13 @@ struct Seen {
     trees: RefCell<HashMap<PopupId, Value>>,
     /// The problems that a check finds, while the driver asks for them.
     /// Rune can read a tree twice in a frame, so the last answer of each popup counts.
-    problems: RefCell<Option<(Check, HashMap<PopupId, Vec<Violation>>)>>,
+    problems: RefCell<Option<(Check, Found)>>,
 }
 
 /// A check of one popup's tree.
 type Check = fn(&RuntimeCore) -> Vec<Violation>;
+/// What it finds in each popup.
+type Found = HashMap<PopupId, Vec<Violation>>;
 
 /// An open popup, and its place in the window's points.
 struct Open { key: String, id: PopupId, rect: [f32; 4] }
@@ -144,9 +146,9 @@ impl<S: 'static> Ui<S> {
     pub(crate) fn popup_problems(&mut self, check: Check) -> Vec<Violation> {
         let open = open(&self.rt);
         if open.is_empty() { return Vec::new() }
-        *self.popups.seen.problems.borrow_mut() = Some((check, HashMap::new()));
+        *self.popups.seen.problems.borrow_mut() = Some((check, Found::new()));
         self.frame(0.0);
-        let mut found = self.popups.seen.problems.take().map_or_else(HashMap::new, |(_, found)| found);
+        let mut found = self.popups.seen.problems.take().map_or_else(Found::new, |(_, found)| found);
         open.iter().filter_map(|popup| found.remove(&popup.id)).flatten().collect()
     }
 

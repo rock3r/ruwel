@@ -1294,7 +1294,7 @@ mod tests {
         let _ = draw_now(&b, &layers);
         release.send(()).unwrap();
         let start = std::time::Instant::now();
-        while !(a.resolver.done.load(Ordering::SeqCst) && b.resolver.done.load(Ordering::SeqCst)) {
+        while !(a.shared.resolver.done.load(Ordering::SeqCst) && b.shared.resolver.done.load(Ordering::SeqCst)) {
             assert!(start.elapsed().as_secs() < 5, "a window was never told the result is ready");
             std::thread::yield_now();
         }
@@ -1357,7 +1357,7 @@ mod tests {
         let r = runs.clone();
         let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), move || { r.fetch_add(1, Ordering::SeqCst); vec![rect(BLUE, 2)] });
         let ((mut a, _), (mut b, b_wakes)) = (counted(), counted());
-        (a.resolver.in_place, b.resolver.in_place) = (true, true);
+        for icons in [&mut a, &mut b] { Rc::get_mut(&mut icons.shared).unwrap().resolver.in_place = true }
         let layers = [IconLayer::deferred(&icon, IconLayout::new())];
         let (_, _) = (draw_now(&a, &layers), draw_now(&b, &layers));
         assert!(a.advance(0.0).redraw, "the first window's poll runs the work");
@@ -1386,7 +1386,7 @@ mod tests {
         drop(a);
         release.send(()).unwrap();
         let start = std::time::Instant::now();
-        while !b.resolver.done.load(Ordering::SeqCst) {
+        while !b.shared.resolver.done.load(Ordering::SeqCst) {
             assert!(start.elapsed().as_secs() < 5, "the open window was never told");
             std::thread::yield_now();
         }
