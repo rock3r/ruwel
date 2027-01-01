@@ -52,7 +52,7 @@
 //! tracking a fix, and stale, exceeded or loose entries fail.
 
 use rune::render::{
-    SpatialNode, Instance, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_LAYER,
+    Instance, SpatialNode, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_LAYER,
     KIND_LAYER_END, KIND_RADIAL, KIND_RECT,
 };
 use rune::{ElementInfo, PopupScene, Runtime, TextStyle};
@@ -1145,7 +1145,6 @@ fn walk_a11y_node(
 
 struct PaintCtx<'a> {
     drawn: &'a Drawn,
-    els: &'a [ElementInfo],
     disabled_paths: &'a [String],
 }
 
@@ -1271,7 +1270,7 @@ fn inside_rounded_px(px: f32, py: f32, rect: [f32; 4], radii: [f32; 4]) -> bool 
 
 /// The rules for what Rune drew of `els`. `disabled_paths` are those of [`lint_a11y`].
 pub(super) fn lint_drawn(drawn: &Drawn, els: &[ElementInfo], disabled_paths: &[String], out: &mut Vec<Violation>) {
-    let ctx = &PaintCtx { drawn, els, disabled_paths };
+    let ctx = &PaintCtx { drawn, disabled_paths };
     let instances = drawn.instances.as_slice();
     let scale = drawn.scale;
 
@@ -1541,7 +1540,7 @@ pub(super) fn lint_drawn(drawn: &Drawn, els: &[ElementInfo], disabled_paths: &[S
 pub(super) fn contrasts<'a>(rt: &RuntimeCore, els: &'a [ElementInfo]) -> Vec<TextContrast<'a>> {
     let disabled_paths = lint_a11y(&rt.accessibility_value(), els, &mut Vec::new());
     let drawn = Drawn::of(rt);
-    text_contrasts(&PaintCtx { drawn: &drawn, els, disabled_paths: &disabled_paths }, els, &clips_and_opacities(&drawn.instances), true)
+    text_contrasts(&PaintCtx { drawn: &drawn, disabled_paths: &disabled_paths }, els, &clips_and_opacities(&drawn.instances), true)
 }
 
 /// The clip and the opacity that each instance is drawn with, with those of the layers around it.
