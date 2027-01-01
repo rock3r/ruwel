@@ -212,7 +212,7 @@ index 18ad3a0f15278d7788fd70295f1dff4da326f53a..8682ec0918eac28bd25ca74ffdc5f815
              if self.marks.len() < at { self.marks.resize(at, 0); }
              self.marks.splice(at..at, std::iter::repeat_n(mark, count));
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/keep/layout_shift.rs b/crates/rune-runtime-paint/src/runtime/paint/keep/layout_shift.rs
-index 04e370f73859070905c35265391c8a4a68c60952..9ae3f0bc95f648ccb50012663a1b2c53da5f2ea0 100644
+index b0280c80be00ea7ef1f92c333c00dc044cb89017..57a6cbd6d0c31f7beeb514bbc58c17266b56f52c 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/keep/layout_shift.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/keep/layout_shift.rs
 @@ -289,7 +289,7 @@ fn plan_layout_shift(
@@ -252,7 +252,7 @@ index b1942adead3f9796b276f17b4a809955ad584a83..233fe10103bd5646cf4a46320a7ad5c9
  
  /// What the runtime holds for a node besides it: selection and marks (`SCAN_RANGED`),
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/shift.rs b/crates/rune-runtime-paint/src/runtime/paint/shift.rs
-index ab9ef59f386f7256c5d6b1e69664188e3b276522..5bc6d29f0a0516a801783b87cd51280d64018369 100644
+index a2ebdb49f8269b7800a2df507f36b2b13a490165..d924574a545912457c5aa64b2ae1bde980351ddc 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/shift.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/shift.rs
 @@ -545,7 +545,7 @@ fn mark_own_inh_handle_chain(tree: &crate::runtime::types::TreeState, shift: &mu
@@ -264,7 +264,7 @@ index ab9ef59f386f7256c5d6b1e69664188e3b276522..5bc6d29f0a0516a801783b87cd51280d
      let vp_edges = super::reclip::changed_edges(prev_vp, vp, prev_vp, vp);
      // At non-pow2 scales (e.g. 1.8x), `grid(x + w, s) * s - grid(x, s) * s` can differ by 1 ULP
      // after a translation, so fail closed on shifted copies when viewport edges change.
-@@ -730,7 +730,7 @@ fn offscreen_still_hidden(
+@@ -731,7 +731,7 @@ fn offscreen_still_hidden(
  ) -> bool {
      if rt.paint.spatial.cur_sid() != 0 { return true; }
      let k = rt.paint.keep.or_init();
@@ -274,7 +274,7 @@ index ab9ef59f386f7256c5d6b1e69664188e3b276522..5bc6d29f0a0516a801783b87cd51280d
      let vp_edges = if pcold.snap_layer == 0
          && k.prev_inh_mod_of(&prev_h).turn == 0
 diff --git a/crates/rune-runtime-paint/src/runtime/paint/shift/siblings.rs b/crates/rune-runtime-paint/src/runtime/paint/shift/siblings.rs
-index 066d5d86094ef3bddf12795c156f2a4c8e478474..23f245db3f8c9f86d6972fc5fc379bb672b81594 100644
+index 6cb7c4a3a8a78fb00bbd9641a9b279d16be7f78e..081dc60e0ccf184a3be6601057b30192a470989d 100644
 --- a/crates/rune-runtime-paint/src/runtime/paint/shift/siblings.rs
 +++ b/crates/rune-runtime-paint/src/runtime/paint/shift/siblings.rs
 @@ -177,7 +177,7 @@ fn cold_or_default(inh_cold: &[InhCold], idx: u32) -> Option<&InhCold> {

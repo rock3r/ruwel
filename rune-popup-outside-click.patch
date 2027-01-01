@@ -435,10 +435,10 @@ index 0000000000000000000000000000000000000000..e74a9269baa12d9872e1b54f32f497e0
 +    assert_eq!(rt.state.log, ["press Primary", "button click", "release Primary", "press Secondary", "release Secondary"]);
 +}
 diff --git a/crates/rune/tests/runtime_input.rs b/crates/rune/tests/runtime_input.rs
-index d0c714c391e78f7dc48bb23474b54a0550dad2dc..8840ff887dfd32cc02825b9412c238bce4802757 100644
+index 99443a26dc058abf05aa9460eee3a1be52bded4b..81c204d132c56bf3fcb11c221f14247164e00969 100644
 --- a/crates/rune/tests/runtime_input.rs
 +++ b/crates/rune/tests/runtime_input.rs
-@@ -642,6 +642,11 @@ pub mod runtime {
+@@ -644,6 +644,11 @@ pub mod runtime {
              #[path = "input/pointer_lock_tests.rs"]
              mod tests;
          }
