@@ -1088,6 +1088,7 @@ type Later<S> = Rc<dyn Fn(&S, &Cx<S>) -> El>;
 /// The view of the native popup in slot `N`.
 fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     cx.no_focus_rescue();
+    super::app_view::count_run();
     let Some(popups) = s.ix().popups.shared() else { return el() };
     // A popup has a runtime of its own, and the popups that open from it are its window's.
     rune::runtime_slot(Here::default, None).borrow_mut().0 = popups.clone();

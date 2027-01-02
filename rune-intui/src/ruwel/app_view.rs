@@ -28,7 +28,7 @@
 //! elements, and its key and layout stay as they are.
 use rune::{App, AppSpec, Cx, El, Env, LayoutHandler, Runtime, Tx};
 use std::any::{Any, TypeId};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -65,6 +65,37 @@ struct Setup {
     window_keys: super::window_keys::Shared,
 }
 
+/// How often a tree ran its view. The window and each popup of Rune's own host are trees of their own, and `rune::commit_generation`
+/// counts the commits of all of them.
+#[derive(Default)]
+struct Runs { commit: u64, count: Option<Rc<Cell<u64>>> }
+
+/// Counts this run of the view of a tree, once for each commit.
+pub(crate) fn count_run() {
+    let runs = rune::runtime_slot(Runs::default, None);
+    let mut runs = runs.borrow_mut();
+    let commit = rune::commit_generation();
+    if runs.count.is_some() && runs.commit == commit { return }
+    runs.commit = commit;
+    let count = runs.count.get_or_insert_default();
+    count.set(count.get() + 1);
+}
+
+/// A run of the view of a tree.
+#[derive(Debug, Clone)]
+pub(crate) struct Run { at: u64, count: Rc<Cell<u64>> }
+
+impl Run {
+    /// The run that builds the tree now, or `None` outside a view.
+    pub(crate) fn current() -> Option<Run> { rune::runtime_slot(Runs::default, None).borrow().count.clone().map(|count| Run { at: count.get(), count }) }
+
+    /// The last run of the same tree.
+    pub(crate) fn last(&self) -> Run { Run { at: self.count.get(), count: self.count.clone() } }
+
+    /// Whether the tree ran its view twice or more since this run.
+    pub(crate) fn is_old(&self) -> bool { self.at + 2 <= self.count.get() }
+}
+
 /// The [`Setup`] of the runtime whose view is running.
 fn setup() -> Rc<RefCell<Setup>> { rune::runtime_slot(Setup::default, None) }
 
@@ -87,6 +118,7 @@ fn set_up<S: 'static>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -
         fn drop(&mut self) { self.0.borrow_mut().inside = false }
     }
     cx.no_focus_rescue();
+    count_run();
     super::release::listens::<S>(cx.window_key());
     let setup = setup();
     setup.borrow_mut().inside = true;

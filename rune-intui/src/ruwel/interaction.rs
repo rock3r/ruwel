@@ -12,6 +12,7 @@
 //!
 //! See `docs/STATE.md` for the state model and how it maps to Jewel's.
 use super::ChainHandlers;
+use super::app_view::Run;
 use super::ui_key::UiKey;
 use rune::El;
 
@@ -85,8 +86,8 @@ pub struct FocusLeft {
 /// A link's visit.
 #[derive(Debug, Clone, Default)]
 struct Visit {
-    /// The commit it happened in (`rune::commit_generation`).
-    at: u64,
+    /// The last run of the view before it, in the tree of the link.
+    run: Option<Run>,
     /// Rune tells no handler of an element that goes, but it drops the element's handlers. The link's hold this token too, in every
     /// window and in a memoized view, so once only `Ix` has it the link is gone.
     token: std::rc::Rc<()>,
@@ -181,11 +182,11 @@ pub struct Ix {
     pub hover_kept: bool,
     /// Each key that [`Ix::state`] found held (focused, hovered or pressed) when it last read it, and
     /// `Ix` still holds,
-    /// with the commit (`rune::commit_generation`) of the read that first found it so (#555). Rune
+    /// with the run of the view whose read first found it so (#555). Rune
     /// runs an element's `on_mount` as the element first carries one, which for a control already
     /// on screen is the commit that first finds it held, not a mount: [`forget_unmounted`] reads
     /// this to tell the two apart. A view reads `Ix` through `&self`, hence the cell.
-    held_since: std::cell::RefCell<Vec<(UiKey, u64)>>,
+    held_since: std::cell::RefCell<Vec<(UiKey, Run)>>,
     /// Where the content of each popup that is higher than its limit is scrolled to.
     pub(super) popup_scrolls: super::scrollable_container::PopupScrolls,
     /// The popups that Rune's own host shows (`ruwel::shared_popup`).
@@ -251,7 +252,7 @@ impl Ix {
         since.retain(|(k, _)| holds(k));
         let known = since.iter().position(|(k, _)| k.as_str() == key);
         match (held, known) {
-            (true, None) => since.push((UiKey::from(key.to_owned()), rune::commit_generation())),
+            (true, None) => since.extend(Run::current().map(|run| (UiKey::from(key.to_owned()), run))),
             (false, Some(i)) => { since.swap_remove(i); }
             _ => {}
         }
@@ -292,12 +293,11 @@ impl Ix {
     /// What the handlers of the link `key` hold while it is visited, so that [`Ix::visit`] can tell whether the link is still there.
     pub(super) fn visit_token(&self, key: &UiKey) -> Option<std::rc::Rc<()>> { self.visited.get(key).map(|v| v.token.clone()) }
 
-    /// The link `key` is activated. The visits of links that went are dropped here, as their keys may never come back.
-    pub(super) fn visit(&mut self, key: &UiKey) {
-        let now = rune::commit_generation();
-        // A link takes its token in the view after the visit, so a visit of the last commit may have none yet.
-        self.visited.retain(|_, v| std::rc::Rc::strong_count(&v.token) > 1 || v.at + 2 > now);
-        self.visited.entry(key.clone()).or_default().at = now;
+    /// The link `key`, which the view built in `run`, is activated. The visits of links that went are dropped here, as their keys may never come back.
+    pub(super) fn visit(&mut self, key: &UiKey, run: Option<&Run>) {
+        // A link takes its token in the view after the visit, so a visit since the last run of the view has none yet.
+        self.visited.retain(|_, v| std::rc::Rc::strong_count(&v.token) > 1 || v.run.as_ref().is_some_and(|run| !run.is_old()));
+        self.visited.entry(key.clone()).or_default().run = run.map(Run::last);
     }
 
     /// Whether the control `key`, if it has the focus, got it from the keyboard.
@@ -459,13 +459,12 @@ fn drop_disabled(ix: &mut Ix, key: &UiKey) {
 /// (`rune_focus`, the key Rune has focused). A control mounting for the first time has nothing to drop.
 fn forget_unmounted(ix: &mut Ix, key: &UiKey, rune_focus: Option<&str>) {
     // Rune runs the handler as the element first carries one: for a control that stays on screen,
-    // that is the commit whose view first found it held, or the one after a handler that read it
-    // held before that view. A control that went and came back was last read held two commits ago
-    // at the latest, since one commit at least built the view without it.
-    let now = rune::commit_generation();
-    if ix.visited.get(key).is_some_and(|v| v.at + 2 <= now) { ix.visited.remove(key); }
-    let since = ix.held_since.borrow().iter().find(|(k, _)| k == key).map(|&(_, at)| at);
-    if since.is_none_or(|at| at + 2 > now) { return }
+    // that is the commit whose view first found it held. A control that went and came back was first
+    // found held two runs of the view ago at the latest, since one run at least built the view without it.
+    // Other trees commit in between (#1161), so only the runs of the control's own tree count.
+    if ix.visited.get(key).is_some_and(|v| v.run.as_ref().is_some_and(Run::is_old)) { ix.visited.remove(key); }
+    let since = ix.held_since.borrow().iter().find(|(k, _)| k == key).map(|(_, run)| run.is_old());
+    if since != Some(true) { return }
     let is = |k: &Option<UiKey>| k.as_ref() == Some(key);
     if is(&ix.focused) && rune_focus != Some(key.as_str()) { ix.focused = None }
     if is(&ix.hovered) { ix.hovered = None; ix.hover_kept = false }
