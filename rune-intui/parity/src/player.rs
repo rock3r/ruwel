@@ -456,8 +456,6 @@ impl Hand {
             (None, b, true) => rt.button_down(x, y, b),
             (None, b, false) => rt.button_up(x, y, b),
         }
-        // `App::on_window_event` tells an app of it, and a headless run has none.
-        if popup.is_none() && !down { ruwel::shared_popup::note_release(&rt.state, button); rt.invalidate(); }
     }
 
     pub fn wheel<S: Spec>(&self, rt: &mut Runtime<S>, (popup, x, y): Place, dx: f32, dy: f32) {

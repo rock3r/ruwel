@@ -1,13 +1,15 @@
 //! Popups in a second window of the same state (Rune's `App::shared_window`), with both hosts (#1128).
-use rune::{App, AppSpec, Cx, Env, Key, KeyEvent, Mods, PopupId, Runtime, SharedWindowSpec, El, WindowHandle, col};
+use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, popup_view};
+use rune::{Align, App, AppSpec, Cx, Env, Key, KeyEvent, Mods, PointerButton, PopupId, Runtime, SharedWindowSpec, El, Side, WindowHandle, WindowPointerKind, col, el};
 use ruwel::menu::{MenuButton, MenuButtonState, MenuEntry, MenuItem};
 use ruwel::{HasIx, Icons, Ix, Theme, shared_popup};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 const SIZE: (f32, f32) = (400.0, 300.0);
 
-struct State { ix: Ix, icons: Icons, menu: MenuButtonState, picked: Vec<&'static str> }
+struct State { ix: Ix, icons: Icons, menu: MenuButtonState, picked: Vec<&'static str>, notes: [bool; 2] }
 impl Default for State {
-    fn default() -> Self { State { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), menu: MenuButtonState::default(), picked: Vec::new() } }
+    fn default() -> Self { State { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), menu: MenuButtonState::default(), picked: Vec::new(), notes: [true; 2] } }
 }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
@@ -75,6 +77,55 @@ fn a_menu_in_the_second_window_gets_the_keys() {
         for key in [Key::Down, Key::Down, Key::Enter] { ui.key(key) }
         assert_eq!((ui.rt.state.picked.as_slice(), ui.rt.state.menu.open), (["copy"].as_slice(), false), "connected: {connect}");
         assert_eq!(ui.popup(), None);
+    }
+}
+
+/// The button goes up later than it went down, and outside the window. The app hears it too.
+#[test]
+fn a_click_outside_closes_the_menu_of_the_second_window() {
+    static HEARD: AtomicU32 = AtomicU32::new(0);
+    for connect in [false, true] {
+        HEARD.store(0, Relaxed);
+        let app = ruwel::fonts::app(AppSpec::new("First", SIZE, State::default, without_menu));
+        let mut app = if connect { shared_popup::connect(app) } else { app };
+        let spec = SharedWindowSpec::new("second", "Second", SIZE, with_menu).keep_running()
+            .on_window_pointer(|e| if e.kind() == WindowPointerKind::Up { HEARD.fetch_add(1, Relaxed); });
+        let second = shared_popup::shared_window(spec, |spec| app.shared_window(spec));
+        let mut ui = Ui { rt: app.headless_runtime(SIZE, Env::default()), second };
+        ui.settle();
+        ui.click_menu();
+        ui.second(|w| { w.pointer_move(390.0, 290.0); w.pointer_down(390.0, 290.0) });
+        assert!(ui.rt.state.menu.open, "connected: {connect}: the menu waits for the release");
+        ui.second(|w| { w.pointer_move(-20.0, -20.0); w.pointer_up(-20.0, -20.0) });
+        assert!(!ui.rt.state.menu.open, "connected: {connect}");
+        assert_eq!(HEARD.load(Relaxed), 2, "connected: {connect}");
+    }
+}
+
+/// Two windows can each have a popup with the same key that closes in a way of its own.
+#[test]
+fn a_click_outside_closes_the_popup_of_its_own_window() {
+    fn note<const AT: usize>(s: &State, cx: &mut Cx<State>) -> El {
+        let root = col().w_full().h_full().child(el().key("anchor").size(40.0, 20.0));
+        if !s.notes[AT] { return root }
+        let place = PopupPlacement::Anchored { anchor: "anchor".into(), side: Side::Bottom, align: Align::Start, gap: 0.0 };
+        root.child(popup_view(s, cx, "note", PopupProperties::FOCUSABLE, PopupHandlers::dismiss(|s: &mut State, _| s.notes[AT] = false), place, |_, _| el().size(50.0, 30.0)))
+    }
+    for connect in [false, true] {
+        // Rune's `App::on_window_pointer` tells of no middle button.
+        for (at, button) in [(0, PointerButton::Primary), (1, PointerButton::Primary), (0, PointerButton::Middle), (1, PointerButton::Middle)] {
+            let click_outside = |w: &mut Runtime<State>| { w.pointer_move(390.0, 290.0); w.button_down(390.0, 290.0, button); w.button_up(390.0, 290.0, button) };
+            let app = ruwel::fonts::app(AppSpec::new("First", SIZE, State::default, note::<0>));
+            let mut app = if connect { shared_popup::connect(app) } else { app };
+            let second = shared_popup::shared_window(SharedWindowSpec::new("second", "Second", SIZE, note::<1>).keep_running(), |spec| app.shared_window(spec));
+            let mut ui = Ui { rt: app.headless_runtime(SIZE, Env::default()), second };
+            ui.settle();
+            ui.second(|_| {});
+            if at == 0 { click_outside(&mut ui.rt) } else { ui.rt.with_window("second", click_outside); }
+            // The windows draw in turns, as on a desktop.
+            for _ in 0..12 { ui.rt.invalidate(); ui.rt.frame(1.0 / 60.0); ui.rt.with_window("second", |w| { w.invalidate(); w.frame(1.0 / 60.0) }); }
+            assert_eq!(ui.rt.state.notes, [at != 0, at != 1], "connected: {connect}, a click of {button:?} in window {at}");
+        }
     }
 }
 

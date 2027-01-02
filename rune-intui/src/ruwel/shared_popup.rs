@@ -20,7 +20,7 @@
 use super::popup;
 use super::{HasIx, UiKey};
 use rune::runtime::popup_api::{Adjust, DismissReason, Edge, Monitor, Anchor, PopupInput, PopupPosition, PopupRequest, ScreenGeometry, place_in_window};
-use rune::{Cx, El, ElementInfo, PointerButton, PopupAnchorEdge, PopupAnchorRect, PopupDismissReason, PopupFallbackReason, PopupGravity, PopupHost, PopupId, PopupNotification, PopupOutcome, PopupPlacement, PopupSpec, SharedWindowSpec, Tx, WindowHandle, el};
+use rune::{Cx, El, ElementInfo, PopupAnchorEdge, PopupAnchorRect, PopupDismissReason, PopupFallbackReason, PopupGravity, PopupHost, PopupId, PopupNotification, PopupOutcome, PopupPlacement, PopupSpec, SharedWindowSpec, Tx, WindowHandle, el};
 #[cfg(not(target_arch = "wasm32"))]
 use rune_host::runtime::api::config::SharedPopupSync;
 #[cfg(not(target_arch = "wasm32"))]
@@ -47,7 +47,7 @@ const LATER: Duration = Duration::from_millis(250);
 /// handler asked for comes one turn later.
 const CLICK_TURNS: u8 = 2;
 
-type Observer = Rc<dyn Fn(PointerButton, [f32; 2])>;
+type Observer = Rc<dyn Fn([f32; 2])>;
 
 /// One popup that the view of the window wants open.
 struct Popup {
@@ -137,8 +137,6 @@ pub(super) struct Shared {
     to_dialog: Option<(UiKey, bool)>,
     /// The key of the window's root.
     root: Option<String>,
-    /// The buttons that went up in the window, and how many turns each still waits.
-    released: Vec<(PointerButton, u8)>,
     /// What goes over the content of each popup.
     cover: Option<Cover>,
 }
@@ -167,12 +165,35 @@ struct OfWindow {
     bound: u32,
 }
 
-/// The handle of a window that [`connect`] or [`shared_window`] got, once Rune made one, and how many it had so far.
-type Window = Mutex<(Option<WindowHandle>, u32)>;
+/// A window that [`connect`] or [`shared_window`] got.
+#[derive(Default)]
+struct Window {
+    /// Its handle, once Rune made one, and how many it had so far.
+    handle: Mutex<(Option<WindowHandle>, u32)>,
+    /// How many turns each button that went up in it or in its popups still waits.
+    released: Mutex<Vec<u8>>,
+}
 
-fn note_window(window: &Window, handle: WindowHandle) {
-    let mut window = window.lock().unwrap_or_else(PoisonError::into_inner);
-    *window = (Some(handle), window.1 + 1);
+impl Window {
+    fn note(&self, handle: WindowHandle) {
+        let mut known = self.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        *known = (Some(handle), known.1 + 1);
+    }
+
+    /// A button went up.
+    fn note_release(&self) { self.released.lock().unwrap_or_else(PoisonError::into_inner).push(CLICK_TURNS) }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn wake(&self) { if let Some(handle) = &self.handle.lock().unwrap_or_else(PoisonError::into_inner).0 { handle.wake_app() } }
+
+    /// Counts a turn. Returns whether a button went up that no longer waits, and whether one still does.
+    fn releases(&self) -> (bool, bool) {
+        let mut released = self.released.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = released.len();
+        released.retain(|turns| *turns > 0);
+        released.iter_mut().for_each(|turns| *turns -= 1);
+        (released.len() < before, !released.is_empty())
+    }
 }
 
 /// A copy of an app's state has no windows of its own.
@@ -210,22 +231,32 @@ thread_local! {
 type OnEvent<S> = fn(&mut S, &rune::WindowEvent, &mut Tx) -> bool;
 
 /// Lets Rune's own host show the tooltips, combo box lists and menus of `app`'s window. It uses the app's `popup_host`, so the app
-/// can't have its own. It also uses `on_window` and `on_window_event`, and keeps what `app` has there. After this call, an app adds
-/// its own with [`on_window`] and [`on_window_event`].
+/// can't have its own. It also uses `on_window`, `on_window_event` and `on_window_pointer`, and keeps what `app` has there. After this
+/// call, an app adds its own with [`on_window`], [`on_window_event`] and [`on_window_pointer`](super::release::on_window_pointer).
 ///
 /// A second window with a state of its own is an app too (`rune::WindowSpec`), so it also needs this call. It can have the same type of
 /// state. A second window of the same state needs [`shared_window`].
-#[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-pub fn connect<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
+///
+/// In a browser it does nothing: Rune has no such popups there, and an app with an `on_window` doesn't start.
+pub fn connect<S: 'static>(app: rune::App<S>) -> rune::App<S> {
+    #[cfg(target_arch = "wasm32")]
+    return app;
+    #[cfg(not(target_arch = "wasm32"))]
+    connect_native(app)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn connect_native<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
     CONNECTED.with_borrow_mut(|c| c.insert(TypeId::of::<S>()));
     let window = Arc::<Window>::default();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        app.on_window_event = Some(handler::<S>(app.on_window_event));
-        // `App::popup_host` takes a plain function, which couldn't tell which app it is.
-        app.runtime.shared_popup_sync = Some(sync(window.clone()));
-    }
-    on_window(app, move |handle| note_window(&window, handle.clone()))
+    app.on_window_event = Some(handler::<S>(app.on_window_event));
+    // `App::popup_host` takes a plain function, which couldn't tell which app it is.
+    app.runtime.shared_popup_sync = Some(sync(window.clone()));
+    let (handle, here) = (app.handle(), window.clone());
+    let app = super::release::on_window_pointer(app, move |event| {
+        if super::release::is_release(event) { here.note_release(); handle.update(|_, _| {}) }
+    });
+    on_window(app, move |handle| window.note(handle.clone()))
 }
 
 /// Lets Rune's own host show the popups of a second window of an app's one state, next to those of the app's other windows. The app
@@ -235,18 +266,24 @@ pub fn connect<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
 /// shared_popup::shared_window(spec, |spec| app.shared_window(spec));
 /// ```
 ///
-/// `Tx::open_shared_window` and `AppHandle::open_shared_window` go there too. It uses the `popup_host` and the `on_window_event` of
-/// `spec`, and keeps what `spec` has in `on_window_event`.
+/// `Tx::open_shared_window` and `AppHandle::open_shared_window` go there too. It uses the `popup_host`, the `on_window_event` and the
+/// `on_window_pointer` of `spec`, and keeps what `spec` has in the last two.
 #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
 pub fn shared_window<S: 'static>(mut spec: SharedWindowSpec<S>, open: impl FnOnce(SharedWindowSpec<S>) -> WindowHandle) -> WindowHandle {
     let window = Arc::<Window>::default();
+    super::release::listens::<S>(Some(&spec.key));
     #[cfg(not(target_arch = "wasm32"))]
     {
         spec.on_window_event = Some(handler::<S>(spec.on_window_event));
         spec.shared_popup_sync = Some(sync(window.clone()));
+        let (own, here) = (spec.options.window_pointer_hook().map(|hook| hook.0.clone()), window.clone());
+        spec = spec.on_window_pointer(move |event| {
+            if let Some(own) = &own { (own.lock().unwrap_or_else(PoisonError::into_inner))(event) }
+            if super::release::is_release(event) { here.note_release(); here.wake() }
+        });
     }
     let handle = open(spec);
-    note_window(&window, handle.clone());
+    window.note(handle.clone());
     handle
 }
 
@@ -297,25 +334,13 @@ fn window_event<S: 'static, const N: usize>(s: &mut S, event: &rune::WindowEvent
 /// Does what Ruwel's popups need after `event`, which `own` hears first.
 fn heard<S: 'static>(s: &mut S, event: &rune::WindowEvent, own: Option<OnEvent<S>>, tx: &mut Tx) -> bool {
     let consumed = own.is_some_and(|f| f(s, event, tx));
-    // Rune has no handler of an element for a release elsewhere. The turn comes after what the click landed on heard it.
     // A window that isn't there has shown no popup yet.
     let Some(here) = popups(s).and_then(|p| p.at(p.key(tx))) else { return consumed };
-    let wakes = match event {
-        rune::WindowEvent::PointerButton { button, pressed: false, .. } if !consumed => {
-            if let Some(shared) = &here.shared { shared.borrow_mut().note_release(*button) }
-            true
-        }
-        rune::WindowEvent::Focused(_) => true,
-        _ => false,
-    };
     // A wake that a window event handler asks for is lost when the handler changes nothing.
     #[cfg(not(target_arch = "wasm32"))]
-    if wakes && let Some(window) = here.host.as_ref().and_then(PopupHost::parent_window) { window.wake_app() }
+    if matches!(event, rune::WindowEvent::Focused(_)) && let Some(window) = here.host.as_ref().and_then(PopupHost::parent_window) { window.wake_app() }
     consumed
 }
-
-/// Notes that `button` went up in the window of `state`. A headless run calls no `App::on_window_event`, so its tests call this.
-pub fn note_release<S: 'static>(state: &S, button: PointerButton) { if let Some(shared) = of_state(state) { shared.borrow_mut().note_release(button) } }
 
 /// Where the native popup keyed `popup` is, in the window's points, if it is open.
 pub(super) fn rect<S: 'static>(popup: &str) -> Option<[f32; 4]> {
@@ -382,11 +407,9 @@ fn turn<S: HasIx>(s: &mut S, window: &Arc<Window>, op: SharedPopupOp, tx: &mut T
             first => if let Some((dialog, _)) = first.take() { tx.focus_next_in(dialog, tx.focus_visible()); changed = true }
         }
     }
-    let released = shared.as_ref().map(|shared| std::mem::take(&mut shared.borrow_mut().released)).unwrap_or_default();
-    let (due, early): (Vec<_>, Vec<_>) = released.into_iter().partition(|r| r.1 == 0);
-    changed |= !early.is_empty();
-    if let Some(shared) = &shared { shared.borrow_mut().released.extend(early.into_iter().map(|(button, turns)| (button, turns - 1))) }
-    for (button, _) in due { changed |= popup::released(s, button, tx) }
+    let (went_up, waits) = window.releases();
+    if went_up { super::release::went_up(s, tx) }
+    changed |= went_up | waits;
     outcome.mutated |= changed;
     outcome
 }
@@ -442,6 +465,12 @@ fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
                 if let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.id == Some(id)) { p.id = None; p.refuse(&format!("{reason:?}")); changed = true }
                 continue;
             }
+            // The window hears no button of a popup.
+            PopupNotification::PointerButtonOnPopup { pressed: false, .. } => {
+                if let Some(window) = &s.ix_mut().popups.here().window { window.note_release() }
+                changed = true;
+                continue;
+            }
             _ => continue,
         };
         let key = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.id == Some(id)).map(|p| { p.id = None; p.refused = true; p.key.clone() });
@@ -452,7 +481,7 @@ fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
 
 impl Popups {
     /// The key of the window that `tx` is for, also in a popup.
-    fn key<'a>(&'a self, tx: &'a Tx) -> Option<&'a str> { tx.window_key().or(self.turn.as_deref()) }
+    pub(super) fn key<'a>(&'a self, tx: &'a Tx) -> Option<&'a str> { tx.window_key().or(self.turn.as_deref()) }
 
     fn at(&self, key: Option<&str>) -> Option<&OfWindow> { self.windows.iter().find(|w| w.key.as_deref() == key) }
 
@@ -474,7 +503,7 @@ impl Popups {
     fn shared(&self) -> Option<Rc<RefCell<Shared>>> { self.at(self.turn.as_deref())?.shared.clone() }
 
     /// The popups of the window that `tx` is for.
-    fn of(&self, tx: &Tx) -> Option<&Rc<RefCell<Shared>>> { self.at(self.key(tx))?.shared.as_ref() }
+    pub(super) fn of(&self, tx: &Tx) -> Option<&Rc<RefCell<Shared>>> { self.at(self.key(tx))?.shared.as_ref() }
 
     /// The popups of each window. Two windows with the same view have popups with the same key.
     fn all(&self) -> impl Iterator<Item = &Rc<RefCell<Shared>>> { self.windows.iter().filter_map(|w| w.shared.as_ref()) }
@@ -489,9 +518,6 @@ impl Popups {
 
     /// Gives the focus to `key` in the dialog under the one that closes now.
     pub(super) fn give_back(&self, key: UiKey, tx: &Tx) { if let Some(shared) = self.of(tx) { shared.borrow_mut().give_back(key) } }
-
-    /// Whether Rune's own host shows the popup keyed `key`.
-    pub(super) fn is_open(&self, key: &UiKey) -> bool { self.all().any(|shared| shared.borrow().id(key.as_str()).is_some()) }
 
     /// Records that the app closed the popup keyed `key`, and with it what opened over it.
     pub(super) fn note_closed(&self, key: &UiKey) {
@@ -515,7 +541,7 @@ impl OfWindow {
     /// Opens, moves and closes the native popups so that they are what the view wants. Returns whether a view has to run again.
     fn settle<S: HasIx>(&mut self, tx: &mut Tx) -> bool {
         let Some(shared) = self.shared.clone() else { return false };
-        if let Some((Some(handle), count)) = self.window.as_ref().map(|w| w.lock().unwrap_or_else(PoisonError::into_inner).clone()) && count != self.bound {
+        if let Some((Some(handle), count)) = self.window.as_ref().map(|w| w.handle.lock().unwrap_or_else(PoisonError::into_inner).clone()) && count != self.bound {
             self.bound = count;
             self.host().bind_window(handle);
         }
@@ -715,9 +741,7 @@ pub fn open<S: 'static>(state: &S) -> Vec<(UiKey, PopupId)> {
 const FAR: f32 = 1.0e5;
 
 impl Shared {
-    fn id(&self, key: &str) -> Option<PopupId> { self.slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
-
-    fn note_release(&mut self, button: PointerButton) { self.released.push((button, CLICK_TURNS)) }
+    pub(super) fn id(&self, key: &str) -> Option<PopupId> { self.slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
 
     /// Gives the focus to `key`, in the dialog under the one that closes now. Rune gives the focus before it builds that
     /// dialog's tree again, which is still inert then, so the focus waits for the tree.
@@ -759,6 +783,12 @@ impl Shared {
     pub(super) fn observe(&mut self, key: &UiKey, f: Observer) { self.observers.insert(key.clone(), f); }
 }
 
+/// Ruwel has something to do in the turns of the windows that show a state `S`.
+pub(super) fn takes_turns<S: HasIx>() {
+    #[cfg(not(target_arch = "wasm32"))]
+    TURNS.with_borrow_mut(|t| { t.entry(TypeId::of::<S>()).or_insert_with(|| Rc::new(turn::<S> as Turn<S>)); });
+}
+
 /// What opens a popup of `shared`, and whether what it hangs from has a place yet. The popup opens once it has. The last one is
 /// whether Tab goes from the window to its controls and back ([`tab_stop`]).
 pub(super) struct Opener(pub Rc<RefCell<Shared>>, pub bool, pub bool);
@@ -775,8 +805,7 @@ impl Opener {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn root<S: HasIx>(&self, cx: &Cx<S>, key: &UiKey, request: &PopupRequest, max: (f32, f32), panel: El, keys: Option<El>, modal: bool, later: Option<Later<S>>) -> El {
         let shared = &self.0;
-        #[cfg(not(target_arch = "wasm32"))]
-        TURNS.with_borrow_mut(|t| { t.entry(TypeId::of::<S>()).or_insert_with(|| Rc::new(turn::<S> as Turn<S>)); });
+        takes_turns::<S>();
         ACCESS.with_borrow_mut(|a| { a.entry(TypeId::of::<S>()).or_insert_with(|| { let access: Access<S> = (|s| &s.ix().popups, |s| &mut s.ix_mut().popups); Rc::new(access) }); });
         ASKED.with_borrow_mut(|asked| asked.insert((TypeId::of::<S>(), cx.window_key().map(str::to_owned)), Rc::downgrade(shared)));
         let scale = cx.env().scale;
@@ -929,13 +958,11 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
         })
         .children(over.into_iter().map(|o| o.1))
         // A press here is outside the other popups.
-        .on_any_press(move |s: &mut S, button, e: rune::PointerEvent, tx| {
+        .on_any_press(move |s: &mut S, _, e: rune::PointerEvent, tx| {
             let hear: Vec<Observer> = s.ix().popups.of(tx).map_or_else(Vec::new, |p| p.borrow().observers.values().cloned().collect());
-            for f in hear { f(button, [at[0] + e.window_x, at[1] + e.window_y]) }
-            popup::went_down(s, button, tx);
+            for f in hear { f([at[0] + e.window_x, at[1] + e.window_y]) }
+            popup::went_down(s, tx);
         })
-        // The window hears no button of a popup, so what the press was outside of hears here that it ended.
-        .on_any_release(|s: &mut S, button, _| note_release(s, button))
         .children(cover.map(|over| over(me.as_str(), [at[0], at[1], size[0], size[1]])).unwrap_or_default())
 }
 
