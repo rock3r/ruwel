@@ -1,5 +1,5 @@
 diff --git a/crates/rune-devtools/src/tooling/args.rs b/crates/rune-devtools/src/tooling/args.rs
-index 6b12e81e20251e4e31e24922cadf9ff5859a8209..6f6424100f144abfd758186fb4c94ddec023e1e5 100644
+index fe7420948878070bc2c586711f6d6aced05073a0..c6667d50c806a5f401eb51cb8f4eae44dcb57b2a 100644
 --- a/crates/rune-devtools/src/tooling/args.rs
 +++ b/crates/rune-devtools/src/tooling/args.rs
 @@ -188,6 +188,7 @@ impl ArgsParseExt for Args {
@@ -193,7 +193,7 @@ index 484ff75ee4b6a8fd6bb3fcfeed58b1f67b897227..0f49b5195b8b850d2a65821d5546413c
              at: None,
              size: None,
 diff --git a/crates/rune-host/src/app/flags.rs b/crates/rune-host/src/app/flags.rs
-index b214ed2a58c512986cf32e28f7eee09bb63e4b92..c2f486397e44ef619972d81a450dfe54c19ef633 100644
+index 274939a7c8865aa214e774846d87263a317d0cf8..fda3430e820e58e15d9b0a6be3914e0c44a6f4d0 100644
 --- a/crates/rune-host/src/app/flags.rs
 +++ b/crates/rune-host/src/app/flags.rs
 @@ -157,6 +157,11 @@ define_flags! {

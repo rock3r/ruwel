@@ -25,12 +25,12 @@ resolver = "3"
 [workspace.dependencies]
 # Rune with Ruwel's patches, for an app that depends on Ruwel. tools/push_rune_fork.py --push makes the
 # commit and writes it here.
-rune = { git = "https://github.com/rock3r/rune.git", rev = "d30141537911845ddfb8efce707277adf456a526" }
-rune-update = { git = "https://github.com/rock3r/rune.git", rev = "d30141537911845ddfb8efce707277adf456a526", default-features = false }
-rune-host = { git = "https://github.com/rock3r/rune.git", rev = "d30141537911845ddfb8efce707277adf456a526" }
-rune-i18n = { git = "https://github.com/rock3r/rune.git", rev = "d30141537911845ddfb8efce707277adf456a526" }
-rune-shell = { git = "https://github.com/rock3r/rune.git", rev = "d30141537911845ddfb8efce707277adf456a526" }
-rune-devtools = { git = "https://github.com/rock3r/rune.git", rev = "d30141537911845ddfb8efce707277adf456a526" }
+rune = { git = "https://github.com/rock3r/rune.git", rev = "e1b7308072b6025c4007b2cfd8e89a7c3f116e6f" }
+rune-update = { git = "https://github.com/rock3r/rune.git", rev = "e1b7308072b6025c4007b2cfd8e89a7c3f116e6f", default-features = false }
+rune-host = { git = "https://github.com/rock3r/rune.git", rev = "e1b7308072b6025c4007b2cfd8e89a7c3f116e6f" }
+rune-i18n = { git = "https://github.com/rock3r/rune.git", rev = "e1b7308072b6025c4007b2cfd8e89a7c3f116e6f" }
+rune-shell = { git = "https://github.com/rock3r/rune.git", rev = "e1b7308072b6025c4007b2cfd8e89a7c3f116e6f" }
+rune-devtools = { git = "https://github.com/rock3r/rune.git", rev = "e1b7308072b6025c4007b2cfd8e89a7c3f116e6f" }
 
 # Builds in this repository use the Rune that setup.sh patches. Cargo reads this table only from the
 # workspace it builds, so an app gets the commit above.
