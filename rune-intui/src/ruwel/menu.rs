@@ -317,11 +317,11 @@ impl<S, A: Copy, M: Copy> Clone for MenuProps<S, A, M> {
 /// `closeAll(mode, force = true)`: the menu and every submenu close, and `on_dismiss` hears it once.
 fn close_all<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &MenuProps<S, A, M>) -> Dismiss<S> {
     let (state_mut, dismiss) = (p.state_mut, p.on_dismiss.clone());
-    let (anchor, focus_anchor) = (p.anchor.clone(), p.focus_anchor_on_close);
+    let (key, anchor, focus_anchor) = (p.key.clone(), p.anchor.clone(), p.focus_anchor_on_close);
     Rc::new(move |s: &mut S, mode: InputMode, tx: &mut Tx| {
         let ring = state_mut(s).opener_ring;
         *state_mut(s) = MenuState::default();
-        dismiss(s, mode, tx);
+        popup::close_under(s, &key, |s, tx| dismiss(s, mode, tx), tx);
         if focus_anchor { give_focus_back(&anchor, ring, tx) }
     })
 }

@@ -208,12 +208,14 @@ pub fn opened<S: HasIx>(s: &mut S, key: impl Into<UiKey>) {
     if let Some(outer) = ix.popup.clone() && outer != key && MODALS.with(|m| m.borrow().contains(&outer)) {
         OUTER.with(|o| o.borrow_mut().push(Outer { key: outer, hover_behind: ix.hover_behind.clone(), focused_behind: ix.focused_behind.clone() }));
     }
+    // An item of a menu that opens a dialog goes with its menu, so the focus goes back to what had it before the menu opened.
+    let from_menu = ix.popup.as_ref().is_some_and(|open| *open != key) && ix.focus_scope.as_ref().is_some_and(|scope| !MODALS.with(|m| m.borrow().contains(scope)));
     ix.popup = Some(key.clone());
     ix.popup_in_window = false;
     ix.hover_behind = ix.hovered.clone();
     ix.hover_in_popup = None;
     ix.on_popup = 0;
-    ix.focused_behind = ix.focused.clone();
+    if !from_menu { ix.focused_behind = ix.focused.clone() }
     PENDING.with(|p| p.borrow_mut().remove(&key));
 }
 
@@ -283,6 +285,18 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     ix.on_popup = 1;
     ix.focused_behind = outer.focused_behind;
     super::interaction::settle_native_hover(ix);
+}
+
+/// Runs `close`, which closes the popup keyed `key`. When something in that popup opened another one before, as an item of a menu opens a
+/// dialog, the other one stays the open popup: [`closed`] would take it for the one that closes.
+pub(super) fn close_under<S: HasIx>(s: &mut S, key: &UiKey, close: impl FnOnce(&mut S, &mut Tx), tx: &mut Tx) {
+    let ix = s.ix_mut();
+    if ix.popup.as_ref().is_none_or(|open| open == key) { return close(s, tx) }
+    let (open, behind) = (ix.popup.take(), ix.focused_behind.take());
+    ix.popups.note_closed(key);
+    close(s, tx);
+    let ix = s.ix_mut();
+    (ix.popup, ix.focused_behind) = (open, behind);
 }
 
 /// Runs the action `id` from the element with the focus to the root, as `Tx::dispatch_action` does, also for a handler in a popup that
