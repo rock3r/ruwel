@@ -6,10 +6,10 @@
 //!
 //! That call has no state, and in a quick click it comes before the press has reached its handlers. So [`went_up`] runs later:
 //!
-//! - In an app of [`fonts::app`](super::fonts::app), after the window's next view ([`app_view`](super::app_view)), as Rune runs
+//! - In an app of [`fonts::app`](super::fonts::app), in one of the window's next turns. Rune's popup host tells of the buttons in a
+//!   popup.
+//! - In a browser, and in an app without Rune's popup host, after the window's next view ([`app_view`](super::app_view)), as Rune runs
 //!   it after the handlers.
-//! - In an app of [`shared_popup::connect`](super::shared_popup::connect), in one of the window's next turns. Rune's popup host tells
-//!   of the buttons in a popup.
 //!
 //! Rune tells only of the primary and the secondary button, and of touch ([`hears`]). A popup closes as another button goes down: Rune
 //! gives such a click to its target only when the button goes up.
