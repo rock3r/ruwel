@@ -50,6 +50,10 @@ const CLICK_TURNS: u8 = 2;
 /// How many turns the focus can take to come back after the last popup is gone. Later than that, nothing gets it.
 const FOCUS_TURNS: u8 = 4;
 
+/// How many turns all that closed can take to go, and the control that gets the focus to come. A few are enough. Later than that, something the wait is for
+/// doesn't exist any more.
+const WAIT_TURNS: u8 = 20;
+
 /// What a handler of a popup leaves for the tree that gets the focus after it: an `FnOnce(&mut S, &mut Tx)` in a box.
 type Job = Box<dyn Any>;
 type JobOf<S> = Box<dyn FnOnce(&mut S, &mut Tx)>;
@@ -155,6 +159,8 @@ pub(super) struct Shared {
     /// Whether a popup closed and the focus may not be back yet, and for how many turns all that closed is gone.
     returning: bool,
     gone: u8,
+    /// For how many turns it waited before that.
+    waited: u8,
     /// What waits for that ([`when_back`]).
     waiting: Vec<Job>,
     /// The keymap that a handler, perhaps in a popup, gave the window.
@@ -463,12 +469,18 @@ fn focus_is_back<S: HasIx>(s: &mut S, closes: bool, tx: &mut Tx) -> bool {
     let Some(shared) = s.ix().popups.shared().filter(|shared| shared.borrow().returning) else { return false };
     let jobs = {
         let shared = &mut *shared.borrow_mut();
-        if closes || shared.focus_back.is_some() || shared.slots.iter().flatten().any(Popup::is_going) { shared.gone = 0; return true }
+        let waits = closes || shared.focus_back.is_some() || shared.slots.iter().flatten().any(Popup::is_going);
+        if waits && shared.waited < WAIT_TURNS { (shared.waited, shared.gone) = (shared.waited + 1, 0); return true }
+        // The dialog lost the control while another one was over it. Its first control gets the focus, as when it opened.
+        if shared.focus_back.take().is_some() && let Some(p) = shared.slots.iter().flatten().filter(|p| p.modal && !p.is_going()).max_by_key(|p| p.order) {
+            shared.focus_first = Some((format!("{}__dialog", p.key), 0));
+            return true;
+        }
         shared.gone += 1;
         let focused = tx.focused_path().is_some() || shared.slots.iter().flatten().any(|p| p.focused);
         // Rune moves the focus after the turn that asks for it.
         if shared.gone < if focused { 2 } else { FOCUS_TURNS } { return true }
-        (shared.returning, shared.gone) = (false, 0);
+        (shared.returning, shared.gone, shared.waited) = (false, 0, 0);
         let jobs = std::mem::take(&mut shared.waiting);
         match shared.slots.iter_mut().flatten().filter(|p| p.focused).max_by_key(|p| p.order) {
             Some(p) => { p.jobs.extend(jobs); return true }
@@ -495,7 +507,7 @@ pub(super) fn when_back<S: HasIx>(s: &S, job: JobOf<S>, tx: &mut Tx) -> Option<J
     let Some(shared) = s.ix().popups.of(tx) else { return Some(job) };
     let mut waits = shared.borrow_mut();
     if !waits.returning && waits.slots.iter().all(Option::is_none) { return Some(job) }
-    waits.returning = true;
+    waits.wait();
     waits.waiting.push(Box::new(job));
     drop(waits);
     tx.request_poll();
@@ -613,7 +625,7 @@ impl Popups {
             let mut shared = shared.borrow_mut();
             let Some(order) = shared.slots.iter().flatten().find(|p| p.key == *key).map(|p| p.order) else { continue };
             for p in shared.slots.iter_mut().flatten().filter(|p| p.order >= order) { p.closed = true }
-            shared.returning = true;
+            shared.wait();
         }
     }
 
@@ -840,7 +852,10 @@ impl Shared {
 
     /// Gives the focus to `key`, in the dialog under the one that closes now. Rune gives the focus before it builds that
     /// dialog's tree again, which is still inert then, so the focus waits for the tree.
-    pub(super) fn give_back(&mut self, key: UiKey) { self.focus_back = Some((key, false)) }
+    pub(super) fn give_back(&mut self, key: UiKey) { self.focus_back = Some((key, false)); self.wait() }
+
+    /// Starts to wait for the focus ([`focus_is_back`]).
+    fn wait(&mut self) { (self.returning, self.waited) = (true, 0) }
 
     /// The screen, for a popup's place. Where the system hides it, a screen without near edges.
     pub(super) fn screen(&self, scale: f32) -> ScreenGeometry {

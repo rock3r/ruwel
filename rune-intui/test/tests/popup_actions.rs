@@ -1,5 +1,6 @@
 //! Actions and shortcuts with a popup open. A popup is a tree of its own, so Rune finds there neither the window's actions nor its keymap.
 use rune::{Align, AppSpec, Cx, El, Keymap, Side, Tx, col};
+use ruwel::dialog::{self, DialogSpec, dialog_view};
 use ruwel::popup::{self, PopupHandlers, PopupPlacement, PopupProperties, popup_view};
 use ruwel::{ButtonKind, HasIx, Ix, Theme, button};
 use ruwel_test::{TestWindow, Ui};
@@ -105,4 +106,44 @@ fn an_action_runs_in_a_popup_that_moved_in_the_view() {
     ui.update(|_, tx| tx.focus("copy", false));
     ui.update(|s, tx| popup::dispatch_action(s, "paste", tx));
     assert_eq!(ui.rt.state.log, ["popup paste"]);
+}
+
+/// Two dialogs, one over the other, and the one under loses the button that opened the other.
+struct Dialogs { ix: Ix, open: Vec<&'static str>, opener: bool, log: Vec<&'static str> }
+impl HasIx for Dialogs {
+    fn ix(&self) -> &Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+}
+
+fn close_dialog(s: &mut Dialogs, tx: &mut Tx) { s.open.pop(); dialog::closed(s, tx) }
+
+fn dialogs(s: &Dialogs, cx: &mut Cx<Dialogs>) -> El {
+    let t = &Theme::light();
+    let plain = |s: &Dialogs, key: &'static str| button(s, &Theme::light(), key, key, ButtonKind::Outlined, true, |_: &mut Dialogs| {});
+    let mut root = col().w_full().h_full().on_action_id("copy", |s: &mut Dialogs, _| { s.log.push("window copy"); true }).child(plain(s, "field"));
+    if s.open.contains(&"under") {
+        root = root.child(dialog_view(s, cx, t, DialogSpec::new("under", "Under", 200.0), close_dialog, move |s, _| {
+            col().on_action_id("copy", |s: &mut Dialogs, _| { s.log.push("dialog copy"); true })
+                .children(s.opener.then(|| plain(s, "opener"))).child(plain(s, "other"))
+        }, |_, _| vec![]));
+    }
+    if s.open.contains(&"over") {
+        root = root.child(dialog_view(s, cx, t, DialogSpec::new("over", "Over", 150.0), close_dialog, |_, _| col(), move |s, _| {
+            vec![plain(s, "ok").on_press(|s: &mut Dialogs, tx: &mut Tx| { popup::dispatch_action(s, "copy", tx); close_dialog(s, tx) })]
+        }));
+    }
+    root
+}
+
+#[test]
+fn a_dialog_that_lost_the_control_with_the_focus_gets_it_on_its_first_control() {
+    for (opener, focused) in [(true, "opener"), (false, "other")] {
+        let mut ui = TestWindow::new(300.0, 260.0).open(Dialogs { ix: Ix::default(), open: vec![], opener: true, log: vec![] }, dialogs);
+        ui.update(|s, _| { s.open.push("under"); dialog::opened(s, "under") });
+        ui.update(|_, tx| tx.focus("opener", false));
+        ui.update(|s, _| { s.open.push("over"); dialog::opened(s, "over") });
+        ui.update(move |s, _| s.opener = opener);
+        ui.click("ok");
+        assert_eq!((ui.focused().as_deref(), ui.rt.state.log.as_slice()), (Some(focused), &["dialog copy"][..]));
+    }
 }
