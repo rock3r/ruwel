@@ -139,7 +139,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 pub fn app() -> App<State> {
-    ruwel::shared_popup::connect(ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("shared popups", SIZE, State::default, view) }))
+    ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("shared popups", SIZE, State::default, view) })
 }
 
 #[allow(dead_code)]

@@ -71,6 +71,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn main() {
-    let app: App<State> = ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("dialog windows", (420.0, 300.0), State::default, view) });
+    let app: App<State> = ruwel::fonts::app_with_patches(AppSpec { poll: Some(poll), ..AppSpec::new("dialog windows", (420.0, 300.0), State::default, view) });
     if std::env::var_os("PATCHED").is_some() { app.run() } else { ruwel::shared_popup::connect(app).run() }
 }

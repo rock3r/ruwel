@@ -199,7 +199,7 @@ flowchart TD
 
 ### With Rune's own popup host
 
-In an app that calls `shared_popup::connect`, a dialog and each popup that it opens are trees of their own
+In an app that starts with `ruwel::fonts::app`, a dialog and each popup that it opens are trees of their own
 ([popups.md](popups.md#runes-own-popup-host)). `El::modal` works inside one tree only, and it would take the focus away from a
 menu of the dialog. So Ruwel does its work:
 

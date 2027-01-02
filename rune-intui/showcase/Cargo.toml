@@ -54,4 +54,5 @@ rune-update = { workspace = true, features = ["win-install"] }
 rune-update = { workspace = true, features = ["win-resources"] }
 
 [dev-dependencies]
+ruwel-test = { path = "../test" }
 serde_json = "1"

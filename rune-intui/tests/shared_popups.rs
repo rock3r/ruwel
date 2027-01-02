@@ -248,7 +248,7 @@ fn an_apps_own_window_handlers_leave_ruwel_s_alone() {
     fn event(_: &mut State, _: &WindowEvent, _: &mut rune::Tx) -> bool { hears(0); true }
     fn window(_: &rune::WindowHandle) { hears(1) }
     fn pointer(event: &WindowPointerEvent) { if event.kind() == WindowPointerKind::Up { hears(2) } }
-    fn plain() -> rune::App<State> { ruwel::fonts::app(rune::AppSpec::new("handlers", SIZE, State::default, shown::view)) }
+    fn plain() -> rune::App<State> { ruwel::fonts::app_with_patches(rune::AppSpec::new("handlers", SIZE, State::default, shown::view)) }
     fn before() -> rune::App<State> { connect(on_window_pointer(plain().on_window_event(event).on_window(window), pointer)) }
     fn after() -> rune::App<State> { on_window_pointer(on_window(on_window_event(connect(plain()), event), window), pointer) }
     for (name, app) in [("before", before as fn() -> rune::App<State>), ("after", after)] {

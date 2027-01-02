@@ -33,9 +33,12 @@ fn start_in(size: (f32, f32)) -> Window {
     ui.allow_endless_motion(true);
     ui
 }
-fn app(size: (f32, f32)) -> App<State> {
+fn app(size: (f32, f32)) -> App<State> { app_with(ruwel::fonts::app, size) }
+/// With the patches, to compare them with Rune's host.
+fn patched(size: (f32, f32)) -> App<State> { app_with(ruwel::fonts::app_with_patches, size) }
+fn app_with(make: fn(AppSpec<State>) -> App<State>, size: (f32, f32)) -> App<State> {
     let state = || State { ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), list: TaskList::default(), ended: Vec::new(), other: 0, dark: false, texts: AppTexts::default() };
-    let app = ruwel::fonts::app(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
+    let app = make(AppSpec { poll: Some(|s: &mut State, _, tx| poll(s, tx, |s| &mut s.list)), ..AppSpec::new("Test", size, state, view) });
     connect(&app, |s| &mut s.list.tasks);
     app
 }
@@ -312,7 +315,7 @@ fn the_popup_works_the_same_with_runes_own_popup_host() {
         ui.advance(0.1);
     }
     let steps = |connected: bool| {
-        let app = app(SIZE);
+        let app = patched(SIZE);
         let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if connected { shared_popup::connect(app) } else { app });
         let (report, reports): (_, Receiver<f32>) = mpsc::channel();
         let (mut ids, mut ends) = (vec![], vec![]);
@@ -371,7 +374,7 @@ fn the_popup_works_the_same_with_runes_own_popup_host() {
 
 #[test]
 fn the_popup_is_drawn_the_same_with_runes_own_popup_host() {
-    pixels::same((900.0, 700.0), || app((900.0, 700.0)), &[(POPUP, |ui: &mut Ui<State>| {
+    pixels::same((900.0, 700.0), || patched((900.0, 700.0)), &[(POPUP, |ui: &mut Ui<State>| {
         for title in ["Copy files", "Index"] {
             ui.rt.state.list.tasks.start(title, |task| {
                 task.report(0.25, "1 of 4");

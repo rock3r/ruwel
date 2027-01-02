@@ -111,7 +111,7 @@ impl Fixture {
         Fixture {
             name: S::NAME,
             scenes: || S::SCENES.iter().map(|(n, _)| *n).collect(),
-            run: |args| ruwel::fonts::app(spec::<S>()).args(run_args::<S>(args)).try_run().unwrap_or_else(|e| panic!("{e}")),
+            run: |args| ruwel::fonts::app_with_patches(spec::<S>()).args(run_args::<S>(args)).try_run().unwrap_or_else(|e| panic!("{e}")),
             #[cfg(not(target_arch = "wasm32"))]
             record: crate::record::record::<S>,
             #[cfg(test)]

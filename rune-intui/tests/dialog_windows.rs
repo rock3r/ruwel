@@ -41,7 +41,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 struct Ui(Runtime<State>);
 impl Ui {
     fn new() -> Self {
-        let mut ui = Ui(ruwel::shared_popup::connect(ruwel::fonts::app(AppSpec::new("dialogs", SIZE, State::default, view))).headless_runtime(SIZE, Env::new(false, 2.0)));
+        let mut ui = Ui(ruwel::fonts::app(AppSpec::new("dialogs", SIZE, State::default, view)).headless_runtime(SIZE, Env::new(false, 2.0)));
         ui.settle();
         ui
     }
@@ -187,7 +187,7 @@ fn press(rt: &mut Runtime<State>, popup: &str, key: &str, button: rune::PointerB
 fn a_right_click_in_a_dialog_opens_the_menu_at_the_pointer_with_both_hosts() {
     use rune::PointerButton::{Primary, Secondary};
     for shared in [false, true] {
-        let app = ruwel::fonts::app(AppSpec::new("menus", SIZE, State::default, menus_view));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("menus", SIZE, State::default, menus_view));
         let mut rt = if shared { ruwel::shared_popup::connect(app) } else { app }.headless_runtime(SIZE, Env::new(false, 2.0));
         if !shared { ruwel::popup::headless_host(&mut rt) }
         for _ in 0..12 { rt.frame(1.0 / 60.0); }
@@ -211,7 +211,7 @@ fn a_right_click_in_a_dialog_opens_the_menu_at_the_pointer_with_both_hosts() {
 fn a_click_elsewhere_in_a_dialog_closes_its_menu_after_the_release_with_both_hosts() {
     use rune::PointerButton::{Primary, Secondary};
     for shared in [false, true] {
-        let app = ruwel::fonts::app(AppSpec::new("menus", SIZE, State::default, menus_view));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("menus", SIZE, State::default, menus_view));
         let mut rt = if shared { ruwel::shared_popup::connect(app) } else { app }.headless_runtime(SIZE, Env::new(false, 2.0));
         if !shared { ruwel::popup::headless_host(&mut rt) }
         for _ in 0..12 { rt.frame(1.0 / 60.0); }
@@ -266,7 +266,7 @@ fn a_dialog_that_closes_keeps_its_last_content() {
             .on_layout_any(|r, tx| { HEIGHTS.with_borrow_mut(|h| h.push(r[3])); tx.live_only() }) };
         root.child(dialog_view(s, cx, t, DialogSpec::new("one", "One", 300.0), close, content, |s, _| vec![button_tx(s, &Theme::light(), "done", "Done", ButtonKind::Default, true, close).autofocus()]))
     }
-    let mut ui = Ui(ruwel::shared_popup::connect(ruwel::fonts::app(AppSpec::new("closing", SIZE, State::default, view))).headless_runtime(SIZE, Env::new(false, 2.0)));
+    let mut ui = Ui(ruwel::fonts::app(AppSpec::new("closing", SIZE, State::default, view)).headless_runtime(SIZE, Env::new(false, 2.0)));
     ui.settle();
     for by_key in [true, false, true] {
         ui.0.click("open");

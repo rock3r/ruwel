@@ -196,7 +196,7 @@ let in_the_program = [
     General::Information, General::Warning, General::Error, Status::Success, Actions::Checked, Actions::Help, General::History,
     General::User, Ide::Readonly, Ide::Readwrite,
 ];
-row().wrap().children(in_the_program.map(|key| icons.of(key).view(cx, t)))
+row().flex_wrap().children(in_the_program.map(|key| icons.of(key).view(cx, t)))
 ```
 
 `Ide::Readonly` is a closed lock, `Ide::Readwrite` an open one.

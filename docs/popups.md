@@ -19,7 +19,7 @@ it. See "The in-window primitive" below.
 The showcase's Popups page opens one from a button. Its items are Ruwel buttons, and a press on one
 picks it and leaves the popup open, as Jewel's `PopupContainer` does with its content:
 
-![The showcase's Popups page in the light theme: the Open popup button with a popup below it, holding the Cut, Copy and Paste buttons](img/popups.png)
+![The showcase's Popups page in the light theme: the Open popup button with a popup below it, holding the Cut, Copy and Paste buttons, and next to it a button that opens a second window](img/popups.png)
 
 ![The same page in the dark theme](img/popups-dark.png)
 
@@ -71,7 +71,7 @@ menu, and the menu closes its submenus.
 `rune-intui/src/ruwel/popup.rs` names the Jewel and Compose source of each rule.
 
 **On Windows and Linux without a hardware GPU, as in many virtual machines, popups open only with
-Rune's own popup host** (`ruwel::shared_popup::connect`, below). Rune draws the window on the CPU there.
+Rune's own popup host** (below), which `ruwel::fonts::app` turns on. Rune draws the window on the CPU there.
 Its own host draws popups on the CPU too, and Ruwel's patches need a GPU. An app that uses the
 patches can start with the environment variable `RUNE_CPU_FIRST=off`: Rune then uses the software GPU
 of the system. Measured on Linux with llvmpipe, with both hosts.
@@ -201,14 +201,12 @@ it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs`
 ## Rune's own popup host
 
 Rune now has a popup host of its own, `PopupHost`, whose popups can use the app's state
-(`PopupHost::open_shared`). Ruwel can show some of its popups with it, without Ruwel's patches to Rune
-(#915). It is a choice of the app, and off by default:
+(`PopupHost::open_shared`). Each app that starts with `ruwel::fonts::app` shows its popups with it, without Ruwel's patches to Rune
+(#915). For an `App` that you build in another way, call `ruwel::shared_popup::connect(app)`.
 
-```rust
-ruwel::shared_popup::connect(ruwel::fonts::app(spec)).run()
-```
+In a browser Rune has no popup host. There Ruwel shows the popups in the page (see "In a browser" above).
 
-Then Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
+Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
 menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, the
 command palette, the list of the background tasks, the Got It tooltips, the input of the speed search, and the popups that
 the app opens with `popup::popup_view`.
@@ -217,32 +215,32 @@ Ruwel needs the app's `on_window_event`, `on_window` and `on_window_pointer` for
 an app that wants its own sets them through Ruwel, and both run:
 
 ```rust
-let app = ruwel::shared_popup::connect(ruwel::fonts::app(spec));
+let app = ruwel::fonts::app(spec);
 let app = ruwel::shared_popup::on_window_event(app, |s: &mut App, event, tx| s.note(event, tx));
 let app = ruwel::release::on_window_pointer(app, |event| count(event));
 ruwel::shared_popup::on_window(app, |window| remember(window.clone())).run()
 ```
 
-**Don't call Rune's `App::on_window_event` or `App::on_window` after `connect`, or `App::on_window_pointer` after
-`ruwel::fonts::app`.** They take Ruwel's handlers away. Then popups don't follow the window or don't open, and a click outside a
-popup doesn't close it. Handlers that the app set before `connect` stay.
+**Don't call Rune's `App::on_window_event`, `App::on_window` or `App::on_window_pointer` after `ruwel::fonts::app`.** They take
+Ruwel's handlers away. Then popups don't follow the window or don't open, and a click outside a popup doesn't close it.
 
-**Each window of an app needs `connect`.** A second window with a state of its own (Rune's `App::window`) is an app too, so connect it
-before you give it to the first one. Both can have the same type of state: each has popups of its own.
+**Make each window with `ruwel::fonts::app`.** A second window with a state of its own (Rune's `App::window`) is an app too. Both can have the same type of state: each has popups of its own.
 
 ```rust
-let mut app = ruwel::shared_popup::connect(ruwel::fonts::app(main));
-app.window(WindowSpec::from_app("second", ruwel::shared_popup::connect(ruwel::fonts::app(second))));
+let mut app = ruwel::fonts::app(main);
+app.window(WindowSpec::from_app("second", ruwel::fonts::app(second)));
 ```
 
-A second window of the *same* state (Rune's `App::shared_window`) opens through `shared_popup::shared_window`, also in an
-app without `connect`. Without it, a click outside a popup of that window doesn't close it. Use it with `Tx::open_shared_window`
+A second window of the *same* state (Rune's `App::shared_window`) opens through `shared_popup::shared_window`.
+Without it, a click outside a popup of that window doesn't close it. Use it with `Tx::open_shared_window`
 and `AppHandle::open_shared_window` too:
 
 ```rust
 use ruwel::shared_popup::shared_window;
 shared_window(SharedWindowSpec::new("second", "Second", size, view), |spec| app.shared_window(spec));
 ```
+
+The button "Open second window" on the showcase's Popups page opens such a window. What you pick in its menu shows in both windows.
 
 Such a window has popups of its own, and they close with it. But the focus and the open popup in `Ix` belong to the state. So two
 windows of one state can't each have a different menu open. If both show the same menu button, its menu opens in both. Both limits

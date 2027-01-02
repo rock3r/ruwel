@@ -42,7 +42,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 fn open(connect: bool, window: usize, popups: &[Option<usize>]) -> Ui<App> {
     let popups = popups.to_vec();
     let start = || App { ix: Ix::default(), window: 0, popups: Vec::new(), closes_on_tab: false, dialog: false };
-    let app = ruwel::fonts::app(AppSpec::new("Test", (300.0, 260.0), start, view));
+    let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (300.0, 260.0), start, view));
     let mut ui = TestWindow::new(300.0, 260.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
     ui.update(move |s, _| (s.window, s.popups) = (window, popups));
     ui

@@ -58,11 +58,12 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 
 fn main() {
     let keymap = keys().rune();
-    ruwel::fonts::app(AppSpec::<State> {
+    let app = ruwel::fonts::app(AppSpec::<State> {
         fonts: ruwel::fonts::JEWEL_FONTS,
         families: ruwel::fonts::FAMILIES,
         ..AppSpec::new("key_check", (320.0, 120.0), || State { ix: Ix::default(), field: TextEdit::new(""), keys: keys() }, view)
-    }).keymap(keymap).on_window_event(|_, event, _| {
+    }).keymap(keymap);
+    ruwel::shared_popup::on_window_event(app, |_, event, _| {
         if let WindowEvent::Key(key) = event { println!("RAW {key:?}"); }
         false
     }).run();

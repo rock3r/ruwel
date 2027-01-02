@@ -1,5 +1,5 @@
 //! The command palette, over a window with a pane. See `docs/actions.md`.
-use ruwel::ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::AllIconsKeys, theme::{AppTexts, PaletteTexts, Texts}, interaction::interactive, text_field::TextField};
+use ruwel::ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::AllIconsKeys, theme::{AppTexts, PaletteTexts, Texts}, interaction::interactive, text_field::TextField};
 use ruwel_app::{command_palette::{self, CommandPalette, HasCommandPalette}, toolbar::ActionToolbar};
 use ruwel_app_core::{actions::{Action, Actions, Os}, keymap::{Keymap, UserKeymap}, palette::RecentActions, scope::{BindAction, Binding}};
 use ruwel_test::{Find, TestWindow, Ui, text};
@@ -102,7 +102,7 @@ fn node<'a>(tree: &'a serde_json::Value, is: &dyn Fn(&serde_json::Value) -> bool
 
 /// The ids of the actions listed, from the top.
 fn listed(ui: &Ui<App>) -> Vec<String> {
-    let mut rows: Vec<_> = ui.rt.elements().into_iter().filter_map(|e| Some((e.rect[1], e.key?.strip_prefix("command_palette.row.")?.to_owned()))).collect();
+    let mut rows: Vec<_> = ui.all("command_palette.row.*").into_iter().map(|e| (e.bounds[1], e.key["command_palette.row.".len()..].to_owned())).collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     rows.into_iter().map(|(_, id)| id).collect()
 }
@@ -240,7 +240,7 @@ fn the_arrows_move_the_row_that_a_screen_reader_says_also_past_the_rows_in_view(
     ui.type_text("go to");
     let active = |ui: &Ui<App>| {
         assert_eq!(ui.focused().as_deref(), Some("command_palette.search"));
-        let tree = ui.rt.accessibility_value();
+        let tree = ruwel::shared_popup::accessibility(&ui.rt.state, command_palette::PALETTE).unwrap();
         let active = node(&tree, &|n| n["states"].as_array().is_some_and(|states| states.iter().any(|s| s == "focused"))).unwrap()["activeDescendant"].as_str()?;
         let (row, view) = (node(&tree, &|n| n["key"] == active)?, node(&tree, &|n| n["key"] == "command_palette.view")?);
         let span = |n: &serde_json::Value| { let at = |i: usize| n["bounds"][i].as_f64().unwrap(); (at(1), at(1) + at(3)) };
@@ -326,7 +326,7 @@ fn the_app_translates_the_palette() {
         with_disabled: "Includi le azioni disabilitate".into(),
     };
     let mut ui = open(|s| s.texts.command_palette = palette);
-    let named = |ui: &Ui<App>, name: &str| ui.rt.elements().iter().any(|e| e.label.as_deref() == Some(name));
+    let named = |ui: &Ui<App>, name: &str| ui.tree().contains(&format!("{name:?}"));
     assert!(named(&ui, "Cerca un'azione") && named(&ui, "Azioni"));
     ui.get(text("Scrivi il nome di un'azione"));
     ui.get(text("Includi le azioni disabilitate"));
@@ -345,7 +345,7 @@ fn shown(ui: &Ui<App>) -> String {
 #[test]
 fn the_palette_works_the_same_with_runes_own_popup_host() {
     let steps = |connect: bool| {
-        let app = ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (700.0, 500.0), app, view));
         let mut ui = TestWindow::new(700.0, 500.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
         // More actions than the list shows.
         ui.update(|s, tx| {
@@ -399,7 +399,7 @@ fn a_picked_action_runs_or_not_the_same_with_runes_own_popup_host() {
     // The thread stays connected after the second one.
     for connect in [false, true] {
         for (case, in_pane, change, ran) in &cases {
-            let app = ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view));
+            let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (700.0, 500.0), app, view));
             let mut ui = TestWindow::new(700.0, 500.0).open_app(if connect { ruwel::shared_popup::connect(app) } else { app });
             if *in_pane { ui.update(|_, tx| tx.focus("field", false)); }
             ui.update(|_, tx| tx.dispatch_action("find"));
@@ -412,7 +412,7 @@ fn a_picked_action_runs_or_not_the_same_with_runes_own_popup_host() {
 
 #[test]
 fn the_palette_is_drawn_the_same_with_runes_own_popup_host() {
-    pixels::same((700.0, 500.0), || ruwel::fonts::app(AppSpec::new("Test", (700.0, 500.0), app, view)), &[(command_palette::PALETTE, |ui| {
+    pixels::same((700.0, 500.0), || ruwel::fonts::app_with_patches(AppSpec::new("Test", (700.0, 500.0), app, view)), &[(command_palette::PALETTE, |ui| {
         ui.update(|_, tx| tx.focus("field", false));
         ui.update(|_, tx| tx.dispatch_action("find"));
         // Rows that can't run, a selected one, and the letters that match.

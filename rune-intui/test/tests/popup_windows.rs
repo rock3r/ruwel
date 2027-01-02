@@ -21,7 +21,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 fn ui(window: TestWindow, connect: bool) -> Ui<App> {
-    let app = ruwel::fonts::app(AppSpec::new("Test", (400.0, 400.0), || App { ix: Ix::default(), open: false, pressed: 0 }, view));
+    let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", (400.0, 400.0), || App { ix: Ix::default(), open: false, pressed: 0 }, view));
     let mut ui = window.open_app(if connect { shared_popup::connect(app) } else { app });
     ui.update(|s, _| { s.open = true; opened(s, "dlg") });
     assert!(ui.has("press"));

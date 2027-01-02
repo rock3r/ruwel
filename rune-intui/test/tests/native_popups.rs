@@ -62,7 +62,7 @@ fn view(app: &App, cx: &mut Cx<App>) -> El {
 fn with_both_hosts(test: fn(Ui<App>)) { in_window(TestWindow::new(SIZE.0, SIZE.1), test) }
 
 fn in_window(window: TestWindow, test: fn(Ui<App>)) {
-    let app = || ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, view));
+    let app = || ruwel::fonts::app_with_patches(AppSpec::new("Test", SIZE, App::default, view));
     test(window.clone().open_app(app()));
     test(window.open_app(ruwel::shared_popup::connect(app())));
 }
@@ -179,7 +179,7 @@ fn hard_to_use(app: &App, cx: &mut Cx<App>) -> El {
 #[test]
 fn the_accessibility_check_finds_the_same_problems_in_a_dialog() {
     let found = [false, true].map(|shared| {
-        let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, hard_to_use));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", SIZE, App::default, hard_to_use));
         let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if shared { ruwel::shared_popup::connect(app) } else { app });
         ui.click("open");
         let why = panics(|| ui.check_accessibility());
@@ -208,7 +208,7 @@ fn without_the_focus(app: &App, cx: &mut Cx<App>) -> El {
 #[test]
 fn tab_stays_in_the_window_while_a_list_or_a_tooltip_is_open() {
     for shared in [false, true] {
-        let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, without_the_focus));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("Test", SIZE, App::default, without_the_focus));
         let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(if shared { ruwel::shared_popup::connect(app) } else { app });
         ui.update(|app, _| app.tip = TooltipState::showing((20.0, 90.0)));
         assert!(ui.has(text("A tooltip")), "shared={shared}: the tooltip shows");
@@ -249,7 +249,7 @@ fn with_hints(app: &App, cx: &mut Cx<App>) -> El {
 fn a_press_outside_closes_a_popup_that_is_not_focusable() {
     for (place, log) in [("behind", vec!["hint closed", "behind"]), ("in_kept", vec!["hint closed", "in kept"]), ("in_hint", vec!["in hint"])] {
         let app = ruwel::fonts::app(AppSpec::new("Test", SIZE, App::default, with_hints));
-        let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(ruwel::shared_popup::connect(app));
+        let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_app(app);
         ui.update(|app, _| app.open = vec!["hint", "kept"]);
         ui.click(place);
         assert_eq!(ui.rt.state.log, log, "a click on {place}");

@@ -2631,6 +2631,7 @@ dependencies = [
  "ruwel",
  "ruwel-app",
  "ruwel-app-core",
+ "ruwel-test",
  "ruwel-update",
  "serde_json",
  "wasm-bindgen",
