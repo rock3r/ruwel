@@ -4,6 +4,7 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded, theme::{AppTexts, LogViewerTexts, Plural, Texts}};
 use ruwel_app::log_viewer::{LIST, LogViewer, log_viewer, log_viewer_popup};
 use ruwel_app_core::{logs::{Config, Logs}, redact::Redactor};
+use ruwel_test::{TestWindow, Ui, text};
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering::Relaxed}};
 
 struct App { ix: Ix, scrolls: Scrolls, icons: Icons, viewer: LogViewer, logs: Logs, chatty: bool, built: AtomicUsize, theme: Theme }
@@ -21,7 +22,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     s.built.fetch_add(1, Relaxed);
     if s.chatty { send(&s.logs, Level::Info, "the view was built") }
     let t = &s.theme;
-    col().w_full().h_full().child(log_viewer(s, cx, t, &s.icons, cx.env().scale, |s: &App| &s.viewer, |s: &mut App| &mut s.viewer))
+    col().w_full().h_full().fill(t.global_colors.panel_background).child(log_viewer(s, cx, t, &s.icons, cx.env().scale, |s: &App| &s.viewer, |s: &mut App| &mut s.viewer))
         .children(log_viewer_popup(s, cx, t, |s: &App| &s.viewer, |s: &mut App| &mut s.viewer))
 }
 
@@ -32,12 +33,14 @@ fn logs(memory: usize) -> Logs { Logs::new(Config::default().redactor(Redactor::
 fn open(logs: &Logs) -> Runtime<App> { open_in(logs, Theme::light()) }
 
 fn open_in(logs: &Logs, theme: Theme) -> Runtime<App> {
-    let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
-    let app = App { ix: Ix::default(), scrolls: Scrolls::default(), icons, viewer: LogViewer::new(logs.clone()), logs: logs.clone(), chatty: false, built: AtomicUsize::new(0), theme };
-    let mut rt = ruwel::fonts::runtime(app, view, SIZE, Env::new(false, 2.0));
+    let mut rt = ruwel::fonts::runtime(app(logs, theme), view, SIZE, Env::new(false, 2.0));
     rt.poll = Some(|s, _, tx| s.viewer.poll(tx));
     settle(&mut rt);
     rt
+}
+fn app(logs: &Logs, theme: Theme) -> App {
+    let icons = Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking();
+    App { ix: Ix::default(), scrolls: Scrolls::default(), icons, viewer: LogViewer::new(logs.clone()), logs: logs.clone(), chatty: false, built: AtomicUsize::new(0), theme }
 }
 
 fn settle(rt: &mut Runtime<App>) { for _ in 0..30 { rt.frame(1.0 / 60.0); } }
@@ -385,10 +388,10 @@ fn the_app_translates_the_viewer() {
         errors: "Solo errori".into(), filter: "Filtra".into(), copy: "Copia".into(), records: "Registro".into(),
         more_lines: Plural { one: Some("+{count} riga".into()), ..Plural::new("+{count} righe") }, select_record: "Seleziona una voce per leggerla tutta.".into(),
     };
-    let mut rt = open_in(&logs, Theme::light().with_texts(Texts { app: AppTexts { language: "it".into(), log_viewer, ..AppTexts::default() }.into(), ..Texts::default() }));
-    let said = |rt: &Runtime<App>, text: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(text) || e.label.as_deref() == Some(text));
-    for text in ["Tutti i livelli", "Filtra", "Copia", "Registro", "+1 riga", "+2 righe", "Seleziona una voce per leggerla tutta."] { assert!(said(&rt, text), "{text}"); }
-    let [x, y, w, h] = rect(&rt, "log_viewer.level");
-    press(&mut rt, (x + w / 2.0, y + h / 2.0), NONE);
-    for text in ["Da debug in su", "Da info in su", "Avvisi ed errori", "Solo errori"] { assert!(said(&rt, text), "{text}"); }
+    let app = app(&logs, Theme::light().with_texts(Texts { app: AppTexts { language: "it".into(), log_viewer, ..AppTexts::default() }.into(), ..Texts::default() }));
+    let mut ui = TestWindow::new(SIZE.0, SIZE.1).open_with(app, view, |mut rt| { rt.poll = Some(|s, _, tx| s.viewer.poll(tx)); rt });
+    let said = |ui: &Ui<App>, said: &str| ui.has(text(said)) || ui.rt.elements().iter().any(|e| e.label.as_deref() == Some(said));
+    for text in ["Tutti i livelli", "Filtra", "Copia", "Registro", "+1 riga", "+2 righe", "Seleziona una voce per leggerla tutta."] { assert!(said(&ui, text), "{text}"); }
+    ui.click("log_viewer.level");
+    for text in ["Da debug in su", "Da info in su", "Avvisi ed errori", "Solo errori"] { assert!(said(&ui, text), "{text}"); }
 }

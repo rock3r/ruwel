@@ -25,21 +25,22 @@ fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
     let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let page = keymap_page::view(s, cx, &t, &s.icons);
-    col().w_full().h_full().child(page.page.h_full()).children(page.popups)
+    col().w_full().h_full().fill(t.global_colors.panel_background).child(page.page.h_full()).children(page.popups)
 }
 
 fn settle(rt: &mut Runtime<App>) { for _ in 0..8 { rt.frame(1.0 / 60.0); } }
 
 fn open(saved: &str) -> Runtime<App> { open_in(saved, false) }
 /// Opens it in its theme: a change of theme fades the colours.
-fn open_in(saved: &str, dark: bool) -> Runtime<App> {
+fn open_in(saved: &str, dark: bool) -> Runtime<App> { open_with(actions(), saved, dark) }
+fn actions() -> Actions {
     let mut actions = Actions::new();
     for action in [
         Action::new("save", "Save").in_group("File").with_shortcuts(&["mod+s"]),
         Action::new("open", "Open").in_group("File").with_shortcuts(&["mod+o"]),
         Action::new("comment", "Comment").in_group("Edit").with_shortcuts(&["mod+k mod+c"]),
     ] { actions.register(action).unwrap(); }
-    open_with(actions, saved, dark)
+    actions
 }
 fn open_with(actions: Actions, saved: &str, dark: bool) -> Runtime<App> { open_sized(actions, saved, dark, (600.0, 500.0)) }
 fn open_sized(actions: Actions, saved: &str, dark: bool, size: (f32, f32)) -> Runtime<App> {
@@ -104,29 +105,30 @@ fn a_user_gives_an_action_a_shortcut_takes_one_away_and_resets() {
 /// With the keyboard: the focus is always somewhere useful after a change.
 #[test]
 fn the_page_is_used_with_the_keyboard_and_searched_by_name_and_by_keys() {
-    let mut rt = open("");
-    click(&mut rt, "keymap_page.row.save");
-    for key in [Key::Down, Key::Down, Key::Down] { press(&mut rt, key, false); }
-    click(&mut rt, "keymap_page.remove.0");
-    assert_eq!(rt.state.saved, ["hide mod+k mod+c -> comment\n"], "past the header of a group, to the last action");
-    assert_eq!(focus(&rt).as_deref(), Some("keymap_page.list"));
-    press(&mut rt, Key::Home, false);
-    click(&mut rt, "keymap_page.record");
-    press(&mut rt, Key::Function(5), false);
-    click(&mut rt, "keymap_page.add");
-    assert_eq!(focus(&rt).as_deref(), Some("keymap_page.record"));
-    assert_eq!(listed(&rt)[0], "Save, Ctrl+S, F5, changed");
+    let mut ui = TestWindow::new(600.0, 500.0).open(app(actions(), "", false), view);
+    ui.rt.set_key_platform(KeyPlatform::Linux);
+    ui.click("keymap_page.row.save");
+    for key in [Key::Down, Key::Down, Key::Down] { press(&mut ui.rt, key, false); }
+    ui.click("keymap_page.remove.0");
+    assert_eq!(ui.rt.state.saved, ["hide mod+k mod+c -> comment\n"], "past the header of a group, to the last action");
+    assert_eq!(ui.focused().as_deref(), Some("keymap_page.list"));
+    press(&mut ui.rt, Key::Home, false);
+    ui.click("keymap_page.record");
+    press(&mut ui.rt, Key::Function(5), false);
+    ui.click("keymap_page.add");
+    assert_eq!(ui.focused().as_deref(), Some("keymap_page.record"));
+    assert_eq!(listed(&ui.rt)[0], "Save, Ctrl+S, F5, changed");
 
-    click(&mut rt, "keymap_page.pressed");
-    press(&mut rt, Key::Command('o'), true);
-    assert_eq!(listed(&rt), ["Open, Ctrl+O"]);
-    click(&mut rt, "keymap_page.reset");
-    assert_eq!(rt.state.saved.last().unwrap(), "hide mod+k mod+c -> comment\n", "Save is selected still, and the search hides it");
-    click(&mut rt, "keymap_page.pressed.add");
-    click(&mut rt, "keymap_page.pressed.add.clear");
-    click(&mut rt, "keymap_page.search");
-    for c in "edit".chars() { press(&mut rt, Key::Text(c.to_string()), false); }
-    assert_eq!(listed(&rt), ["Comment, changed"], "by the name of its group");
+    ui.click("keymap_page.pressed");
+    press(&mut ui.rt, Key::Command('o'), true);
+    assert_eq!(listed(&ui.rt), ["Open, Ctrl+O"]);
+    ui.click("keymap_page.reset");
+    assert_eq!(ui.rt.state.saved.last().unwrap(), "hide mod+k mod+c -> comment\n", "Save is selected still, and the search hides it");
+    ui.click("keymap_page.pressed.add");
+    ui.click("keymap_page.pressed.add.clear");
+    ui.click("keymap_page.search");
+    for c in "edit".chars() { press(&mut ui.rt, Key::Text(c.to_string()), false); }
+    assert_eq!(listed(&ui.rt), ["Comment, changed"], "by the name of its group");
 }
 
 #[test]
@@ -152,7 +154,7 @@ fn an_action_is_not_in_conflict_with_itself() {
 fn two_actions_in_conflict_pass_the_layout_check() {
     let mut actions = Actions::new();
     for (id, title) in [("save", "Save"), ("open", "Open")] { actions.register(Action::new(id, title).with_shortcuts(&["mod+k"])).unwrap(); }
-    let mut ui = TestWindow::new(600.0, 500.0).open(app(actions, "", false), |s, cx| view(s, cx).fill(theme(false).global_colors.panel_background));
+    let mut ui = TestWindow::new(600.0, 500.0).open(app(actions, "", false), view);
     ui.click("keymap_page.row.save");
     ui.get("keymap_page.warning.0");
 }
