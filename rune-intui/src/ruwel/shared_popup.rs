@@ -967,6 +967,8 @@ impl Opener {
                 held(&here, &came, 1);
             })
             .on_unmount(move |_: &mut S, _| held(&there, &left, -1))
+            // Rune passes the release of a key on only if something in the window's tree hears it, also when the popup has the focus.
+            .on_key_up(|_: &mut S, _, _| false)
             .on_screen_layout(move |_: &mut S, r| placed.borrow_mut().screen = Some(([r[0], r[1]], rune::displays())))
             .children(measured).children(keys)
     }

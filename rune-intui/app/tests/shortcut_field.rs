@@ -2,7 +2,7 @@
 use ruwel::ruwel::{ButtonKind, HasIx, Icons, Ix, Theme, button, dialog::{self, DialogSpec, dialog, dialog_popups}, interaction::in_popup_scope, shared_popup, theme::{AppTexts, ShortcutFieldTexts, Texts}};
 use ruwel_app::shortcut_field::ShortcutField;
 use ruwel_app_core::{actions::{Action, Actions, Os}, keymap::{Keymap, UserKeymap}, keys::{ClaimKey, Keys, UseKeys}, scope::{BindAction, Binding}};
-use rune::{Color, Cx, El, Key, KeyEvent, KeyPlatform, Mods, PhysicalInput, PhysicalKeyCode, col};
+use rune::{Color, Cx, El, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, col};
 use ruwel_test::{TestWindow, Ui, text};
 
 struct App { ix: Ix, icons: Icons, keys: Keys, field: ShortcutField, dark: bool, log: Vec<String>, texts: AppTexts }
@@ -13,7 +13,7 @@ impl HasIx for App {
 
 fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() } }
 
-/// A dialog that Escape cancels and Return confirms. It saves with Ctrl+S, comments with Ctrl+T Ctrl+U, and claims F8.
+/// A dialog that Escape cancels and Return confirms. It saves with Mod+S, comments with Mod+T Mod+U, and claims F8.
 fn view(s: &App, cx: &mut Cx<App>) -> El {
     let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
     let recorder = in_popup_scope("dialog", || s.field.view(s, cx, &t, &s.icons, "Shortcut", |s| &s.field, |s| &mut s.field));
@@ -33,19 +33,20 @@ fn open() -> Ui<App> { open_in(false) }
 
 fn open_in(dark: bool) -> Ui<App> {
     let mut actions = Actions::new();
-    for (id, keys) in [("save", "ctrl+s"), ("comment", "ctrl+t ctrl+u")] { actions.register(Action::new(id, id).with_shortcuts(&[keys])).unwrap(); }
-    let keys = Keys::new(&Keymap::new(&actions, &UserKeymap::new(), Os::Linux));
+    for (id, keys) in [("save", "mod+s"), ("comment", "mod+t mod+u")] { actions.register(Action::new(id, id).with_shortcuts(&[keys])).unwrap(); }
+    let keys = Keys::new(&Keymap::new(&actions, &UserKeymap::new(), HERE));
     let rune = keys.rune();
-    let app = App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), keys, field: ShortcutField::new("field", Os::Linux), dark, log: vec![], texts: AppTexts::default() };
+    let mut app = App { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), keys, field: ShortcutField::new("field", Os::Linux), dark, log: vec![], texts: AppTexts::default() };
+    dialog::opened(&mut app, "dialog");
     let mut ui = TestWindow::new(400.0, 300.0).open_with(app, view, |rt| rt.with_keymap(rune));
-    ui.rt.set_key_platform(KeyPlatform::Linux);
-    ui.update(|s, _| dialog::opened(s, "dialog"));
     ui.update(|_, tx| tx.focus("field", false));
     ui
 }
 
 const NONE: Mods = Mods { ctrl: false, alt: false, shift: false, logo: false, cmd: false };
-const CTRL: Mods = Mods { ctrl: true, cmd: cfg!(not(target_os = "macos")), ..NONE };
+/// A popup's keys are always those of the computer, so `mod` is ⌘ on macOS here too.
+const HERE: Os = if cfg!(target_os = "macos") { Os::MacOs } else if cfg!(windows) { Os::Windows } else { Os::Linux };
+const PRIMARY: Mods = Mods { cmd: true, logo: cfg!(target_os = "macos"), ctrl: cfg!(not(target_os = "macos")), ..NONE };
 const SHIFT: Mods = Mods { shift: true, ..NONE };
 
 fn press(ui: &mut Ui<App>, key: Key, mods: Mods) {
@@ -54,7 +55,7 @@ fn press(ui: &mut Ui<App>, key: Key, mods: Mods) {
     ui.rt.key_up(KeyEvent { key, mods });
     ui.settle();
 }
-fn ctrl(ui: &mut Ui<App>, c: char) { press(ui, Key::Command(c), CTRL) }
+fn primary(ui: &mut Ui<App>, c: char) { press(ui, Key::Command(c), PRIMARY) }
 
 /// The shortcut in the field, and what else ran.
 fn got(ui: &mut Ui<App>) -> (String, String) {
@@ -65,9 +66,9 @@ fn pair(shortcut: &str, ran: &str) -> (String, String) { (shortcut.into(), ran.i
 #[test]
 fn the_field_records_one_or_two_strokes_and_the_apps_own_shortcuts_dont_run() {
     let mut ui = open();
-    ctrl(&mut ui, 's');
+    primary(&mut ui, 's');
     assert_eq!(got(&mut ui), pair("mod+s", ""), "a shortcut of the app");
-    ctrl(&mut ui, 't');
+    primary(&mut ui, 't');
     assert_eq!(got(&mut ui), pair("mod+s mod+t", ""), "and the start of a sequence, as the second stroke");
     assert_eq!(ui.rt.state.field.shortcut().unwrap().label(Os::Linux), "Ctrl+S Ctrl+T");
     press(&mut ui, Key::Function(8), NONE);
@@ -93,13 +94,13 @@ fn escape_return_and_tab_leave_the_field_unless_a_modifier_makes_a_shortcut_of_t
     assert_eq!(got(&mut ui), pair("shift+escape", ""));
     press(&mut ui, Key::Enter, NONE);
     assert_eq!(got(&mut ui), pair("shift+escape", "ok"));
-    press(&mut ui, Key::Enter, CTRL);
+    press(&mut ui, Key::Enter, PRIMARY);
     assert_eq!(got(&mut ui), pair("shift+escape mod+enter", ""));
 
     let mut ui = open();
     press(&mut ui, Key::Enter, NONE);
     assert_eq!(got(&mut ui), pair("enter", ""), "the first stroke can be Return");
-    press(&mut ui, Key::Tab, CTRL);
+    press(&mut ui, Key::Tab, PRIMARY);
     assert_eq!(got(&mut ui), pair("enter mod+tab", ""));
     for mods in [NONE, SHIFT] {
         ui.update(|_, tx| tx.focus("field", false));
@@ -114,7 +115,7 @@ fn escape_return_and_tab_leave_the_field_unless_a_modifier_makes_a_shortcut_of_t
 fn the_menu_adds_the_keys_that_leave_the_field_and_clears_it() {
     for (i, (name, shortcut)) in [("Enter", "mod+k enter"), ("Esc", "mod+k escape"), ("Tab", "mod+k tab"), ("Shift+Tab", "mod+k shift+tab"), ("Clear", "")].into_iter().enumerate() {
         let mut ui = open();
-        ctrl(&mut ui, 'k');
+        primary(&mut ui, 'k');
         press(&mut ui, Key::Tab, NONE);
         assert_eq!(ui.focused().as_deref(), Some("field.add"));
         press(&mut ui, Key::Text(" ".into()), NONE);
@@ -155,7 +156,7 @@ fn the_field_is_drawn_as_a_text_field_of_the_theme() {
         assert_eq!(drawing(&ui).0, focused, "dark: {dark}");
         let (hint, others) = (letters(&ui, c.placeholder), letters(&ui, c.content));
         assert_eq!(hint, "Pressashortcut".len(), "dark: {dark}");
-        ctrl(&mut ui, 'k');
+        primary(&mut ui, 'k');
         assert_eq!((letters(&ui, c.placeholder), letters(&ui, c.content) - others), (0, "Ctrl+K".len()), "dark: {dark}");
         press(&mut ui, Key::Tab, NONE);
         assert_eq!(drawing(&ui).0, [([200.0, 28.0], colour(c.background), 1.0, colour(c.border))], "dark: {dark}, with the focus on the button");
