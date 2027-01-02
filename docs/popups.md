@@ -328,8 +328,8 @@ Each popup is a tree of its own, and Rune looks for an action only in the tree o
   menus do this by themselves, also with `Tx::dispatch_action`.
 - **`popup::when_back(s, job, tx)`** runs any other work at that moment, such as what needs the element with the focus.
 - **`popup::set_keymap(s, keymap, tx)`** changes the keymap of the window. `Tx::set_keymap` in a popup changes only the popup's own.
-- **`popup::in_window(s, job, tx)`** runs `job` in a handler of the window while the popup stays open. `Tx::capture_frame` needs it: Rune
-  gives a picture only to the window.
+- **`popup::in_window(s, job, tx)`** runs `job` in a handler of the window while the popup stays open. Use it for requests about the
+  window, such as a picture of it, its title or its full screen: Rune drops them when a popup makes them.
 
 Each popup gets the keymap of its window, so a shortcut works in a dialog that binds its action.
 
