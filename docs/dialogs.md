@@ -27,6 +27,7 @@ The showcase's Dialogs page opens one from a button:
 | Out of the accessibility tree | A screen reader reads only the dialog: what is behind it leaves the tree until it closes (anomalyco/rune#1550, #668). | Rune's modal. Jewel has no dialog, so the fixture clears the semantics behind its own |
 | First focus | The dialog focuses the control marked with `El::autofocus`, or else its first control. | The fixture's `FocusRequester` on Save |
 | Focus trap | Tab and Shift+Tab move the focus among the dialog's controls, and wrap at the ends. No key reaches the content behind. | Compose moves the focus inside the popup's own focus owner |
+| No control with the focus | When the focused control is disabled or goes, the dialog takes the focus itself. Escape still closes it, and Tab goes to its first control. | Jewel has no dialog |
 | Escape | Escape closes the dialog, unless a control in it takes Escape. | `dismissOnBackPress` |
 | Enter | Enter presses the button marked with `El::default_button`, from any control that has no use for Enter. A focused button takes Enter itself, and a text area makes a new line. | IntelliJ's dialogs. Jewel has no dialog |
 | Focus goes back | The control that had the focus before the dialog opened takes it back. It keeps its focus look while the dialog is open. | Jewel's main window never loses its focus to a popup |
@@ -237,6 +238,8 @@ menu of the dialog. So Ruwel does its work:
   dialog's record come back. Closing the dialog closes its open menu. Closing a menu with an open
   submenu, or using the combo box, leaves the dialog able to give the focus back to its opener. It also checks that the same
   popups attached at the window root take no input.
+- `rune-intui/test/tests/dialog_lost_focus.rs` disables or removes the control with the focus, and
+  checks Escape, Tab and Shift+Tab after that, also with a menu open and in an inactive window.
 - `rune-intui/test/tests/dialog_menu_focus.rs` opens a dialog from an item of a menu, in the window and
   in another dialog: after the dialog closes, the menu button has the focus again.
 - `rune-intui/tests/dialog_windows.rs` runs dialogs with Rune's own popup host: a dialog over a dialog, a text field, the first
