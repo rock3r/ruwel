@@ -54,7 +54,8 @@ impl HasKeymapPage for crate::showcase::App {
     fn keymap_changed(&mut self, tx: &mut Tx) {
         let p = self.actions_page_mut();
         p.keys = Keys::new(p.keymap.keymap());
-        tx.set_keymap(p.keys.rune());
+        let keymap = p.keys.rune();
+        popup::set_keymap(self, keymap, tx);
     }
 }
 

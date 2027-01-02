@@ -3,13 +3,14 @@ use ruwel::ruwel::context_menu::{context_menu, context_menu_area};
 use ruwel::ruwel::menu::{Dismiss, MenuEntry, MenuProps, MenuState, Submenu};
 use ruwel::ruwel::menu_bar::{BarEntry, BarMenu, MenuBarState, window_bar};
 use ruwel::ruwel::menu_position::HorizontalAlignment;
-use ruwel::ruwel::{HasIx, Icons, Ix, Theme, fonts, popup};
+use ruwel::ruwel::{HasIx, Icons, Ix, Theme, popup};
 use ruwel_app::menu::ActionMenu;
 use ruwel_app_core::actions::{Action, Actions, Os, Shortcut};
 use ruwel_app_core::keymap::{Keymap, UserKeymap};
 use ruwel_app_core::keys::{ClaimKey, Keys, UseKeys};
 use ruwel_app_core::scope::{BindAction, Binding};
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, PointerButton, Runtime, col, el};
+use ruwel_test::{TestWindow, Ui};
+use rune::{Cx, El, Key, KeyEvent, Mods, PointerButton, col, el};
 use std::rc::Rc;
 
 struct App {
@@ -63,7 +64,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     root
 }
 
-fn open_with(user: &UserKeymap, claims: bool) -> Runtime<App> {
+fn open_with(user: &UserKeymap, claims: bool) -> Ui<App> {
     let mut actions = Actions::new();
     actions.register(Action::new("copy", "Copy").with_shortcuts(&["f7"])).unwrap();
     actions.register(Action::new("paste", "Paste")).unwrap();
@@ -73,116 +74,102 @@ fn open_with(user: &UserKeymap, claims: bool) -> Runtime<App> {
     let rune = keys.rune();
     let app = App { ix: Ix::default(), actions, keymap, keys, copy: Binding::Enabled, claims, late: false, at: None, menu: MenuState::default(),
         context: ActionMenu::new("context"), bar: MenuBarState::default(), bar_actions: ActionMenu::new("bar_menu"), log: Vec::new() };
-    let mut rt = fonts::runtime(app, view, (400.0, 300.0), Env::new(false, 2.0)).with_keymap(rune);
-    settle(&mut rt);
-    rt.update(|_, tx| tx.focus("field", false));
-    settle(&mut rt);
-    rt
+    let mut ui = TestWindow::new(400.0, 300.0).open_with(app, view, |rt| rt.with_keymap(rune));
+    ui.update(|_, tx| tx.focus("field", false));
+    ui
 }
-fn open() -> Runtime<App> { open_with(&UserKeymap::new(), false) }
+fn open() -> Ui<App> { open_with(&UserKeymap::new(), false) }
 
-fn settle(rt: &mut Runtime<App>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
-fn right_click(rt: &mut Runtime<App>) {
-    let (x, y) = rt.find("area").unwrap();
-    rt.pointer_move(x, y);
-    rt.button_down(x, y, PointerButton::Secondary);
-    rt.button_up(x, y, PointerButton::Secondary);
+/// A right click, and no frame after it.
+fn right_click(ui: &mut Ui<App>) {
+    let (x, y) = ui.rt.find("area").unwrap();
+    ui.rt.pointer_move(x, y);
+    ui.rt.button_down(x, y, PointerButton::Secondary);
+    ui.rt.button_up(x, y, PointerButton::Secondary);
 }
-fn send(rt: &mut Runtime<App>, key: Key) {
-    rt.key(KeyEvent { key: key.clone(), mods: Mods::default() });
-    rt.key_up(KeyEvent { key, mods: Mods::default() });
+fn send(ui: &mut Ui<App>, key: Key) {
+    ui.rt.key(KeyEvent { key: key.clone(), mods: Mods::default() });
+    ui.rt.key_up(KeyEvent { key, mods: Mods::default() });
 }
-fn press(rt: &mut Runtime<App>, key: Key) { send(rt, key); settle(rt); }
-fn disabled(rt: &Runtime<App>, key: &str) -> bool {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).disabled
-}
-fn texts(rt: &Runtime<App>) -> Vec<String> { rt.elements().into_iter().filter_map(|e| e.text).collect() }
+fn press(ui: &mut Ui<App>, key: Key) { send(ui, key); ui.settle(); }
+fn disabled(ui: &Ui<App>, key: &str) -> bool { ui.get(key).is("disabled") }
 
 #[test]
 fn a_context_menu_shows_and_runs_the_action_of_the_focused_pane() {
-    let mut rt = open();
-    right_click(&mut rt);
-    settle(&mut rt);
+    let mut ui = open();
+    right_click(&mut ui);
+    ui.settle();
     for _ in 0..2 {
-        assert_eq!((disabled(&rt, "context.copy"), disabled(&rt, "context.paste")), (false, true), "focus {:?}", rt.state.ix.focused);
-        press(&mut rt, Key::Down);
+        assert_eq!((disabled(&ui, "context.copy"), disabled(&ui, "context.paste")), (false, true), "focus {:?}", ui.rt.state.ix.focused);
+        press(&mut ui, Key::Down);
     }
-    press(&mut rt, Key::Up);
-    assert_eq!(rt.state.ix.focused.as_deref(), Some("context.copy"));
-    press(&mut rt, Key::Enter);
-    assert_eq!((rt.state.at, rt.state.log.as_slice()), (None, &["copy"][..]));
+    press(&mut ui, Key::Up);
+    assert_eq!(ui.rt.state.ix.focused.as_deref(), Some("context.copy"));
+    press(&mut ui, Key::Enter);
+    assert_eq!((ui.rt.state.at, ui.rt.state.log.as_slice()), (None, &["copy"][..]));
 }
 
 #[test]
 fn an_item_keeps_its_state_while_the_menu_is_open_and_then_runs_nothing() {
-    let mut rt = open();
-    right_click(&mut rt);
-    settle(&mut rt);
-    rt.update(|s, _| s.copy = Binding::Disabled);
-    settle(&mut rt);
-    press(&mut rt, Key::Down);
-    press(&mut rt, Key::Down);
-    press(&mut rt, Key::Right);
-    assert!(!disabled(&rt, "context.copy") && !disabled(&rt, "context.deep"), "in the menu and its submenu");
-    press(&mut rt, Key::Left);
-    press(&mut rt, Key::Up);
-    press(&mut rt, Key::Enter);
-    assert_eq!((rt.state.at, rt.state.log.is_empty()), (None, true));
-    right_click(&mut rt);
-    settle(&mut rt);
-    assert!(disabled(&rt, "context.copy"), "the next time the menu opens");
+    let mut ui = open();
+    right_click(&mut ui);
+    ui.settle();
+    ui.update(|s, _| s.copy = Binding::Disabled);
+    press(&mut ui, Key::Down);
+    press(&mut ui, Key::Down);
+    press(&mut ui, Key::Right);
+    assert!(!disabled(&ui, "context.copy") && !disabled(&ui, "context.deep"), "in the menu and its submenu");
+    press(&mut ui, Key::Left);
+    press(&mut ui, Key::Up);
+    press(&mut ui, Key::Enter);
+    assert_eq!((ui.rt.state.at, ui.rt.state.log.is_empty()), (None, true));
+    right_click(&mut ui);
+    ui.settle();
+    assert!(disabled(&ui, "context.copy"), "the next time the menu opens");
 }
 
 #[test]
 fn an_item_made_after_its_menu_opened_still_shows_the_action_of_the_focused_pane() {
-    let mut rt = open();
-    rt.update(|s, _| s.late = true);
-    right_click(&mut rt);
-    settle(&mut rt);
-    press(&mut rt, Key::Down);
-    press(&mut rt, Key::Right);
-    assert!(!disabled(&rt, "context.copy"), "focus {:?}", rt.state.ix.focused);
+    let mut ui = open();
+    ui.update(|s, _| s.late = true);
+    right_click(&mut ui);
+    ui.settle();
+    press(&mut ui, Key::Down);
+    press(&mut ui, Key::Right);
+    assert!(!disabled(&ui, "context.copy"), "focus {:?}", ui.rt.state.ix.focused);
 }
 
 #[test]
 fn a_key_right_after_the_press_that_opens_a_menu_does_not_change_its_items() {
-    let mut rt = open();
-    right_click(&mut rt);
-    send(&mut rt, Key::Down);
-    settle(&mut rt);
-    assert!(!disabled(&rt, "context.copy"), "focus {:?}", rt.state.ix.focused);
+    let mut ui = open();
+    right_click(&mut ui);
+    send(&mut ui, Key::Down);
+    ui.settle();
+    assert!(!disabled(&ui, "context.copy"), "focus {:?}", ui.rt.state.ix.focused);
 }
 
 #[test]
 fn a_menu_bar_in_the_window_shows_the_action_of_the_focused_pane_from_the_keyboard() {
-    let mut rt = open();
-    press(&mut rt, Key::Function(10));
-    press(&mut rt, Key::Down);
-    assert_eq!((disabled(&rt, "bar_menu.copy"), disabled(&rt, "bar_menu.paste")), (false, true));
-    press(&mut rt, Key::Right);
-    press(&mut rt, Key::Down);
-    press(&mut rt, Key::Right);
-    assert!(!disabled(&rt, "bar_menu.deep"), "in the submenu of the next menu");
-    press(&mut rt, Key::Down);
-    press(&mut rt, Key::Enter);
-    assert_eq!((rt.state.bar.open, rt.state.log.as_slice()), (None, &["deep"][..]));
+    let mut ui = open();
+    press(&mut ui, Key::Function(10));
+    press(&mut ui, Key::Down);
+    assert_eq!((disabled(&ui, "bar_menu.copy"), disabled(&ui, "bar_menu.paste")), (false, true));
+    press(&mut ui, Key::Right);
+    press(&mut ui, Key::Down);
+    press(&mut ui, Key::Right);
+    assert!(!disabled(&ui, "bar_menu.deep"), "in the submenu of the next menu");
+    press(&mut ui, Key::Down);
+    press(&mut ui, Key::Enter);
+    assert_eq!((ui.rt.state.bar.open, ui.rt.state.log.as_slice()), (None, &["deep"][..]));
 }
 
 #[test]
 fn a_menu_bar_in_the_window_runs_the_action_of_the_focused_pane_with_the_pointer() {
-    let mut rt = open();
-    let click = |rt: &mut Runtime<App>, key: &str| {
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
-        rt.pointer_move(x, y);
-        rt.pointer_down(x, y);
-        settle(rt);
-        rt.pointer_up(x, y);
-        settle(rt);
-    };
-    click(&mut rt, "bar_0");
-    assert_eq!((disabled(&rt, "bar_menu.copy"), disabled(&rt, "bar_menu.paste")), (false, true));
-    click(&mut rt, "bar_menu.copy");
-    assert_eq!((rt.state.bar.open, rt.state.log.as_slice(), rt.state.ix.focused.as_deref()), (None, &["copy"][..], Some("field")));
+    let mut ui = open();
+    ui.click("bar_0");
+    assert_eq!((disabled(&ui, "bar_menu.copy"), disabled(&ui, "bar_menu.paste")), (false, true));
+    ui.click("bar_menu.copy");
+    assert_eq!((ui.rt.state.bar.open, ui.rt.state.log.as_slice(), ui.rt.state.ix.focused.as_deref()), (None, &["copy"][..], Some("field")));
 }
 
 #[test]
@@ -190,21 +177,21 @@ fn menus_show_the_shortcut_that_the_user_chose() {
     let mut user = UserKeymap::new();
     user.hide("copy", Shortcut::parse("f7").unwrap());
     user.add("copy", Shortcut::parse("mod+k f8").unwrap());
-    let mut rt = open_with(&user, false);
+    let mut ui = open_with(&user, false);
     let expected = if OS == Os::MacOs { "⌘K F8" } else { "Ctrl+K F8" };
-    right_click(&mut rt);
-    settle(&mut rt);
-    assert!(texts(&rt).iter().any(|t| t == expected), "context menu: {:?}", texts(&rt));
-    press(&mut rt, Key::Escape);
-    press(&mut rt, Key::Function(10));
-    assert!(texts(&rt).iter().any(|t| t == expected), "menu bar: {:?}", texts(&rt));
+    right_click(&mut ui);
+    ui.settle();
+    assert!(ui.texts().iter().any(|t| t == expected), "context menu: {:?}", ui.texts());
+    press(&mut ui, Key::Escape);
+    press(&mut ui, Key::Function(10));
+    assert!(ui.texts().iter().any(|t| t == expected), "menu bar: {:?}", ui.texts());
 }
 
 #[test]
 fn a_claim_wins_over_the_shortcut_of_an_action_in_the_menu_bar() {
     for (claims, runs) in [(false, "copy"), (true, "claim")] {
-        let mut rt = open_with(&UserKeymap::new(), claims);
-        press(&mut rt, Key::Function(7));
-        assert_eq!(rt.state.log, [runs]);
+        let mut ui = open_with(&UserKeymap::new(), claims);
+        press(&mut ui, Key::Function(7));
+        assert_eq!(ui.rt.state.log, [runs]);
     }
 }

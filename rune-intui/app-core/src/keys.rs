@@ -26,7 +26,7 @@ const TIMEOUT: f64 = 2.0;
 
 /// A [`Keymap`] for a window. Cloning it is cheap, and several windows can share one.
 ///
-/// Give [`Keys::rune`] to `rune::App::keymap`, or to `Tx::set_keymap` when the user changes a shortcut, and
+/// Give [`Keys::rune`] to `rune::App::keymap`, or to `ruwel::popup::set_keymap` when the user changes a shortcut, and
 /// [`UseKeys::use_keys`] to the window's root element and to what is modal. It needs both.
 #[derive(Clone)]
 pub struct Keys(Rc<Inner>);

@@ -122,7 +122,7 @@ impl<S: HasIx> ActionButtons<'_, S> {
         let pane = self.bar.pane.clone();
         el.on_focus_within_change(move |s: &mut S, within, tx| {
             if !within { text_field::leave_toolbar(s, tx) }
-            pane::run_if_back::<S>(&pane, !within, tx)
+            pane::run_if_back(s, &pane, !within, tx)
         })
     }
 
@@ -147,12 +147,15 @@ impl<S: HasIx> ActionButtons<'_, S> {
     fn run(&self, id: &str) -> impl Fn(&mut S, &mut Tx) + 'static {
         let (run, pane) = (id.to_owned(), self.bar.pane.clone());
         move |s: &mut S, tx| {
-            // The focus is on a button, or in a menu, also in one that this click closed.
-            let away = |pane: &String| tx.has_key_context(text_field::TOOLBAR) || popup::menu_has_focus(s) && !tx.focus_within(pane);
-            let from = pane.borrow().focus.clone().filter(away);
+            let (run, pane, from) = (run.clone(), pane.clone(), pane.borrow().focus.clone());
             match from {
-                Some(from) => pane::run_in::<S>(pane.clone(), from, run.clone(), tx),
-                None => tx.dispatch_action(run.as_str()),
+                // The focus is on a button.
+                Some(from) if tx.has_key_context(text_field::TOOLBAR) => pane::run_in::<S>(pane, from, run, tx),
+                // It is in a menu, also in one that this click closed. Only once the menu is gone can a handler see the pane.
+                Some(from) if popup::menu_has_focus(s) && !tx.focus_within(&from) => popup::when_back(s, move |_, tx| {
+                    if tx.focus_within(&from) { tx.dispatch_action(run) } else { pane::run_in::<S>(pane, from, run, tx) }
+                }, tx),
+                _ => popup::dispatch_action(s, run, tx),
             }
         }
     }
@@ -203,10 +206,15 @@ impl<S: HasIx> ActionButtons<'_, S> {
                 // This click closed the menu already, as a click outside it does. A screen reader's press does not.
                 if bar.closed == Some((me.clone(), rune::commit_generation())) { return }
                 if bar.open.take_if(|open| *open == me).is_some() { return popup::closed(s, tx) }
-                (bar.open, bar.menu) = (Some(me.clone()), MenuState::default());
+                let another = bar.open.replace(me.clone()).is_some();
+                bar.menu = MenuState::default();
                 popup::opened(s, popup_key.clone());
                 // The pane has the focus back as the menu closes, also a text field, which `Ix` doesn't know.
-                if !tx.has_key_context(text_field::TOOLBAR) { s.ix_mut().focused_behind = pane.borrow().focus.clone().map(Into::into) }
+                if !tx.has_key_context(text_field::TOOLBAR) {
+                    // An item of the other menu, which closes now, may have it. The focus doesn't go back to that.
+                    if another { s.ix_mut().focused = None }
+                    s.ix_mut().focused_behind = pane.borrow().focus.clone().map(Into::into)
+                }
             })
             .view(self.s, self.theme, self.icons, scale);
         let button = if icon.is_none() { button.min_w(16.0) } else { button };

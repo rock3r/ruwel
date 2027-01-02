@@ -47,6 +47,13 @@ const LATER: Duration = Duration::from_millis(250);
 /// handler asked for comes one turn later.
 const CLICK_TURNS: u8 = 2;
 
+/// How many turns the focus can take to come back after the last popup is gone. Later than that, nothing gets it.
+const FOCUS_TURNS: u8 = 4;
+
+/// What a handler of a popup leaves for the tree that gets the focus after it: an `FnOnce(&mut S, &mut Tx)` in a box.
+type Job = Box<dyn Any>;
+type JobOf<S> = Box<dyn FnOnce(&mut S, &mut Tx)>;
+
 type Observer = Rc<dyn Fn([f32; 2], PointerButton)>;
 
 /// One popup that the view of the window wants open.
@@ -94,6 +101,11 @@ struct Popup {
     tab: bool,
     /// The dialog whose popup this is, if it isn't focusable. Tab goes from here to the dialog, and never the other way.
     dialog: Option<UiKey>,
+    /// What runs in a handler of its own tree, and how often something did.
+    jobs: Vec<Job>,
+    jobs_done: u64,
+    /// The keymap that its tree has.
+    keymap: Option<Rc<rune::Keymap>>,
 }
 
 /// An element in a popup that places another popup.
@@ -135,6 +147,13 @@ pub(super) struct Shared {
     /// The dialog that Tab goes to from a popup of its own, and whether it goes back (Shift+Tab). It goes on from the dialog's control that has
     /// the focus, if one has it.
     to_dialog: Option<(UiKey, bool)>,
+    /// Whether a popup closed and the focus may not be back yet, and for how many turns all that closed is gone.
+    returning: bool,
+    gone: u8,
+    /// What waits for that ([`when_back`]).
+    waiting: Vec<Job>,
+    /// The keymap that a handler, perhaps in a popup, gave the window.
+    new_keymap: Option<rune::Keymap>,
     /// The key of the window's root.
     root: Option<String>,
     /// What goes over the content of each popup.
@@ -406,11 +425,76 @@ fn turn<S: HasIx>(s: &mut S, window: &Arc<Window>, op: SharedPopupOp, tx: &mut T
             first => if let Some((dialog, _)) = first.take() { tx.focus_next_in(dialog, tx.focus_visible()); changed = true }
         }
     }
+    changed |= keymap::<S>(s, tx);
     let (went_up, waits) = window.releases();
     changed |= !went_up.is_empty() | waits;
     for button in went_up { super::release::went_up(s, button, tx) }
+    changed |= focus_is_back(s, waits, tx);
     outcome.mutated |= changed;
     outcome
+}
+
+/// Gives each popup the window's keymap. Rune has one for each tree, and the app sets only the window's. Returns whether a view has to run.
+#[cfg(not(target_arch = "wasm32"))]
+fn keymap<S: HasIx>(s: &S, tx: &mut Tx) -> bool {
+    let Some(shared) = s.ix().popups.shared() else { return false };
+    if let Some(keymap) = shared.borrow_mut().new_keymap.take() { tx.set_keymap(keymap); return true }
+    let Some(snapshot) = tx.cold().and_then(|cold| cold.keymap_snapshot.as_deref()) else { return false };
+    let mut changed = false;
+    for p in shared.borrow_mut().slots.iter_mut().flatten().filter(|p| p.keymap != snapshot.keymap) {
+        p.keymap = snapshot.keymap.clone();
+        let keymap = p.keymap.clone();
+        let job: JobOf<S> = Box::new(move |_, tx| match keymap { Some(keymap) => tx.set_keymap((*keymap).clone()), None => tx.clear_keymap() });
+        p.jobs.push(Box::new(job));
+        changed = true;
+    }
+    changed
+}
+
+/// Notes whether the focus is back after a popup that closed, and then runs what waits for it: in the popup that has the focus, or here for the
+/// window. `closes` is whether a click still waits to close a popup. Returns whether a turn has to follow.
+#[cfg(not(target_arch = "wasm32"))]
+fn focus_is_back<S: HasIx>(s: &mut S, closes: bool, tx: &mut Tx) -> bool {
+    let Some(shared) = s.ix().popups.shared().filter(|shared| shared.borrow().returning) else { return false };
+    let jobs = {
+        let shared = &mut *shared.borrow_mut();
+        if closes || shared.focus_back.is_some() || shared.slots.iter().flatten().any(|p| p.closed || p.left) { shared.gone = 0; return true }
+        shared.gone += 1;
+        let focused = tx.focused_path().is_some() || shared.slots.iter().flatten().any(|p| p.focused);
+        // Rune moves the focus after the turn that asks for it.
+        if shared.gone < if focused { 2 } else { FOCUS_TURNS } { return true }
+        (shared.returning, shared.gone) = (false, 0);
+        let jobs = std::mem::take(&mut shared.waiting);
+        match shared.slots.iter_mut().flatten().filter(|p| p.focused).max_by_key(|p| p.order) {
+            Some(p) => { p.jobs.extend(jobs); return true }
+            None => jobs,
+        }
+    };
+    run_jobs(jobs, s, tx);
+    true
+}
+
+fn run_jobs<S: 'static>(jobs: Vec<Job>, s: &mut S, tx: &mut Tx) {
+    for job in jobs { if let Ok(job) = job.downcast::<JobOf<S>>() { job(s, tx) } }
+}
+
+/// Leaves `keymap` for the window of `tx`, whose next turn sets it.
+pub(super) fn set_keymap<S: HasIx>(s: &S, keymap: &rune::Keymap, tx: &mut Tx) {
+    let Some(shared) = s.ix().popups.of(tx) else { return };
+    shared.borrow_mut().new_keymap = Some(keymap.clone());
+    tx.request_poll()
+}
+
+/// Leaves `job` for the tree that has the focus after the popups that close now. Returns it if no popup of Rune's own host is open.
+pub(super) fn when_back<S: HasIx>(s: &S, job: JobOf<S>, tx: &mut Tx) -> Option<JobOf<S>> {
+    let Some(shared) = s.ix().popups.of(tx) else { return Some(job) };
+    let mut waits = shared.borrow_mut();
+    if !waits.returning && waits.slots.iter().all(Option::is_none) { return Some(job) }
+    waits.returning = true;
+    waits.waiting.push(Box::new(job));
+    drop(waits);
+    tx.request_poll();
+    None
 }
 
 /// Takes the hover and the focus from the popups that go in this turn. Their trees go with them, and nothing in them hears it.
@@ -524,8 +608,12 @@ impl Popups {
             let mut shared = shared.borrow_mut();
             let Some(order) = shared.slots.iter().flatten().find(|p| p.key == *key).map(|p| p.order) else { continue };
             for p in shared.slots.iter_mut().flatten().filter(|p| p.order >= order) { p.closed = true }
+            shared.returning = true;
         }
     }
+
+    /// Whether a popup closed and the focus may not be back yet.
+    pub(super) fn is_returning(&self) -> bool { self.all().any(|shared| shared.borrow().returning) }
 
     /// Whether the app closed the popup keyed `key`, while Rune's own host still shows it.
     pub(super) fn is_closed(&self, key: &UiKey) -> bool { self.all().any(|shared| shared.borrow().slots.iter().flatten().any(|p| p.key == *key && p.closed)) }
@@ -838,7 +926,7 @@ impl Opener {
                 None => {
                     shared.opened += 1;
                     let order = shared.opened;
-                    let popup = Some(Popup { key: key.clone(), content: content.clone(), drawn: None, later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, tries: 0, refused: false, back: None, focused: false, tab: false, dialog: None });
+                    let popup = Some(Popup { key: key.clone(), content: content.clone(), drawn: None, later, id: None, at: None, size: None, known: None, keys: keys.clone(), modal, closed: false, order, mounted: 0, left: false, asked: None, wanted, with_window, tries: 0, refused: false, back: None, focused: false, tab: false, dialog: None, jobs: Vec::new(), jobs_done: 0, keymap: None });
                     match shared.slots.iter().position(Option::is_none) {
                         Some(free) => shared.slots[free] = popup,
                         None if shared.slots.len() < SLOTS => shared.slots.push(popup),
@@ -925,6 +1013,14 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let closed = p.closed || p.left && p.mounted <= 0;
     let (at, size, order, tab, dialog) = (p.at.unwrap_or_default(), p.size.unwrap_or_default(), p.order, p.tab, p.dialog.clone());
     let drawn = if closed { p.drawn.clone() } else { None };
+    // Only a handler can do something in this tree, and a new element runs one.
+    let jobs = (!p.jobs.is_empty()).then(|| {
+        let (popups, me) = (popups.clone(), me.clone());
+        el().key(format!("{me}__jobs{}", p.jobs_done)).absolute(0.0, 0.0).size(0.0, 0.0).a11y_hidden().on_mount(move |s: &mut S, tx| {
+            let jobs = popups.borrow_mut().slots.iter_mut().flatten().find(|p| p.key == me).map(|p| { p.jobs_done += 1; std::mem::take(&mut p.jobs) });
+            run_jobs(jobs.unwrap_or_default(), s, tx)
+        })
+    });
     let content = (drawn.is_none() && later.is_none()).then(|| p.content.clone());
     // While this popup has the focus, the keys come here also when a later popup is over it.
     let mut over: Vec<_> = shared.slots.iter().flatten().filter(|p| p.order > order && (p.id.is_some() || p.modal && p.refused)).filter_map(|p| Some((p.order, p.keys.clone()?))).collect();
@@ -954,7 +1050,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let root = if covered { root.inert() } else { root };
     let content = if tab { tab::around::<S>(&key, content).into() } else { vec![content] };
     let root = match dialog { Some(dialog) => root.on_key(tab::to_dialog::<S>(dialog)), None => root };
-    root.children(content)
+    root.children(content).children(jobs)
         .on_focus_within_change(move |s: &mut S, within, tx| {
             if let Some(shared) = s.ix().popups.of(tx) && let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.key == key) { p.focused = within }
         })
