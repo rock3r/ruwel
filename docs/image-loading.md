@@ -1131,6 +1131,8 @@ old user's image before the new one arrives:
 node rune-intui/tests/web/image_loader.mjs
 ```
 
+The nightly run plays it on a computer without a GPU ([CI.md](CI.md)).
+
 The script also starts `rune-intui/tests/web/image_server.mjs` on a second origin and gives it to
 the page as `?images=ORIGIN`, so the network checks fetch cross-origin, under CORS. The page takes only
 an origin on `127.0.0.1`, and a build without the feature has no checks, so a link can never make a

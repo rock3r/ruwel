@@ -70,8 +70,9 @@ frame that equals the desktop's has the same differences from Jewel, and no othe
 headless Chrome 159 at a display scale of 2: no pixel differs. On another system the two can draw text
 differently, and these fixtures have no text.
 
-The script needs Playwright, cargo and a GPU. A page where Rune draws on the CPU fails, as that is another
-renderer. A failed frame is kept in `out/web_fixtures_<fixture>_<frame>.png`.
+The script needs Playwright, cargo and a hardware GPU. A page where Rune draws on the CPU fails, as that is another
+renderer. With the software GPU of Chrome on Linux, the pages of `async_image` drew on the CPU and those of `async_image_scale` had 2,685 pixels that
+differ by 1, so no workflow plays this script. A failed frame is kept in `out/web_fixtures_<fixture>_<frame>.png`.
 
 To add a fixture, add its name to `rune-intui/parity/examples/web_fixtures.rs` and to the script. The script
 plays only `move` steps and the `normal` scene so far. A browser's first frame cannot wait for a load, so a

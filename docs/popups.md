@@ -362,4 +362,4 @@ the input of a speed search. The script opens and closes each of them in headles
 node rune-intui/tests/web/popups.mjs
 ```
 
-It needs Playwright and a GPU. It checks the behaviour, not the pixels, and no workflow runs it yet.
+It needs Playwright, but no GPU: it checks the behaviour, not the pixels. The nightly run plays it ([CI.md](CI.md)).

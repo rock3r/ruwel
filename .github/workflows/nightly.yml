@@ -351,7 +351,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -426,16 +426,28 @@ jobs:
           fi
           ./web.sh 2>&1 | tee out-web.log; s=${PIPESTATUS[0]}
           if [ $s -eq 0 ]; then
-            # The image loader's browser checks are not in a normal web build, so nothing else compiles them.
-            (cd rune-intui && cargo check --lib -p ruwel-showcase --target wasm32-unknown-unknown --features web-checks) 2>&1 | tee -a out-web.log; s=${PIPESTATUS[0]}
-          fi
-          if [ $s -eq 0 ]; then
-            # Only the build: rune-intui/tests/web/fixtures.mjs, which opens it, needs a GPU.
+            # Only the build: rune-intui/tests/web/fixtures.mjs, which opens it, needs a hardware GPU.
             ./web.sh --fixtures 2>&1 | tee -a out-web.log; s=${PIPESTATUS[0]}
           fi
           echo "step=web-build status=$s" >> nightly-status.txt
           if [ $s -eq 0 ]; then
             echo "Web build size: $(du -sh out/web | cut -f1) on disk, wasm gzipped $(gzip -c out/web/*.wasm | wc -c | awk '{printf "%.1f MB", $1/1048576}')" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The runner has no GPU, so Chrome draws with its own software renderer. fixtures.mjs compares pixels, and fails there.
+      - name: Browser checks
+        run: |
+          set +e
+          npm install --prefix "$RUNNER_TEMP/playwright" --no-save playwright-core@1.56.1 2>&1 | tee out-browser.log; s=${PIPESTATUS[0]}
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/playwright/node_modules/playwright-core/index.mjs" CHROMIUM_PATH="$(command -v google-chrome)"
+          # This build takes the place of the normal one in out/web. media.mjs plays on both.
+          [ $s -eq 0 ] && { { ./web.sh --features web-checks && ./web.sh --popups; } 2>&1 | tee -a out-browser.log; s=${PIPESTATUS[0]}; }
+          echo "step=browser-builds status=$s" >> nightly-status.txt
+          if [ $s -eq 0 ]; then
+            for check in image_loader media popups; do
+              timeout 600 node "rune-intui/tests/web/$check.mjs" 2>&1 | tee -a out-browser.log; s=${PIPESTATUS[0]}
+              echo "step=browser-$check status=$s" >> nightly-status.txt
+            done
           fi
 
       - name: Summary
