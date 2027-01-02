@@ -106,8 +106,9 @@ struct Within<'a> { popups: &'a [String], popup: Option<String> }
 fn rune_nodes_in(v: &Value, clip: Option<[f64; 4]>, within: &Within, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])>, image: &mut Vec<(String, [f64; 4])>) {
     let clipped = |b: [f64; 4]| clip.map_or(b, |c| clip_rect(b, c));
     // A native popup's root (`El::native_popup`) only holds the popup's panel, which has the popup's
-    // key: it is not a control of its own (#389).
-    if v["key"].as_str().is_some_and(|k| k.starts_with(NATIVE_ROOT)) {
+    // key: it is not a control of its own (#389). In a popup of Rune's own host, neither is the element that is the
+    // dialog for a screen reader (`<key>__dialog`, `ruwel::shared_popup`).
+    if v["key"].as_str().is_some_and(|k| k.starts_with(NATIVE_ROOT) || k.ends_with("__dialog")) {
         for c in v["children"].as_array().into_iter().flatten() { rune_nodes_in(c, clip, within, out, label, image); }
         return;
     }
@@ -2511,8 +2512,9 @@ mod popup_tests {
     fn a_native_popups_root_is_not_a_node_and_its_panel_is_the_popup() {
         let tree = json!({"role": "window", "bounds": [0.0, 0.0, 240.0, 120.0], "children": [
             {"key": "rune.native_popup/menu", "role": "group", "bounds": [16.0, 46.0, 88.0, 44.0], "children": [
-                {"key": "menu", "role": "group", "bounds": [16.0, 46.0, 88.0, 44.0], "children": [
-                    {"key": "item", "role": "button", "name": "Item", "bounds": [24.0, 54.0, 72.0, 28.0]}]}]}]});
+                {"key": "menu__dialog", "role": "dialog", "bounds": [16.0, 46.0, 88.0, 44.0], "children": [
+                    {"key": "menu", "role": "group", "bounds": [16.0, 46.0, 88.0, 44.0], "children": [
+                        {"key": "item", "role": "button", "name": "Item", "bounds": [24.0, 54.0, 72.0, 28.0]}]}]}]}]});
         let (mut out, mut label, mut image) = (vec![], vec![], vec![]);
         rune_nodes_with(&tree, &["menu".to_string()], &mut out, &mut label, &mut image);
         let seen: Vec<(&str, Option<&str>)> = out.iter().map(|n| (n.key.as_str(), n.popup.as_deref())).collect();
