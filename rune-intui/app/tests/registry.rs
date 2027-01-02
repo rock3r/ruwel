@@ -3,6 +3,7 @@ use rune::{Color, Cx, El, Env, Key, KeyEvent, LiveRegion, Mods, PaintCommand, Ru
 use ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::Embedded, popup::headless_host, theme::{AppTexts, FlagTexts, Plural, RegistryTexts, Texts}};
 use ruwel_app::registry::{EDITOR, LIST, RESET, RESET_ALL, RESET_ALL_NOW, Registry, registry, registry_popup, row_key, toggle_key};
 use ruwel_app_core::flags::{Flag, Flags, Info, Sources, Value};
+use ruwel_test::{TestWindow, Ui, text};
 use serde_json::Value as Json;
 use std::{fs, path::PathBuf, process, sync::Arc};
 
@@ -25,19 +26,25 @@ fn theme(dark: bool) -> Theme { if dark { Theme::dark() } else { Theme::light() 
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(s.dark).with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() });
-    col().w_full().h_full().child(registry(s, cx, &t, &s.icons, |s| &s.page, |s| &mut s.page)).children(registry_popup(s, cx, &t, |s| &s.page, |s| &mut s.page))
+    col().w_full().h_full().fill(t.global_colors.panel_background).child(registry(s, cx, &t, &s.icons, |s| &s.page, |s| &mut s.page)).children(registry_popup(s, cx, &t, |s| &s.page, |s| &mut s.page))
 }
 
-fn open_with(list: &'static [Info], sources: Sources) -> Rt {
-    let state = State {
+fn state(list: &'static [Info], sources: Sources) -> State {
+    State {
         ix: Ix::default(), scrolls: Scrolls::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(),
         page: Registry::new(Flags::load(list, sources).0), dark: false, texts: AppTexts::default(),
-    };
-    let mut rt = ruwel::fonts::runtime(state, view, (700.0, 500.0), Env::new(false, 2.0));
+    }
+}
+fn open_with(list: &'static [Info], sources: Sources) -> Rt {
+    let mut rt = ruwel::fonts::runtime(state(list, sources), view, (700.0, 500.0), Env::new(false, 2.0));
     rt.poll = Some(|s, _, tx| s.page.poll(tx, &s.texts));
     headless_host(&mut rt);
     settle(&mut rt);
     rt
+}
+/// The page in a window whose popups are open too.
+fn window(sources: Sources) -> Ui<State> {
+    TestWindow::new(700.0, 500.0).open_with(state(FLAGS, sources), view, |mut rt| { rt.poll = Some(|s, _, tx| s.page.poll(tx, &s.texts)); rt })
 }
 fn open() -> Rt { open_with(FLAGS, Sources::default()) }
 fn argument(argument: &str) -> Sources { Sources { arguments: vec![argument.into()], ..Sources::default() } }
@@ -178,13 +185,13 @@ fn a_text_that_the_flag_cannot_have_says_why_and_changes_nothing() {
 
 #[test]
 fn a_choice_comes_from_a_list() {
-    let mut rt = open();
-    click(&mut rt, &row_key("ui.renderer"));
-    click(&mut rt, EDITOR);
-    click(&mut rt, "registry.choices_2");
-    assert_eq!(value(&rt, "ui.renderer"), "cpu");
-    assert!(rt.find("registry.choices_2").is_none());
-    assert_eq!(rows(&rt).last().unwrap(), &["ui.renderer", "cpu", "Restart needed"]);
+    let mut ui = window(Sources::default());
+    ui.click(row_key("ui.renderer"));
+    ui.click(EDITOR);
+    ui.click("registry.choices_2");
+    assert_eq!(value(&ui.rt, "ui.renderer"), "cpu");
+    assert!(!ui.has("registry.choices_2"));
+    assert_eq!(rows(&ui.rt).last().unwrap(), &["ui.renderer", "cpu", "Restart needed"]);
 }
 
 #[test]
@@ -229,20 +236,20 @@ fn a_reset_changes_only_the_selected_flag() {
 
 #[test]
 fn a_reset_of_all_flags_asks_first() {
-    let mut rt = open();
-    click(&mut rt, &toggle_key("editor.wrap"));
-    click(&mut rt, &toggle_key("logs.verbose"));
-    click(&mut rt, RESET_ALL);
-    assert!(shows(&rt, "Your changes of 2 settings are lost."));
-    assert_eq!(focused(&rt), RESET_ALL_NOW);
-    key(&mut rt, Key::Escape);
-    assert!(rt.find(RESET_ALL_NOW).is_none());
-    assert_eq!((focused(&rt).as_str(), value(&rt, "editor.wrap").as_str()), (RESET_ALL, "false"));
-    click(&mut rt, RESET_ALL);
-    click(&mut rt, RESET_ALL_NOW);
-    assert!(rt.state.page.flags.iter().all(|state| !state.is_changed()));
-    assert!(!enabled(&rt, RESET_ALL));
-    assert_eq!(focused(&rt), LIST);
+    let mut ui = window(Sources::default());
+    ui.click(toggle_key("editor.wrap"));
+    ui.click(toggle_key("logs.verbose"));
+    ui.click(RESET_ALL);
+    assert!(ui.has(text("Your changes of 2 settings are lost.")));
+    assert_eq!(ui.focused().as_deref(), Some(RESET_ALL_NOW));
+    ui.press("escape");
+    assert!(!ui.has(RESET_ALL_NOW));
+    assert_eq!((ui.focused().as_deref(), value(&ui.rt, "editor.wrap").as_str()), (Some(RESET_ALL), "false"));
+    ui.click(RESET_ALL);
+    ui.click(RESET_ALL_NOW);
+    assert!(ui.rt.state.page.flags.iter().all(|state| !state.is_changed()));
+    assert!(ui.get(RESET_ALL).is("disabled"));
+    assert_eq!(ui.focused().as_deref(), Some(LIST));
 }
 
 const MANY: &[Info] = &{
@@ -427,33 +434,32 @@ fn german() -> AppTexts {
 #[test]
 fn the_app_translates_the_page() {
     let arguments = ["--flag=editor.wrap=0", "--flag=a=1", "--flag=b=1", "--flag=c=1"].map(Into::into).to_vec();
-    let mut rt = open_with(FLAGS, Sources { arguments, ..Sources::default() });
-    rt.update(|s, _| s.texts = german());
-    settle(&mut rt);
+    let mut ui = window(Sources { arguments, ..Sources::default() });
+    ui.update(|s, _| s.texts = german());
     let label = |rt: &Rt, key: &str| element(rt, key).and_then(|e| e.label);
-    assert!(shows(&rt, "Ignoriert: the argument \"--flag=a=1\": there is no flag `a`.\nIgnoriert: the argument \"--flag=b=1\": there is no flag `b`.\n1 weiterer Wert."), "{:?}", texts(&rt));
-    assert_eq!((label(&rt, "registry.problems.close").as_deref(), label(&rt, LIST).as_deref()), (Some("Meldung schließen"), Some("Einstellungen")));
-    assert_eq!(nodes(&rt, "text-input")[0].0, "Suchen");
-    assert_eq!(label(&rt, EDITOR).as_deref(), Some("Aktiv: Long logs"));
-    assert!(shows(&rt, "Aktiv") && shows(&rt, "Suchen") && shows(&rt, "Zurücksetzen"));
-    assert_eq!(rows(&rt)[2], ["editor.wrap", "aus (Befehlszeile)"]);
-    click(&mut rt, &row_key("editor.wrap"));
-    assert!(shows(&rt, "Die Befehlszeile setzt aus."));
-    click(&mut rt, &row_key("editor.tab-size"));
-    replace(&mut rt, EDITOR, "99");
-    assert!(shows(&rt, "Erlaubt ist eine ganze Zahl von 1 bis 16."));
-    key(&mut rt, Key::Escape);
-    click(&mut rt, &row_key("ui.renderer"));
-    assert!(shows(&rt, "Braucht einen Neustart."));
-    click(&mut rt, EDITOR);
-    click(&mut rt, "registry.choices_1");
-    for text in ["Neu starten, bis dahin „auto“.", "Ohne Änderung: „auto“.", "Neustart für 1 Änderung.", "Neustart nötig"] { assert!(shows(&rt, text), "{text}: {:?}", texts(&rt)) }
-    click(&mut rt, RESET_ALL);
-    for text in ["Alle zurücksetzen…", "Alle zurücksetzen?", "1 Änderung geht verloren.", "Abbrechen", "Alle zurücksetzen"] { assert!(shows(&rt, text), "{text}: {:?}", texts(&rt)) }
-    click(&mut rt, "registry.question.cancel");
-    click(&mut rt, "registry.search");
-    write(&mut rt, "zzz");
-    assert!(shows(&rt, "Nichts gefunden."));
+    assert!(ui.has(text("Ignoriert: the argument \"--flag=a=1\": there is no flag `a`.\nIgnoriert: the argument \"--flag=b=1\": there is no flag `b`.\n1 weiterer Wert.")), "{:?}", ui.texts());
+    assert_eq!((label(&ui.rt, "registry.problems.close").as_deref(), label(&ui.rt, LIST).as_deref()), (Some("Meldung schließen"), Some("Einstellungen")));
+    assert_eq!(nodes(&ui.rt, "text-input")[0].0, "Suchen");
+    assert_eq!(label(&ui.rt, EDITOR).as_deref(), Some("Aktiv: Long logs"));
+    assert!(ui.has(text("Aktiv")) && ui.has(text("Suchen")) && ui.has(text("Zurücksetzen")));
+    assert_eq!(rows(&ui.rt)[2], ["editor.wrap", "aus (Befehlszeile)"]);
+    ui.click(row_key("editor.wrap"));
+    assert!(ui.has(text("Die Befehlszeile setzt aus.")));
+    ui.click(row_key("editor.tab-size"));
+    replace(&mut ui.rt, EDITOR, "99");
+    assert!(ui.has(text("Erlaubt ist eine ganze Zahl von 1 bis 16.")));
+    ui.press("escape");
+    ui.click(row_key("ui.renderer"));
+    assert!(ui.has(text("Braucht einen Neustart.")));
+    ui.click(EDITOR);
+    ui.click("registry.choices_1");
+    for shown in ["Neu starten, bis dahin „auto“.", "Ohne Änderung: „auto“.", "Neustart für 1 Änderung.", "Neustart nötig"] { assert!(ui.has(text(shown)), "{shown}: {:?}", ui.texts()) }
+    ui.click(RESET_ALL);
+    for shown in ["Alle zurücksetzen…", "Alle zurücksetzen?", "1 Änderung geht verloren.", "Abbrechen", "Alle zurücksetzen"] { assert!(ui.has(text(shown)), "{shown}: {:?}", ui.texts()) }
+    ui.click("registry.question.cancel");
+    ui.click("registry.search");
+    write(&mut ui.rt, "zzz");
+    assert!(ui.has(text("Nichts gefunden.")));
 }
 
 /// The announcement is not from the view, so the poll gets the texts too.
