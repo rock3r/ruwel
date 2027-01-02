@@ -49,13 +49,13 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
             s.copied = edit.text[from..to].to_owned();
         }).child(TextField::new("field").on_edit(|s: &mut App| s.text.as_mut().unwrap()).view(s, &t, edit).w(100.0)));
     } else if s.pane {
-        let field = el().key("field").size(50.0, 20.0).focusable(s.pane_enabled).disabled(!s.pane_enabled).("Pane");
+        let field = el().key("field").size(50.0, 20.0).focusable(s.pane_enabled).disabled(!s.pane_enabled).label("Pane");
         root = root.child(col().key("pane")
             .bind_action("copy", s.copy, |s: &mut App, _| s.log.push("pane"))
             .bind_action("wrap", Binding::Enabled, |s: &mut App, _| s.wrap = !s.wrap)
             .child(interactive::<App>(field, "field", s.pane_enabled)));
     }
-    if let Some(edit) = &s.note { root = root.child(TextField::new("note").on_edit(|s: &mut App| s.note.as_mut().unwrap()).view(s, &t, edit).w(100.0).absolute(190.0, 160.0)); }
+    if let Some(edit) = &s.note { root = root.child(TextField::new("note").on_edit(|s: &mut App| s.note.as_mut().unwrap()).view(s, &t, edit).absolute(150.0, 160.0)); }
     root.children(b.popups())
 }
 
