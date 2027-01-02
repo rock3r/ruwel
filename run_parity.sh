@@ -154,25 +154,9 @@ PW="$H/out/rune/perf_warn.log"
 unset RUNE_PERF_WARN
 : > "$PW"
 "$B" --perf-warn-canary 2>>"$PW"
-for fx in $("$B" --list-fixtures); do
-  O="$H/out/rune/$fx"
-  mkdir -p "$O/scripts"
-  # Forced-state scenes: checks the colour resolver in isolation.
-  for s in $("$B" --fixture "$fx" --list-scenes); do
-    "$B" --fixture "$fx" --snap "$O/$s.png" --scene "$s" --scale 2 --theme light >/dev/null 2>>"$PW"
-  done
-  "$B" --fixture "$fx" --tree "$O/normal.tree.json" --scene normal >/dev/null 2>>"$PW"
-  # Shared scenarios: real input through Rune's headless script runner, one snap per marked step.
-  for f in "$H/scenarios/$fx"/*.json; do
-    [ -e "$f" ] || continue
-    n=$(basename "$f" .json)
-    snaps=$(python3 "$H/scenarios/to_rune_script.py" "$f" "$O/scripts/$n.json")
-    for s in $snaps; do
-      # The tree of the same frame: the comparator judges the snap's controls at its bounds (#214).
-      "$B" --fixture "$fx" --script "$O/scripts/$n.json" --snap "$O/$s.png" --tree "$O/$s.tree.json" --at "mark:$s" --scale 2 --theme light >/dev/null 2>>"$PW"
-    done
-  done
-done
+# The pictures and the trees of the forced scenes, which check the colour resolver alone, and of the shared scenarios,
+# played through real input: one of each per step with a snap.
+"$B" --record "$H/out/rune" "$H/scenarios" 2>>"$PW"
 python3 "$H/tools/provenance.py" rune --out "$H/out/rune/provenance.json" --bin "$B" --scale 2
 # Per-step observations through Rune's Runtime (pointer hit-testing, Tab traversal, key routing).
 cargo test -q

@@ -5,9 +5,14 @@ The harness compares the two in three ways:
 
 | Check | Jewel side | Rune side |
 | --- | --- | --- |
-| Tree: role, name, disabled, bounds (±0.5 pt) | Compose semantics | Rune's AccessKit tree (`--tree`) |
+| Tree: role, name, disabled, bounds (±0.5 pt) | Compose semantics | Rune's AccessKit tree, from `--record` |
 | Behaviour: clicks and focus after every step of a shared scenario | Compose test input | Rune `Runtime` (pointer, Tab, keys) |
-| Pixels: per control, chrome strict, text budgeted, text colour strict | A real Jewel window on screen, captured twice | Rune headless `--snap`, driven by the same scenario |
+| Pixels: per control, chrome strict, text budgeted, text colour strict | A real Jewel window on screen, captured twice | Ruwel without a window, driven by the same scenario (`--record`) |
+
+`rune-intui --record <out> <scenarios>` writes the pictures and the trees of the Rune side
+(`rune-intui/parity/src/record.rs`). It plays each scenario once for all its snaps, with the same
+player as the behaviour check (`player.rs`), and plays the scenarios on all cores. With
+`--fixture <name>` it writes only that fixture. Each open popup is a picture of its own.
 
 The harness and `cargo test` also run a Rune-only layout linter (`rune-intui/src/ruwel/layout_lint.rs`)
 on every fixture frame and showcase page, catching text overflow, clipping, parent escape, offscreen

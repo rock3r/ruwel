@@ -1,98 +1,13 @@
 //! Plays the scenarios with Rune's own popup host (`ruwel::shared_popup`), and compares each step with the same step through the
 //! patches, which the parity run compares with Jewel (#1076).
-use super::{SCENARIOS, all_scenarios, on_all_cores, play_in, point};
+use super::{SCENARIOS, all_scenarios, on_all_cores};
+use crate::player::{Hand, elements, play_in};
 use crate::fixtures::{self, Spec};
-use rune::{ElementInfo, Env, PointerButton, PopupAnchorRect, PopupId, Runtime};
+use rune::{ElementInfo, Env, PopupAnchorRect, Runtime};
 use rune::runtime::popup_api::{Monitor, ScreenGeometry};
 use ruwel_test::pictures::{Picture, pixels_apart, popup_pictures};
 use serde_json::Value;
 use std::collections::BTreeMap;
-
-/// A place for the pointer: in the window or, in that popup's own points, in a popup of Rune's host.
-pub type Place = (Option<PopupId>, f32, f32);
-
-/// The pointer of a scenario. Rune's host gives each popup its own pointer events, as the system does. While a button is down, they
-/// all go to the popup where it went down.
-#[derive(Default)]
-pub struct Hand { over: Option<PopupId>, held: Option<PopupId> }
-
-impl Hand {
-    pub fn point<S: Spec>(&self, rt: &mut Runtime<S>, step: &Value) -> Place {
-        let open = ruwel::shared_popup::open(&rt.state);
-        if open.is_empty() { let (x, y) = point(rt, step); return (None, x, y) }
-        let key = step["key"].as_str();
-        if let Some(at) = key.and_then(|k| rt.find(k)) { return (None, at.0, at.1) }
-        let at = if key.is_none() { point(rt, step) } else { (0.0, 0.0) };
-        let host = rt.state.ix_mut().popups.host();
-        for (_, id) in open.iter().rev() {
-            if let Some(key) = key {
-                if let Some((x, y)) = host.popup_find(*id, key) { return (Some(*id), x, y) }
-            } else if let Some(r) = host.root_relative_rect(*id) && at.0 >= r.x() && at.1 >= r.y() && at.0 < r.x() + r.width() && at.1 < r.y() + r.height() {
-                return (Some(*id), at.0 - r.x(), at.1 - r.y())
-            }
-        }
-        assert!(key.is_none(), "no element {key:?}");
-        (None, at.0, at.1)
-    }
-
-    /// `place` in the points of the popup that holds the pointer, if one does.
-    fn held_at<S: Spec>(&self, rt: &mut Runtime<S>, (popup, x, y): Place) -> Option<(PopupId, f32, f32)> {
-        let held = self.held?;
-        let host = rt.state.ix_mut().popups.host();
-        let corner = |id| host.root_relative_rect(id).map_or((0.0, 0.0), |r| (r.x(), r.y()));
-        let to = corner(held);
-        let from = popup.map_or((0.0, 0.0), corner);
-        Some((held, x + from.0 - to.0, y + from.1 - to.1))
-    }
-
-    pub fn move_to<S: Spec>(&mut self, rt: &mut Runtime<S>, (popup, x, y): Place) {
-        if let Some((id, x, y)) = self.held_at(rt, (popup, x, y)) { rt.state.ix_mut().popups.host().simulate_pointer_move(id, x, y); return }
-        if self.over != popup {
-            match self.over { Some(old) => { rt.state.ix_mut().popups.host().simulate_pointer_leave(old); } None => rt.pointer_leave() }
-            self.over = popup;
-        }
-        match popup { Some(id) => { rt.state.ix_mut().popups.host().simulate_pointer_move(id, x, y); } None => rt.pointer_move(x, y) }
-    }
-
-    pub fn button<S: Spec>(&mut self, rt: &mut Runtime<S>, (popup, x, y): Place, button: PointerButton, down: bool) {
-        if let Some((id, held_x, held_y)) = self.held_at(rt, (popup, x, y)) && !down {
-            rt.state.ix_mut().popups.host().simulate_pointer_button(id, held_x, held_y, button, false);
-            self.held = None;
-            if popup != Some(id) { self.move_to(rt, (popup, x, y)) }
-            return;
-        }
-        if down { self.held = popup }
-        match (popup, button, down) {
-            (Some(id), ..) => { rt.state.ix_mut().popups.host().simulate_pointer_button(id, x, y, button, down); }
-            (None, PointerButton::Primary, true) => rt.pointer_down(x, y),
-            (None, PointerButton::Primary, false) => rt.pointer_up(x, y),
-            (None, b, true) => rt.button_down(x, y, b),
-            (None, b, false) => rt.button_up(x, y, b),
-        }
-        // `App::on_window_event` tells an app of it, and a headless run has none.
-        if popup.is_none() && !down { ruwel::shared_popup::note_release(&rt.state, button); rt.invalidate(); }
-    }
-
-    pub fn wheel<S: Spec>(&self, rt: &mut Runtime<S>, (popup, x, y): Place, dx: f32, dy: f32) {
-        match popup { Some(id) => { rt.state.ix_mut().popups.host().simulate_wheel(id, x, y, dx, dy); } None => rt.wheel_xy(x, y, dx, dy) }
-    }
-}
-
-/// The elements of the window and of the popups of Rune's host, in the window's points.
-pub fn elements<S: Spec>(rt: &mut Runtime<S>) -> Vec<ElementInfo> {
-    let mut all = rt.elements();
-    for (key, id) in ruwel::shared_popup::open(&rt.state) {
-        let host = rt.state.ix_mut().popups.host();
-        let Some(at) = host.root_relative_rect(id) else { continue };
-        all.extend(host.popup_elements(id).into_iter().map(|mut e| {
-            e.rect[0] += at.x();
-            e.rect[1] += at.y();
-            e.path = format!("{key}:{}", e.path);
-            e
-        }));
-    }
-    all
-}
 
 /// What is compared of an element: its box, and what it says and is.
 type Shown = ([f32; 4], String);

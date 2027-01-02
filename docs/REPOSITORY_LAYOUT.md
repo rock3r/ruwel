@@ -40,7 +40,8 @@ an app cannot include them by accident.
 | `rune-intui/src/ruwel/` | The `ruwel` component library: one module per component, the theme (`theme/`) and the shared interaction state (`interaction.rs`) |
 | `rune-intui/showcase/src/showcase/` | The showcase's pages. `showcase/src/bin/showcase.rs` is its program, and `showcase/src/lib.rs` starts it in a browser |
 | `rune-intui/parity/src/fixtures/` | The Rune side of each parity fixture, run by `src/main.rs` there |
-| `rune-intui/parity/src/tests.rs` | The scenario runner and the Rune-side tests |
+| `rune-intui/parity/src/player.rs`, `record.rs` | The scenario player, and what writes the Rune side's pictures and trees |
+| `rune-intui/parity/src/tests.rs` | The Rune-side tests |
 | `rune-intui/parity/src/bin/parity.rs`, `parity/src/bin/parity/` | The comparator |
 | `rune-intui/parity/src/bin/popup_host_probe.rs`, `popup_touch_probe.rs` | Measure the native popups. See [POPUP_HOSTS.md](POPUP_HOSTS.md) |
 | `rune-intui/src/bin/showcase_hot.rs` | The showcase for hot reload. See [HOT_RELOAD.md](HOT_RELOAD.md) |
@@ -56,7 +57,7 @@ an app cannot include them by accident.
 | Path | What it holds |
 | --- | --- |
 | `scenarios/<fixture>/*.json` | The shared scenarios, read by both runners |
-| `scenarios/to_rune_script.py` | Turns a scenario into a Rune headless script |
+| `scenarios/to_rune_script.py` | Turns a scenario into a script for Rune's own `--script`, for the browser fixtures' check (`rune-intui/tests/web/fixtures.mjs`) |
 | `parity/allowed/` | Known differences from Jewel, with reasons and owners: `<fixture>.json` for each fixture with entries, and `shared.json` for shims and token entries. See [PARITY_HARNESS.md](PARITY_HARNESS.md) |
 | `parity/allowed_lint.json` | Intentional layout-linter findings. See [LAYOUT_LINT.md](LAYOUT_LINT.md) |
 | `parity/jewel_styling/` | A copy of Jewel's styling dump. `cargo test` compares Ruwel's theme tokens with it. See [THEME.md](THEME.md) |
