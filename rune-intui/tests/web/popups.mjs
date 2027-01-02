@@ -85,6 +85,10 @@ const CHECKS = {
         await new Promise((ok) => setTimeout(ok, 300)); await p.state('menu=true');
         await p.mouse.move(PAGE.width + 200, PAGE.height + 200); await p.mouse.up(); await p.state('menu=false');
     },
+    'a menu closes as the middle button goes down outside': async (p) => {
+        await p.click('menu'); await p.at('copy');
+        await p.mouse.move(...(await p.at('behind'))); await p.mouse.down({ button: 'middle' }); await p.state('menu=false'); await p.mouse.up({ button: 'middle' });
+    },
     'a dialog keeps clicks from what is behind it, and a list opens over it': async (p) => {
         await p.click('open'); await p.at('ok'); await p.click('behind');
         await p.click('size'); await p.click('size_popup_2'); await p.state('dialog=true', 'size=false/2');
