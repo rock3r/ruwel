@@ -108,6 +108,11 @@ struct Popup {
     keymap: Option<Rc<rune::Keymap>>,
 }
 
+impl Popup {
+    /// Whether the app closed it, or its opener is gone. An opener that went and came back leaves `left` set.
+    fn is_going(&self) -> bool { self.closed || self.left && self.mounted <= 0 }
+}
+
 /// An element in a popup that places another popup.
 #[derive(Default)]
 struct Anchored {
@@ -458,7 +463,7 @@ fn focus_is_back<S: HasIx>(s: &mut S, closes: bool, tx: &mut Tx) -> bool {
     let Some(shared) = s.ix().popups.shared().filter(|shared| shared.borrow().returning) else { return false };
     let jobs = {
         let shared = &mut *shared.borrow_mut();
-        if closes || shared.focus_back.is_some() || shared.slots.iter().flatten().any(|p| p.closed || p.left) { shared.gone = 0; return true }
+        if closes || shared.focus_back.is_some() || shared.slots.iter().flatten().any(Popup::is_going) { shared.gone = 0; return true }
         shared.gone += 1;
         let focused = tx.focused_path().is_some() || shared.slots.iter().flatten().any(|p| p.focused);
         // Rune moves the focus after the turn that asks for it.
@@ -1014,7 +1019,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let (me, key) = (p.key.clone(), p.key.clone());
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
     // It stays on the screen until the next turn after it closed, and the app's state has nothing to show in it any more.
-    let closed = p.closed || p.left && p.mounted <= 0;
+    let closed = p.is_going();
     let (at, size, order, tab, dialog) = (p.at.unwrap_or_default(), p.size.unwrap_or_default(), p.order, p.tab, p.dialog.clone());
     let drawn = if closed { p.drawn.clone() } else { None };
     // Only a handler can do something in this tree, and a new element runs one.
