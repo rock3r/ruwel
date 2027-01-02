@@ -268,7 +268,7 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     // that control must not read as a control of the modal that lost the focus to a popup
     // (`interaction::focus_change`), so `Ix` holds the new focus already.
     if let Some(back) = back {
-        if was_modal { ix.popups.give_back(back.clone()) }
+        if was_modal { ix.popups.give_back(back.clone(), tx) }
         ix.focused = Some(back);
         ix.focus_scope = ix.popup.clone();
     }

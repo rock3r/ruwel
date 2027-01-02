@@ -220,8 +220,20 @@ let mut app = ruwel::shared_popup::connect(ruwel::fonts::app(main));
 app.window(WindowSpec::from_app("second", ruwel::shared_popup::connect(ruwel::fonts::app(second))));
 ```
 
-A second window of the *same* state (Rune's `App::shared_window`) can't show popups this way yet, because Rune gives such a window no popup host
-([anomalyco/rune#14028](https://github.com/anomalyco/rune/issues/14028)).
+A second window of the *same* state (Rune's `App::shared_window`) opens through `shared_popup::shared_window`. Use it with
+`Tx::open_shared_window` and `AppHandle::open_shared_window` too:
+
+```rust
+use ruwel::shared_popup::shared_window;
+shared_window(SharedWindowSpec::new("second", "Second", size, view), |spec| app.shared_window(spec));
+```
+
+Such a window has popups of its own, and they close with it. But the focus and the open popup in `Ix` belong to the state. So two
+windows of one state can't each have a different menu open. If both show the same menu button, its menu opens in both. Both limits
+are the same with Ruwel's patches to Rune.
+
+In a test of such an app, `shared_popup::id`, `shared_popup::open` and `Popups::host` see only the popups of the window that had the
+last turn. Run a frame of a window before you read its popups.
 
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:

@@ -456,3 +456,19 @@ fn a_menu_over_a_popup_with_the_focus_takes_the_keys() {
     ui.key(Key::Down);
     assert_eq!(ui.focus(), Some((Some("menu.menu"), "cut".into())));
 }
+
+/// Rune drops a request for the focus if the turn that gets it ends without a popup. A key right after the click starts
+/// such a turn before the next frame.
+#[test]
+fn the_first_popup_gets_the_focus_when_a_key_comes_before_the_next_frame() {
+    let mut ui = Ui { rt: shown::app().headless_runtime(SIZE, Env::new(false, 2.0)) };
+    ui.settle();
+    let (x, y) = ui.rt.find("find").unwrap();
+    ui.rt.pointer_move(x, y);
+    ui.rt.pointer_down(x, y);
+    ui.rt.pointer_up(x, y);
+    ui.rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
+    ui.settle();
+    ui.key(Key::Text("b".into()));
+    assert!(ui.rt.state.query.text.to_string().ends_with('b'), "{:?} has the focus", ui.focused());
+}
