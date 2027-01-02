@@ -700,6 +700,7 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
     let waits = props.focusable && props.consume_pointer_input_outside;
     if !props.dismiss_on_click_outside || !(waits || own.is_some() && closes_on_press(props)) { return None }
     super::release::waits::<S>();
+    super::release::check::<S>(cx.window_key());
     let (panel_rect, covered_by) = (layout(cx, key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     let press_key = key.clone();

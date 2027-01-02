@@ -236,20 +236,26 @@ type OnEvent<S> = fn(&mut S, &rune::WindowEvent, &mut Tx) -> bool;
 ///
 /// A second window with a state of its own is an app too (`rune::WindowSpec`), so it also needs this call. It can have the same type of
 /// state. A second window of the same state needs [`shared_window`].
-#[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-pub fn connect<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
+///
+/// In a browser it does nothing: Rune has no such popups there, and an app with an `on_window` doesn't start.
+pub fn connect<S: 'static>(app: rune::App<S>) -> rune::App<S> {
+    #[cfg(target_arch = "wasm32")]
+    return app;
+    #[cfg(not(target_arch = "wasm32"))]
+    connect_native(app)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn connect_native<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
     CONNECTED.with_borrow_mut(|c| c.insert(TypeId::of::<S>()));
     let window = Arc::<Window>::default();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        app.on_window_event = Some(handler::<S>(app.on_window_event));
-        // `App::popup_host` takes a plain function, which couldn't tell which app it is.
-        app.runtime.shared_popup_sync = Some(sync(window.clone()));
-        let (handle, window) = (app.handle(), window.clone());
-        app = super::release::on_window_pointer(app, move |event| {
-            if super::release::is_release(event) { window.note_release(); handle.update(|_, _| {}) }
-        });
-    }
+    app.on_window_event = Some(handler::<S>(app.on_window_event));
+    // `App::popup_host` takes a plain function, which couldn't tell which app it is.
+    app.runtime.shared_popup_sync = Some(sync(window.clone()));
+    let (handle, here) = (app.handle(), window.clone());
+    let app = super::release::on_window_pointer(app, move |event| {
+        if super::release::is_release(event) { here.note_release(); handle.update(|_, _| {}) }
+    });
     on_window(app, move |handle| window.note(handle.clone()))
 }
 
@@ -265,6 +271,7 @@ pub fn connect<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
 #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
 pub fn shared_window<S: 'static>(mut spec: SharedWindowSpec<S>, open: impl FnOnce(SharedWindowSpec<S>) -> WindowHandle) -> WindowHandle {
     let window = Arc::<Window>::default();
+    super::release::listens::<S>(Some(&spec.key));
     #[cfg(not(target_arch = "wasm32"))]
     {
         spec.on_window_event = Some(handler::<S>(spec.on_window_event));

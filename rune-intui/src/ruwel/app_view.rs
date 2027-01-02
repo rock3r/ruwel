@@ -87,6 +87,7 @@ fn set_up<S: 'static>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -
         fn drop(&mut self) { self.0.borrow_mut().inside = false }
     }
     cx.no_focus_rescue();
+    super::release::listens::<S>(cx.window_key());
     let setup = setup();
     setup.borrow_mut().inside = true;
     setup.borrow_mut().window_keys = Default::default();
