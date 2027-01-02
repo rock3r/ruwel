@@ -115,7 +115,7 @@ impl Fixture {
             #[cfg(not(target_arch = "wasm32"))]
             record: crate::record::record::<S>,
             #[cfg(test)]
-            scenario: crate::tests::run::<S>,
+            scenario: crate::tests::observed::<S>,
             #[cfg(test)]
             both_hosts: crate::tests::popup_hosts::both::<S>,
             #[cfg(test)]

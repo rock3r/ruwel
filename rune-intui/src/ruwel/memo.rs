@@ -202,7 +202,7 @@ mod shadow {
             check_with(rt, &mut |rt| self.pixels(rt))
         }
 
-        /// The runtime's last frame, drawn headless: tightly packed RGBA8.
+        /// The runtime's last frame, drawn headless: tightly packed RGBA8. The popups of Rune's own host follow the window.
         pub(super) fn pixels<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
             let size = ((rt.viewport.0 * rt.env.scale).round() as u32, (rt.viewport.1 * rt.env.scale).round() as u32);
             let format = if rt.srgb_blend() { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
@@ -221,7 +221,12 @@ mod shadow {
             renderer.draw(&mut enc, &target.view, rt.clear_color());
             target.copy(&mut enc);
             renderer.submit(&self.gpu.queue, enc);
-            target.read(device)
+            let mut pixels = target.read(device);
+            let popups = crate::ruwel::shared_popup::open(&rt.state);
+            if let Some(host) = crate::ruwel::shared_popup::host_in_mut(&mut rt.state) {
+                for (key, id) in popups { pixels.extend(host.capture_popup(id).unwrap_or_else(|e| panic!("the popup {key}: {e}")).rgba.iter()) }
+            }
+            pixels
         }
     }
 
@@ -305,7 +310,9 @@ mod shadow {
     /// The elements as text, without `memo`: Rune reports there the memo an element sits in, which
     /// is `None` when every memo is bypassed, so it differs by design.
     fn elements<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
-        rt.elements().iter().map(|e| format!("{:?}", rune::ElementInfo { memo: None, ..e.clone() })).collect()
+        let mut all = rt.elements();
+        for (key, rect, tree) in crate::ruwel::shared_popup::trees(&rt.state) { crate::ruwel::shared_popup::add_to_window(&mut all, key.as_str(), rect, tree) }
+        all.into_iter().map(|e| format!("{:?}", rune::ElementInfo { memo: None, ..e })).collect()
     }
 }
 
