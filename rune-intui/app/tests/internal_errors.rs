@@ -1,6 +1,7 @@
 //! What the app does after a panic of a handler or a view, driven without a window. The panics here are real.
 use rune::{AppSpec, CloseResponse, Cx, El, Env, Runtime, TextEdit, Tx, col, row, text};
 use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, button, button::button_tx, icons::Embedded, theme::{AppTexts, InternalErrorTexts, Texts}, text_field::TextField};
+use ruwel::dialog::{DialogSpec, closed, dialog_view, opened};
 use ruwel_app::{
     bug_report::{self, BugReport, ERROR_PAGE, bug_report_dialog, caught, error_page, notify_error},
     notifications::{self, Balloons, balloon_key, balloons},
@@ -13,7 +14,7 @@ use ruwel_app_core::{
 use ruwel_test::{TestWindow, Ui};
 use std::{cell::Cell, fs, panic, path::PathBuf, sync::{Arc, Mutex, MutexGuard}};
 
-struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, notes: Balloons<App>, field: TextEdit, saved: u32, clicks: u32, breaks: Cell<u32>, lines: usize, dark: bool, texts: AppTexts }
+struct App { ix: Ix, icons: Icons, scrolls: Scrolls, report: BugReport, notes: Balloons<App>, field: TextEdit, saved: u32, clicks: u32, breaks: Cell<u32>, lines: usize, dark: bool, texts: AppTexts, dialog: bool, dialog_breaks: Cell<u32> }
 impl HasScrolls for App { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
@@ -39,6 +40,17 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
         .child(text(format!("Clicks: {}", s.clicks)).color(t.content_color))
         .children(balloons(s, cx, &t, &s.icons, |s| &s.notes, |s| &mut s.notes))
         .children(bug_report_dialog(s, cx, &t, &s.icons, |s| &s.report, |s| &mut s.report))
+        .children(s.dialog.then(|| dialog_view(s, cx, &t, DialogSpec::new("dialog", "Settings", 300.0), |s: &mut App, tx| { s.dialog = false; closed(s, tx) }, in_dialog, |s, _| vec![
+            button(s, &theme(s), "dialog_fine", "Apply", ButtonKind::Outlined, true, |s: &mut App| s.clicks += 1),
+            button(s, &theme(s), "dialog_bad", "Break", ButtonKind::Outlined, true, |s: &mut App| { s.saved += 1; panic!("the dialog's handler broke") }),
+        ])))
+}
+fn in_dialog(s: &App, _: &Cx<App>) -> El {
+    if s.dialog_breaks.get() > 0 {
+        s.dialog_breaks.set(s.dialog_breaks.get() - 1);
+        panic!("the dialog's view broke");
+    }
+    col()
 }
 fn theme(s: &App) -> Theme { if s.dark { Theme::dark() } else { Theme::light() }.with_texts(Texts { app: s.texts.clone().into(), ..Texts::default() }) }
 
@@ -87,7 +99,7 @@ impl Hook {
             ix: Ix::default(), icons: Icons::with_sources(Arc::new(|| {}), vec![Box::new(Embedded)]).blocking(), scrolls: Scrolls::default(),
             report: BugReport::new("Notes", Vec::new),
             notes: Balloons::new(Notifications::new([Group::new("errors", "Internal errors", Show::Sticky)], Muted::default()), |_, _| {}),
-            field: TextEdit::default(), saved: 0, clicks: 0, breaks: Cell::new(0), lines: 1, dark: false, texts: AppTexts::ENGLISH,
+            field: TextEdit::default(), saved: 0, clicks: 0, breaks: Cell::new(0), lines: 1, dark: false, texts: AppTexts::ENGLISH, dialog: false, dialog_breaks: Cell::new(0),
         };
         let poll = |s: &mut App, _, tx: &mut Tx| notifications::poll(s, tx, &AppTexts::ENGLISH, |s| &mut s.notes) | s.report.poll(tx, &AppTexts::ENGLISH);
         ruwel::fonts::app(AppSpec { poll: Some(poll), ..AppSpec::new("Notes", (900.0, 700.0), state, view) })
@@ -247,4 +259,20 @@ fn an_error_is_told_in_the_language_of_the_app() {
     settle(&mut rt);
     for words in ["In Notes geht immer wieder etwas schief", "the view broke", "Wenn du Notes schließt, kannst du es später melden.", "Neu laden"] { assert!(says(&rt, words), "{words}: {:?}", texts(&rt)) }
     assert!(rt.take_announcements().iter().any(|(said, _)| said == "In Notes geht immer wieder etwas schief"));
+}
+
+/// Each popup is a tree of its own, and the app must go on after a panic in there too.
+#[test]
+fn the_app_and_its_dialog_go_on_after_a_panic_in_the_dialog() {
+    let hook = Hook::new("dialog");
+    for in_view in [false, true] {
+        let mut ui = hook.open();
+        ui.update(|s, _| { s.dialog = true; opened(s, "dialog") });
+        if in_view { ui.update(|s, _| s.dialog_breaks.set(1)) } else { ui.click("dialog_bad") }
+        ui.settle();
+        assert!(!ui.has(ERROR_PAGE) && ui.has("dialog_bad") && balloon(&ui.rt, 0), "in the view: {in_view}: {}", ui.tree());
+        assert_eq!(hook.files().len(), if in_view { 2 } else { 1 });
+        ui.click("dialog_fine");
+        assert_eq!(ui.rt.state.clicks, 1, "in the view: {in_view}");
+    }
 }
