@@ -481,7 +481,7 @@ fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
 
 impl Popups {
     /// The key of the window that `tx` is for, also in a popup.
-    fn key<'a>(&'a self, tx: &'a Tx) -> Option<&'a str> { tx.window_key().or(self.turn.as_deref()) }
+    pub(super) fn key<'a>(&'a self, tx: &'a Tx) -> Option<&'a str> { tx.window_key().or(self.turn.as_deref()) }
 
     fn at(&self, key: Option<&str>) -> Option<&OfWindow> { self.windows.iter().find(|w| w.key.as_deref() == key) }
 
