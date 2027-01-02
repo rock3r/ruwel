@@ -235,7 +235,7 @@ mod shadow {
         pub(super) fn refused(&self) {
             use rune::wgpu::{BufferDescriptor, BufferUsages};
             let usage = BufferUsages::MAP_READ | BufferUsages::MAP_WRITE;
-            self.gpu.device.create_buffer(&BufferDescriptor { label: None, size: 4, usage, mapped_at_creation: false });
+            let _ = self.gpu.device.create_buffer(&BufferDescriptor { label: None, size: 4, usage, mapped_at_creation: false });
         }
 
         pub(super) fn draw<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
