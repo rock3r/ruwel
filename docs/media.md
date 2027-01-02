@@ -188,4 +188,4 @@ media-dark`) or in a browser via `./web.sh` (append `#media` or `#media-dark`).
 `rune-intui/showcase/tests/media_showcase.rs` checks the showcase page in both themes across platforms,
 `rune-intui/showcase/tests/linux_video.rs` verifies Linux GStreamer RGBW playback, overlay painter order,
 single-frame stepping, upright thumbnails and audio probing. `rune-intui/tests/web/media.mjs` checks
-in headless Chromium that paused clips show their first frame; run it by hand after `./web.sh`.
+in headless Chromium that paused clips show their first frame, after `./web.sh`. The nightly run plays it ([CI.md](CI.md)).
