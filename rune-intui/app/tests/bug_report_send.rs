@@ -78,12 +78,13 @@ impl Folder {
         });
         // The bar of an upload.
         ui.allow_endless_motion(true);
-        Run { ui, outbox, bell }
+        let seen = server.seen.clone();
+        Run { ui, outbox, bell, requests: Box::new(move || seen.lock().unwrap().requests.len()) }
     }
 }
 impl Drop for Folder { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
 
-struct Run { ui: Ui<App>, outbox: Arc<Outbox>, bell: Arc<Bell> }
+struct Run { ui: Ui<App>, outbox: Arc<Outbox>, bell: Arc<Bell>, requests: Box<dyn Fn() -> usize> }
 
 impl Run {
     /// Draws a frame each time that the background work wakes the app, until this is true.
@@ -93,9 +94,19 @@ impl Run {
             let before = *self.bell.rung.lock().unwrap();
             self.ui.rt.frame(1.0 / 60.0);
             if there(self) { return }
-            let (_rung, wait) = self.bell.changed.wait_timeout_while(self.bell.rung.lock().unwrap(), LIMIT, |rung| *rung == before).unwrap();
-            assert!(!wait.timed_out(), "no {what}: {:?}", self.texts());
+            let (rung, wait) = self.bell.changed.wait_timeout_while(self.bell.rung.lock().unwrap(), LIMIT, |rung| *rung == before).unwrap();
+            if wait.timed_out() {
+                drop(rung);
+                self.gave_up(what, there);
+            }
         }
+    }
+    /// Says whether the upload is stuck, or only the dialog (#1155).
+    #[track_caller]
+    fn gave_up(&mut self, what: &str, there: impl Fn(&Self) -> bool) -> ! {
+        let texts = self.texts();
+        let late = (1..=30).find(|_| { self.ui.rt.frame(1.0 / 60.0); there(self) });
+        panic!("no {what} after {LIMIT:?}: {texts:?}\nframes until it came without a wake: {late:?}\noutbox: {:?}\nrequests: {}", self.outbox.items(), (self.requests)());
     }
     #[track_caller]
     fn wait(&mut self, what: &str, there: impl Fn(&Self) -> bool) { self.wait_for_frame(what, there); self.ui.settle() }
