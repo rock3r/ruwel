@@ -1,5 +1,5 @@
 //! The command palette, over a window with a pane. See `docs/actions.md`.
-use ruwel::ruwel::{AccessibilityValue, HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::AllIconsKeys, theme::{AppTexts, PaletteTexts, Texts}, interaction::interactive, text_field::TextField};
+use ruwel::ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, Theme, icons::AllIconsKeys, theme::{AppTexts, PaletteTexts, Texts}, interaction::interactive, text_field::TextField};
 use ruwel_app::{command_palette::{self, CommandPalette, HasCommandPalette}, toolbar::ActionToolbar};
 use ruwel_app_core::{actions::{Action, Actions, Os}, keymap::{Keymap, UserKeymap}, palette::RecentActions, scope::{BindAction, Binding}};
 use ruwel_test::{Find, TestWindow, Ui, text};

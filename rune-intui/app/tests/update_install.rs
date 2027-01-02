@@ -66,6 +66,9 @@ impl Test {
     fn step(&mut self, step: Step) { self.told.lock().unwrap().next = Some(step); for _ in 0..3 { self.ui.advance(0.2) } }
     fn calls(&self) -> Vec<String> { std::mem::take(&mut self.told.lock().unwrap().calls) }
     fn said(&mut self) -> String { format!("{:?}", self.ui.rt.take_announcements()) }
+    /// What a handler in the dialog said last. The window has it in [`Test::said`], and a popup in its own tree.
+    #[track_caller]
+    fn says(&self, what: &str) { assert!(self.ui.tree().lines().any(|line| line.trim().starts_with("status ") && line.contains(what)), "{what}\n{}", self.ui.tree()) }
     #[track_caller]
     fn shows(&self, what: &str) { assert!(self.ui.has(text(what)), "{what}\n{}", self.ui.tree()) }
 }
@@ -329,12 +332,11 @@ fn the_app_translates_why_it_failed() {
 fn the_app_translates_what_a_screen_reader_says() {
     let mut test = Test::new(true);
     test.ui.update(|s, _| s.texts = german());
-    let says = |test: &mut Test, what: &str| { let said = test.said(); assert!(said.contains(what), "{what}: {said}") };
     test.offer("1.5.0");
     test.ui.click(INSTALL);
-    says(&mut test, "1.5.0 von Notes wird geladen…");
+    test.says("1.5.0 von Notes wird geladen…");
     test.step(Step::Ready);
-    says(&mut test, "1.5.0 von Notes ist bereit.");
+    assert!(test.said().contains("1.5.0 von Notes ist bereit."));
 }
 
 #[test]
@@ -349,5 +351,5 @@ fn the_app_translates_a_page_that_does_not_open_and_a_version_without_notes() {
     for shown in ["Ohne Neuigkeiten.", "Seite öffnen"] { test.shows(shown) }
     test.ui.click(DOWNLOAD);
     test.shows("http://notes.example geht nicht auf: nur https ist sicher.");
-    assert!(test.said().contains("geht nicht auf: nur https ist sicher."));
+    test.says("geht nicht auf: nur https ist sicher.");
 }

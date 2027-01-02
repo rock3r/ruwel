@@ -578,17 +578,17 @@ fn the_app_translates_the_dialog() {
     };
     let mut ui = TestWindow::new(900.0, 700.0).open(app, view);
     ui.click("open");
-    let said = |ui: &mut Ui<App>| ui.rt.take_announcements().into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+    // Rune ends each second text with a character that has no width, so that a screen reader reads the same text again.
+    let says = |ui: &Ui<App>, what: &str| assert!(ui.tree().contains(&format!("status \"{what}")), "{what}\n{}", ui.tree());
     assert!(ui.has(role("dialog", "Réglages")));
     assert_eq!([CANCEL, APPLY, OK].map(|button| ui.get(button).name), ["Annuler", "Appliquer", "Valider"]);
     assert_eq!([SEARCH, TREE, "settings.split.handle", "settings.warning.close"].map(|part| ui.get(part).name), ["Chercher un réglage", "Liste des pages", "Largeur de la liste", "Fermer le message"]);
     assert!(ui.has(text("Chercher")) && ui.has(text("Tab size :")) && ui.tree().contains("Ignoré : line 1 of "));
-    said(&mut ui);
     for (typed, found) in [("zzz", "Aucun réglage"), ("renderer", "1 page trouvée"), ("long", "2 pages trouvées")] {
         ui.press("mod+f");
         ui.press("mod+a");
         ui.type_text(typed);
-        assert_eq!(said(&mut ui).last().map(String::as_str), Some(found));
+        says(&ui, found);
         if typed == "zzz" { assert!(ui.has(text("Aucun réglage"))) }
         if typed == "renderer" { assert!(ui.has(text("Demande un redémarrage."))) }
     }
@@ -601,17 +601,16 @@ fn the_app_translates_the_dialog() {
     ui.press("mod+a");
     ui.type_text("0");
     assert!(ui.has(text("Il faut un nombre de 1 à 16.")) && ui.tree().contains("contient une erreur"));
-    said(&mut ui);
     ui.click(OK);
     assert!(ui.has(text("Tab size : il faut un nombre de 1 à 16.")));
-    assert_eq!(said(&mut ui), ["Tab size : il faut un nombre de 1 à 16."]);
+    says(&ui, "Tab size : il faut un nombre de 1 à 16.");
     ui.press("mod+a");
     ui.type_text("2");
     // Nothing can replace a folder with a file in it.
     fs::remove_file(folder.file()).unwrap();
     fs::create_dir_all(folder.file().join("in the way")).unwrap();
     ui.click(OK);
-    assert!(said(&mut ui).iter().any(|text| text.starts_with("Rien n'est enregistré : ")));
+    says(&ui, "Rien n'est enregistré : ");
     fs::remove_dir_all(folder.file()).unwrap();
     ui.rt.state.own.refuse = true;
     ui.click(row_key("own").as_str());
