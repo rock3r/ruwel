@@ -144,6 +144,18 @@ A headless run has no screen. `popup::headless_host` (in every test runtime) and
 oracle does: the popups go on a virtual screen that reaches 1000 points past each edge of the
 window, the window does not draw them, and `--snap` writes each popup as a frame of its own.
 
+## In a browser
+
+A browser has no windows for popups, so there a popup is an element of the page. Ruwel uses none of its popup patches to Rune to
+draw, place or close it. An app does nothing for this: it opens a popup as on the desktop.
+
+- **Place.** The page is the screen. A popup flips at the page's edge, is at most as large as the page, and is cut off at its
+  edges.
+- **Click outside.** A focusable popup closes after the click, as on the desktop, also when the button goes up outside the page. A
+  popup that isn't focusable closes as the button goes down. On the desktop, Rune closes that one. In a browser nothing in Rune
+  does, so the outside-click observer does it.
+- **Focus, keys and hover** follow the same rules as on the desktop.
+
 ## How a control opens a popup
 
 ```rust
@@ -344,3 +356,13 @@ the system's dismissals and a click outside close it, that the click reaches wha
 that the content behind keeps its hover, and the warning for a popup drawn in the window.
 Each component has a test that its popup is native. The in-window primitive keeps its own tests in
 `in_window_popup.rs`.
+
+One page checks the popups in a browser: a popup that takes no focus, a combo box's list, a menu, a dialog with a list in it, and
+the input of a speed search. The script opens and closes each of them in headless Chromium, with the browser's mouse and keys:
+
+```sh
+./web.sh --popups
+node rune-intui/tests/web/popups.mjs
+```
+
+It needs Playwright and a GPU. It checks the behaviour, not the pixels, and no workflow runs it yet.

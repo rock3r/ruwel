@@ -60,6 +60,8 @@
 //! `JDialogRenderer` does. Its opener doesn't call [`opened`] and [`closed`], and handles the keys
 //! itself.
 //!
+//! In a browser a popup is an element of the page, and Ruwel uses no patch to Rune for it ([`IN_PAGE`]). The page is the screen.
+//!
 //! Where Jewel's native popups have a bug, Ruwel does not copy it (docs/JEWEL_FINDINGS.md, #388).
 //! Jewel draws no border in a native popup (JEWEL-1481); Ruwel draws the IntelliJ Platform's
 //! ([`native_border`]): none on light macOS, 1 pt elsewhere. Jewel's dropdown link skips the click
@@ -584,7 +586,7 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
     // (docs/NATIVE_POPUPS.md, "Placement"), so the popup does too.
     let at = match &own {
         Some(_) => [0.0, 0.0],
-        None => popup_api::place(cx, key, request, Some(on_popup::<S>)).map_or([0.0, 0.0], |p| [p.rect[0].floor(), p.rect[1].floor()]),
+        None => place(cx, key, request, on_popup::<S>).map_or([0.0, 0.0], |r| [r[0].floor(), r[1].floor()]),
     };
     let shared = own.is_some();
     if props.modal { MODALS.with(|m| m.borrow_mut().insert(key.clone())); }
@@ -622,7 +624,7 @@ fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handle
     // `at` counts from the window's corner and the root from the layer's, which is lower where Rune
     // draws a title bar inside the window, as on GNOME's Wayland (#497).
     let from = cx.window_layout(&layer_key(key)).map_or([0.0, 0.0], |l| [l[0], l[1]]);
-    let root = el().native_popup(key.as_str()).absolute(at[0] - from[0], at[1] - from[1]).child(holder);
+    let root = native(key.as_str()).absolute(at[0] - from[0], at[1] - from[1]).child(holder);
     // Until the panel is laid out, the root has no size; the view runs again in the same commit
     // once it is.
     let root = match cx.layout(key) {
@@ -702,11 +704,11 @@ pub fn child_popups<S: HasIx>(cx: &Cx<S>, modal: impl Into<UiKey>, popups: impl 
 /// does not dismiss, or that leaves that to the popup under it (a submenu, which its menu closes).
 ///
 /// A popup that isn't focusable goes as the button goes down ([`input`]). With the patches Rune does that, and a popup of
-/// `ruwel::shared_popup` needs the observer for it too ([`went_down`]).
+/// `ruwel::shared_popup` or of a page needs the observer for it too ([`went_down`]).
 fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handlers: &PopupHandlers<S>,
                             own: Option<&super::shared_popup::Opener>) -> Option<El> {
     let waits = props.focusable && props.consume_pointer_input_outside;
-    if !props.dismiss_on_click_outside || !(waits || own.is_some() && closes_on_press(props)) { return None }
+    if !props.dismiss_on_click_outside || !(waits || (own.is_some() || IN_PAGE) && closes_on_press(props)) { return None }
     super::release::waits::<S>();
     super::release::check::<S>(cx.window_key());
     let (panel_rect, covered_by) = (layout(cx, key), handlers.covered_by.clone());
@@ -732,6 +734,7 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
     Some(observer
         .on_any_press(move |s: &mut S, button, p: rune::PointerEvent, tx| {
             pressed([p.window_x, p.window_y]);
+            if IN_PAGE { went_down(s, tx) }
             if !super::release::hears(button) { released(s, tx) }
         })
         .on_mount_any(move |tx| { mounted(&came, 1); tx.live_only() })
@@ -796,9 +799,33 @@ pub(crate) fn control<S: HasIx>(cx: &Cx<S>, key: &UiKey) -> Option<[f32; 4]> {
     super::shared_popup::of::<S>().and_then(|shared| shared.borrow_mut().anchor(key)).or_else(|| cx.window_layout(key))
 }
 
+/// Whether popups are elements of the page. A browser has no windows for them, so Ruwel needs none of its patches to Rune there.
+const IN_PAGE: bool = cfg!(target_arch = "wasm32");
+
+/// The place Rune gives the native popup `name`, in the window's points. In a page Ruwel calculates it, and the page is the screen.
+#[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+pub(crate) fn place<S: 'static>(cx: &Cx<S>, name: &str, request: &PopupRequest, on_event: fn(&mut S, &str, PopupEvent, &mut Tx)) -> Option<[f32; 4]> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return popup_api::place(cx, name, request, Some(on_event)).map(|p| p.rect);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let anchor = match &request.anchor { Anchor::Rect(r) => *r, Anchor::Key(key) => cx.layout(key)? };
+        Some(popup_api::place_in_window(&screen(cx), anchor, request.size, request.min_size, &request.position).rect)
+    }
+}
+
+/// The root of the native popup `name`. In a page it is a plain element with the same key.
+pub(crate) fn native(name: &str) -> El {
+    #[cfg(not(target_arch = "wasm32"))]
+    return el().native_popup(name);
+    #[cfg(target_arch = "wasm32")]
+    el().key(format!("rune.native_popup/{name}")).instant_changes()
+}
+
 /// The screen Rune places popups against now ([`popup_api::screen`]), or the window alone outside a
-/// commit.
+/// commit and in a page.
 fn screen<S>(cx: &Cx<S>) -> ScreenGeometry {
+    if IN_PAGE { return ScreenGeometry::window(cx.window_size(), cx.env().scale) }
     popup_api::screen().unwrap_or_else(|| ScreenGeometry::window((0.0, 0.0), cx.env().scale))
 }
 
@@ -822,8 +849,8 @@ fn on_screen(screen: &ScreenGeometry, provider: &dyn PopupPositionProvider, a: [
 /// The work area, in window points, of the display that holds the anchor `a` (window points), from
 /// the screen Rune places popups against now: for a popup that places itself, as the speed search's
 /// input does.
-pub(crate) fn work_area_at(a: [f32; 4]) -> [f32; 4] {
-    match popup_api::screen() {
+pub(crate) fn work_area_at<S>(cx: &Cx<S>, a: [f32; 4]) -> [f32; 4] {
+    match if IN_PAGE { Some(screen(cx)) } else { popup_api::screen() } {
         Some(screen) => work_area(&screen, a),
         None => [f32::MIN / 4.0, f32::MIN / 4.0, f32::MAX / 2.0, f32::MAX / 2.0],
     }
