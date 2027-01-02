@@ -847,7 +847,7 @@ mod tests {
     #[test]
     fn a_press_on_an_area_s_scrollbar_ends_outside_the_window_too() {
         for connect in [false, true] {
-            let app = crate::ruwel::fonts::app(rune::AppSpec::new("area", (300.0, 200.0), Coloured::default, coloured_view))
+            let app = crate::ruwel::fonts::app_with_patches(rune::AppSpec::new("area", (300.0, 200.0), Coloured::default, coloured_view))
                 .init(|| Coloured { area: true, edit: TextEdit::new("line\n".repeat(30)), ..Default::default() });
             let app = if connect { crate::ruwel::shared_popup::connect(app) } else { app };
             let mut rt = app.headless_runtime((300.0, 200.0), Env::new(false, 2.0));

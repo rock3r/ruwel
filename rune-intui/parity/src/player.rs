@@ -24,7 +24,7 @@ pub fn runtime_with<S: Spec>(set_up: fn(&mut Runtime<S>)) -> Runtime<S> {
 /// first frame.
 pub fn shared_runtime<S: Spec>(scale: f32, set_up: impl FnOnce(&mut Runtime<S>)) -> Runtime<S> {
     ruwel::caret::set_blink(false);
-    let mut rt = ruwel::shared_popup::connect(ruwel::fonts::app(crate::fixtures::spec::<S>())).headless_runtime(S::SIZE, Env::new(false, scale));
+    let mut rt = ruwel::fonts::app(crate::fixtures::spec::<S>()).headless_runtime(S::SIZE, Env::new(false, scale));
     set_up(&mut rt);
     // The popups that don't go to Rune's host yet.
     ruwel::popup::headless_host(&mut rt);

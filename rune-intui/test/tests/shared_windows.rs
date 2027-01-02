@@ -86,7 +86,7 @@ fn a_click_outside_closes_the_menu_of_the_second_window() {
     static HEARD: AtomicU32 = AtomicU32::new(0);
     for connect in [false, true] {
         HEARD.store(0, Relaxed);
-        let app = ruwel::fonts::app(AppSpec::new("First", SIZE, State::default, without_menu));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("First", SIZE, State::default, without_menu));
         let mut app = if connect { shared_popup::connect(app) } else { app };
         let spec = SharedWindowSpec::new("second", "Second", SIZE, with_menu).keep_running()
             .on_window_pointer(|e| if e.kind() == WindowPointerKind::Up { HEARD.fetch_add(1, Relaxed); });
@@ -115,7 +115,7 @@ fn a_click_outside_closes_the_popup_of_its_own_window() {
         // Rune's `App::on_window_pointer` tells of no middle button.
         for (at, button) in [(0, PointerButton::Primary), (1, PointerButton::Primary), (0, PointerButton::Middle), (1, PointerButton::Middle)] {
             let click_outside = |w: &mut Runtime<State>| { w.pointer_move(390.0, 290.0); w.button_down(390.0, 290.0, button); w.button_up(390.0, 290.0, button) };
-            let app = ruwel::fonts::app(AppSpec::new("First", SIZE, State::default, note::<0>));
+            let app = ruwel::fonts::app_with_patches(AppSpec::new("First", SIZE, State::default, note::<0>));
             let mut app = if connect { shared_popup::connect(app) } else { app };
             let second = shared_popup::shared_window(SharedWindowSpec::new("second", "Second", SIZE, note::<1>).keep_running(), |spec| app.shared_window(spec));
             let mut ui = Ui { rt: app.headless_runtime(SIZE, Env::default()), second };
