@@ -130,10 +130,10 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: imp
     let r = super::interaction::focus_ring(r, &key, f, t.global_metrics.outline_width, t.global_colors.outlines.focused);
     let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r; }
-    let (visited_key, token) = (key.clone(), s.ix().visit_token(&key));
+    let (visited_key, token, run) = (key.clone(), s.ix().visit_token(&key), super::app_view::Run::current());
     let on_click = move |s: &mut S, tx: &mut rune::Tx| {
         let _ = &token;
-        s.ix_mut().visit(&visited_key);
+        s.ix_mut().visit(&visited_key, run.as_ref());
         on_click(s, tx)
     };
     let press = on_click.clone();
