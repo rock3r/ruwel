@@ -3,7 +3,7 @@
   "doc": "Jewel's tooltip hides itself 10 s after it shows (#280, the regular disappear delay), and doesn't come back while the pointer stays on its area, even when it moves.",
   "steps": [
     {"op": "move", "key": "tt_button"},
-    {"op": "clock", "ms": 512, "snap": "shown"},
+    {"op": "clock", "ms": 512, "snap": "before_hide"},
     {"op": "clock", "ms": 9888, "snap": "still_shown"},
     {"op": "clock", "ms": 304, "snap": "hidden"},
     {"op": "move", "at": [30, 25]},
