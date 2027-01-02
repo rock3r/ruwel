@@ -109,7 +109,7 @@ struct Popup {
 }
 
 impl Popup {
-    /// Whether the app closed it, or its opener is gone. An opener that went and came back leaves `left` set.
+    /// Whether the app closed it, or its opener is gone. An opener that moved in the view is made anew, which also sets `left`.
     fn is_going(&self) -> bool { self.closed || self.left && self.mounted <= 0 }
 }
 

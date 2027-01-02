@@ -4,7 +4,8 @@ use ruwel::popup::{self, PopupHandlers, PopupPlacement, PopupProperties, popup_v
 use ruwel::{ButtonKind, HasIx, Ix, Theme, button};
 use ruwel_test::{TestWindow, Ui};
 
-struct App { ix: Ix, open: bool, log: Vec<&'static str> }
+/// `before`: whether something is before the popup in the view.
+struct App { ix: Ix, open: bool, before: bool, log: Vec<&'static str> }
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -36,18 +37,19 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
         .child(pane);
     if !s.open { return root }
     let place = PopupPlacement::Anchored { anchor: "field".into(), side: Side::Bottom, align: Align::Start, gap: 4.0 };
-    root.child(popup_view(s, cx, "popup", PROPS, PopupHandlers::dismiss(close), place, |s, _| {
+    let root = if s.before { root.child(col()) } else { root };
+    root.child(col().child(popup_view(s, cx, "popup", PROPS, PopupHandlers::dismiss(close), place, |s, _| {
         col().w(120.0).fill(Theme::light().global_colors.panel_background)
             .on_action_id("paste", |s: &mut App, _| { s.log.push("popup paste"); true })
             .child(asks(s, "copy", "copy", true)).child(asks(s, "stays", "copy", false)).child(asks(s, "paste", "paste", true))
             .child(button(s, &Theme::light(), "keys", "Keys", ButtonKind::Outlined, true, |_: &mut App| {})
                 .on_press(|s: &mut App, tx: &mut Tx| popup::set_keymap(s, Keymap::new().bind("f8", "paste"), tx)))
-    }))
+    })))
 }
 
 /// The popup is open, and the focus is on the element keyed `focus`: in the window, or in the popup.
 fn open(focus: &'static str) -> Ui<App> {
-    let app = ruwel::fonts::app(AppSpec::new("Test", (300.0, 260.0), || App { ix: Ix::default(), open: false, log: Vec::new() }, view))
+    let app = ruwel::fonts::app(AppSpec::new("Test", (300.0, 260.0), || App { ix: Ix::default(), open: false, before: false, log: Vec::new() }, view))
         .keymap(Keymap::new().bind("f6", "copy").bind("f7", "paste"));
     let mut ui = TestWindow::new(300.0, 260.0).open_app(app);
     ui.update(|_, tx| tx.focus("field", false));
@@ -92,4 +94,15 @@ fn a_keymap_set_in_a_popup_is_the_windows_and_the_popups() {
     assert_eq!(ui.rt.state.log, [""; 0], "the old shortcut, in the window");
     ui.press("f8");
     assert_eq!(ui.rt.state.log, ["window paste"]);
+}
+
+/// An element without a key that goes moves the ones after it, and Rune makes those anew. The popup in one of them stays open.
+#[test]
+fn an_action_runs_in_a_popup_that_moved_in_the_view() {
+    let mut ui = open("copy");
+    ui.update(|s, _| s.before = true);
+    ui.update(|s, _| s.before = false);
+    ui.update(|_, tx| tx.focus("copy", false));
+    ui.update(|s, tx| popup::dispatch_action(s, "paste", tx));
+    assert_eq!(ui.rt.state.log, ["popup paste"]);
 }
