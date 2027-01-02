@@ -225,6 +225,13 @@ impl BugReport {
     /// Takes what the background work made. Returns whether to build the view again. `app` are the texts of the theme, for what a screen
     /// reader says.
     pub fn poll(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
+        let changed = self.take_done(tx, app);
+        // No handler asked for this change, so Rune would fade the colours of a button that becomes another one.
+        if changed { tx.instant() }
+        changed
+    }
+
+    fn take_done(&mut self, tx: &mut Tx, app: &AppTexts) -> bool {
         // Not before the user could see it: the app can crash again before its first view.
         if self.crashes.shown.get() && !self.crashes.offered {
             self.crashes.offered = true;

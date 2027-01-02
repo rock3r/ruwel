@@ -411,6 +411,25 @@ fn all_steps_fit_in_a_small_window() {
     fits(&app, &["bug_report.outcome", "bug_report.copy", "bug_report.cancel"]);
 }
 
+/// "Close" is the default button while the report goes out, and "Cancel" isn't after the server refused it.
+#[test]
+fn a_button_that_becomes_another_one_does_not_fade() {
+    let (folder, server) = (Folder::new("fade"), start([Does::HoldAndSay(NO)]));
+    let mut app = folder.run(&server);
+    fn look(app: &Run) -> Vec<String> {
+        app.ui.rt.elements().into_iter().filter(|e| e.path.contains("bug_report.cancel")).map(|e| format!("{:?} {:?} {:?}", e.text, e.fill, e.text_color)).collect()
+    }
+    app.write();
+    app.send();
+    let sending = look(&app);
+    server.go();
+    app.wait_for_frame(REFUSED, |run| run.says(REFUSED));
+    let first = look(&app);
+    app.ui.settle();
+    assert_eq!(first, look(&app));
+    assert_ne!(first, sending);
+}
+
 #[test]
 fn what_happens_to_a_report_is_in_the_language_of_the_app() {
     let (folder, server) = (Folder::new("german"), start([Does::Say(LATER), Does::Say(NO), Does::Say(NO)]));
