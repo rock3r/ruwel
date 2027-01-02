@@ -159,7 +159,9 @@ unset RUNE_PERF_WARN
 "$B" --record "$H/out/rune" "$H/scenarios" 2>>"$PW"
 python3 "$H/tools/provenance.py" rune --out "$H/out/rune/provenance.json" --bin "$B" --scale 2
 # Per-step observations through Rune's Runtime (pointer hit-testing, Tab traversal, key routing).
-cargo test -q
+# A failed test fails the run at its end: the goldens are there by now, so the comparison still runs.
+tests_failed=0
+cargo test -q --no-fail-fast || tests_failed=1
 [ $headless -eq 0 ] || echo "headless run, not a gate" > "$H/out/parity.log"
 # The comparator goes over millions of pixels, so its own package is built with optimisation here (3 minutes
 # in place of 28; level 1 does not inline its loops). The tests above keep the plain build, which compiles faster.
@@ -178,4 +180,5 @@ if [ $golden_drift -eq 1 ]; then
   echo "GOLDEN DRIFT: a fresh capture differs from the cached goldens with the same key (lines starting GOLDEN DRIFT above)."
   status=1
 fi
+if [ $tests_failed -eq 1 ]; then echo "TESTS FAILED: see the output of cargo test above."; status=1; fi
 exit $status

@@ -14,9 +14,13 @@ use std::sync::Condvar;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-/// Waits up to 5 s for `done`.
+/// How long a test waits before it fails. A panic in a worker prints a backtrace, which can take more than
+/// 5 s on a slow computer.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Waits for `done`, up to [`PATIENCE`].
 pub(super) fn eventually(what: &str, mut done: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + PATIENCE;
     while !done() {
         assert!(Instant::now() < end, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(1));
@@ -53,7 +57,7 @@ impl Gate {
         self.changed.notify_all();
     }
     pub(super) fn wait_started(&self, n: usize) {
-        let end = Instant::now() + Duration::from_secs(5);
+        let end = Instant::now() + PATIENCE;
         let mut state = self.state.lock().unwrap();
         while state.started < n {
             assert!(Instant::now() < end, "timed out waiting for {n} fetches to start");
