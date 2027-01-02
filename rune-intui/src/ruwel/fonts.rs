@@ -100,6 +100,7 @@ pub fn app_with_patches<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
 
 /// [`app`], with the view as it is.
 fn app_as_it_is<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
+    super::shared_popup::disconnect::<S>();
     super::release::listen(rune::App::new(with_fonts(spec)).skia_pens(true).dither(false))
 }
 
@@ -107,6 +108,9 @@ fn app_as_it_is<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
 /// goes nowhere, as in Compose. Gradients have no dithering, as Compose draws them. It stands in for a native popup host, as the parity runs do
 /// (`popup::headless_host`): Ruwel's popups are always native windows, placed on a virtual screen
 /// around the window.
+///
+/// [`app`] uses Rune's own popup host, and this doesn't. Ruwel keeps which one it is for each type of state, and the last app or runtime
+/// decides. So don't go on with an app of [`app`] after you made a runtime here with the same type of state.
 pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (f32, f32), env: Env) -> Runtime<S> {
     compose_text();
     let mut rt = super::app_view::runtime(state, view, viewport, env, app_as_it_is);
@@ -117,6 +121,33 @@ pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, popup_view};
+    use crate::ruwel::{HasIx, Ix};
+    use rune::{Align, AppSpec, Side, col, el};
+
+    /// A test can open its app and also make a runtime of the same type of state. Each shows its popups.
+    #[test]
+    fn a_runtime_shows_its_popup_after_an_app_with_the_same_type_of_state() {
+        #[derive(Default)]
+        struct State { ix: Ix, closed: bool, picked: bool }
+        impl HasIx for State {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn view(s: &State, cx: &mut Cx<State>) -> El {
+            let place = PopupPlacement::Anchored { anchor: "opener".into(), side: Side::Bottom, align: Align::Start, gap: 0.0 };
+            let popup = (!s.closed).then(|| popup_view(s, cx, "popup", PopupProperties::FOCUSABLE, PopupHandlers::dismiss(|s: &mut State, _| s.closed = true), place,
+                |_, _| el().key("item").size(50.0, 30.0).on_press(|s: &mut State| s.picked = true)));
+            col().w_full().h_full().child(el().key("opener").size(40.0, 20.0)).children(popup)
+        }
+        let size = (200.0, 100.0);
+        let mut app = app(AppSpec::new("app", size, State::default, view)).headless_runtime(size, Env::default());
+        app.frame(1.0 / 60.0);
+        let mut rt = runtime(State::default(), view, size, Env::default());
+        let mut click = |x, y| { for _ in 0..4 { rt.frame(1.0 / 60.0); } rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); for _ in 0..4 { rt.frame(1.0 / 60.0); } (rt.state.picked, rt.state.closed) };
+        assert_eq!(click(20.0, 35.0), (true, false), "a click in the popup");
+        assert_eq!(click(150.0, 80.0), (true, true), "a click outside it");
+    }
 
     #[test]
     fn an_app_without_fonts_gets_jewels() {

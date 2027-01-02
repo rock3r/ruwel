@@ -715,7 +715,10 @@ pub fn add_to_window(all: &mut Vec<ElementInfo>, popup: &str, [x, y, ..]: [f32; 
 /// Places the native popups of `rt` on `screen`, for a headless run, which has no display.
 pub fn headless_screen<S: 'static>(rt: &rune::Runtime<S>, screen: ScreenGeometry) { if let Some(shared) = of_runtime(rt) { shared.borrow_mut().headless = Some(screen) } }
 
-/// Whether [`connect`] got an app whose state is an `S`.
+/// An app or a runtime with the state `S` starts without [`connect`]. What was connected before no longer counts.
+pub(super) fn disconnect<S: 'static>() { CONNECTED.with_borrow_mut(|c| c.remove(&TypeId::of::<S>())); }
+
+/// Whether [`connect`] got the last app whose state is an `S`.
 pub fn connected<S: 'static>() -> bool { CONNECTED.with_borrow(|c| c.contains(&TypeId::of::<S>())) }
 
 /// Changes the host of a headless run before its first popup opens, as `ruwel-test` does for a clock of its own.
