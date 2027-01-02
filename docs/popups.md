@@ -19,7 +19,7 @@ it. See "The in-window primitive" below.
 The showcase's Popups page opens one from a button. Its items are Ruwel buttons, and a press on one
 picks it and leaves the popup open, as Jewel's `PopupContainer` does with its content:
 
-![The showcase's Popups page in the light theme: the Open popup button with a popup below it, holding the Cut, Copy and Paste buttons](img/popups.png)
+![The showcase's Popups page in the light theme: the Open popup button with a popup below it, holding the Cut, Copy and Paste buttons, and next to it a button that opens a second window](img/popups.png)
 
 ![The same page in the dark theme](img/popups-dark.png)
 
@@ -228,6 +228,8 @@ and `AppHandle::open_shared_window` too:
 use ruwel::shared_popup::shared_window;
 shared_window(SharedWindowSpec::new("second", "Second", size, view), |spec| app.shared_window(spec));
 ```
+
+The button "Open second window" on the showcase's Popups page opens such a window. What you pick in its menu shows in both windows.
 
 Such a window has popups of its own, and they close with it. But the focus and the open popup in `Ix` belong to the state. So two
 windows of one state can't each have a different menu open. If both show the same menu button, its menu opens in both. Both limits

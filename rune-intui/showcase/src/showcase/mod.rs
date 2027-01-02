@@ -190,6 +190,9 @@ pub(crate) struct App {
     tasks: Vec<Task>,
     /// Whether the Typography page shows its long text.
     typography_long: bool,
+    /// The Popups page's second window, and the menu in it.
+    second: Option<rune::WindowHandle>,
+    second_menu: crate::ruwel::menu::MenuButtonState,
     /// The Dialogs page: whether its dialog is open, and how it closed last.
     dialog_open: bool,
     dialog_result: Option<&'static str>,
@@ -244,6 +247,7 @@ impl Default for App {
                   .map(|(i, n)| Task { id: i as u32 + 1, name: n.to_string(), done: i == 0 }).collect(),
               next_task: 4,
               typography_long: false,
+              second: None, second_menu: Default::default(),
               dialog_open: false, dialog_result: None,
               waker: None,
               media: None,
@@ -1581,7 +1585,30 @@ fn popups_page(s: &App, t: &Theme, body: El) -> El {
     body
         .child(caption(t, "A press outside the popup or Escape closes it".into()))
         .child(caption(t, format!("Picked: {picked}")))
-        .child(row().child(popup::button_opener(open, "sc_popup_open", |s: &App| s.menu_open, PopupProperties::FOCUSABLE, popup_handlers())))
+        .children((!cfg!(target_arch = "wasm32")).then(|| caption(t, "A second window with the same state. What you pick in its menu shows here too (shared_popup::shared_window).".into()).wrap().w(468.0)))
+        .child(row().gap(8.0).child(popup::button_opener(open, "sc_popup_open", |s: &App| s.menu_open, PopupProperties::FOCUSABLE, popup_handlers()))
+            .children((!cfg!(target_arch = "wasm32")).then(|| crate::ruwel::button::button_tx(s, t, "sc_second_open", "Open second window", ButtonKind::Outlined, true, open_second_window))))
+}
+
+/// Opens the Popups page's second window, or brings it to the front if it is open.
+fn open_second_window(s: &mut App, tx: &mut rune::Tx) {
+    if let Some(window) = s.second.as_ref().filter(|window| !window.is_closed()) { return window.focus() }
+    s.second = Some(crate::ruwel::shared_popup::shared_window(rune::SharedWindowSpec::new("second", "Second window", (320.0, 200.0), second_window), |spec| tx.open_shared_window(spec)));
+}
+
+fn second_window(s: &App, cx: &mut Cx<App>) -> El {
+    use crate::ruwel::menu::{MenuButton, MenuEntry, MenuItem};
+    crate::ruwel::app_view::run(s, cx, |s, cx| {
+        let t = &theme(s.mode).with_texts(texts(s.italian));
+        let item = |key: &'static str, label: &'static str| MenuEntry::Item(MenuItem::new(key, label, move |s: &mut App| s.picked = Some(label)));
+        let menu = MenuButton::new("sc_second_menu", "Pick", |s: &App| &s.second_menu, |s: &mut App| &mut s.second_menu)
+            .entries(vec![item("sc_second_cut", "Cut"), item("sc_second_copy", "Copy"), item("sc_second_paste", "Paste")]);
+        let menu = match &s.icons { Some(icons) => menu.icons(icons).view(s, cx, t), None => menu.view(s, cx, t) };
+        col().w_full().h_full().padding(16.0).gap(8.0).fill(t.global_colors.panel_background)
+            .child(caption(t, format!("Picked: {}", s.picked.unwrap_or("nothing yet"))))
+            .child(row().child(menu.button))
+            .children(menu.menu)
+    })
 }
 
 /// The Popups page's popup, a native popup window (#389) with the look of Jewel's Int UI
@@ -2598,6 +2625,30 @@ mod tests {
         assert!(!rt.state.menu_open);
         assert!(rt.find("sc_popup_copy").is_none());
         assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_popup_open"));
+    }
+
+    /// A menu in the Popups page's second window picks for both windows, and a second click opens no other window.
+    #[test]
+    fn the_second_window_of_the_popups_page_has_a_menu_for_the_same_state() {
+        let mut rt = crate::ruwel::fonts::app(AppSpec::new("showcase", (720.0, 420.0), || App { section: POPUPS, ..App::default() }, view)).headless_runtime((720.0, 420.0), Env::default());
+        fn settle(rt: &mut Runtime<App>) { for _ in 0..12 { rt.frame(1.0 / 60.0); rt.with_window("second", |w| w.frame(1.0 / 60.0)); } }
+        fn click(rt: &mut Runtime<App>, key: &str) {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        }
+        settle(&mut rt);
+        for _ in 0..2 { click(&mut rt, "sc_second_open"); settle(&mut rt); }
+        rt.with_window("second", |w| click(w, "sc_second_menu")).expect("the second window");
+        settle(&mut rt);
+        assert!(rt.state.second_menu.open);
+        for key in [rune::Key::Down, rune::Key::Enter] {
+            let key = rune::KeyEvent { key, mods: Default::default() };
+            rt.with_window("second", |w| { w.key(key.clone()); w.key_up(key); });
+            settle(&mut rt);
+        }
+        let picked = |rt: &Runtime<App>| rt.elements().into_iter().filter_map(|e| e.text).find(|text| text.starts_with("Picked: "));
+        assert_eq!((rt.state.second_menu.open, picked(&rt).as_deref()), (false, Some("Picked: Cut")));
+        assert_eq!(rt.with_window("second", |w| picked(w)).flatten().as_deref(), Some("Picked: Cut"));
     }
 
     /// On a native host, a click on the button of an open popup or menu closes it and does not
