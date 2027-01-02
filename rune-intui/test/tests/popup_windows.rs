@@ -54,13 +54,13 @@ fn a_dialog_that_runes_host_closed_opens_again() {
 /// Windows shows a window only after its first frame, and Rune opens no popup before. An app can open a dialog at its very start.
 #[test]
 fn a_dialog_waits_for_its_window() {
-    // After a headless run started, Rune makes only hosts that need no window.
-    let without_window = PopupHost::new();
     // The layout of a dialog that waits isn't checked: nobody sees it.
     let mut ui = ui(TestWindow::new(400.0, 400.0).without_lint(), true);
     ui.update(|s, tx| { s.open = false; closed(s, tx) });
     assert_eq!(shared_popup::id(&ui.rt.state, "dlg"), None);
-    *ui.rt.state.ix.popups.host() = without_window;
+    // In a headless run, Rune gives each host a simulated window. Without the run's size it can't.
+    rune_host::app::headless_run::set_headless_popup_viewport(None);
+    *ui.rt.state.ix.popups.host() = PopupHost::new();
     assert_eq!(ui.rt.state.ix.popups.host().open(&PopupSpec::new(PopupPlacement::at_point(0.0, 0.0, (9.0, 9.0)))).fallback_reason(), Some(PopupFallbackReason::ParentNotAvailable));
     ui.update(|s, _| { s.open = true; opened(s, "dlg") });
     assert_eq!(shared_popup::id(&ui.rt.state, "dlg"), None);
