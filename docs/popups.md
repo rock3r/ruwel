@@ -204,8 +204,7 @@ Rune now has a popup host of its own, `PopupHost`, whose popups can use the app'
 (`PopupHost::open_shared`). Each app that starts with `ruwel::fonts::app` shows its popups with it, without Ruwel's patches to Rune
 (#915). For an `App` that you build in another way, call `ruwel::shared_popup::connect(app)`.
 
-In a browser Rune has no popup host, so there the patches still show the popups, in the window
-([#1121](https://github.com/rock3r/ruwel/issues/1121)).
+In a browser Rune has no popup host. There Ruwel shows the popups in the page (see "In a browser" above).
 
 Rune's host shows the tooltips, the combo box lists, the menus, their submenus, the context
 menus and the menu bar of the app's window. It also shows the dialogs, the popups that open from a dialog, the
