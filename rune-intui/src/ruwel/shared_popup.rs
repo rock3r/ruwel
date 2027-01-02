@@ -972,6 +972,8 @@ impl Opener {
         let (came, left, here, there, placed) = (key.clone(), key.clone(), shared.clone(), shared.clone(), shared.clone());
         let measured = measures.then(|| el().absolute(at[0] - from[0], at[1] - from[1]).size(0.0, 0.0).clip_rounded(0.0).a11y_hidden().inert().trace_name(MEASURED).child(bare(content)));
         el().key(format!("{key}__native")).role("presentation").absolute(0.0, 0.0).size(0.0, 0.0)
+            // Rune drops the release of a key when nothing in the window hears releases, also when the popup with the focus does.
+            .on_key_up(|_: &mut S, _, _| false)
             .on_mount(move |s: &mut S, tx| {
                 let popups = &mut s.ix_mut().popups;
                 let window = tx.window_key().map(Rc::from);
