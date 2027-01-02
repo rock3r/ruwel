@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "bug-report-while-the-window-gives-its-picture",
+      "scope": "app",
+      "rule": "focus-occluded",
+      "target": { "key": "bug_report.screenshot" },
+      "allow": {},
+      "reason": "The dialog is invisible until the window gave its picture, and its button keeps the focus. A test window gives none, so this frame stays.",
+      "owner": "the bug report's tests"
+    },
+    {
+      "id": "bug-report-question-while-the-window-gives-its-picture",
+      "scope": "app",
+      "rule": "focus-occluded",
+      "target": { "key": "bug_report.keep" },
+      "allow": {},
+      "reason": "As above, for the question before the dialog closes, which comes when somebody presses Escape in that frame.",
+      "owner": "the bug report's tests"
+    }
+  ]
+}

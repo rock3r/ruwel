@@ -304,6 +304,12 @@ pub fn when_back<S: HasIx>(s: &mut S, job: impl FnOnce(&mut S, &mut Tx) + 'stati
     if let Some(job) = super::shared_popup::when_back(s, Box::new(job), tx) { job(s, tx) }
 }
 
+/// Runs `job` in a handler of the window, also for a handler in one of its popups, which stay open. Rune gives what some functions of `Tx` ask
+/// for only to the window: `Tx::capture_frame` in a popup or a dialog never gets a picture. Without an open popup it runs at once.
+pub fn in_window<S: HasIx>(s: &mut S, job: impl FnOnce(&mut S, &mut Tx) + 'static, tx: &mut Tx) {
+    if let Some(job) = super::shared_popup::in_window(s, Box::new(job), tx) { job(s, tx) }
+}
+
 /// Changes the keymap of the window, also for a handler in one of its popups, such as a dialog with the app's settings. `Tx::set_keymap` changes only
 /// the one of the tree that the handler is in. The open popups follow the window.
 pub fn set_keymap<S: HasIx>(s: &S, keymap: rune::Keymap, tx: &mut Tx) {

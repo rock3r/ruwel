@@ -180,6 +180,8 @@ mod tests {
 - **When the user changes a shortcut,** make a new `Keymap` and new `Keys`, and call
   `ruwel::popup::set_keymap(s, keys.rune(), tx)`. `tx.set_keymap` in a popup or a dialog changes only the keymap of that popup.
 - **A button in a popup that runs an action** calls `ruwel::popup::dispatch_action(s, id, tx)`. Items of menus do it by themselves.
+- **A handler in a popup or a dialog that asks for something about the window,** such as `tx.capture_frame`, `tx.set_title` or
+  `tx.toggle_maximize`, does it inside `ruwel::popup::in_window(s, job, tx)`. Rune drops the request otherwise.
 - **The names of the keys** in a shortcut are the letters and digits, `f1`, `enter`, `escape`, `delete`, `backspace`, `space`, `comma`,
   `plus`, `pageup`, `home`, `left` and so on. `mod+c`, `mod+v`, `mod+x`, `mod+a` and `mod+z` belong to the text fields.
 - **An action that works on the part with the focus,** such as the file of a pane: bind it once on the root, let each pane call

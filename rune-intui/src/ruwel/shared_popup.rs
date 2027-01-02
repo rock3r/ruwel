@@ -165,6 +165,8 @@ pub(super) struct Shared {
     waiting: Vec<Job>,
     /// The keymap that a handler, perhaps in a popup, gave the window.
     new_keymap: Option<rune::Keymap>,
+    /// What a handler left for the window ([`in_window`]).
+    for_window: Vec<Job>,
     /// The key of the window's root.
     root: Option<String>,
     /// What goes over the content of each popup.
@@ -437,6 +439,9 @@ fn turn<S: HasIx>(s: &mut S, window: &Arc<Window>, op: SharedPopupOp, tx: &mut T
         }
     }
     changed |= keymap::<S>(s, tx);
+    let jobs = shared.as_ref().map(|shared| std::mem::take(&mut shared.borrow_mut().for_window)).unwrap_or_default();
+    changed |= !jobs.is_empty();
+    run_jobs(jobs, s, tx);
     let (went_up, waits) = window.releases();
     changed |= !went_up.is_empty() | waits;
     for button in went_up { super::release::went_up(s, button, tx) }
@@ -500,6 +505,14 @@ pub(super) fn set_keymap<S: HasIx>(s: &S, keymap: &rune::Keymap, tx: &mut Tx) {
     let Some(shared) = s.ix().popups.of(tx) else { return };
     shared.borrow_mut().new_keymap = Some(keymap.clone());
     tx.request_poll()
+}
+
+/// Leaves `job` for the next turn of the window of `tx`. Returns it if no popup of Rune's own host is open.
+pub(super) fn in_window<S: HasIx>(s: &S, job: JobOf<S>, tx: &mut Tx) -> Option<JobOf<S>> {
+    let Some(shared) = s.ix().popups.of(tx).filter(|shared| shared.borrow().slots.iter().any(Option::is_some)) else { return Some(job) };
+    shared.borrow_mut().for_window.push(Box::new(job));
+    tx.request_poll();
+    None
 }
 
 /// Leaves `job` for the tree that has the focus after the popups that close now. Returns it if no popup of Rune's own host is open.
@@ -959,6 +972,8 @@ impl Opener {
         let (came, left, here, there, placed) = (key.clone(), key.clone(), shared.clone(), shared.clone(), shared.clone());
         let measured = measures.then(|| el().absolute(at[0] - from[0], at[1] - from[1]).size(0.0, 0.0).clip_rounded(0.0).a11y_hidden().inert().trace_name(MEASURED).child(bare(content)));
         el().key(format!("{key}__native")).role("presentation").absolute(0.0, 0.0).size(0.0, 0.0)
+            // Rune drops the release of a key when nothing in the window hears releases, also when the popup with the focus does.
+            .on_key_up(|_: &mut S, _, _| false)
             .on_mount(move |s: &mut S, tx| {
                 let popups = &mut s.ix_mut().popups;
                 let window = tx.window_key().map(Rc::from);
