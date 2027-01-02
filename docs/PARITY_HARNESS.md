@@ -30,6 +30,10 @@ capture. It is not the gate: `tools/bump_rune.py` uses it to compare runs before
 update. It leaves headless frames in `out/jewel_screen`, which a later `--skip-jewel` run refuses to
 reuse as goldens.
 
+`./run_parity.sh --rune-host` shows Ruwel's popups with Rune's own popup host (`ruwel::shared_popup`),
+and not through the patches to Rune. The recorder puts each popup's tree where the patches have it, so
+the comparison with Jewel is the same. Rune has only its CPU painter for a picture of such a popup.
+
 `./run_parity.sh --skip-jewel` reuses the Jewel outputs from the last full run. It prints which run
 made them and stops if the oracle sources or scenarios changed since then (see
 [PROVENANCE.md](PROVENANCE.md)).

@@ -1,10 +1,9 @@
 //! Plays the scenarios with Rune's own popup host (`ruwel::shared_popup`), and compares each step with the same step through the
 //! patches, which the parity run compares with Jewel (#1076).
 use super::{SCENARIOS, all_scenarios, on_all_cores};
-use crate::player::{Hand, elements, play_in};
-use crate::fixtures::{self, Spec};
-use rune::{ElementInfo, Env, PopupAnchorRect, Runtime};
-use rune::runtime::popup_api::{Monitor, ScreenGeometry};
+use crate::player::{Hand, elements, play_in, rest, shared_runtime};
+use crate::fixtures::Spec;
+use rune::{ElementInfo, Runtime};
 use ruwel_test::pictures::{Picture, pixels_apart, popup_pictures};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -22,17 +21,6 @@ fn shown(all: &[ElementInfo]) -> BTreeMap<String, Shown> {
 }
 
 fn native_popups(all: &[ElementInfo]) -> bool { all.iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("rune.native_popup/"))) }
-
-/// Waits until nothing moves. On macOS a scroll bar goes some time after a scroll, by the scenario's clock in a patched popup and by the real
-/// one in a popup of Rune's host.
-fn rest<S: Spec>(rt: &mut Runtime<S>) {
-    for _ in 0..150 {
-        let popups = rt.state.ix_mut().popups.host().next_motion_delay();
-        if popups.is_none() && !rt.animating() && rt.next_wake().is_none() { break }
-        if let Some(delay) = popups { std::thread::sleep(std::time::Duration::from_secs_f64(delay.min(0.02))) }
-        rt.frame(1.0 / 60.0);
-    }
-}
 
 /// What the two ways to play a scenario gave.
 pub struct Compared {
@@ -61,27 +49,12 @@ fn steps<S: Spec>(rt: Runtime<S>, sc: &Value) -> Steps {
 /// calls this before its first frame, because Rune keeps the places of the letters of a text that it has drawn.
 fn no_skia_pens<S: 'static>(rt: &mut Runtime<S>) { rt.text.set_skia_pens(false) }
 
-/// An app of the fixture whose popups Rune's own host shows, on the same virtual screen as [`super::runtime`].
-fn shared_runtime<S: Spec>() -> Runtime<S> {
-    ruwel::caret::set_blink(false);
-    let mut rt = ruwel::shared_popup::connect(ruwel::fonts::app(fixtures::spec::<S>())).headless_runtime(S::SIZE, Env::new(false, 2.0));
-    no_skia_pens(&mut rt);
-    // The dialogs and the other popups that don't go to Rune's host yet.
-    ruwel::popup::headless_host(&mut rt);
-    let m = ruwel::popup::HEADLESS_SCREEN_MARGIN;
-    rt.state.ix_mut().popups.host().bind_simulated(PopupAnchorRect::new(-m, -m, S::SIZE.0 + 2.0 * m, S::SIZE.1 + 2.0 * m));
-    let work = [0.0, 0.0, S::SIZE.0 + 2.0 * m, S::SIZE.1 + 2.0 * m];
-    ruwel::shared_popup::headless_screen(&rt, ScreenGeometry { origin: [m, m], monitors: vec![Monitor::new(work, 2.0)] });
-    rt.frame(0.0);
-    rt
-}
-
 /// Plays `sc` both ways. `connect` lasts as long as its thread, so each way has its own.
 pub fn both<S: Spec>(sc: &Value) -> Option<Compared> {
     let way = |f: fn() -> Runtime<S>| { let sc = sc.clone(); std::thread::Builder::new().stack_size(64 << 20).spawn(move || steps::<S>(f(), &sc)).unwrap().join() };
     let patched = way(|| super::runtime_with::<S>(no_skia_pens)).expect("the scenario through the patches");
     if !patched.iter().any(|s| s.2[0]) { return None }
-    let shared = way(shared_runtime::<S>).expect("the scenario with Rune's host");
+    let shared = way(|| shared_runtime::<S>(2.0, no_skia_pens)).expect("the scenario with Rune's host");
     let mut out = Vec::new();
     for (n, (a, b)) in patched.iter().zip(&shared).enumerate() {
         let n = n + 1;
