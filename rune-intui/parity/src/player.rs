@@ -1,7 +1,8 @@
 //! Plays a scenario (`scenarios/<fixture>/*.json`) against the Rune port of a fixture, on a virtual clock and through real
 //! input: pointer hit-testing, Tab focus traversal and key routing. The tests and the recorder (`record.rs`) use it.
 use crate::fixtures::Spec;
-use rune::{ElementInfo, Env, Key, KeyEvent, Mods, PointerButton, PopupId, Runtime};
+use rune::{ElementInfo, Env, Key, KeyEvent, Mods, PointerButton, PopupAnchorRect, PopupId, Runtime};
+use rune::runtime::popup_api::{Monitor, ScreenGeometry};
 use serde_json::{Map, Value, json};
 
 pub fn runtime<S: Spec>() -> Runtime<S> { runtime_with(|_| ()) }
@@ -17,6 +18,33 @@ pub fn runtime_with<S: Spec>(set_up: fn(&mut Runtime<S>)) -> Runtime<S> {
     set_up(&mut rt);
     rt.frame(0.0);
     rt
+}
+
+/// An app of the fixture whose popups Rune's own host shows, on the same virtual screen as [`runtime`]. `set_up` runs before the
+/// first frame.
+pub fn shared_runtime<S: Spec>(scale: f32, set_up: impl FnOnce(&mut Runtime<S>)) -> Runtime<S> {
+    ruwel::caret::set_blink(false);
+    let mut rt = ruwel::shared_popup::connect(ruwel::fonts::app(crate::fixtures::spec::<S>())).headless_runtime(S::SIZE, Env::new(false, scale));
+    set_up(&mut rt);
+    // The popups that don't go to Rune's host yet.
+    ruwel::popup::headless_host(&mut rt);
+    let m = ruwel::popup::HEADLESS_SCREEN_MARGIN;
+    rt.state.ix_mut().popups.host().bind_simulated(PopupAnchorRect::new(-m, -m, S::SIZE.0 + 2.0 * m, S::SIZE.1 + 2.0 * m));
+    let work = [0.0, 0.0, S::SIZE.0 + 2.0 * m, S::SIZE.1 + 2.0 * m];
+    ruwel::shared_popup::headless_screen(&rt, ScreenGeometry { origin: [m, m], monitors: vec![Monitor::new(work, scale)] });
+    rt.frame(0.0);
+    rt
+}
+
+/// Waits until nothing moves. On macOS a scroll bar goes some time after a scroll, by the scenario's clock in a patched popup and by the real
+/// one in a popup of Rune's host.
+pub fn rest<S: Spec>(rt: &mut Runtime<S>) {
+    for _ in 0..150 {
+        let popups = rt.state.ix_mut().popups.host().next_motion_delay();
+        if popups.is_none() && !rt.animating() && rt.next_wake().is_none() { break }
+        if let Some(delay) = popups { std::thread::sleep(std::time::Duration::from_secs_f64(delay.min(0.02))) }
+        rt.frame(1.0 / 60.0);
+    }
 }
 
 pub fn settle<S: 'static>(rt: &mut Runtime<S>) { for _ in 0..30 { rt.frame(1.0 / 60.0); } }
