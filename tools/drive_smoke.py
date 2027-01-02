@@ -114,10 +114,13 @@ def use():
     session.call("type_text", text="Bake")
     session.until('text-input "Your name" value="(Bake brea|Buy Bake)"')
 
-    row = r'tab "Buttons" key="nav0".*\[8 (-?\d+) '
-    before = session.until(row).group(1)
+    # A tab that the scroll leaves in the window: one out of it has no place.
+    row = r'key="nav8".*\[8 (\d+) '
+    before = int(session.until(row).group(1))
     session.call("scroll", x=90, y=200, dy=120)
-    assert int(before) > int(session.until(row.replace(r"(-?\d+)", r"(-\d+)")).group(1)), "a positive dy goes down"
+    end = time.time() + 5
+    while (now := int(session.until(row).group(1))) == before: assert time.time() < end, "the list of pages did not scroll"
+    assert now < before, "a positive dy goes down"
 
     session.page("nav4")
     slider = session.place("slider")
