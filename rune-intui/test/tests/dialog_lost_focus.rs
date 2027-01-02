@@ -4,7 +4,7 @@ use rune::{Cx, El, Tx, col, row};
 use ruwel::dialog::{DialogSpec, closed, dialog, dialog_popups, opened};
 use ruwel::menu::{MenuButton, MenuButtonState, MenuEntry, MenuItem};
 use ruwel::{ButtonKind, HasIx, Ix, Theme, button, button::button_tx};
-use ruwel_test::{TestWindow, Ui};
+use ruwel_test::{TestWindow, Ui, pictures::pixels_apart};
 
 /// What happens to the Save button, which has the focus.
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
@@ -115,4 +115,37 @@ fn escape_closes_a_dialog_without_controls() {
     let mut ui = start(true);
     ui.press("escape");
     assert!(!ui.rt.state.open);
+}
+
+/// A dialog that has the focus itself looks the same as one without it: it draws no focus ring, also after a key that does nothing, when
+/// the focus asks for its ring, and when the window isn't the active one.
+#[test]
+fn a_dialog_with_the_focus_draws_nothing_for_it() {
+    let picture = |ui: &mut Ui<St>| ui.popup_pictures().remove("dlg").expect("the dialog");
+    // In a window that isn't active the dialog doesn't take the focus.
+    let mut without = start(false);
+    without.rt.window_focus(false);
+    without.settle();
+    without.update(|s, _| s.save = Save::Disabled);
+    without.settle();
+    assert_ne!(without.focused().as_deref(), Some("dlg__dialog"));
+    let plain = picture(&mut without);
+
+    let mut ui = without_focus(Save::Disabled);
+    let mut check = |ui: &mut Ui<St>, when: &str| {
+        assert_eq!(ui.focused().as_deref(), Some("dlg__dialog"), "{when}");
+        assert_eq!(pixels_apart(&plain, &picture(ui)), None, "{when}");
+    };
+    check(&mut ui, "the focus came");
+    ui.press("down");
+    check(&mut ui, "after a key");
+    ui.update(|_, tx| tx.focus("dlg__dialog", true));
+    ui.settle();
+    check(&mut ui, "with its ring");
+    ui.rt.window_focus(false);
+    ui.settle();
+    assert_eq!(pixels_apart(&plain, &picture(&mut ui)), None, "in a window that isn't active");
+    ui.rt.window_focus(true);
+    ui.settle();
+    check(&mut ui, "in the active window again");
 }
