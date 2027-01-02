@@ -60,6 +60,8 @@
 //! `JDialogRenderer` does. Its opener doesn't call [`opened`] and [`closed`], and handles the keys
 //! itself.
 //!
+//! In a browser a popup is an element of the page, and Ruwel uses no patch to Rune for it ([`IN_PAGE`]). The page is the screen.
+//!
 //! Where Jewel's native popups have a bug, Ruwel does not copy it (docs/JEWEL_FINDINGS.md, #388).
 //! Jewel draws no border in a native popup (JEWEL-1481); Ruwel draws the IntelliJ Platform's
 //! ([`native_border`]): none on light macOS, 1 pt elsewhere. Jewel's dropdown link skips the click
