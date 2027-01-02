@@ -83,10 +83,11 @@ attaches one element at the window root, after everything the popup covers. That
 things:
 
 - **The outside-click observer**, for a focusable popup only: an element that takes nothing. It
-  observes each press and release in the window (`El::on_any_press` and `El::on_any_release`,
-  rune-popup-outside-click.patch). It notes the button of a press outside the popup, and outside the
-  popups over it, such as a menu's submenus. The release of that button calls the popup's
-  `on_dismiss`, after the click has reached what it landed on. Accessibility doesn't see it.
+  observes each press in the window (`El::on_any_press`), and notes one outside the popup and outside the
+  popups over it, such as a menu's submenus. Rune tells of the release in `App::on_window_pointer`, on every
+  platform and also outside the window (`ruwel::release`). Then Ruwel calls the popup's
+  `on_dismiss`, after the click has reached what it landed on. Rune doesn't say which button went up,
+  so with two buttons down the first release counts for both. Accessibility doesn't see it.
 - **The native root** (`El::native_popup`), which holds the popup's panel. Rune lays it out where
   Ruwel places it, draws it on a surface of its own, and sends the pointer events on that surface
   to the panel's own handlers. The window does not draw it.
@@ -199,18 +200,19 @@ menus and the menu bar of the app's window. It also shows the dialogs, the popup
 command palette, the list of the background tasks, the Got It tooltips, the input of the speed search, and the popups that
 the app opens with `popup::popup_view`.
 
-Ruwel needs the app's `on_window_event` and `on_window` for this, and Rune keeps only one handler of each. So
+Ruwel needs the app's `on_window_event`, `on_window` and `on_window_pointer` for this, and Rune keeps only one handler of each. So
 an app that wants its own sets them through Ruwel, and both run:
 
 ```rust
 let app = ruwel::shared_popup::connect(ruwel::fonts::app(spec));
 let app = ruwel::shared_popup::on_window_event(app, |s: &mut App, event, tx| s.note(event, tx));
+let app = ruwel::release::on_window_pointer(app, |event| count(event));
 ruwel::shared_popup::on_window(app, |window| remember(window.clone())).run()
 ```
 
-**Don't call Rune's `App::on_window_event` or `App::on_window` after `connect`.** They take Ruwel's handlers away. Then
-popups don't follow the window or don't open, and a release outside a popup doesn't close it. Handlers
-that the app set before `connect` stay.
+**Don't call Rune's `App::on_window_event` or `App::on_window` after `connect`, or `App::on_window_pointer` after
+`ruwel::fonts::app`.** They take Ruwel's handlers away. Then popups don't follow the window or don't open, and a click outside a
+popup doesn't close it. Handlers that the app set before `connect` stay.
 
 **Each window of an app needs `connect`.** A second window with a state of its own (Rune's `App::window`) is an app too, so connect it
 before you give it to the first one. Both can have the same type of state: each has popups of its own.
@@ -220,8 +222,9 @@ let mut app = ruwel::shared_popup::connect(ruwel::fonts::app(main));
 app.window(WindowSpec::from_app("second", ruwel::shared_popup::connect(ruwel::fonts::app(second))));
 ```
 
-A second window of the *same* state (Rune's `App::shared_window`) opens through `shared_popup::shared_window`. Use it with
-`Tx::open_shared_window` and `AppHandle::open_shared_window` too:
+A second window of the *same* state (Rune's `App::shared_window`) opens through `shared_popup::shared_window`, also in an
+app without `connect`. Without it, a click outside a popup of that window doesn't close it. Use it with `Tx::open_shared_window`
+and `AppHandle::open_shared_window` too:
 
 ```rust
 use ruwel::shared_popup::shared_window;

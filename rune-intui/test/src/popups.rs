@@ -194,11 +194,7 @@ impl<S: 'static> Ui<S> {
         match (popup, self.host()) {
             (Some(id), Some(host)) => { host.simulate_pointer_button(id, x, y, button, down); }
             _ if down => self.rt.button_down(x, y, button),
-            _ => {
-                self.rt.button_up(x, y, button);
-                // `App::on_window_event` tells an app of it, and a test has none.
-                if shared_popup::connected::<S>() { shared_popup::note_release(&self.rt.state, button); self.rt.invalidate() }
-            }
+            _ => self.rt.button_up(x, y, button),
         }
     }
 

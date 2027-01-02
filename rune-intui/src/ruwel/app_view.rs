@@ -21,11 +21,12 @@
 //! A view that goes to Rune as it is calls [`run`] around what it shows. `run` does the same as Ruwel's view, and adds nothing
 //! inside Ruwel's view or another `run`. So the call can stay there in every build.
 //!
+//! It is also where Ruwel hears that a mouse button went up ([`release`](super::release)).
+//!
 //! Only a handler can pause the images. So the root that the view returns gets one while the setting and the images differ: a
 //! layout handler, which Rune calls after the first layout with it. The root gets no child, as Rune takes none in some
 //! elements, and its key and layout stay as they are.
-use rune::text::TextSystem;
-use rune::{Cx, El, Env, LayoutHandler, Runtime, Tx};
+use rune::{App, AppSpec, Cx, El, Env, LayoutHandler, Runtime, Tx};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -95,6 +96,7 @@ fn set_up<S: 'static>(s: &S, cx: &mut Cx<S>, view: impl FnOnce(&S, &mut Cx<S>) -
     let root = super::shared_popup::named_root::<S>(view(s, cx));
     drop(inside);
     let root = if setup.borrow().modal { root.inert() } else { root };
+    super::release::heard::<S>(cx.window_key());
     let reduced = cx.is_reduced_motion();
     setup.borrow_mut().reduced = reduced;
     if reduced == setup.borrow().paused { root } else { pauses_images(root, reduced, setup) }
@@ -124,9 +126,11 @@ fn kept<S: 'static>(s: &S, cx: &mut Cx<S>) -> El {
     set_up(s, cx, view)
 }
 
-/// `Runtime::with_text`, with [`set_up`] around `view`.
-pub(crate) fn runtime<S: 'static>(state: S, view: View<S>, viewport: (f32, f32), env: Env, text: TextSystem) -> Runtime<S> {
-    let rt = Runtime::with_text(state, kept::<S>, viewport, env, text);
+/// The headless runtime of an app that `app` makes of the spec, with [`set_up`] around `view`.
+pub(crate) fn runtime<S: 'static>(state: S, view: View<S>, viewport: (f32, f32), env: Env, app: fn(AppSpec<S>) -> App<S>) -> Runtime<S> {
+    let mut rt = app(AppSpec::new("", viewport, || unreachable!("`App::init` gives the state"), kept::<S>)).init(move || state).headless_runtime(viewport, env);
+    // An app animates only what a handler or a `Tx` asks for. A test also changes the state itself.
+    rt.core_mut().motion.motion_needs_cause = false;
     // The runtime's own slots, as in its first commit. Rune's documentation leaves out this way to them.
     let slots = rt.host.companion.scope(0);
     rune::runtime_slot(|| Kept(view), None);

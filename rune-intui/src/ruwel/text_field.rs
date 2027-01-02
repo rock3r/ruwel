@@ -512,13 +512,14 @@ fn field<S: HasIx>(s: &S, t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Opt
         if area {
             // Jewel's scrollbar is inside the text field, so a press on it is one on the field too, and focuses it. The input
             // takes the presses on the text itself.
-            let (access, down, up) = (access.clone(), ix_key.clone(), ix_key.clone());
+            super::release::waits::<S>();
+            let (access, down) = (access.clone(), ix_key.clone());
             f = super::landed_press::on_landed_press(f, ix_key.as_str(), rune::PointerButton::Primary, move |s: &mut S, press, tx| {
                 if press.on_input { return }
                 tx.instant();
                 access(s).focused = true;
                 s.ix_mut().field_pressed = Some(down.clone());
-            }).on_any_release(move |s: &mut S, _, tx| { tx.instant(); end_press(s, &up) });
+            });
         }
         // As in Compose, the press of a field with text ends when the pointer moves, because a selection begins. Only a pressed
         // field listens, so that a move over the others draws nothing again.
@@ -840,6 +841,27 @@ mod tests {
         rt.pointer_up(x, y);
         assert_eq!(look(&mut rt), "hovered");
         assert_eq!(rt.state.scrolls.offset("f"), 50.0, "a page further, and not to the caret, which is at the end of the text");
+    }
+
+    /// The button can go up anywhere, also outside the window, and in an app that Rune's own host shows the popups of.
+    #[test]
+    fn a_press_on_an_area_s_scrollbar_ends_outside_the_window_too() {
+        for connect in [false, true] {
+            let app = crate::ruwel::fonts::app(rune::AppSpec::new("area", (300.0, 200.0), Coloured::default, coloured_view))
+                .init(|| Coloured { area: true, edit: TextEdit::new("line\n".repeat(30)), ..Default::default() });
+            let app = if connect { crate::ruwel::shared_popup::connect(app) } else { app };
+            let mut rt = app.headless_runtime((300.0, 200.0), Env::new(false, 2.0));
+            for _ in 0..4 { rt.frame(1.0 / 60.0); }
+            let bar = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("f_scrollbar")).unwrap().rect;
+            let (x, y) = (bar[0] + bar[2] / 2.0, bar[1] + bar[3] - 3.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            assert_eq!(look(&mut rt), "pressed", "connected: {connect}");
+            rt.pointer_move(-20.0, -20.0);
+            assert_eq!(look(&mut rt), "pressed", "connected: {connect}");
+            rt.pointer_up(-20.0, -20.0);
+            assert_eq!(look(&mut rt), "focused", "connected: {connect}");
+        }
     }
 
     #[test]

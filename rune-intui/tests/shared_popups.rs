@@ -183,10 +183,26 @@ fn a_menu_goes_after_a_click_outside() {
     ui.settle();
     assert!(ui.id("menu.menu").is_some() && ui.rt.state.city.open, "the press opens the list, and the menu is still there");
     ui.rt.pointer_up(x, y);
-    ruwel::shared_popup::note_release(&ui.rt.state, PointerButton::Primary);
-    ui.rt.invalidate();
     ui.settle();
     assert!(ui.id("menu.menu").is_none() && ui.rt.state.city.open);
+}
+
+/// The press on the combo box opens its list, and the button goes up over the list. The window doesn't hear that.
+#[test]
+fn a_menu_goes_when_the_button_goes_up_in_another_popup() {
+    let mut ui = Ui::new();
+    ui.click("menu");
+    let (x, y) = ui.rt.find("city").unwrap();
+    ui.rt.pointer_move(x, y);
+    ui.rt.pointer_down(x, y);
+    ui.settle();
+    assert!(ui.id("menu.menu").is_some(), "the menu waits for the release");
+    let list = ui.open("city_popup");
+    let host = ui.rt.state.ix_mut().popups.host();
+    let (x, y) = host.popup_find(list, "city_popup_2").unwrap();
+    host.simulate_pointer_button(list, x, y, PointerButton::Primary, false);
+    ui.settle();
+    assert_eq!(ui.id("menu.menu"), None);
 }
 
 /// Two windows of the same app, or of two apps, can have the same type of state. Each has popups of its own.
@@ -212,7 +228,6 @@ fn two_windows_with_the_same_type_of_state_keep_their_popups_apart() {
     one.rt.pointer_move(x, y);
     one.rt.pointer_down(x, y);
     one.rt.pointer_up(x, y);
-    ruwel::shared_popup::note_release(&one.rt.state, PointerButton::Primary);
     two.rt.invalidate();
     two.settle();
     one.rt.invalidate();
@@ -220,45 +235,36 @@ fn two_windows_with_the_same_type_of_state_keep_their_popups_apart() {
     assert!(one.id("menu.menu").is_none() && two.id("find_popup").is_some());
 }
 
-/// An app's own window handlers run next to Ruwel's, if the app sets them before `connect` or after it. A headless run calls none
-/// of them, so the test does what Rune's window does with them.
+/// An app's own window handlers run next to Ruwel's, if the app sets them before `connect` or after it. A headless run has only
+/// `App::on_window_pointer`, so the test does what Rune's window does with the others.
 #[test]
 fn an_apps_own_window_handlers_leave_ruwel_s_alone() {
+    use ruwel::release::on_window_pointer;
     use ruwel::shared_popup::{connect, on_window, on_window_event};
-    use rune::WindowEvent;
+    use rune::{WindowEvent, WindowPointerEvent, WindowPointerKind};
     use std::cell::Cell;
-    thread_local! { static HEARD: Cell<(u32, u32)> = const { Cell::new((0, 0)) }; static CONSUMES: Cell<bool> = const { Cell::new(false) }; }
-    fn event(_: &mut State, event: &WindowEvent, _: &mut rune::Tx) -> bool {
-        if matches!(event, WindowEvent::PointerButton { .. }) { HEARD.set((HEARD.get().0 + 1, HEARD.get().1)) }
-        CONSUMES.get()
-    }
-    fn window(_: &rune::WindowHandle) { HEARD.set((HEARD.get().0, HEARD.get().1 + 1)) }
+    thread_local! { static HEARD: Cell<[u32; 3]> = const { Cell::new([0; 3]) } }
+    fn hears(n: usize) { let mut heard = HEARD.get(); heard[n] += 1; HEARD.set(heard) }
+    fn event(_: &mut State, _: &WindowEvent, _: &mut rune::Tx) -> bool { hears(0); true }
+    fn window(_: &rune::WindowHandle) { hears(1) }
+    fn pointer(event: &WindowPointerEvent) { if event.kind() == WindowPointerKind::Up { hears(2) } }
     fn plain() -> rune::App<State> { ruwel::fonts::app(rune::AppSpec::new("handlers", SIZE, State::default, shown::view)) }
-    fn before() -> rune::App<State> { connect(plain().on_window_event(event).on_window(window)) }
-    fn after() -> rune::App<State> { on_window(on_window_event(connect(plain()), event), window) }
+    fn before() -> rune::App<State> { connect(on_window_pointer(plain().on_window_event(event).on_window(window), pointer)) }
+    fn after() -> rune::App<State> { on_window_pointer(on_window(on_window_event(connect(plain()), event), window), pointer) }
     for (name, app) in [("before", before as fn() -> rune::App<State>), ("after", after)] {
-        HEARD.set((0, 0));
-        CONSUMES.set(false);
+        HEARD.set([0; 3]);
         let mut app = app();
         let native = app.on_window_event.expect("a handler of window events");
         app.on_window.as_mut().expect("a handler of the new window")(&rune::WindowHandle::new("test"));
         let mut ui = Ui { rt: app.headless_runtime(SIZE, Env::new(false, 2.0)) };
         ui.settle();
+        let mut consumed = false;
+        ui.rt.update(|s, tx| consumed = native(s, &WindowEvent::Focused(true), tx));
         ui.click("menu");
-        let (x, y) = ui.rt.find("city").unwrap();
-        ui.rt.pointer_move(x, y);
-        ui.rt.pointer_down(x, y);
-        ui.settle();
-        ui.rt.pointer_up(x, y);
-        let release = WindowEvent::PointerButton { button: PointerButton::Primary, pressed: false, position: Some((x, y)), mods: Mods::default() };
-        for consumes in [true, false] {
-            CONSUMES.set(consumes);
-            let mut consumed = false;
-            ui.rt.update(|s, tx| consumed = native(s, &release, tx));
-            ui.settle();
-            assert_eq!((consumed, ui.id("menu.menu").is_some()), (consumes, consumes), "{name}: a consumed release doesn't close the menu, and any other does");
-        }
-        assert_eq!(HEARD.get(), (2, 1), "{name}: the app's own handlers");
+        assert!(ui.id("menu.menu").is_some(), "{name}: the menu is open");
+        ui.click("city");
+        assert!(ui.id("menu.menu").is_none(), "{name}: the click outside closes it");
+        assert_eq!((consumed, HEARD.get()), (true, [1, 1, 2]), "{name}: the app's own handlers");
     }
 }
 

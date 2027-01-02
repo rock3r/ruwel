@@ -1,7 +1,8 @@
 //! Popups in a second window of the same state (Rune's `App::shared_window`), with both hosts (#1128).
-use rune::{App, AppSpec, Cx, Env, Key, KeyEvent, Mods, PopupId, Runtime, SharedWindowSpec, El, WindowHandle, col};
+use rune::{App, AppSpec, Cx, Env, Key, KeyEvent, Mods, PopupId, Runtime, SharedWindowSpec, El, WindowHandle, WindowPointerKind, col};
 use ruwel::menu::{MenuButton, MenuButtonState, MenuEntry, MenuItem};
 use ruwel::{HasIx, Icons, Ix, Theme, shared_popup};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 const SIZE: (f32, f32) = (400.0, 300.0);
 
@@ -75,6 +76,28 @@ fn a_menu_in_the_second_window_gets_the_keys() {
         for key in [Key::Down, Key::Down, Key::Enter] { ui.key(key) }
         assert_eq!((ui.rt.state.picked.as_slice(), ui.rt.state.menu.open), (["copy"].as_slice(), false), "connected: {connect}");
         assert_eq!(ui.popup(), None);
+    }
+}
+
+/// The button goes up later than it went down, and outside the window. The app hears it too.
+#[test]
+fn a_click_outside_closes_the_menu_of_the_second_window() {
+    static HEARD: AtomicU32 = AtomicU32::new(0);
+    for connect in [false, true] {
+        HEARD.store(0, Relaxed);
+        let app = ruwel::fonts::app(AppSpec::new("First", SIZE, State::default, without_menu));
+        let mut app = if connect { shared_popup::connect(app) } else { app };
+        let spec = SharedWindowSpec::new("second", "Second", SIZE, with_menu).keep_running()
+            .on_window_pointer(|e| if e.kind() == WindowPointerKind::Up { HEARD.fetch_add(1, Relaxed); });
+        let second = shared_popup::shared_window(spec, |spec| app.shared_window(spec));
+        let mut ui = Ui { rt: app.headless_runtime(SIZE, Env::default()), second };
+        ui.settle();
+        ui.click_menu();
+        ui.second(|w| { w.pointer_move(390.0, 290.0); w.pointer_down(390.0, 290.0) });
+        assert!(ui.rt.state.menu.open, "connected: {connect}: the menu waits for the release");
+        ui.second(|w| { w.pointer_move(-20.0, -20.0); w.pointer_up(-20.0, -20.0) });
+        assert!(!ui.rt.state.menu.open, "connected: {connect}");
+        assert_eq!(HEARD.load(Relaxed), 2, "connected: {connect}");
     }
 }
 

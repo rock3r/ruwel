@@ -213,6 +213,22 @@ fn a_popup_wider_than_the_window_keeps_its_width() {
     assert_eq!(rect(&rt, "p")[2], 500.0);
 }
 
+/// What was clicked outside can take the popup away itself. Then there is nothing left to dismiss.
+#[test]
+fn a_click_outside_that_takes_the_popup_away_does_not_dismiss_it_again() {
+    fn v(s: &St, cx: &mut rune::Cx<St>) -> El {
+        let root = col().w_full().h_full().child(el().key("away").size(40.0, 20.0).on_press(|s: &mut St| s.open = false));
+        if !s.open { return root }
+        root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
+            PopupPlacement::Anchored { anchor: "away".into(), side: Side::Bottom, align: Align::Start, gap: 0.0 }, || el().size(50.0, 30.0)))
+    }
+    let mut rt = runtime_with(v, (200.0, 100.0));
+    rt.update(|s, _| { s.open = true; opened(s, "popup") });
+    settle(&mut rt);
+    click(&mut rt, "away");
+    assert_eq!((rt.state.open, rt.state.dismissed), (false, 0));
+}
+
 /// A click outside the popup reaches what it lands on, then dismisses the popup on the release, of
 /// any button, as Jewel's native popups (`JDialogRenderer`): the popup is still open while the
 /// button is down.

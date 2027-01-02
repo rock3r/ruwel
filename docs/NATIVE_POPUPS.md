@@ -218,6 +218,11 @@ the headless run. What this showed:
   the speed search fixtures.
 - The full `./run_parity.sh` run, with every fixture, is in the PR description.
 
+## Known difference
+
+- **Two buttons down at once.** Jewel waits for the button whose press was outside the popup. Ruwel closes the popup when the first
+  of the two goes up, because `App::on_window_pointer` of Rune doesn't say which button it was (#1121).
+
 ## Not verified yet
 
 - The macOS window shadow. It lies outside the popup window, where no frame holds it, so the

@@ -90,9 +90,12 @@ fn with_fonts<S: 'static>(mut spec: rune::AppSpec<S>) -> rune::AppSpec<S> {
 pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
     compose_text();
     let spec = rune::AppSpec { title: super::automation::title(spec.title), ..spec };
-    let mut spec = with_fonts(spec);
-    spec.view = super::app_view::with_setup(spec.view);
-    rune::App::new(spec).skia_pens(true).dither(false)
+    app_as_it_is(rune::AppSpec { view: super::app_view::with_setup(spec.view), ..spec })
+}
+
+/// [`app`], with the view as it is.
+fn app_as_it_is<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
+    super::release::listen(rune::App::new(with_fonts(spec)).skia_pens(true).dither(false))
 }
 
 /// `Runtime::new` with Jewel's faces instead of Rune's built-in fonts. Focus whose element leaves
@@ -100,8 +103,8 @@ pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
 /// (`popup::headless_host`): Ruwel's popups are always native windows, placed on a virtual screen
 /// around the window.
 pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (f32, f32), env: Env) -> Runtime<S> {
-    let mut rt = super::app_view::runtime(state, view, viewport, env, text_system());
-    rt.set_dither(false);
+    compose_text();
+    let mut rt = super::app_view::runtime(state, view, viewport, env, app_as_it_is);
     super::popup::headless_host(&mut rt);
     rt
 }
