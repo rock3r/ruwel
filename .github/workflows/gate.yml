@@ -86,7 +86,8 @@ jobs:
     # 51278610044 and 51301195516 (2026-12-23): 15 for setup, Clippy and the tests, 80 for two
     # captures of 80 fixtures, and 29 for the build, the unit tests and the comparison. 120 minutes
     # cancelled the first of them during the comparison.
-    timeout-minutes: 180
+    # GitHub's Mac has 3 cores and an empty golden cache, and needs more than 3 hours.
+    timeout-minutes: 355
     steps:
       # Homebrew's own Rust on this runner can break when Homebrew updates a library it links
       # (cargo aborted on a missing libllhttp in December 2026). Use rustup, which also follows
@@ -104,6 +105,9 @@ jobs:
         run: |
           git -c user.name=gate -c user.email=gate@localhost merge --no-edit --no-ff origin/main
           echo "merged origin/main $(git rev-parse origin/main)" | tee gate-status.txt
+
+      - name: Prepare the desktop of GitHub's runner
+        run: ./ci/mac_screen.sh
 
       - name: Cache Rune checkout and icons JAR
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

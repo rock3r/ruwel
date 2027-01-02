@@ -15,7 +15,7 @@ It needs no secret and can only read the repository, so it is safe for a PR from
 
 - **The dependencies are optimized a little, and our own crates are not.** The tests draw a lot. Without this they took 24 minutes on
   the Ubuntu runner, and with it 3 to 6. With our own crates optimized too, compiling took 25 minutes and not 11.
-- **The cache makes a PR fast.** It has the compiled dependencies. With it the tests job takes 7 minutes, and without it 19. Clippy
+- **The cache makes a PR fast.** It has the compiled dependencies. The tests job takes 7 to 19 minutes. Clippy
   takes a minute and a half. A PR can use only its own caches and those of `main`, so the
   checks run on `main` too. A new Rune or a changed patch compiles all of it again.
 - **macOS and Windows take longer,** so a PR doesn't wait for them: 51 and 43 minutes with an empty cache, measured on 2027-01-01. The
@@ -27,25 +27,26 @@ The workflow is `.github/workflows/nightly.yml`. It starts at 01:00 UTC, or by h
 Actions tab. A scheduled run stops early when `main` is at the same commit as the last successful
 nightly run.
 
-The Mac job is slow, so a night runs it only when it has something new to check. `ci/mac_changes.py` looks at the files that
-changed since the last time the job passed. Most documents, most of the agent plugin, and Rune's patches for the other systems don't need
-a Mac. Any other file does. Someone who starts the workflow by hand gets the job too, unless they turn off `force`.
+The Mac jobs are slow, so a night runs them only when they have something new to check. `ci/mac_changes.py` looks at the files that
+changed since the last time both passed. Most documents, most of the agent plugin, and Rune's patches for the other systems don't need
+a Mac. Any other file does. Someone who starts the workflow by hand gets the jobs too, unless they turn off `force`.
 
 | Job | Runner | Steps |
 | --- | --- | --- |
 | `gate` | GitHub-hosted Ubuntu | Decides whether to run, as above. |
-| `mac` | GitHub-hosted Ubuntu | Decides whether the Mac job runs, as above. |
+| `mac` | GitHub-hosted Ubuntu | Decides whether the Mac jobs run, as above. |
 | `linux-and-web` | GitHub-hosted Ubuntu | Tests for the CI scripts, `tools/` and `scenarios/to_rune_script.py`. The Jewel oracle's own tests, headless. The web build, with its size in the summary. It also compiles the image loader's browser checks (`--features web-checks`), which a normal web build leaves out, and builds the parity fixtures for the browser (`./web.sh --fixtures`). It runs neither. |
 | `linux-native` | GitHub-hosted Ubuntu | The native Linux build and unit tests, for information only until epic #15. It also runs the tests of Rune's Linux video, which live in `rune-media-av`, with GStreamer installed. The job has `continue-on-error`, so it does not fail the nightly. It is apart from `linux-and-web` because a lost runner fails its whole job: the runner was lost in this build on four nights from 2026-11-21, most likely out of memory. The job adds 8 GB of swap. Its limit is 90 minutes: with a cold cargo cache the build and tests took more than 49. |
-| `macos-parity` | the Mac runner, if there is one (see [Runners](#runners)), in a logged-in desktop session | Its limit is 150 minutes: a night that recaptures every golden needs about 105. `cargo clippy --all-targets -- -D warnings`, which also rejects direct calls to Rune's memo (see `docs/memo.md`). Then `./run_parity.sh --focus-tests --yes`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice: once with no OS focus and once with real focus changes, which must agree), plus the on-screen focus tests. It runs Clippy again, builds Ruwel and runs its unit tests as part of the harness, and fails on unexpected Rune performance warnings in `out/rune/perf_warn.log` (see `docs/memo.md`). After it, `./gradlew renderJsvg` draws the patched icon cells through the IDE's Swing renderer, and `RUWEL_REQUIRE_JSVG=1 cargo test --test jsvg_patched` compares Ruwel's with them (#56). Then `cargo check --bin showcase --features hot`, and `tools/hot_smoke.py`, which runs `./hot.sh` headless and checks that a body edit patches with the state kept and an `impl` edit restarts (see `docs/HOT_RELOAD.md`). The next step tests that each value of a theme reaches the screen (see `docs/THEME.md`). Last, `markdown_stream_bench` measures Markdown that streams in. The summary shows its numbers, and `out/stream.json` in the artefacts has all of them. Only a crash fails it (see `docs/MARKDOWN_STREAM_BENCH.md`). |
+| `macos-parity` | the Mac runner, if there is one (see [Runners](#runners)), in a logged-in desktop session | `cargo clippy --all-targets -- -D warnings`, which also rejects direct calls to Rune's memo (see `docs/memo.md`). Then `./run_parity.sh --focus-tests --yes --fresh`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice: once with no OS focus and once with real focus changes, which must agree), plus the on-screen focus tests. It runs Clippy again, builds Ruwel and runs its unit tests as part of the harness, and fails on unexpected Rune performance warnings in `out/rune/perf_warn.log` (see `docs/memo.md`). After it, `./gradlew renderJsvg` draws the patched icon cells through the IDE's Swing renderer, and `RUWEL_REQUIRE_JSVG=1 cargo test --test jsvg_patched` compares Ruwel's with them (#56). |
+| `macos-tools` | the same Mac runner | `cargo check --bin showcase_hot --features hot`, and `tools/hot_smoke.py`, which runs `./hot.sh` headless and checks that a body edit patches with the state kept and an `impl` edit restarts (see `docs/HOT_RELOAD.md`). `tools/drive_smoke.py` drives the showcase through `ruwel-drive`, and `tools/updater_smoke.py` updates a real app (see `docs/updates.md`). The next step tests that each value of a theme reaches the screen (see `docs/THEME.md`). Last, `markdown_stream_bench` measures Markdown that streams in. The summary shows its numbers, and `out/stream.json` in the artefacts has all of them. Only a crash fails it (see `docs/MARKDOWN_STREAM_BENCH.md`). |
 
-The Mac runner runs only what Ubuntu cannot: the harness with on-screen Jewel goldens.
+The Mac runner runs only what Ubuntu cannot.
 
 The nightly run passes `--fresh`. A local run takes the on-screen goldens of most fixtures from
 a cache (see [GOLDEN_CACHE.md](GOLDEN_CACHE.md)). The nightly run captures every fixture instead,
 and fails if a capture differs from the cached goldens under the same key. Such a difference means
 that something outside the cache key changed what Jewel draws. The run then stores the new
-captures, so the Mac runner's cache stays current.
+captures, so the cache of a self-hosted Mac stays current. GitHub's Mac starts with an empty cache, so there is nothing to compare with.
 
 The local gate, `./run_parity.sh` without flags, takes no OS focus, so it can run while someone
 uses the Mac. The checks that change the real OS focus (issue #97) run only with `--focus-tests`.
@@ -94,7 +95,7 @@ about 10 minutes.
 With `full=true` it runs the whole local gate from `AGENTS.md` instead, with the on-screen goldens
 and no OS focus. That takes about two hours when the shared capture code changes, because every
 fixture is captured again, and about 45 minutes when every golden is in the cache. Its limit is
-180 minutes. Use it only for a risky change that needs an on-screen answer before it merges.
+355 minutes, because GitHub's Mac needs more than 3 hours. Use it only for a risky change that needs an on-screen answer before it merges.
 The golden cache on the test Mac is the same one the nightly run refreshes. With `merge_main`, the
 commit is merged with the current `main` first, on the runner only.
 
@@ -134,33 +135,33 @@ each failure, and the failures are fixed like any other issue.
 
 ## Runners
 
-Every job that needs no Mac runs on GitHub's `ubuntu-latest`. The Mac jobs, `macos-parity` in the nightly run and the
+Every job that needs no Mac runs on GitHub's `ubuntu-latest`. The Mac jobs, `macos-parity` and `macos-tools` in the nightly run and the
 gate, run on the runner that the repository variable `MACOS_RUNNER` names. It holds one runner label.
 
 | `MACOS_RUNNER` | What happens |
 | --- | --- |
-| not set | There is no Mac runner. The workflow skips `macos-parity`, and the gate stops at once with a message. A maintainer runs both checks by hand on a Mac, with the commands of the workflow |
+| not set | There is no Mac runner. The workflow skips its two Mac jobs, and the gate stops at once with a message. A maintainer runs both checks by hand on a Mac, with the commands of the workflow |
 | a GitHub label, such as `macos-26` | GitHub's own Mac. It is new for each job, so code in a pull request can't harm anything |
 | `ruwel-gui` | A self-hosted Mac, only while the repository is private |
 
-It is not set now.
+It is `macos-26` now.
 
-### The plan for a public repository
+### GitHub's own Mac
 
 **A public repository uses only GitHub's runners.** They are free there. In a private repository, the Mac ones are
 expensive. **Never add a self-hosted runner to a public repository:** GitHub warns that a pull request from a fork can run
 its code on the machine.
 
-These points are not measured yet, and decide which checks can move to GitHub's Mac:
+The whole comparison with Jewel works on GitHub's Mac. `run_parity.sh --focus-tests --fresh` took 3 hours and 19 minutes
+there on 2027-01-01, with 3 cores and 7 GB of memory. At least 44 GB of the disk stayed free. Screen capture needs no extra permission.
 
-- **Space, memory and time.** Our own tests fit: `checks.yml` runs them there. The [standard arm64 Mac](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
-  has 3 cores, 7 GB of memory and 14 GB of storage. The gate builds Ruwel, the oracle and the parity harness.
-- **The screen.** The on-screen goldens are captures of real Jewel windows, drawn by Metal. They need the Screen Recording
-  permission and a display with the right scale.
-- **The golden cache** is empty for each job, so every run captures all fixtures. The instability log starts empty too.
+`ci/mac_screen.sh` prepares the desktop first. It does nothing on a computer that isn't GitHub's.
 
-If the on-screen checks don't fit there, they stay a check that a maintainer runs by hand. Another way is a virtual machine
-that is made new for each job.
+- **The screen.** The runner's own screen has one pixel per point, and the goldens have two. `ci/virtual_display.m` makes a
+  virtual screen with two. It uses a macOS API that isn't public, so a new macOS can break it. The job then stops at this step.
+- **The scrollbars.** Without a trackpad macOS always shows them, which makes content 14 pt narrower. The script chooses the
+  setting that shows them only while something scrolls. Before that, 254 checks failed.
+- **The golden cache** and the instability log are empty for each job, so every run captures all fixtures.
 
 ### Set up a self-hosted Mac, for a private repository
 
