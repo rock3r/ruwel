@@ -18,7 +18,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
-| `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
+| `rune-popup-outside-click.patch` | `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 | `rune-strike.patch` | A strike placed and sized from the font's `OS/2` table, as Skia's (#808) |
@@ -793,6 +793,9 @@ found as applied, or as not applied, by itself.
 
   The tests in `window_keys_tests.rs`, `the_bars_have_their_keys_behind_a_modal` in `menu_bar.rs` and
   `escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `inspector.rs` fail without `modal_exempt`.
+- From `rune-popup-outside-click.patch`, on 2027-01-02: `El::on_any_release`, an element that hears each button go up in
+  the window. Ruwel hears it from Rune's own `App::on_window_pointer` and from the notices of Rune's popup host
+  (`release.rs`, #1121). `PopupInput::AfterClick` and the rule for Escape stay in the patch.
 - From `rune-input-requests.patch`, on 2026-12-30: all but `El::input_focus_empty_on_release`, the press that ends an
   autoscroll, and `El::on_window_key` (the entry above). Ruwel does the rest with Rune's public API:
 
@@ -965,18 +968,10 @@ Without it a build with the `hot` feature does not compile (#619).
 ## rune-popup-outside-click.patch
 
 Jewel 0.43's native popups close after a click outside them, not on the press, and the click
-reaches what it lands on first (docs/NATIVE_POPUPS.md, #388). Rune had no way to see a release
-that another element takes, and its hosts closed every popup on a press in the parent window. This
-patch adds both, for Ruwel's popups (#389). It goes on last, after `rune-popup-headless.patch`, and
+reaches what it lands on first (docs/NATIVE_POPUPS.md, #388). The hosts of the popup patches close every popup on a press
+in the parent window. This patch lets a popup stay open then (#389). It goes on after `rune-popup-headless.patch`, and
 changes files that earlier patches change too, in lines of its own:
 
-- `El::on_any_release` (`rune-el/src/el/focus.rs`, `rune-runtime/src/runtime/input/release_observer.rs`):
-  an element observes each release of a button that went down in the window, without taking it. The
-  handler gets the button. The observers run in the frame after the release, after that frame's input:
-  after the click and the focus change it made, as Jewel's `invokeLater`. A keyed observer is found
-  again by its key, as an unkeyed ancestor may have moved by then (a second popup opened by the
-  click). `runtime/frame/step.rs` runs the observers. Test:
-  `release_tests::an_observer_hears_a_release_after_its_click`.
 - `PopupInput::AfterClick` (`rune-runtime/src/runtime/popup_api.rs`, which `rune-popup-api.patch` owns, and its tests):
   `Runtime::popup_outside_press` leaves such a popup open and does not stop the press. A press in
   another app and the parent losing its focus still dismiss it. Test:
@@ -988,8 +983,8 @@ changes files that earlier patches change too, in lines of its own:
   `popup_escape` and two of its tests (`escape_and_the_parent_losing_focus_dismiss`,
   `keys_on_a_popups_surface_reach_the_focused_element_also_escape_when_it_does_not_grab`).
 
-Ruwel's focusable popups ask for `AfterClick` and dismiss themselves with the release observer
-(`popup::outside_clicks`).
+Ruwel's focusable popups ask for `AfterClick` and dismiss themselves when the button goes up
+(`popup::outside_clicks` and `release.rs`), which Rune's own `App::on_window_pointer` tells them.
 
 ## rune-popup-images.patch
 
