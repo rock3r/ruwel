@@ -118,7 +118,7 @@ frames. The time is the window's own clock, so the test itself doesn't wait.
 - **A window that is not at rest after 10 seconds** of its clock fails the test. The message names the elements that still
   move.
 - **A motion without an end**, such as a progress spinner, never rests. Call `ui.allow_endless_motion(true)` before it
-  shows. Each action then runs for half a second. The driver reads this from the window, and can't know that a motion has
+  shows. Each action then runs for half a second, and until each popup has the size of its content. The driver reads this from the window, and can't know that a motion has
   no end.
 - **Work on another thread** doesn't follow this clock. Wait for it in the test, or give the app its result with `update`.
 

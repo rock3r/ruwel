@@ -147,7 +147,7 @@ impl<S: 'static> Ui<S> {
         let mut still = 0;
         while still < STILL_FRAMES {
             let time = self.rt.clock() - start;
-            if self.endless && time >= ENDLESS { break }
+            if self.endless && time >= ENDLESS && (self.popups_fit() || time >= 2.0 * ENDLESS) { break }
             assert!(time < LIMIT, "{}", self.restless());
             self.frame(FRAME);
             still = if self.busy() { 0 } else { still + 1 };
@@ -165,8 +165,8 @@ impl<S: 'static> Ui<S> {
         format!("the window is not at rest after {LIMIT} seconds of its clock. {what}\nFor a motion that has no end, such as a progress spinner, call ui.allow_endless_motion(true)")
     }
 
-    /// While on, an action runs for half a second instead of until nothing moves. For a window that shows a motion
-    /// without an end, such as a progress spinner.
+    /// While on, an action runs for half a second instead of until nothing moves, and until each popup has the size of
+    /// its content. For a window that shows a motion without an end, such as a progress spinner.
     pub fn allow_endless_motion(&mut self, on: bool) { self.endless = on }
 
     /// Moves the clock on by `seconds`, for a tooltip, a timer or the middle of an animation. It stops there also

@@ -800,6 +800,8 @@ fn the_limits_on_a_host_and_in_all_hold() {
         })
         .collect();
     eventually("every image", || slots.iter().all(|s| s.request_handle().is_some_and(|h| h.is_disposed())));
+    let failed: Vec<_> = slots.iter().filter_map(|s| if let ImageState::Error { error } = s.state() { Some(format!("{error:?}")) } else { None }).collect();
+    assert!(failed.is_empty(), "{failed:?}");
     assert!(slots.iter().all(|s| matches!(s.state(), ImageState::Success { .. })));
     let [a, b, all] = count.most.each_ref().map(|n| n.load(SeqCst));
     // How close a run gets to the limits depends on the timing.

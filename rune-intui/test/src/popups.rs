@@ -158,6 +158,15 @@ impl<S: 'static> Ui<S> {
         self.rt.frame(seconds);
     }
 
+    /// Whether each popup has the size of its content. A popup gets a new size some frames after its content.
+    pub(crate) fn popups_fit(&self) -> bool {
+        let Some(host) = shared_popup::host_in(&self.rt.state) else { return true };
+        open(&self.rt).iter().all(|popup| {
+            let content = host.popup_elements(popup.id).into_iter().find(|e| e.key.as_deref() == Some(popup.key.as_str()));
+            content.is_none_or(|e| (e.rect[2] - popup.rect[2]).abs() <= 1.0 && (e.rect[3] - popup.rect[3]).abs() <= 1.0)
+        })
+    }
+
     /// How long the popups have nothing to do.
     pub(crate) fn popups_wait(&self) -> Option<Duration> {
         let host = shared_popup::host_in(&self.rt.state)?;
