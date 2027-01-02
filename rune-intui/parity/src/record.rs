@@ -11,11 +11,16 @@ use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
 use rune::runtime::popup_surface::render_offscreen;
 use serde_json::{Value, json};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A part of a fixture that one thread records.
-pub enum Part { Scene(&'static str), Scenario(PathBuf) }
+pub enum Part {
+    Scene(&'static str),
+    /// A scenario, and the snaps to write.
+    Scenario(PathBuf, Vec<String>),
+}
 
 thread_local! {
     /// Each thread draws with its own device.
@@ -111,16 +116,35 @@ pub fn record<S: Spec>(part: &Part, dir: &Path) {
                 write_tree(&start, dir, name);
             }
         }
-        Part::Scenario(path) => {
-            let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            let scenario: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            play_in(runtime::<S>(), &mut Hand::default(), &scenario, |step, _, rt| {
-                let Some(name) = step["snap"].as_str() else { return };
+        Part::Scenario(path, snaps) => {
+            play_in(runtime::<S>(), &mut Hand::default(), &scenario(path), |step, _, rt| {
+                let Some(name) = step["snap"].as_str().filter(|n| snaps.iter().any(|s| s == n)) else { return };
                 camera.take(rt, dir, name);
                 write_tree(rt, dir, name);
             });
         }
     }
+}
+
+fn scenario(path: &Path) -> Value {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The scenarios of a fixture. The scenarios are recorded at the same time, so each snap has one that writes it: the last in name
+/// order, whose picture is also the one that the oracle keeps.
+fn scenarios_of(dir: &Path) -> Vec<Part> {
+    let mut files: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().map(|e| e.expect("a file").path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    files.sort();
+    let mut taken = HashSet::new();
+    files.into_iter().rev().map(|path| {
+        let mut own: Vec<String> = scenario(&path)["steps"].as_array().into_iter().flatten()
+            .filter_map(|s| s["snap"].as_str().map(String::from)).filter(|n| !taken.contains(n)).collect();
+        own.dedup();
+        taken.extend(own.iter().cloned());
+        Part::Scenario(path, own)
+    }).collect()
 }
 
 /// Records the fixtures into `out/<fixture>`, on all cores. `scenarios` has a folder of scenarios for each fixture.
@@ -130,10 +154,7 @@ pub fn record_all(fixtures: &[&fixtures::Fixture], scenarios: &Path, out: &Path)
         let dir = out.join(f.name);
         std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
         parts.extend((f.scenes)().into_iter().map(|s| (f.record, Part::Scene(s), dir.clone())));
-        let mut files: Vec<_> = std::fs::read_dir(scenarios.join(f.name)).into_iter().flatten().map(|e| e.expect("a file").path())
-            .filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
-        files.sort();
-        parts.extend(files.into_iter().map(|p| (f.record, Part::Scenario(p), dir.clone())));
+        parts.extend(scenarios_of(&scenarios.join(f.name)).into_iter().map(|p| (f.record, p, dir.clone())));
     }
     let next = AtomicUsize::new(0);
     std::thread::scope(|scope| {
@@ -187,5 +208,20 @@ mod tests {
         let tree = std::fs::read_to_string(out.join("normal.tree.json")).expect("the tree");
         assert!(tree.contains("\"tree_icon4\"") && !tree.contains("\"tree_icon5\""));
         std::fs::remove_dir_all(&out).expect("the files go");
+    }
+
+    /// Two scenarios with the same snap: the last one in name order writes it.
+    #[test]
+    fn a_snap_has_one_scenario_that_writes_it() {
+        let dir = std::env::temp_dir().join(format!("ruwel-record-snaps-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        write(&dir.join("lane.json"), r#"{"steps": [{"snap": "start"}, {"snap": "scrolled"}]}"#);
+        write(&dir.join("wheel.json"), r#"{"steps": [{"snap": "scrolled"}, {"op": "leave"}]}"#);
+        let parts: Vec<_> = scenarios_of(&dir).into_iter().map(|p| match p {
+            Part::Scenario(path, snaps) => (path.file_name().unwrap().to_string_lossy().into_owned(), snaps),
+            Part::Scene(name) => panic!("a scene: {name}"),
+        }).collect();
+        assert_eq!(parts, [("wheel.json".to_string(), vec!["scrolled".to_string()]), ("lane.json".to_string(), vec!["start".to_string()])]);
+        std::fs::remove_dir_all(&dir).expect("the files go");
     }
 }
