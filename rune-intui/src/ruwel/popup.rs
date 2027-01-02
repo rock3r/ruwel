@@ -345,9 +345,10 @@ type Dismissal = (Rc<dyn std::any::Any>, PopupProperties);
 /// The key of a window. Two windows can each have a popup with the same key.
 type Window = Option<String>;
 
-/// A popup that saw a button go down outside it: its window, and what dismisses it there.
+/// A popup that saw a button go down outside it: its window, and what dismisses it there. What opens from a popup of Rune's own host
+/// has no window key, but it shares `host` with its window.
 #[derive(Clone)]
-struct Pending { window: Window, dismissal: Dismissal }
+struct Pending { window: Window, host: Option<std::rc::Weak<std::cell::RefCell<super::shared_popup::Shared>>>, dismissal: Dismissal }
 
 thread_local! {
     /// Each popup's preview key handler, by the popup's key, for the controls built inside it.
@@ -713,7 +714,7 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
     let (panel_rect, covered_by) = (layout(cx, key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     let (press_key, window) = (key.clone(), cx.window_key().map(str::to_owned));
-    let pending = Pending { window: window.clone(), dismissal: (Rc::new(handlers.on_dismiss.clone()), props) };
+    let pending = Pending { window: window.clone(), host: own.map(|own| Rc::downgrade(&own.0)), dismissal: (Rc::new(handlers.on_dismiss.clone()), props) };
     let pressed: Rc<dyn Fn([f32; 2])> = Rc::new(move |at| {
         if super::inspector::is_picking_active() { return }
         if panel_rect.is_some_and(|r| within(&r, at)) || covered_by.iter().any(|r| within(r, at)) { return }
@@ -722,17 +723,19 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
     let observer = el().key(format!("{key}__outside")).a11y_hidden();
     if let Some(own) = own {
         own.0.borrow_mut().observe(key, pressed.clone());
-        return Some(observer.on_any_press(move |s: &mut S, _, p: rune::PointerEvent, tx| {
+        return Some(observer.on_any_press(move |s: &mut S, button, p: rune::PointerEvent, tx| {
             pressed([p.window_x, p.window_y]);
             went_down(s, tx);
+            if !super::release::hears(button) { released(s, tx) }
         }));
     }
     let came = (window, key.clone());
     let left = came.clone();
     Some(observer
-        .on_any_press(move |s: &mut S, _, p: rune::PointerEvent, tx| {
+        .on_any_press(move |s: &mut S, button, p: rune::PointerEvent, tx| {
             pressed([p.window_x, p.window_y]);
             if IN_PAGE { went_down(s, tx) }
+            if !super::release::hears(button) { released(s, tx) }
         })
         .on_mount_any(move |tx| { mounted(&came, 1); tx.live_only() })
         .on_unmount_any(move |tx| { mounted(&left, -1); tx.live_only() }))
@@ -773,10 +776,13 @@ pub(super) fn went_down<S: HasIx>(s: &mut S, tx: &mut Tx) { dismiss_pending(s, t
 fn closes_on_press(props: PopupProperties) -> bool { !props.focusable && !props.dismissed_by_content }
 
 fn dismiss_pending<S: HasIx>(s: &mut S, tx: &mut Tx, which: fn(PopupProperties) -> bool) {
-    let here = s.ix().popups.key(tx).map(str::to_owned);
-    let pending: Vec<(UiKey, Pending)> = PENDING.with(|p| p.borrow().iter().filter(|(_, p)| p.window == here).map(|(key, p)| (key.clone(), p.clone())).collect());
-    for (key, Pending { window, dismissal: (f, props) }) in pending {
-        let open = if super::shared_popup::connected::<S>() { s.ix().popups.is_open(&key) } else { MOUNTED.with(|m| m.borrow().contains_key(&(window, key.clone()))) };
+    let pending: Vec<(UiKey, Pending)> = PENDING.with(|p| p.borrow().iter().map(|(key, p)| (key.clone(), p.clone())).collect());
+    for (key, Pending { window, host, dismissal: (f, props) }) in pending {
+        let popups = &s.ix().popups;
+        let open = match host {
+            Some(host) => popups.of(tx).is_some_and(|here| std::ptr::eq(Rc::as_ptr(here), host.as_ptr()) && here.borrow().id(key.as_str()).is_some()),
+            None => popups.key(tx) == window.as_deref() && MOUNTED.with(|m| m.borrow().contains_key(&(window, key.clone()))),
+        };
         if !open || !which(props) { continue }
         if let Some(f) = f.downcast_ref::<Dismiss<S>>() { release(s, &key, f, tx); }
     }

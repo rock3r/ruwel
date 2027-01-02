@@ -4,7 +4,7 @@
 # it stays.
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
-REV=8a6629ee
+REV=4be74ac9
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
 PATCHES="rune-pixel-centring rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-whole-pixel-widths rune-popup-headless rune-popup-outside-click rune-text-baselines rune-popup-images rune-popup-corners rune-strike rune-input-requests"
 if [ ! -e "$H/vendor/rune/.git" ]; then

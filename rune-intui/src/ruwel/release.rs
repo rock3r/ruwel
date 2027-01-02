@@ -11,9 +11,12 @@
 //! - In an app of [`shared_popup::connect`](super::shared_popup::connect), in one of the window's next turns. Rune's popup host tells
 //!   of the buttons in a popup.
 //!
+//! Rune tells only of the primary and the secondary button, and of touch ([`hears`]). A popup closes as another button goes down: Rune
+//! gives such a click to its target only when the button goes up.
+//!
 //! Rune doesn't say which button it was. So with two buttons down, the first one that goes up ends both presses.
 use super::HasIx;
-use rune::{App, Tx, WindowPointerEvent, WindowPointerKind};
+use rune::{App, PointerButton, Tx, WindowPointerEvent, WindowPointerKind};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -45,6 +48,9 @@ pub fn on_window_pointer<S: 'static>(mut app: App<S>, mut f: impl FnMut(&WindowP
 
 /// Whether `event` is a button that goes up, or a finger that leaves the screen.
 pub(super) fn is_release(event: &WindowPointerEvent) -> bool { event.kind() == WindowPointerKind::Up }
+
+/// Whether Rune tells when `button` goes up.
+pub(super) fn hears(button: PointerButton) -> bool { matches!(button, PointerButton::Primary | PointerButton::Secondary) }
 
 /// Runs [`went_up`] after each release in the window of `app`.
 pub(super) fn listen<S: 'static>(app: App<S>) -> App<S> {
