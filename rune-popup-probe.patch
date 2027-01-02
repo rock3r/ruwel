@@ -574,10 +574,10 @@ index ac645b821f84ac6ffbf791e4e8bb14684c4303c8..cce573fc1df6b42a58fb5aa9daae1ed5
                      let first = conn.sample(p.root);
                      trace!("sample name={} at=map changed-from-under={} of={}", p.name, changed(&under, &first), first.len());
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 7291bf5e9c3b095c788578a1671e416bf2fc6761..fcaef92985a6acf19e03471a2bd6cd5e912f7705 100644
+index f1374f3f6a5d4f9bf3d5a0387c04a4fab6a7b7ef..329bfefd29b11601546cd89b071e7926b442086e 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -148,6 +148,9 @@ pub mod motion_gate {
+@@ -150,6 +150,9 @@ pub mod motion_gate {
      pub use rune_el::runtime_pods::motion_gate::VerticalThumbMetrics;
  }
  #[cfg(feature = "full-runtime")]
