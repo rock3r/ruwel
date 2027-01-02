@@ -30,7 +30,7 @@ struct Ui { rt: Runtime<State>, second: WindowHandle }
 impl Ui {
     /// An app whose second window has the menu, and whose first one has the view `first`.
     fn new(connect: bool, first: fn(&State, &mut Cx<State>) -> El) -> Self {
-        let app = ruwel::fonts::app(AppSpec::new("First", SIZE, State::default, first));
+        let app = ruwel::fonts::app_with_patches(AppSpec::new("First", SIZE, State::default, first));
         let mut app = if connect { shared_popup::connect(app) } else { app };
         let spec = SharedWindowSpec::new("second", "Second", SIZE, with_menu).keep_running();
         let second = open(connect, &mut app, spec);
