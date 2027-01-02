@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use rune::{CaptureError, Color, Cursor, Drag, El, FramePixels, LineCap, LiveRegion, Phase, Pixels, Shape, Tx, canvas_with, col, el, row, task::{Reply, spawn_reply}};
-use ruwel::{ButtonKind, HasIx, HasScrolls, button::button_tx, interaction, segmented_control, theme::{AppTexts, ScreenshotTexts, SharedAppTexts}};
+use ruwel::{ButtonKind, HasIx, HasScrolls, button::button_tx, interaction, popup, segmented_control, theme::{AppTexts, ScreenshotTexts, SharedAppTexts}};
 use ruwel_app_core::markup::{Area, BLOCK, LINE, Mark, Markup, Picture, head};
 
 use super::{BugReport, Data, Get, GetMut, Problem, SPACE, Step, Ui, with};
@@ -166,21 +166,21 @@ impl BugReport {
 
 /// Asks for a picture of the window. The dialog is a window of its own, so it is not in there. But where Rune draws without a GPU, it
 /// is. So the dialog is transparent in that frame. It keeps its focus and its input.
-fn capture<S: 'static>(s: &mut S, tx: &mut Tx, app: SharedAppTexts, get_mut: impl GetMut<S>) {
+fn capture<S: HasIx + 'static>(s: &mut S, tx: &mut Tx, app: SharedAppTexts, get_mut: impl GetMut<S>) {
+    // A screen reader presses the button without the focus. If the description still has it, it takes it again after this step.
+    tx.focus(SCREENSHOT, tx.by_keys());
     let report = get_mut(s);
     let id = report.new_id();
     report.capturing = Some(id);
     tx.instant();
-    tx.capture_frame(move |s: &mut S, result, tx| with(s, get_mut, |report| report.captured(id, result, tx, &app)));
+    popup::in_window(s, move |_, tx| tx.capture_frame(move |s: &mut S, result, tx| with(s, get_mut, |report| report.captured(id, result, tx, &app))), tx);
 }
 
 impl<S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'_, S, G, M> {
     pub(super) fn screenshot_button(&self) -> El {
         let (get_mut, app) = (self.get_mut, self.app.clone());
         button_tx(self.s, self.t, SCREENSHOT, self.app.screenshot.open.to_string(), ButtonKind::Outlined, true, move |s: &mut S, tx: &mut Tx| {
-            // A screen reader presses the button without the focus. If the description still has it, it takes it again after this step.
-            tx.focus(SCREENSHOT, tx.by_keys());
-            capture(s, tx, app.clone(), get_mut);
+            capture(s, tx, app.clone(), get_mut)
         })
     }
 
