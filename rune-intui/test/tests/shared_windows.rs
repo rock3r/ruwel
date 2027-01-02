@@ -102,17 +102,43 @@ fn a_click_outside_closes_the_menu_of_the_second_window() {
     }
 }
 
+fn note<const AT: usize>(s: &State, cx: &mut Cx<State>) -> El {
+    let root = col().w_full().h_full().child(el().key("anchor").size(40.0, 20.0));
+    if !s.notes[AT] { return root }
+    let place = PopupPlacement::Anchored { anchor: "anchor".into(), side: Side::Bottom, align: Align::Start, gap: 0.0 };
+    root.child(popup_view(s, cx, "note", PopupProperties::FOCUSABLE, PopupHandlers::dismiss(|s: &mut State, _| s.notes[AT] = false), place, |_, _| el().size(50.0, 30.0)))
+}
+
+/// A popup waits for the button that went down outside it, whichever that is. Another one that goes up doesn't close it.
+#[test]
+fn a_popup_closes_as_the_button_of_the_click_outside_goes_up() {
+    use PointerButton::{Back, Forward, Middle, Primary, Secondary};
+    for connect in [false, true] {
+        for (button, other) in [(Primary, Secondary), (Secondary, Primary), (Middle, Primary), (Back, Primary), (Forward, Secondary)] {
+            let app = ruwel::fonts::app_with_patches(AppSpec::new("First", SIZE, State::default, note::<0>));
+            let mut rt = if connect { shared_popup::connect(app) } else { app }.headless_runtime(SIZE, Env::default());
+            let settle = |rt: &mut Runtime<State>| for _ in 0..12 { rt.invalidate(); rt.frame(1.0 / 60.0); };
+            settle(&mut rt);
+            rt.pointer_move(390.0, 290.0);
+            rt.button_down(390.0, 290.0, button);
+            settle(&mut rt);
+            assert!(rt.state.notes[0], "connected: {connect}: {button:?} is down");
+            // Rune tells no observer of this press, because a button is down already.
+            rt.button_down(390.0, 290.0, other);
+            rt.button_up(390.0, 290.0, other);
+            settle(&mut rt);
+            assert!(rt.state.notes[0], "connected: {connect}: {other:?} went up, and {button:?} is down");
+            rt.button_up(390.0, 290.0, button);
+            settle(&mut rt);
+            assert!(!rt.state.notes[0], "connected: {connect}: {button:?} went up");
+        }
+    }
+}
+
 /// Two windows can each have a popup with the same key that closes in a way of its own.
 #[test]
 fn a_click_outside_closes_the_popup_of_its_own_window() {
-    fn note<const AT: usize>(s: &State, cx: &mut Cx<State>) -> El {
-        let root = col().w_full().h_full().child(el().key("anchor").size(40.0, 20.0));
-        if !s.notes[AT] { return root }
-        let place = PopupPlacement::Anchored { anchor: "anchor".into(), side: Side::Bottom, align: Align::Start, gap: 0.0 };
-        root.child(popup_view(s, cx, "note", PopupProperties::FOCUSABLE, PopupHandlers::dismiss(|s: &mut State, _| s.notes[AT] = false), place, |_, _| el().size(50.0, 30.0)))
-    }
     for connect in [false, true] {
-        // Rune's `App::on_window_pointer` tells of no middle button.
         for (at, button) in [(0, PointerButton::Primary), (1, PointerButton::Primary), (0, PointerButton::Middle), (1, PointerButton::Middle)] {
             let click_outside = |w: &mut Runtime<State>| { w.pointer_move(390.0, 290.0); w.button_down(390.0, 290.0, button); w.button_up(390.0, 290.0, button) };
             let app = ruwel::fonts::app_with_patches(AppSpec::new("First", SIZE, State::default, note::<0>));

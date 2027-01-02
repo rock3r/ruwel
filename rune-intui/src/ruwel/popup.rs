@@ -345,10 +345,10 @@ type Dismissal = (Rc<dyn std::any::Any>, PopupProperties);
 /// The key of a window. Two windows can each have a popup with the same key.
 type Window = Option<String>;
 
-/// A popup that saw a button go down outside it: its window, and what dismisses it there. What opens from a popup of Rune's own host
+/// A popup that saw `buttons` go down outside it: its window, and what dismisses it there. What opens from a popup of Rune's own host
 /// has no window key, but it shares `host` with its window.
 #[derive(Clone)]
-struct Pending { window: Window, host: Option<std::rc::Weak<std::cell::RefCell<super::shared_popup::Shared>>>, dismissal: Dismissal }
+struct Pending { window: Window, host: Option<std::rc::Weak<std::cell::RefCell<super::shared_popup::Shared>>>, dismissal: Dismissal, buttons: Vec<PointerButton> }
 
 thread_local! {
     /// Each popup's preview key handler, by the popup's key, for the controls built inside it.
@@ -714,28 +714,32 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
     let (panel_rect, covered_by) = (layout(cx, key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     let (press_key, window) = (key.clone(), cx.window_key().map(str::to_owned));
-    let pending = Pending { window: window.clone(), host: own.map(|own| Rc::downgrade(&own.0)), dismissal: (Rc::new(handlers.on_dismiss.clone()), props) };
-    let pressed: Rc<dyn Fn([f32; 2])> = Rc::new(move |at| {
+    let pending = Pending { window: window.clone(), host: own.map(|own| Rc::downgrade(&own.0)), dismissal: (Rc::new(handlers.on_dismiss.clone()), props), buttons: Vec::new() };
+    let pressed: Rc<dyn Fn([f32; 2], PointerButton)> = Rc::new(move |at, button| {
         if super::inspector::is_picking_active() { return }
-        if panel_rect.is_some_and(|r| within(&r, at)) || covered_by.iter().any(|r| within(r, at)) { return }
-        PENDING.with(|p| p.borrow_mut().insert(press_key.clone(), pending.clone()));
+        let inside = panel_rect.is_some_and(|r| within(&r, at)) || covered_by.iter().any(|r| within(r, at));
+        PENDING.with(|p| {
+            let mut p = p.borrow_mut();
+            let mut buttons = p.remove(&press_key).map_or_else(Vec::new, |before| before.buttons);
+            buttons.retain(|b| *b != button);
+            if !inside { buttons.push(button) }
+            if !buttons.is_empty() { p.insert(press_key.clone(), Pending { buttons, ..pending.clone() }); }
+        });
     });
     let observer = el().key(format!("{key}__outside")).a11y_hidden();
     if let Some(own) = own {
         own.0.borrow_mut().observe(key, pressed.clone());
         return Some(observer.on_any_press(move |s: &mut S, button, p: rune::PointerEvent, tx| {
-            pressed([p.window_x, p.window_y]);
+            pressed([p.window_x, p.window_y], button);
             went_down(s, tx);
-            if !super::release::hears(button) { released(s, tx) }
         }));
     }
     let came = (window, key.clone());
     let left = came.clone();
     Some(observer
         .on_any_press(move |s: &mut S, button, p: rune::PointerEvent, tx| {
-            pressed([p.window_x, p.window_y]);
+            pressed([p.window_x, p.window_y], button);
             if IN_PAGE { went_down(s, tx) }
-            if !super::release::hears(button) { released(s, tx) }
         })
         .on_mount_any(move |tx| { mounted(&came, 1); tx.live_only() })
         .on_unmount_any(move |tx| { mounted(&left, -1); tx.live_only() }))
@@ -767,23 +771,26 @@ fn release<S: HasIx>(s: &mut S, key: &UiKey, dismiss: &Dismiss<S>, tx: &mut Tx) 
     true
 }
 
-/// A button went up ([`release`](super::release)): dismisses the popups that saw it go down outside them.
-pub(super) fn released<S: HasIx>(s: &mut S, tx: &mut Tx) { dismiss_pending(s, tx, |_| true) }
+/// `button` went up ([`release`](super::release)): dismisses the popups that saw it go down outside them.
+pub(super) fn released<S: HasIx>(s: &mut S, button: Option<PointerButton>, tx: &mut Tx) {
+    dismiss_pending(s, tx, |p| p.buttons.iter().any(|down| super::release::ends(button, *down)))
+}
 
 /// A button went down in the window or in a popup of `ruwel::shared_popup`: dismisses the popups that don't wait for its release.
-pub(super) fn went_down<S: HasIx>(s: &mut S, tx: &mut Tx) { dismiss_pending(s, tx, closes_on_press) }
+pub(super) fn went_down<S: HasIx>(s: &mut S, tx: &mut Tx) { dismiss_pending(s, tx, |p| closes_on_press(p.dismissal.1)) }
 
 fn closes_on_press(props: PopupProperties) -> bool { !props.focusable && !props.dismissed_by_content }
 
-fn dismiss_pending<S: HasIx>(s: &mut S, tx: &mut Tx, which: fn(PopupProperties) -> bool) {
+fn dismiss_pending<S: HasIx>(s: &mut S, tx: &mut Tx, which: impl Fn(&Pending) -> bool) {
     let pending: Vec<(UiKey, Pending)> = PENDING.with(|p| p.borrow().iter().map(|(key, p)| (key.clone(), p.clone())).collect());
-    for (key, Pending { window, host, dismissal: (f, props) }) in pending {
+    for (key, popup) in pending.into_iter().filter(|(_, popup)| which(popup)) {
+        let Pending { window, host, dismissal: (f, _), .. } = popup;
         let popups = &s.ix().popups;
         let open = match host {
             Some(host) => popups.of(tx).is_some_and(|here| std::ptr::eq(Rc::as_ptr(here), host.as_ptr()) && here.borrow().id(key.as_str()).is_some()),
             None => popups.key(tx) == window.as_deref() && MOUNTED.with(|m| m.borrow().contains_key(&(window, key.clone()))),
         };
-        if !open || !which(props) { continue }
+        if !open { continue }
         if let Some(f) = f.downcast_ref::<Dismiss<S>>() { release(s, &key, f, tx); }
     }
 }

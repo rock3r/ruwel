@@ -20,7 +20,7 @@
 use super::popup;
 use super::{HasIx, UiKey};
 use rune::runtime::popup_api::{Adjust, DismissReason, Edge, Monitor, Anchor, PopupInput, PopupPosition, PopupRequest, ScreenGeometry, place_in_window};
-use rune::{Cx, El, ElementInfo, PopupAnchorEdge, PopupAnchorRect, PopupDismissReason, PopupFallbackReason, PopupGravity, PopupHost, PopupId, PopupNotification, PopupOutcome, PopupPlacement, PopupSpec, SharedWindowSpec, Tx, WindowHandle, el};
+use rune::{Cx, El, ElementInfo, PointerButton, PopupAnchorEdge, PopupAnchorRect, PopupDismissReason, PopupFallbackReason, PopupGravity, PopupHost, PopupId, PopupNotification, PopupOutcome, PopupPlacement, PopupSpec, SharedWindowSpec, Tx, WindowHandle, el};
 #[cfg(not(target_arch = "wasm32"))]
 use rune_host::runtime::api::config::SharedPopupSync;
 #[cfg(not(target_arch = "wasm32"))]
@@ -47,7 +47,7 @@ const LATER: Duration = Duration::from_millis(250);
 /// handler asked for comes one turn later.
 const CLICK_TURNS: u8 = 2;
 
-type Observer = Rc<dyn Fn([f32; 2])>;
+type Observer = Rc<dyn Fn([f32; 2], PointerButton)>;
 
 /// One popup that the view of the window wants open.
 struct Popup {
@@ -170,8 +170,8 @@ struct OfWindow {
 struct Window {
     /// Its handle, once Rune made one, and how many it had so far.
     handle: Mutex<(Option<WindowHandle>, u32)>,
-    /// How many turns each button that went up in it or in its popups still waits.
-    released: Mutex<Vec<u8>>,
+    /// How many turns each button that went up in it or in its popups still waits, and which button it was if Rune told.
+    released: Mutex<Vec<(u8, Option<PointerButton>)>>,
 }
 
 impl Window {
@@ -181,18 +181,17 @@ impl Window {
     }
 
     /// A button went up.
-    fn note_release(&self) { self.released.lock().unwrap_or_else(PoisonError::into_inner).push(CLICK_TURNS) }
+    fn note_release(&self, button: Option<PointerButton>) { self.released.lock().unwrap_or_else(PoisonError::into_inner).push((CLICK_TURNS, button)) }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn wake(&self) { if let Some(handle) = &self.handle.lock().unwrap_or_else(PoisonError::into_inner).0 { handle.wake_app() } }
 
-    /// Counts a turn. Returns whether a button went up that no longer waits, and whether one still does.
-    fn releases(&self) -> (bool, bool) {
+    /// Counts a turn. Returns the buttons that went up and no longer wait, and whether one still does.
+    fn releases(&self) -> (Vec<Option<PointerButton>>, bool) {
         let mut released = self.released.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = released.len();
-        released.retain(|turns| *turns > 0);
-        released.iter_mut().for_each(|turns| *turns -= 1);
-        (released.len() < before, !released.is_empty())
+        let went_up = released.extract_if(.., |(turns, _)| *turns == 0).map(|(_, button)| button).collect();
+        released.iter_mut().for_each(|(turns, _)| *turns -= 1);
+        (went_up, !released.is_empty())
     }
 }
 
@@ -254,7 +253,7 @@ fn connect_native<S: 'static>(mut app: rune::App<S>) -> rune::App<S> {
     app.runtime.shared_popup_sync = Some(sync(window.clone()));
     let (handle, here) = (app.handle(), window.clone());
     let app = super::release::on_window_pointer(app, move |event| {
-        if super::release::is_release(event) { here.note_release(); handle.update(|_, _| {}) }
+        if super::release::is_release(event) { here.note_release(event.button()); handle.update(|_, _| {}) }
     });
     on_window(app, move |handle| window.note(handle.clone()))
 }
@@ -279,7 +278,7 @@ pub fn shared_window<S: 'static>(mut spec: SharedWindowSpec<S>, open: impl FnOnc
         let (own, here) = (spec.options.window_pointer_hook().map(|hook| hook.0.clone()), window.clone());
         spec = spec.on_window_pointer(move |event| {
             if let Some(own) = &own { (own.lock().unwrap_or_else(PoisonError::into_inner))(event) }
-            if super::release::is_release(event) { here.note_release(); here.wake() }
+            if super::release::is_release(event) { here.note_release(event.button()); here.wake() }
         });
     }
     let handle = open(spec);
@@ -408,8 +407,8 @@ fn turn<S: HasIx>(s: &mut S, window: &Arc<Window>, op: SharedPopupOp, tx: &mut T
         }
     }
     let (went_up, waits) = window.releases();
-    if went_up { super::release::went_up(s, tx) }
-    changed |= went_up | waits;
+    changed |= !went_up.is_empty() | waits;
+    for button in went_up { super::release::went_up(s, button, tx) }
     outcome.mutated |= changed;
     outcome
 }
@@ -465,9 +464,9 @@ fn notes<S: HasIx>(s: &mut S, tx: &mut Tx) -> bool {
                 if let Some(p) = shared.borrow_mut().slots.iter_mut().flatten().find(|p| p.id == Some(id)) { p.id = None; p.refuse(&format!("{reason:?}")); changed = true }
                 continue;
             }
-            // The window hears no button of a popup.
+            // The window hears no button of a popup, and Rune doesn't say which one it was.
             PopupNotification::PointerButtonOnPopup { pressed: false, .. } => {
-                if let Some(window) = &s.ix_mut().popups.here().window { window.note_release() }
+                if let Some(window) = &s.ix_mut().popups.here().window { window.note_release(None) }
                 changed = true;
                 continue;
             }
@@ -961,9 +960,9 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
         })
         .children(over.into_iter().map(|o| o.1))
         // A press here is outside the other popups.
-        .on_any_press(move |s: &mut S, _, e: rune::PointerEvent, tx| {
+        .on_any_press(move |s: &mut S, button, e: rune::PointerEvent, tx| {
             let hear: Vec<Observer> = s.ix().popups.of(tx).map_or_else(Vec::new, |p| p.borrow().observers.values().cloned().collect());
-            for f in hear { f([at[0] + e.window_x, at[1] + e.window_y]) }
+            for f in hear { f([at[0] + e.window_x, at[1] + e.window_y], button) }
             popup::went_down(s, tx);
         })
         .children(cover.map(|over| over(me.as_str(), [at[0], at[1], size[0], size[1]])).unwrap_or_default())

@@ -220,10 +220,8 @@ the headless run. What this showed:
 
 ## Known differences
 
-- **Two buttons down at once.** Jewel waits for the button whose press was outside the popup. Ruwel closes the popup when the first
-  of the two goes up, because `App::on_window_pointer` of Rune doesn't say which button it was (#1121).
-- **The middle button, and the buttons for back and forward.** Jewel closes the popup when the button goes up. Ruwel closes it when the
-  button goes down, because that function doesn't tell of these buttons (#1121).
+- **Two buttons down at once, and one goes up in a popup.** Jewel waits for the button whose press was outside the popup. Ruwel closes
+  the popup when any button goes up in a popup of the same window, because Rune's popup host doesn't say which button it was (#1121).
 
 ## Not verified yet
 
