@@ -321,13 +321,15 @@ A screen reader finds each item of such a popup once, and hears which one has th
 ### Actions and shortcuts in a popup
 
 Each popup is a tree of its own, and Rune looks for an action only in the tree of the handler that asks for it. So
-`Tx::dispatch_action` in a popup doesn't find what the window binds. Ruwel has three functions for a handler in a popup:
+`Tx::dispatch_action` in a popup doesn't find what the window binds. Ruwel has four functions for a handler in a popup:
 
 - **`popup::dispatch_action(s, id, tx)`** waits until the popups that close are gone and the focus is back. Then it runs the action from
   there: in the window, or in the dialog that the popup belongs to. If the popup stays open, only the popup's own bindings count. The items of
   menus do this by themselves, also with `Tx::dispatch_action`.
 - **`popup::when_back(s, job, tx)`** runs any other work at that moment, such as what needs the element with the focus.
 - **`popup::set_keymap(s, keymap, tx)`** changes the keymap of the window. `Tx::set_keymap` in a popup changes only the popup's own.
+- **`popup::in_window(s, job, tx)`** runs `job` in a handler of the window while the popup stays open. `Tx::capture_frame` needs it: Rune
+  gives a picture only to the window.
 
 Each popup gets the keymap of its window, so a shortcut works in a dialog that binds its action.
 
