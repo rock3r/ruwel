@@ -999,7 +999,7 @@ impl<'a, S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'a, S, G, 
     /// What covers the dialog while files are over it.
     fn drop_target(&self) -> El {
         let (colors, metrics) = (&self.t.popup_container.colors, &self.t.popup_container.metrics);
-        el().key("bug_report.drop").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().fill(colors.background).radius(metrics.corner_size.resolve(WIDTH, 0.0))
+        el().key("bug_report.drop").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).raise().center().fill(colors.background).radius(metrics.corner_size.resolve(WIDTH, 0.0))
             .border(self.t.global_metrics.outline_width, self.t.global_colors.outlines.focused)
             .child(text(self.app.bug_report.drop.to_string()).font(self.t.typography.h3_text_style.to_rune()).color(self.t.content_color))
     }
@@ -1046,13 +1046,18 @@ impl<'a, S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'a, S, G, 
     /// A box with a border that shows the focus.
     fn boxed(&self, content: El, width: f32, focused: bool) -> El {
         let (colors, outline) = (&self.t.global_colors, self.t.global_metrics.outline_width);
-        let boxed = content.w(width).border(1.0, if focused { colors.borders.focused } else { colors.borders.normal });
+        let boxed = content.w(width).border(BORDER, if focused { colors.borders.focused } else { colors.borders.normal });
         if focused { boxed.outline(outline, -outline / 2.0, colors.outlines.focused) } else { boxed }
+    }
+
+    /// For [`Self::boxed`]: what scrolls ends at the border, and doesn't cover it.
+    fn scroll_in_border(&self, key: &str, content: El) -> El {
+        col().w_full().h_full().py(BORDER).child(self.scroll(key, content).w_full().grow(1.0).min_h(0.0))
     }
 
     fn files(&self, preview: &Preview, width: f32) -> El {
         let get_mut = self.get_mut;
-        let list = col().w_full().py(SPACE / 2.0).children((0..preview.shown.len()).map(|i| self.file(preview, i)));
+        let list = col().w_full().py(SPACE / 2.0 - BORDER).children((0..preview.shown.len()).map(|i| self.file(preview, i)));
         let list = col().key(FILES).role("listbox").label(self.app.bug_report.files.to_string()).focusable(true).no_focus_ring()
             .chain_on_focus_change(move |s: &mut S, focused, tx| { tx.instant(); on_preview(s, get_mut, |preview| preview.list_focused = focused) })
             .on_key(move |s: &mut S, k, tx| {
@@ -1065,7 +1070,7 @@ impl<'a, S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'a, S, G, 
                 });
                 handled
             })
-            .child(self.scroll(FILES, list).w_full().h_full());
+            .child(self.scroll_in_border(FILES, list));
         self.boxed(list, width, preview.list_focused)
     }
 
@@ -1101,7 +1106,7 @@ impl<'a, S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'a, S, G, 
         let key = format!("{CONTENTS}{}.{}", preview.id, preview.selected);
         let row_height = self.t.editor_text_style.line_height.ceil();
         let shown = match (&preview.shown[preview.selected], &preview.image) {
-            (Shown::Text(_), _) => self.scroll(&key, self.text(preview, width)).w_full().h_full(),
+            (Shown::Text(_), _) => self.scroll_in_border(&key, self.text(preview, width)),
             (Shown::Image(_), Some((image, _))) => match (image.error(), image.size()) {
                 (Some(error), _) => note(fill(&self.app.bug_report_errors.image_not_shown, &[("why", &error.to_string())])),
                 (None, None) => note(texts.reading_image.to_string()),
@@ -1142,7 +1147,7 @@ impl<'a, S: HasIx + HasScrolls + 'static, G: Get<S>, M: GetMut<S>> Ui<'a, S, G, 
                 row().w_full().h(height).center_y().child(text(line.unwrap_or_default()).font(style).rounded_lines().text_box_trim(rune::TextBoxTrim::Both).text_box_edge(rune::TextBoxOver::Content, rune::TextBoxUnder::Content).single_line().color(color))
             })
             .virtual_rows_version((preview.id, selected, columns)).virtual_overscan(0.5, 0.25);
-        col().w_full().padding(SPACE).child(lines)
+        col().w_full().px(SPACE).py(SPACE - BORDER).child(lines)
     }
 }
 
@@ -1152,6 +1157,8 @@ fn on_preview<S>(s: &mut S, get_mut: impl GetMut<S>, change: impl FnOnce(&mut Pr
 
 /// The space around the contents of a file, and between other small parts.
 const SPACE: f32 = 8.0;
+/// The border of the list of files and of the contents.
+const BORDER: f32 = 1.0;
 const ATTACHMENT_HEIGHT: f32 = 28.0;
 const FILES_WIDTH: f32 = 220.0;
 const NARROW: f32 = 480.0;
