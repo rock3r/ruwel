@@ -187,11 +187,12 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
     };
     // An animated section on its way cuts its content on purpose (#694): Rune's own transitions set
     // `moving` or `revealing`, but this one is a layout that changes every frame.
-    let in_moving_section = |e: &ElementInfo| -> bool {
-        std::iter::successors(parent_of(e), |a| parent_of(a)).any(|a| a.trace_name == Some(super::animated_section::MOVING))
+    // And the copy of a popup that the window lays out only to measure it shows nowhere.
+    let not_at_rest = |e: &ElementInfo| -> bool {
+        std::iter::successors(parent_of(e), |a| parent_of(a)).any(|a| matches!(a.trace_name, Some(super::animated_section::MOVING | super::shared_popup::MEASURED)))
     };
     let present = |e: &ElementInfo| -> bool {
-        if !candidate(e) || in_moving_section(e) {
+        if !candidate(e) || not_at_rest(e) {
             return false;
         }
         if has_visible_area(e) {

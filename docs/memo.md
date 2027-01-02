@@ -96,7 +96,7 @@ state and does this:
 
 1. It records `Runtime::elements()` and renders the pixels headless.
 2. It builds the view again with every `memo_pure` bypassed, so every subtree is fresh.
-3. It compares the elements and the pixels. Any difference is an error.
+3. It compares the elements and the pixels, also of the native popups. Any difference is an error.
 4. It builds the view once more with the memos, so the runtime continues as before.
 
 When only some pixels differ, the check does all steps once more. It reports an error only when the

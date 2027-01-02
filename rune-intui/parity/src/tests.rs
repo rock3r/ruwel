@@ -6,6 +6,7 @@
 //! After every step, the shadow bypass check (`ruwel::memo::Shadow`) builds the settled state again
 //! with every `memo_pure` bypassed and compares the elements and the pixels.
 use crate::fixtures::{self, Spec};
+use ruwel::layout_lint::{Tree, Violation, lint_runtime, lint_tree};
 pub(crate) use crate::player::*;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Map, Value, json};
@@ -19,41 +20,58 @@ pub(crate) const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../s
 
 pub fn run<S: Spec>(sc: &Value) -> Vec<Value> { play::<S>(sc).0 }
 
-/// [`run`], and the runtime as the scenario left it.
-pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
+/// [`run`], and the runtime as the scenario left it. The popups go through the patches to Rune, so they are in the window's tree.
+pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) { checked(runtime::<S>(), sc) }
+
+/// What the scenario `sc` observes with the popups in Rune's own host, as an app has them. The comparison with Jewel uses this.
+pub fn observed<S: Spec>(sc: &Value) -> Vec<Value> { checked(shared_runtime::<S>(2.0, |_| ()), sc).0 }
+
+/// Plays `sc` in `rt`, and fails for a stale memo.
+fn checked<S: Spec>(rt: Runtime<S>, sc: &Value) -> (Vec<Value>, Runtime<S>) {
     let mut shadow = ruwel::memo::Shadow::new();
     let name = sc["name"].as_str().unwrap_or("?");
-    play_with::<S>(sc, |_, step_n, rt| {
+    play_in(rt, &mut Hand::default(), sc, |_, step_n, rt| {
         if let Err(e) = shadow.check(rt) { panic!("{}/{name}, step {step_n}: {e}", S::NAME); }
     })
+}
+
+/// The layout problems in the window and in each popup of Rune's host.
+fn problems<S: Spec>(rt: &Runtime<S>) -> Vec<Violation> {
+    let mut all = lint_runtime(rt, S::SIZE);
+    let Some(host) = ruwel::shared_popup::host_in(&rt.state) else { return all };
+    for (_, id) in ruwel::shared_popup::open(&rt.state) {
+        if let Some(at) = host.root_relative_rect(id) { all.extend(lint_tree(Tree::Popup(host, id), (at.width(), at.height()))) }
+    }
+    all
 }
 
 
 /// Lints `S`'s settled `normal` scene, every forced scene in `S::SCENES`, `normal@1x` at `1.0x`
 /// display scale, and every scenario step that marks a `snap` (#278, #314, #315).
-pub fn lint_fixture<S: Spec>(scenarios: &[Value]) -> Vec<(String, Vec<ruwel::layout_lint::Violation>)> {
+pub fn lint_fixture<S: Spec>(scenarios: &[Value]) -> Vec<(String, Vec<Violation>)> {
     let mut frames = Vec::new();
     let mut saw_normal = false;
     for &(name, setup) in S::SCENES {
-        let rt = settled_scene_runtime::<S>(2.0, setup);
+        let rt = settled_shared_runtime::<S>(2.0, setup);
         let key = if name == "normal" {
             saw_normal = true;
             "normal".to_owned()
         } else {
             format!("scene:{name}")
         };
-        frames.push((key, ruwel::layout_lint::lint_runtime(&rt, S::SIZE)));
+        frames.push((key, problems(&rt)));
     }
     if !saw_normal {
-        let rt = settled_scene_runtime::<S>(2.0, |_| {});
-        frames.insert(0, ("normal".to_owned(), ruwel::layout_lint::lint_runtime(&rt, S::SIZE)));
+        let rt = settled_shared_runtime::<S>(2.0, |_| {});
+        frames.insert(0, ("normal".to_owned(), problems(&rt)));
     }
-    let rt_1x = settled_scene_runtime::<S>(1.0, |_| {});
-    frames.push(("normal@1x".to_owned(), ruwel::layout_lint::lint_runtime(&rt_1x, S::SIZE)));
+    let rt_1x = settled_shared_runtime::<S>(1.0, |_| {});
+    frames.push(("normal@1x".to_owned(), problems(&rt_1x)));
     for sc in scenarios {
-        play_with::<S>(sc, |step, _, rt| {
+        play_in(shared_runtime::<S>(2.0, |_| ()), &mut Hand::default(), sc, |step, _, rt| {
             if let Some(snap) = step["snap"].as_str() {
-                frames.push((snap.to_owned(), ruwel::layout_lint::lint_runtime(rt, S::SIZE)));
+                rest_popups(rt);
+                frames.push((snap.to_owned(), problems(rt)));
             }
         });
     }

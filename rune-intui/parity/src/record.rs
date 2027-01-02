@@ -4,7 +4,7 @@
 //! Each open popup is a picture of its own (`<snap>.popup.<name>.png`), and `<snap>.popups.json` lists them, as the oracle's
 //! on-screen capture does (`bin/parity/popup_frames.rs`).
 use crate::fixtures::{self, Spec};
-use crate::player::{Hand, play_in, rest, runtime, scene_runtime, settle, settled_scene_runtime, shared_runtime};
+use crate::player::{Hand, play_in, rest_popups, runtime, scene_runtime, settled_scene_runtime, settled_shared_runtime, shared_runtime};
 use rune::Runtime;
 use rune::render::surface_alpha::{straight_alpha, straight_alpha_encoded};
 use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
@@ -146,11 +146,6 @@ fn move_by(node: &mut Value, x: f64, y: f64) {
     for child in node["children"].as_array_mut().into_iter().flatten() { move_by(child, x, y) }
 }
 
-/// Lets the popups of Rune's own host come and get to rest. A clocked fixture's clock stands still.
-fn rest_popups<S: Spec>(rt: &mut Runtime<S>) {
-    if !fixtures::paused_clock::<S>() && !ruwel::shared_popup::open(&rt.state).is_empty() { rest(rt) }
-}
-
 /// Records one part of a fixture into `dir`.
 pub fn record<S: Spec>(part: &Part, host: Host, dir: &Path) {
     let mut camera = Camera { renderer: None };
@@ -159,12 +154,7 @@ pub fn record<S: Spec>(part: &Part, host: Host, dir: &Path) {
             let setup = S::SCENES.iter().find(|(n, _)| n == name).expect("a scene of the fixture").1;
             let mut rt = match host {
                 Host::Patches => settled_scene_runtime::<S>(2.0, setup),
-                Host::Rune => {
-                    let mut rt = shared_runtime::<S>(2.0, |rt| setup(&mut rt.state));
-                    if fixtures::paused_clock::<S>() { for _ in 0..3 { rt.frame(0.0); } } else { settle(&mut rt) }
-                    rest_popups(&mut rt);
-                    rt
-                }
+                Host::Rune => settled_shared_runtime::<S>(2.0, setup),
             };
             camera.take(&mut rt, dir, name);
             // The tree at the start, as Rune's `--tree` writes it. A list mounts a few rows outside its viewport in the second
