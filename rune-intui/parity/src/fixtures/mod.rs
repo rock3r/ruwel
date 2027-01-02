@@ -52,7 +52,7 @@ pub struct Fixture {
     pub run: fn(Vec<String>),
     /// Writes the pictures and the trees of one part of the fixture (`record.rs`).
     #[cfg(not(target_arch = "wasm32"))]
-    pub record: fn(&crate::record::Part, &std::path::Path),
+    pub record: fn(&crate::record::Part, crate::record::Host, &std::path::Path),
     /// Plays a shared scenario through Rune's `Runtime` and returns one observation per step.
     #[cfg(test)]
     pub scenario: fn(&Value) -> Vec<Value>,

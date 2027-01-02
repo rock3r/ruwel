@@ -5,7 +5,7 @@
 //! out while only one fixture exists. `--list-fixtures` prints the fixture names, and
 //! `--fixture <name> --list-scenes` prints that fixture's forced-state scenes, one per line.
 //! `--record <out> <scenarios>` writes the pictures and the trees of all fixtures, or of the `--fixture`, which the parity run
-//! compares with Jewel (`record.rs`).
+//! compares with Jewel (`record.rs`). With `--rune-host`, Rune's own popup host shows the popups (`ruwel::shared_popup`).
 //! `--gpu-info` prints the GPU adapter of Rune's headless renderer as JSON (for tools/provenance.py).
 //! `--perf-warn-canary` causes one Rune warning on purpose, on stderr. `--check-perf-warnings <log>`
 //! sorts the Rune warnings in a log of stderr and fails when the canary is missing or a warning is
@@ -51,7 +51,8 @@ fn main() {
         let only = args.iter().position(|a| a == "--fixture").map(|i| args.get(i + 1).map_or("", String::as_str));
         let fixtures: Vec<_> = fixtures::ALL.iter().filter(|f| only.is_none_or(|o| o == f.name)).collect();
         if fixtures.is_empty() { fail("no such fixture; see --list-fixtures") }
-        return record::record_all(&fixtures, &scenarios, &out);
+        let host = if args.iter().any(|a| a == "--rune-host") { record::Host::Rune } else { record::Host::Patches };
+        return record::record_all(&fixtures, host, &scenarios, &out);
     }
     let fixture = match args.iter().position(|a| a == "--fixture") {
         Some(i) => {

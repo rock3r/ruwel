@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerates both sides and compares them; exits non-zero on any failed check.
-# Usage: ./run_parity.sh [--skip-jewel] [--focus-tests] [--interfere] [--yes] [--headless] [--fresh]
+# Usage: ./run_parity.sh [--skip-jewel] [--focus-tests] [--interfere] [--yes] [--headless] [--fresh] [--rune-host]
 # --skip-jewel reuses out/jewel (oracle run and styling dump) and out/jewel_screen. It prints their
 # provenance and fails if the oracle sources or scenarios changed since the runs that made them
 # (tools/provenance.py check).
@@ -32,11 +32,13 @@
 # --fresh ignores the cache: it captures every fixture, and fails when a capture differs from the
 # cache entry with the same key, naming the fixture and the frame. --focus-tests implies it. The
 # nightly run uses it.
+# --rune-host shows Ruwel's popups with Rune's own popup host (ruwel::shared_popup), and not through the patches to Rune (#1076).
 set -eu
 skip_jewel=0
 focus_tests=0
 headless=0
 fresh=
+rune_host=
 for a in "$@"; do
   case "$a" in
     --skip-jewel) skip_jewel=1 ;;
@@ -45,6 +47,7 @@ for a in "$@"; do
     --yes) RUWEL_FOCUS_CONSENT=1; export RUWEL_FOCUS_CONSENT ;;
     --headless) headless=1 ;;
     --fresh) fresh=1 ;;
+    --rune-host) rune_host=1 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -156,10 +159,13 @@ unset RUNE_PERF_WARN
 "$B" --perf-warn-canary 2>>"$PW"
 # The pictures and the trees of the forced scenes, which check the colour resolver alone, and of the shared scenarios,
 # played through real input: one of each per step with a snap.
-"$B" --record "$H/out/rune" "$H/scenarios" 2>>"$PW"
+[ -z "$rune_host" ] || echo "The popups of Ruwel are from Rune's own popup host."
+"$B" --record "$H/out/rune" "$H/scenarios" ${rune_host:+--rune-host} 2>>"$PW"
 python3 "$H/tools/provenance.py" rune --out "$H/out/rune/provenance.json" --bin "$B" --scale 2
 # Per-step observations through Rune's Runtime (pointer hit-testing, Tab traversal, key routing).
-cargo test -q
+# A failed test fails the run at its end: the goldens are there by now, so the comparison still runs.
+tests_failed=0
+cargo test -q --no-fail-fast || tests_failed=1
 [ $headless -eq 0 ] || echo "headless run, not a gate" > "$H/out/parity.log"
 # The comparator goes over millions of pixels, so its own package is built with optimisation here (3 minutes
 # in place of 28; level 1 does not inline its loops). The tests above keep the plain build, which compiles faster.
@@ -178,4 +184,5 @@ if [ $golden_drift -eq 1 ]; then
   echo "GOLDEN DRIFT: a fresh capture differs from the cached goldens with the same key (lines starting GOLDEN DRIFT above)."
   status=1
 fi
+if [ $tests_failed -eq 1 ]; then echo "TESTS FAILED: see the output of cargo test above."; status=1; fi
 exit $status
