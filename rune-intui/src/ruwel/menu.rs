@@ -949,7 +949,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     let activate: Action<S> = match e {
         Entry::Item(i) => {
             let (on_click, close_all) = (i.on_click.clone(), lv.close_all.clone());
-            Rc::new(move |s: &mut S, tx: &mut Tx| { let mode = state(s).mode_at(depth); on_click(s, tx); close_all(s, mode, tx) })
+            Rc::new(move |s: &mut S, tx: &mut Tx| { let mode = state(s).mode_at(depth); on_click(s, tx); popup::pass_actions(s, tx); close_all(s, mode, tx) })
         }
         // Jewel 0.43's `MenuSubmenuItem` only opens its submenu on a click (`onSelectedChange(true)`,
         // 1076-1081): a click on the item whose submenu is open leaves it, and what it opened, open.

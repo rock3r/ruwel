@@ -78,9 +78,9 @@ pub(crate) fn run_noted(pane: &RefCell<Pane>, action: String, tx: &mut Tx) {
     if let Some(focus) = pane.focus.clone() { tx.focus(focus, false) }
 }
 
-/// [`run_next`] as the focus moves, if it goes back to the pane and did so at once.
-pub(crate) fn run_if_back<S: 'static>(pane: &RefCell<Pane>, back: bool, tx: &mut Tx) {
-    let at_once = pane.borrow().next.as_ref().is_some_and(|next| rune::commit_generation() <= next.at + 1);
+/// [`run_next`] as the focus moves, if it goes back to the pane and did so at once. While a menu closes, its own commits count too.
+pub(crate) fn run_if_back<S: HasIx>(s: &S, pane: &RefCell<Pane>, back: bool, tx: &mut Tx) {
+    let at_once = pane.borrow().next.as_ref().is_some_and(|next| rune::commit_generation() <= next.at + 1) || popup::menu_has_focus(s);
     if back && at_once { run_next::<S>(pane, tx) } else { pane.borrow_mut().next = None }
 }
 

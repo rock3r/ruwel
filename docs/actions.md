@@ -42,7 +42,8 @@ let copy = if s.selection.is_empty() { Binding::Disabled } else { Binding::Enabl
 editor.bind_action("edit.copy", copy, |s: &mut App, tx| s.copy(tx))
 ```
 
-A shortcut and `Tx::dispatch_action` run the nearest enabled binding, from the element with the focus to the root.
+A shortcut and `Tx::dispatch_action` run the nearest enabled binding, from the element with the focus to the root. In a handler of
+a popup, call [`popup::dispatch_action`](popups.md#actions-and-shortcuts-in-a-popup) instead.
 
 | Binding | What happens |
 | --- | --- |
@@ -285,7 +286,7 @@ impl HasKeymapPage for App {
     fn keymap_changed(&mut self, tx: &mut Tx) {
         save(self.page.user().to_string());
         self.keys = Keys::new(self.page.keymap());
-        tx.set_keymap(self.keys.rune());
+        ruwel::popup::set_keymap(self, self.keys.rune(), tx);
     }
 }
 
@@ -321,7 +322,7 @@ root.child(view.page.h_full()).children(view.popups)
 use ruwel_app_core::keys::{ClaimKey, Keys, UseKeys};
 
 let keys = Keys::new(&keymap);
-app.keymap(keys.rune());                   // and `tx.set_keymap(keys.rune())` when the user changes a shortcut
+app.keymap(keys.rune());                   // and `popup::set_keymap(s, keys.rune(), tx)` when the user changes a shortcut
 root.use_keys::<App>(&s.keys);             // on the window's root element, in the view
 list.claim_key("q".parse()?, |s: &mut App, _| s.close_preview());
 ```

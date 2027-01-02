@@ -222,8 +222,10 @@ pub fn opened<S: HasIx>(s: &mut S, key: impl Into<UiKey>) {
 pub fn menu_open<S: HasIx>(s: &S) -> bool { s.ix().popup.as_ref().is_some_and(|key| !MODALS.with(|m| m.borrow().contains(key))) }
 
 /// Whether the focus may be in a menu ([`menu_open`]), as the view is drawn: also right after it closed, because the focus
-/// goes back in the commit after that.
-pub fn menu_has_focus<S: HasIx>(s: &S) -> bool { menu_open(s) || CLOSED.get().is_some_and(|at| rune::commit_generation() <= at + 1) }
+/// goes back in the commit after that, or a few later with Rune's own popup host.
+pub fn menu_has_focus<S: HasIx>(s: &S) -> bool {
+    menu_open(s) || CLOSED.get().is_some_and(|at| rune::commit_generation() <= at + 1) || s.ix().popups.is_returning()
+}
 
 /// Records that the open popup closed: the content behind takes the hover back, as Compose sends it
 /// an `Enter` when the layer goes (L:523-529), and the control that had focus when it opened takes
@@ -281,6 +283,32 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     ix.on_popup = 1;
     ix.focused_behind = outer.focused_behind;
     super::interaction::settle_native_hover(ix);
+}
+
+/// Runs the action `id` from the element with the focus to the root, as `Tx::dispatch_action` does, also for a handler in a popup that
+/// closes. With Rune's own popup host a popup is a tree of its own, and `Tx::dispatch_action` looks for the action only there. This waits
+/// until the focus is back in the window, or in the dialog that the popup belongs to. An item of a menu does it by itself.
+pub fn dispatch_action<S: HasIx>(s: &mut S, id: impl Into<String>, tx: &mut Tx) {
+    let id = id.into();
+    when_back(s, move |_, tx| tx.dispatch_action(id), tx)
+}
+
+/// Does [`dispatch_action`] for the actions that a handler asked `tx` for.
+pub(crate) fn pass_actions<S: HasIx>(s: &mut S, tx: &mut Tx) {
+    for id in tx.take_cold(|cold| &mut cold.dispatch_actions) { dispatch_action(s, id, tx) }
+}
+
+/// Runs `job` once the popups that close now are gone and the focus is back, in a handler of the tree that has the focus then: the window's,
+/// or an open dialog's. Without an open popup it runs at once.
+pub fn when_back<S: HasIx>(s: &mut S, job: impl FnOnce(&mut S, &mut Tx) + 'static, tx: &mut Tx) {
+    if let Some(job) = super::shared_popup::when_back(s, Box::new(job), tx) { job(s, tx) }
+}
+
+/// Changes the keymap of the window, also for a handler in one of its popups, such as a dialog with the app's settings. `Tx::set_keymap` changes only
+/// the one of the tree that the handler is in. The open popups follow the window.
+pub fn set_keymap<S: HasIx>(s: &S, keymap: rune::Keymap, tx: &mut Tx) {
+    super::shared_popup::set_keymap(s, &keymap, tx);
+    tx.set_keymap(keymap)
 }
 
 /// Records that the popup keyed `key` took the place of the open one, whose controls are keyed
