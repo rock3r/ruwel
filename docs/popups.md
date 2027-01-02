@@ -232,6 +232,9 @@ Such a window has popups of its own, and they close with it. But the focus and t
 windows of one state can't each have a different menu open. If both show the same menu button, its menu opens in both. Both limits
 are the same with Ruwel's patches to Rune.
 
+In a test of such an app, `shared_popup::id`, `shared_popup::open` and `Popups::host` see only the popups of the window that had the
+last turn. Run a frame of a window before you read its popups.
+
 Such a popup is a tree of its own. It has its own layout, focus, text input and accessibility. The
 window has no copy of it:
 

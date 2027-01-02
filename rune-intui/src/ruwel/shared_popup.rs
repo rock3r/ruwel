@@ -28,7 +28,7 @@ use rune_host::runtime::api::shared_popup::{SharedPopupOp, SharedPopupOutcome};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -194,6 +194,9 @@ thread_local! {
     static TURNS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
     /// The [`Access`] of the same types of state, for what knows only that a state is `'static`.
     static ACCESS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
+    /// The popups that a window's view asked for, until the window's next turn: a view can't change the state. By the type of state and the
+    /// window's key.
+    static ASKED: RefCell<HashMap<(TypeId, Option<String>), Weak<RefCell<Shared>>>> = RefCell::default();
     /// The types of state that [`connect`] got.
     static CONNECTED: RefCell<HashSet<TypeId>> = RefCell::default();
     /// The apps' own handlers (`Vec<OnEvent<S>>`) for each type of state `S`. Rune takes a plain function, which can hold no data, so
@@ -328,7 +331,11 @@ fn turn<S: HasIx>(s: &mut S, window: &Arc<Window>, op: SharedPopupOp, tx: &mut T
     let run = <PopupHost as rune_host::app::SharedPopupHost>::shared_popup_op_for::<S>;
     let popups = &mut s.ix_mut().popups;
     popups.turn = tx.window_key().map(Rc::from);
-    popups.here().window = Some(window.clone());
+    let here = popups.here();
+    here.window = Some(window.clone());
+    // Rune drops a request for the focus that finds no element in this turn. So the window's first popup opens in it, before its `on_mount`.
+    let asked = ASKED.with_borrow_mut(|asked| asked.remove(&(TypeId::of::<S>(), tx.window_key().map(str::to_owned))));
+    if let Some(shared) = asked.and_then(|asked| asked.upgrade()) { here.shared = Some(shared) }
     let req = match &op {
         SharedPopupOp::Sync(req) => req,
         SharedPopupOp::ParentClosed => {
@@ -627,7 +634,7 @@ pub(super) fn takes_tab<S: 'static>(key: &UiKey, dialog: Option<UiKey>) -> bool 
 /// Whether Rune's own host shows the popup keyed `key`, or is asked to. For a view.
 pub(super) fn shows<S: 'static>(key: &UiKey) -> bool { of::<S>().is_some_and(|shared| shared.borrow().slots.iter().flatten().any(|p| p.key == *key)) }
 
-/// The native popup keyed `key` in the window of `state`, if it is open. Tests use it with [`Popups::host`].
+/// The native popup keyed `key`, if it is open in the window of `state` that had the last turn. Tests use it with [`Popups::host`].
 pub fn id<S: 'static>(state: &S, key: &str) -> Option<PopupId> { of_state(state)?.borrow().id(key) }
 
 /// What the Layout Inspector puts over the content of a popup, from the popup's key and its place in the window's points.
@@ -694,7 +701,7 @@ pub fn host_in<S: 'static>(state: &S) -> Option<&PopupHost> { let popups = popup
 /// [`host_in`], to send input to a popup.
 pub fn host_in_mut<S: 'static>(state: &mut S) -> Option<&mut PopupHost> { Some(access::<S>()?.1(state).host()) }
 
-/// The open native popups in the window of `state`, by key, the lowest first. Tests use it with [`Popups::host`].
+/// The open native popups in the window of `state` that had the last turn, by key, the lowest first. Tests use it with [`Popups::host`].
 pub fn open<S: 'static>(state: &S) -> Vec<(UiKey, PopupId)> {
     let Some(shared) = of_state(state) else { return Vec::new() };
     let mut open: Vec<_> = shared.borrow().slots.iter().flatten().filter_map(|p| Some((p.order, p.key.clone(), p.id?))).collect();
@@ -769,6 +776,7 @@ impl Opener {
         #[cfg(not(target_arch = "wasm32"))]
         TURNS.with_borrow_mut(|t| { t.entry(TypeId::of::<S>()).or_insert_with(|| Rc::new(turn::<S> as Turn<S>)); });
         ACCESS.with_borrow_mut(|a| { a.entry(TypeId::of::<S>()).or_insert_with(|| { let access: Access<S> = (|s| &s.ix().popups, |s| &mut s.ix_mut().popups); Rc::new(access) }); });
+        ASKED.with_borrow_mut(|asked| asked.insert((TypeId::of::<S>(), cx.window_key().map(str::to_owned)), Rc::downgrade(shared)));
         let scale = cx.env().scale;
         let size = shared.borrow().size(cx, key).map(|r| [r[0].floor().max(1.0), r[1].floor().max(1.0)]);
         let known = shared.borrow().geometry(scale);
