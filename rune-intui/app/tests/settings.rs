@@ -1,6 +1,6 @@
 //! The settings dialog, driven without a window.
-use rune::{Color, Cx, El, TextEdit, col, render::{KIND_GLYPH, KIND_RECT}, row};
-use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, ListComboBoxProps, ListComboState, Scrolls, Theme, button, icons::Embedded, list_combo_box, list_combo_box_popup, popup::native_border, text_field::TextField, theme::{AppTexts, FlagTexts, Plural, SettingsTexts, Texts}};
+use rune::{Color, Cx, El, TextEdit, col, render::{Instance, Kind}, row};
+use ruwel::{ButtonKind, HasIx, HasScrolls, Icons, Ix, ListComboBoxProps, ListComboState, Scrolls, Theme, button, icons::Embedded, shared_popup, list_combo_box, list_combo_box_popup, popup::native_border, text_field::TextField, theme::{AppTexts, FlagTexts, Plural, SettingsTexts, Texts}};
 use ruwel_app::settings::{self, APPLY, CANCEL, OK, OwnPage, PAGE, RESET, SEARCH, SETTINGS, Settings, TREE, choices_key, option_key, row_key, settings_dialog, settings_popups};
 use ruwel_app_core::{flags::{Flag, Flags, Info, Sources}, settings::{Page, PageOption, Pages}};
 use ruwel_test::{TestWindow, Ui, key, role, text};
@@ -99,10 +99,22 @@ fn choose(ui: &mut Ui<App>, option: &str, choice: usize) {
 type Rgba = [u8; 4];
 fn colour(c: Color) -> Rgba { [rune::color::srgb_encode(c.r), rune::color::srgb_encode(c.g), rune::color::srgb_encode(c.b), c.a].map(|v| (v * 255.0).round() as u8) }
 fn drawn(c: [f32; 4]) -> Rgba { c.map(|v| (v * 255.0).round() as u8) }
+/// What the dialog draws, in pixels of the dialog. The parts that scroll are at the places where the user sees them.
+fn drawing(ui: &Ui<App>) -> Vec<Instance> {
+    let host = shared_popup::host_in(&ui.rt.state).unwrap();
+    let scene = host.popup_scene(shared_popup::id(&ui.rt.state, SETTINGS).unwrap()).unwrap();
+    scene.instances.iter().map(|&(mut i)| {
+        // 0 is for what doesn't scroll.
+        if let Some(node) = scene.spatial_nodes.get(usize::from(i.spatial_id())).filter(|_| i.spatial_id() != 0) { for axis in 0..2 { i.rect[axis] += node.offset[axis] } }
+        i
+    }).collect()
+}
 /// The options that have the frame of the search around them, and are in view.
 fn marked(ui: &Ui<App>, t: &Theme) -> Vec<String> {
     let orange = colour(t.palette.orange(if t.is_dark { 4 } else { 6 }));
-    let frames: Vec<[f32; 4]> = ui.rt.instances.iter().filter(|i| i.params[1] == KIND_RECT && drawn(i.border) == orange).map(|i| i.rect.map(|v| v / 2.0)).collect();
+    let [x, y, ..] = ui.get(SETTINGS).bounds;
+    let frames: Vec<[f32; 4]> = drawing(ui).iter().filter(|i| i.kind() == Some(Kind::Rect) && drawn(i.border) == orange).map(|i| i.rect.map(|v| v / 2.0))
+        .map(|[left, top, width, height]| [left + x, top + y, width, height]).collect();
     let around = |b: [f32; 4], f: &[f32; 4]| f[0] < b[0] && f[1] < b[1] && f[0] + f[2] > b[0] + b[2] && f[1] + f[3] > b[1] + b[3] && f[3] < b[3] + 12.0;
     ui.all(key("settings.mark.*")).into_iter().filter(|mark| frames.iter().any(|frame| around(mark.bounds, frame))).map(|mark| mark.key["settings.mark.".len()..].to_owned()).collect()
 }
@@ -410,10 +422,10 @@ fn the_lists_of_the_dialog_are_native_windows() {
     let mut ui = start();
     ui.click(row_key("editor.font").as_str());
     for (control, list, page) in [(option_key("editor.font"), choices_key("editor.font"), "own"), ("own.size".to_owned(), "own.sizes".to_owned(), "own")] {
-        let before = ui.rt.popup_paints().iter().filter(|popup| !popup.exiting).count();
+        let before = shared_popup::open(&ui.rt.state).len();
         ui.click(control.as_str());
         assert!(ui.has(list.as_str()));
-        assert_eq!(ui.rt.popup_paints().iter().filter(|popup| !popup.exiting).count(), before + 1);
+        assert_eq!(shared_popup::open(&ui.rt.state).len(), before + 1);
         ui.press("escape");
         assert!(!ui.has(list.as_str()) && ui.has(SETTINGS), "Escape is for the list first");
         ui.click(row_key(page).as_str());
@@ -454,12 +466,7 @@ fn a_small_window_has_all_parts() {
 #[test]
 fn the_controls_fit_in_a_narrow_page() {
     let mut ui = start_with(Sources::default(), TestWindow::new(560.0, 420.0));
-    let handle = ui.get("settings.split.handle").bounds;
-    let (x, y) = (handle[0] + handle[2] / 2.0, handle[1] + handle[3] / 2.0);
-    ui.rt.pointer_move(x, y);
-    ui.rt.pointer_down(x, y);
-    ui.rt.pointer_move(x + 300.0, y);
-    ui.rt.pointer_up(x + 300.0, y);
+    ui.drag("settings.split.handle", 300.0, 0.0);
     for (page, option) in [("editor", "editor.tab-size"), ("editor.font", "editor.font"), ("tools.sync", "sync.server")] {
         ui.click(row_key(page).as_str());
         let (page, control) = (ui.get(PAGE).bounds, ui.get(option_key(option).as_str()).bounds);
@@ -529,8 +536,8 @@ fn the_dialog_is_drawn_in_the_colours_of_the_theme() {
     for t in [Theme::light(), Theme::dark()] {
         let window = TestWindow::new(900.0, 700.0);
         let mut ui = start_with(Sources::default(), if t.is_dark { window.dark() } else { window });
-        let shapes = |ui: &Ui<App>| ui.rt.instances.iter().filter(|i| i.params[1] == KIND_RECT).map(|i| ([i.rect[2] / 2.0, i.rect[3] / 2.0], drawn(i.fill), i.params[0] / 2.0, drawn(i.border))).collect::<Vec<_>>();
-        let letters = |ui: &Ui<App>, c: Color| ui.rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH && drawn(i.fill) == colour(c)).count();
+        let shapes = |ui: &Ui<App>| drawing(ui).iter().filter(|i| i.kind() == Some(Kind::Rect)).map(|i| ([i.rect[2] / 2.0, i.rect[3] / 2.0], drawn(i.fill), i.params[0] / 2.0, drawn(i.border))).collect::<Vec<_>>();
+        let letters = |ui: &Ui<App>, c: Color| drawing(ui).iter().filter(|i| i.kind() == Some(Kind::Glyph) && drawn(i.fill) == colour(c)).count();
         let bounds = ui.get(SETTINGS).bounds;
         let panel = shapes(&ui).into_iter().find(|(size, fill, ..)| *size == [bounds[2], bounds[3]] && *fill == colour(t.popup_container.colors.background)).expect("the dialog");
         let border = native_border(&t);

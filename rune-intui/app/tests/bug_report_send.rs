@@ -102,7 +102,7 @@ impl Run {
     #[track_caller]
     fn wait_for(&mut self, text: &str) { self.wait(text, |run| run.says(text)) }
 
-    fn texts(&self) -> Vec<String> { self.ui.rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| e.text).collect() }
+    fn texts(&self) -> Vec<String> { self.ui.texts() }
     fn says(&self, text: &str) -> bool { self.texts().iter().any(|shown| shown.contains(text)) }
     fn said(&mut self) -> Vec<(String, LiveRegion)> { self.ui.rt.take_announcements() }
     #[track_caller]
@@ -116,8 +116,7 @@ impl Run {
     #[track_caller]
     fn write(&mut self) {
         self.ui.click("open");
-        self.ui.rt.paste("It stops.");
-        self.ui.settle();
+        self.ui.type_text("It stops.");
         self.preview();
     }
     #[track_caller]
@@ -146,7 +145,7 @@ fn a_report_goes_out_after_the_preview_and_comes_back_with_its_reference() {
     let mut app = folder.run(&server);
     app.ui.click("open");
     assert!(app.says("Nothing is sent before you see all of it"), "{:?}", app.texts());
-    app.ui.rt.paste("It stops.");
+    app.ui.type_text("It stops.");
     app.ui.settle();
     app.preview();
     assert!(app.says("Send gives them to 127.0.0.1."), "{:?}", app.texts());
@@ -182,9 +181,7 @@ fn the_dialog_says_how_much_is_out_and_when_only_the_answer_is_missing() {
     fs::write(&file, bytes).unwrap();
     let mut app = folder.run(&server);
     app.ui.click("open");
-    let middle = app.ui.rt.find("bug_report");
-    app.ui.rt.drop_files(vec![file], middle);
-    app.ui.settle();
+    app.ui.drop_files("bug_report", [file]);
     app.preview();
     app.send();
     app.wait("progress", |app| app.texts().iter().any(|text| text.starts_with("Sending the report to 127.0.0.1: ") && text.ends_with(" MB of 9.5 MB.")));

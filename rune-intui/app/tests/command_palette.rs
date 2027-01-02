@@ -102,7 +102,7 @@ fn node<'a>(tree: &'a serde_json::Value, is: &dyn Fn(&serde_json::Value) -> bool
 
 /// The ids of the actions listed, from the top.
 fn listed(ui: &Ui<App>) -> Vec<String> {
-    let mut rows: Vec<_> = ui.rt.elements().into_iter().filter_map(|e| Some((e.rect[1], e.key?.strip_prefix("command_palette.row.")?.to_owned()))).collect();
+    let mut rows: Vec<_> = ui.all("command_palette.row.*").into_iter().map(|e| (e.bounds[1], e.key["command_palette.row.".len()..].to_owned())).collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     rows.into_iter().map(|(_, id)| id).collect()
 }
@@ -240,7 +240,7 @@ fn the_arrows_move_the_row_that_a_screen_reader_says_also_past_the_rows_in_view(
     ui.type_text("go to");
     let active = |ui: &Ui<App>| {
         assert_eq!(ui.focused().as_deref(), Some("command_palette.search"));
-        let tree = ui.rt.accessibility_value();
+        let tree = ruwel::shared_popup::accessibility(&ui.rt.state, command_palette::PALETTE).unwrap();
         let active = node(&tree, &|n| n["states"].as_array().is_some_and(|states| states.iter().any(|s| s == "focused"))).unwrap()["activeDescendant"].as_str()?;
         let (row, view) = (node(&tree, &|n| n["key"] == active)?, node(&tree, &|n| n["key"] == "command_palette.view")?);
         let span = |n: &serde_json::Value| { let at = |i: usize| n["bounds"][i].as_f64().unwrap(); (at(1), at(1) + at(3)) };
@@ -326,7 +326,7 @@ fn the_app_translates_the_palette() {
         with_disabled: "Includi le azioni disabilitate".into(),
     };
     let mut ui = open(|s| s.texts.command_palette = palette);
-    let named = |ui: &Ui<App>, name: &str| ui.rt.elements().iter().any(|e| e.label.as_deref() == Some(name));
+    let named = |ui: &Ui<App>, name: &str| ui.tree().contains(&format!("{name:?}"));
     assert!(named(&ui, "Cerca un'azione") && named(&ui, "Azioni"));
     ui.get(text("Scrivi il nome di un'azione"));
     ui.get(text("Includi le azioni disabilitate"));

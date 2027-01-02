@@ -141,9 +141,10 @@ so that a typing mistake doesn't pass.
 | --- | --- |
 | `ui.has(…)` | Whether there is such an element |
 | `ui.all(…)` | All of them |
+| `ui.texts()` | All the texts that the window and its popups show |
 | `ui.focused()` | The key of what has the focus |
 | `ui.clipboard()` | The text on the window's clipboard |
-| `ui.rt` | Rune's `Runtime`, for all the rest: `ui.rt.state`, `ui.rt.take_url_requests()`, `ui.rt.accessibility_tree()` |
+| `ui.rt` | Rune's `Runtime` of the window, without its popups, for all the rest: `ui.rt.state`, `ui.rt.take_url_requests()`, `ui.rt.accessibility_tree()` |
 
 ## Layout problems
 

@@ -347,6 +347,9 @@ impl<S: 'static> Ui<S> {
         find::all(self, &find.into()).into_iter().map(|info| find::element(self, info)).collect()
     }
 
+    /// The texts that the window and its popups show, in the order of the tree.
+    pub fn texts(&self) -> Vec<String> { live(self).into_iter().filter_map(|e| e.text).collect() }
+
     /// Whether there is such an element.
     pub fn has(&self, find: impl Into<Find>) -> bool { !find::all(self, &find.into()).is_empty() }
 

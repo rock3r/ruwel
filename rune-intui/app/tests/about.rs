@@ -43,7 +43,7 @@ fn assert_closed(ui: &Ui<App>) {
 #[test]
 fn it_shows_all_that_it_copies() {
     let mut ui = start();
-    let texts: Vec<String> = ui.rt.elements().into_iter().filter_map(|e| e.text).collect();
+    let texts = ui.texts();
     for shown in ["About Notes", "Website", "Licenses"] { assert!(texts.iter().any(|text| text == shown), "{shown} in {texts:?}") }
     let shown = texts.iter().position(|text| text == "Notes 1.4").map(|i| texts[i..i + 2].join("\n")).unwrap();
     ui.click("about.copy");
@@ -60,7 +60,7 @@ fn the_app_translates_the_dialog_and_not_the_report() {
     let about = AboutTexts { title: "Informazioni su {app}".into(), close: "Chiudi".into(), copy_and_close: "Copia e chiudi".into() };
     ui.update(|s, _| s.theme = Theme::light().with_texts(Texts { app: AppTexts { about, ..AppTexts::default() }.into(), ..Texts::default() }));
     ui.settle();
-    let texts: Vec<String> = ui.rt.elements().into_iter().filter_map(|e| e.text).collect();
+    let texts = ui.texts();
     for shown in ["Informazioni su Notes", "Chiudi", "Copia e chiudi"] { assert!(texts.iter().any(|text| text == shown), "{shown} in {texts:?}") }
     for english in ["About Notes", "Close", "Copy and Close"] { assert!(!texts.iter().any(|text| text == english), "{english} in {texts:?}") }
     ui.click("about.copy");
@@ -113,9 +113,10 @@ fn a_link_opens_its_page_and_leaves_the_dialog_open() {
 #[test]
 fn a_screen_reader_gets_the_names() {
     let ui = start();
-    let named: Vec<String> = ui.rt.accessibility_tree().nodes.iter().filter_map(|(_, node)| Some(format!("{:?} {}", node.role(), node.label()?))).collect();
+    let tree = ui.tree();
+    let named: Vec<&str> = tree.lines().map(str::trim).filter(|line| !line.starts_with("label ")).filter_map(|line| Some(&line[..line.match_indices('"').nth(1)?.0 + 1])).filter(|line| line.contains(" \"")).collect();
     // The app's icon ("Logo") says nothing that the name doesn't.
-    assert_eq!(named, ["Dialog About Notes", "Group About Notes", "Button Website", "Button Licenses", "Button Close", "DefaultButton Copy and Close"]);
+    assert_eq!(named, [r#"dialog "About Notes""#, r#"group "About Notes""#, r#"button "Website""#, r#"button "Licenses""#, r#"button "Close""#, r#"default-button "Copy and Close""#]);
 }
 
 /// The lines of a text reach a little out of its place in the layout, half of this above and half below.
