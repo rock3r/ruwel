@@ -31,6 +31,17 @@ export function ruwelImages() {
     const images = new URLSearchParams(location.search).get('images') ?? '';
     return URL.canParse(images) && new URL(images).hostname === '127.0.0.1' ? new URL(images).origin : '';
 }
+// Whether the image server has a request with this tag. It asks the server again and again, and answers from what it knows.
+const arrived = new Set();
+let asking = false;
+export function ruwelArrived(tag) {
+    if (!asking) {
+        asking = true;
+        fetch(`${ruwelImages()}/__requests`).then((r) => r.json()).then((all) => all.forEach((r) => arrived.add(r.query.tag))).catch(() => {})
+            .finally(() => setTimeout(() => { asking = false; }, 50));
+    }
+    return arrived.has(tag);
+}
 export function ruwelSession(colour) { document.cookie = `session=${colour}; path=/; SameSite=Lax`; }
 ")]
 extern "C" {
@@ -47,6 +58,8 @@ extern "C" {
     /// Sets the page's `session` cookie. A cookie's host has no port, so the image server gets it too.
     #[wasm_bindgen(js_name = ruwelSession)]
     fn set_session(colour: &str);
+    #[wasm_bindgen(js_name = ruwelArrived)]
+    fn arrived(tag: &str) -> bool;
     #[wasm_bindgen(js_name = ruwelImages)]
     fn images_origin() -> String;
 }
@@ -64,8 +77,8 @@ struct Check {
     slot: ImageSlot,
     expect: Expect,
     reported: bool,
-    /// Cancels the slot once this many milliseconds have passed since `started`.
-    cancel_after: Option<f64>,
+    /// Cancels the slot once the image server has the request with this tag. On a slow computer that can take more than a second.
+    cancel_on_arrival: Option<&'static str>,
     started: f64,
     /// A request to load in a new slot once this one succeeds, with the same expectation.
     then: Option<ImageRequest>,
@@ -75,7 +88,7 @@ struct Check {
 }
 
 impl Check {
-    fn new(name: &'static str, slot: ImageSlot, expect: Expect) -> Self { Check { name, slot, expect, reported: false, cancel_after: None, started: now(), then: None, later: None } }
+    fn new(name: &'static str, slot: ImageSlot, expect: Expect) -> Self { Check { name, slot, expect, reported: false, cancel_on_arrival: None, started: now(), then: None, later: None } }
 }
 
 enum Expect {
@@ -301,10 +314,10 @@ impl St {
     fn report(&mut self) {
         let (network, overlapping) = (self.network.as_ref(), self.overlapping.as_ref());
         for check in self.checks.iter_mut().filter(|c| !c.reported) {
-            if let Some(after) = check.cancel_after
-                && now() - check.started >= after
+            if let Some(tag) = check.cancel_on_arrival
+                && arrived(tag)
             {
-                check.cancel_after = None;
+                check.cancel_on_arrival = None;
                 check.slot.cancel();
             }
             if let (Some((after, ..)), Some(overlapping)) = (&check.later, overlapping) {
@@ -583,7 +596,7 @@ fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
     // A list's request cancelled while the server waits: the browser aborts the chosen source's fetch.
     let list = widths(&[(8, "delay=5000&tag=widths-abort")]);
     let mut late = start("network_widths_cancel", ImageRequest::new(list), Expect::Cancelled);
-    late.cancel_after = Some(500.0);
+    late.cancel_on_arrival = Some("widths-abort");
     checks.push(late);
     // Cancelled before it starts: nothing reaches the server.
     let early = start("network_cancel_before", ImageRequest::new(url("tag=early")), Expect::Cancelled);
@@ -591,7 +604,7 @@ fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
     checks.push(early);
     // Cancelled while the server waits: the browser aborts the fetch.
     let mut late = start("network_cancel_during", ImageRequest::new(url("delay=5000&tag=abort")), Expect::Cancelled);
-    late.cancel_after = Some(500.0);
+    late.cancel_on_arrival = Some("abort");
     checks.push(late);
     checks
 }
