@@ -351,13 +351,19 @@ pub(crate) fn play_in<S: Spec>(mut rt: Runtime<S>, hand: &mut Hand, sc: &Value, 
 }
 
 pub(crate) fn settled_scene_runtime<S: Spec>(scale: f32, setup: fn(&mut S)) -> Runtime<S> {
+    let mut rt = scene_runtime(scale, setup);
+    if crate::fixtures::paused_clock::<S>() { rt.frame(0.0); } else { settle(&mut rt); }
+    rt
+}
+
+/// The first frame of a forced scene.
+pub(crate) fn scene_runtime<S: Spec>(scale: f32, setup: fn(&mut S)) -> Runtime<S> {
     ruwel::caret::set_blink(false);
     let mut state = S::default();
     setup(&mut state);
     let mut rt = ruwel::fonts::runtime(state, S::view, S::SIZE, Env::new(false, scale));
     if crate::fixtures::paused_clock::<S>() { rt.poll = crate::fixtures::spec::<S>().poll; }
     rt.frame(0.0);
-    if crate::fixtures::paused_clock::<S>() { rt.frame(0.0); } else { settle(&mut rt); }
     rt
 }
 

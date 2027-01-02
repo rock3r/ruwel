@@ -4,7 +4,7 @@
 //! Each open popup is a picture of its own (`<snap>.popup.<name>.png`), and `<snap>.popups.json` lists them, as the oracle's
 //! on-screen capture does (`bin/parity/popup_frames.rs`).
 use crate::fixtures::{self, Spec};
-use crate::player::{Hand, play_in, runtime, settled_scene_runtime};
+use crate::player::{Hand, play_in, runtime, scene_runtime, settled_scene_runtime};
 use rune::Runtime;
 use rune::render::surface_alpha::{straight_alpha, straight_alpha_encoded};
 use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
@@ -45,7 +45,7 @@ impl Camera {
         let mut own = Vec::new();
         let own = rt.core().popup_runs.window_instances(&rt.instances, &mut own).to_vec();
         // The frames between two pictures are not drawn, so this uploads the whole frame, with the settings that Rune's
-        // `draw_default_ui` gives its renderer.
+        // `draw_default_ui` gives its renderer. `prepare_ui` rounds the colours to bytes, as on the screen; `prepare` doesn't.
         let core = rt.core_mut();
         renderer.set_fade_stops(core.fade_stops());
         renderer.set_dither(core.dither());
@@ -58,7 +58,7 @@ impl Camera {
         renderer.set_effect_backdrops(core.effect_backdrops());
         renderer.set_spatial_nodes(core.spatial_nodes());
         renderer.upload_images(&gpu.device, &gpu.queue, &mut core.images);
-        renderer.prepare(&gpu.device, &gpu.queue, &mut core.text.atlas, &own, size);
+        renderer.prepare_ui(&gpu.device, &gpu.queue, &mut core.text.atlas, &own, size);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         renderer.draw(&mut encoder, &target.view, core.clear_color_for([size.0 as f32, size.1 as f32]));
         target.copy(&mut encoder);
@@ -103,7 +103,13 @@ pub fn record<S: Spec>(part: &Part, dir: &Path) {
             let setup = S::SCENES.iter().find(|(n, _)| n == name).expect("a scene of the fixture").1;
             let mut rt = settled_scene_runtime::<S>(2.0, setup);
             camera.take(&mut rt, dir, name);
-            if *name == "normal" { write_tree(&rt, dir, name) }
+            // The tree at the start, as Rune's `--tree` writes it. A list mounts a few rows outside its viewport in the second
+            // frame, which the files of allowed differences list, and more as time passes.
+            if *name == "normal" {
+                let mut start = scene_runtime::<S>(2.0, setup);
+                start.frame(0.0);
+                write_tree(&start, dir, name);
+            }
         }
         Part::Scenario(path) => {
             let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -169,5 +175,17 @@ mod tests {
         }
         assert_eq!(size("normal.png"), size("real_submenus_end_format_hovered.png"));
         std::fs::remove_dir_all(&out).expect("the pictures go");
+    }
+
+    /// A list mounts more rows outside its viewport as time passes. The allowed differences are for those of the start.
+    #[test]
+    fn the_tree_of_the_normal_scene_is_from_the_start() {
+        let out = std::env::temp_dir().join(format!("ruwel-record-tree-{}", std::process::id()));
+        std::fs::create_dir_all(&out).expect("a folder");
+        let fixture = fixtures::ALL.iter().find(|f| f.name == "trees").expect("the fixture");
+        (fixture.record)(&Part::Scene("normal"), &out);
+        let tree = std::fs::read_to_string(out.join("normal.tree.json")).expect("the tree");
+        assert!(tree.contains("\"tree_icon4\"") && !tree.contains("\"tree_icon5\""));
+        std::fs::remove_dir_all(&out).expect("the files go");
     }
 }
