@@ -21,12 +21,14 @@ use std::rc::Rc;
 
 type WentUp<S> = fn(&mut S, &mut Tx);
 
+/// A window, by the type of its state and its key.
+type OfWindow = (TypeId, Option<String>);
+
 thread_local! {
     /// [`went_up`] for each type of state that waits for a release. `fonts::app` knows only that a state is `'static`.
     static WAITS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
-    /// What asks Rune to run [`went_up`], for the windows where a button went up since their last view. By the type of their state
-    /// and their key.
-    static WENT_UP: RefCell<HashMap<(TypeId, Option<String>), Box<dyn Fn()>>> = RefCell::default();
+    /// What asks Rune to run [`went_up`], for the windows where a button went up since their last view.
+    static WENT_UP: RefCell<HashMap<OfWindow, Box<dyn Fn()>>> = RefCell::default();
 }
 
 /// Rune's `App::on_window_pointer` for an app of [`fonts::app`](super::fonts::app). Rune keeps one handler, and Ruwel needs it to
