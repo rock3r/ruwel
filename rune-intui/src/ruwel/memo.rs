@@ -171,6 +171,7 @@ mod shadow {
     use super::with_memo_bypassed;
     use rune::Runtime;
     use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+    use rune::wgpu::health::with_error_scopes;
 
     /// The shadow bypass check, for tests: builds the state a `Runtime` holds a second time with
     /// every [`memo_pure`](super::memo_pure) bypassed, and checks that `Runtime::elements()` and
@@ -203,7 +204,28 @@ mod shadow {
         }
 
         /// The runtime's last frame, drawn headless: tightly packed RGBA8. The popups of Rune's own host follow the window.
+        ///
+        /// At times the picture of the window is empty (#881). Then it prints the errors of the graphics device, and what a
+        /// second copy of the same drawing holds: if that one is right, the copy failed and not the drawing.
         pub(super) fn pixels<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
+            let device = self.gpu.device.clone();
+            let (mut pixels, errors) = with_error_scopes(&device, || self.draw(rt));
+            let failed = errors.memory.is_some() || errors.internal.is_some() || errors.validation.is_some();
+            if failed || pixels.iter().all(|byte| *byte == 0) {
+                let (_, target, _) = self.renderer.as_ref().expect("renderer");
+                let mut enc = device.create_command_encoder(&Default::default());
+                target.copy(&mut enc);
+                self.gpu.queue.submit([enc.finish()]);
+                eprintln!("the picture of a window: {}; copied again: {}; errors: {errors:?}", colors(&pixels), colors(&target.read(&device)));
+            }
+            let popups = crate::ruwel::shared_popup::open(&rt.state);
+            if let Some(host) = crate::ruwel::shared_popup::host_in_mut(&mut rt.state) {
+                for (key, id) in popups { pixels.extend(host.capture_popup(id).unwrap_or_else(|e| panic!("the popup {key}: {e}")).rgba.iter()) }
+            }
+            pixels
+        }
+
+        fn draw<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
             let size = ((rt.viewport.0 * rt.env.scale).round() as u32, (rt.viewport.1 * rt.env.scale).round() as u32);
             let format = if rt.srgb_blend() { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
             let device = &self.gpu.device;
@@ -221,12 +243,7 @@ mod shadow {
             renderer.draw(&mut enc, &target.view, rt.clear_color());
             target.copy(&mut enc);
             renderer.submit(&self.gpu.queue, enc);
-            let mut pixels = target.read(device);
-            let popups = crate::ruwel::shared_popup::open(&rt.state);
-            if let Some(host) = crate::ruwel::shared_popup::host_in_mut(&mut rt.state) {
-                for (key, id) in popups { pixels.extend(host.capture_popup(id).unwrap_or_else(|e| panic!("the popup {key}: {e}")).rgba.iter()) }
-            }
-            pixels
+            target.read(device)
         }
     }
 
