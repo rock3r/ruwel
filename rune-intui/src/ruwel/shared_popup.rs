@@ -189,6 +189,8 @@ type Access<S> = (fn(&S) -> &Popups, fn(&mut S) -> &mut Popups);
 /// How many handlers of window events there can be for one type of state.
 const HANDLERS: usize = 8;
 
+type Asked = Weak<RefCell<Shared>>;
+
 thread_local! {
     /// The [`Turn`] of each type of state that has shown a popup. `fonts::app` knows only that a state is `'static`.
     static TURNS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
@@ -196,7 +198,7 @@ thread_local! {
     static ACCESS: RefCell<HashMap<TypeId, Rc<dyn Any>>> = RefCell::default();
     /// The popups that a window's view asked for, until the window's next turn: a view can't change the state. By the type of state and the
     /// window's key.
-    static ASKED: RefCell<HashMap<(TypeId, Option<String>), Weak<RefCell<Shared>>>> = RefCell::default();
+    static ASKED: RefCell<HashMap<(TypeId, Option<String>), Asked>> = RefCell::default();
     /// The types of state that [`connect`] got.
     static CONNECTED: RefCell<HashSet<TypeId>> = RefCell::default();
     /// The apps' own handlers (`Vec<OnEvent<S>>`) for each type of state `S`. Rune takes a plain function, which can hold no data, so
