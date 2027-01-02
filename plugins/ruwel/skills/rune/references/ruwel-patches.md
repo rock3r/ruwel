@@ -20,7 +20,6 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 | API | Patch | Purpose |
 |---|---|---|
 | `El::input_focus_empty_on_release()` | `rune-input-requests.patch` | Focuses an empty `text_input` on release inside the box rather than pointer-down; touch stays as in Rune |
-| `El::on_any_release(f)` | `rune-popup-outside-click.patch` | Observes every release of a button that went down in the window, after its click, without taking it |
 
 *(Common upstream `El` methods that are **not** patches: `on_press`, `on_press`, `on_hover_change`, `on_drag`,
 `on_key`, `on_key_up`, `on_edit`, `single_line`, `rounded_lines`, `focusable`, `autofocus`, `modal_tx`,

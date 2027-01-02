@@ -27,7 +27,7 @@ the first with no compiler warning:
 - Upstream `rune`: `on_press` / `on_press` (same press slot), `on_secondary_press`, `on_click`, `on_drag`, `on_key`,
   `on_key_up`, `on_layout`, `on_visible`, `on_scroll`
 - Also upstream `rune`: `on_key_preview`, `key_layer` / `key_layer_up`, `on_mount`, `on_any_press`
-- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_any_release` **(Ruwel patch)**
+- Also upstream, on the `App`: `App::on_window_pointer`, which hears each button go down and up anywhere in the window
 
 For these, combine both actions inside one closure:
 

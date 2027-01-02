@@ -609,10 +609,10 @@ index de644c2606fb818c33b7d3b4b89d707a38d4e6e6..8dc9fcc7c5bead338a97b24432f87c77
              keyboard_layout_gen: None,
              stall_present: Default::default(),
 diff --git a/crates/rune-host/src/window/host/lifecycle/close.rs b/crates/rune-host/src/window/host/lifecycle/close.rs
-index 58853fec465155f8efdfc97570e1f42a4794848b..7debb3720a04ba25e4d6000050f6eea2744f49b1 100644
+index 2dd090a217daab8a1c020a9e35409bb52736e072..eb39271f014126fed17429a4bf4f1774a398aa0e 100644
 --- a/crates/rune-host/src/window/host/lifecycle/close.rs
 +++ b/crates/rune-host/src/window/host/lifecycle/close.rs
-@@ -611,6 +611,11 @@ impl Host {
+@@ -615,6 +615,11 @@ impl Host {
          if let Some(w) = &self.win { w.window.set_ime_allowed(false); }
          self.app.set_live_visible(false);
          self.app.rt_mut().cancel_timer_frame();
