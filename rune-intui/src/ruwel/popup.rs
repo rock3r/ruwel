@@ -340,6 +340,13 @@ struct Outer {
 /// A native popup's `on_dismiss` (a [`Dismiss`] of the app's state), and its properties.
 type Dismissal = (Rc<dyn std::any::Any>, PopupProperties);
 
+/// The key of a window. Two windows can each have a popup with the same key.
+type Window = Option<String>;
+
+/// A popup that saw a button go down outside it: its window, and what dismisses it there.
+#[derive(Clone)]
+struct Pending { window: Window, dismissal: Dismissal }
+
 thread_local! {
     /// Each popup's preview key handler, by the popup's key, for the controls built inside it.
     static PREVIEWS: std::cell::RefCell<std::collections::HashMap<UiKey, Rc<dyn std::any::Any>>> = Default::default();
@@ -347,10 +354,10 @@ thread_local! {
     /// control inside the popup runs first: the popup's own `on_key` then doesn't run it again.
     static PREVIEWED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The keys of the open focusable native popups that saw a press outside them: its release dismisses them ([`outside_clicks`]).
-    static PENDING: std::cell::RefCell<std::collections::HashSet<UiKey>> = Default::default();
+    static PENDING: std::cell::RefCell<std::collections::HashMap<UiKey, Pending>> = Default::default();
     /// How many observers of each popup shown with the patches are in the window's tree ([`mounted`]): what was clicked may have
     /// closed the popup before the button went up.
-    static MOUNTED: std::cell::RefCell<std::collections::HashMap<UiKey, i32>> = Default::default();
+    static MOUNTED: std::cell::RefCell<std::collections::HashMap<(Window, UiKey), i32>> = Default::default();
     /// What a native popup does with the dismissals Rune reports ([`on_popup`]), by the popup's
     /// key, while the view builds it: its `on_dismiss` and whether a press outside and Escape
     /// dismiss it.
@@ -703,11 +710,12 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
     super::release::check::<S>(cx.window_key());
     let (panel_rect, covered_by) = (layout(cx, key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
-    let press_key = key.clone();
+    let (press_key, window) = (key.clone(), cx.window_key().map(str::to_owned));
+    let pending = Pending { window: window.clone(), dismissal: (Rc::new(handlers.on_dismiss.clone()), props) };
     let pressed: Rc<dyn Fn([f32; 2])> = Rc::new(move |at| {
         if super::inspector::is_picking_active() { return }
         if panel_rect.is_some_and(|r| within(&r, at)) || covered_by.iter().any(|r| within(r, at)) { return }
-        PENDING.with(|p| p.borrow_mut().insert(press_key.clone()));
+        PENDING.with(|p| p.borrow_mut().insert(press_key.clone(), pending.clone()));
     });
     let observer = el().key(format!("{key}__outside")).a11y_hidden();
     if let Some(own) = own {
@@ -717,26 +725,27 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
             went_down(s, tx);
         }));
     }
-    let (came, left) = (key.clone(), key.clone());
+    let came = (window, key.clone());
+    let left = came.clone();
     Some(observer
         .on_any_press(move |_: &mut S, _, p: rune::PointerEvent, _| pressed([p.window_x, p.window_y]))
         .on_mount_any(move |tx| { mounted(&came, 1); tx.live_only() })
         .on_unmount_any(move |tx| { mounted(&left, -1); tx.live_only() }))
 }
 
-/// An observer of the popup keyed `key` came into the window's tree (1) or left it (-1). One that moves in the tree does both.
-fn mounted(key: &UiKey, by: i32) {
+/// An observer of the popup `popup` of a window came into the window's tree (1) or left it (-1). One that moves in the tree does both.
+fn mounted(popup: &(Window, UiKey), by: i32) {
     MOUNTED.with(|m| {
         let mut m = m.borrow_mut();
-        let count = m.entry(key.clone()).or_default();
+        let count = m.entry(popup.clone()).or_default();
         *count += by;
-        if *count <= 0 { m.remove(key); }
+        if *count <= 0 { m.remove(popup); }
     });
 }
 
 /// Dismisses the popup keyed `key` if a button went down outside it. Returns whether it did.
 fn release<S: HasIx>(s: &mut S, key: &UiKey, dismiss: &Dismiss<S>, tx: &mut Tx) -> bool {
-    if !PENDING.with(|p| p.borrow_mut().remove(key)) { return false }
+    if PENDING.with(|p| p.borrow_mut().remove(key)).is_none() { return false }
     tx.instant();
     // The click may have opened another popup, which `Ix` now holds as the open one: this
     // popup's dismissal must not close that one's record (`closed` reads `Ix::popup`).
@@ -759,12 +768,11 @@ pub(super) fn went_down<S: HasIx>(s: &mut S, tx: &mut Tx) { dismiss_pending(s, t
 fn closes_on_press(props: PopupProperties) -> bool { !props.focusable && !props.dismissed_by_content }
 
 fn dismiss_pending<S: HasIx>(s: &mut S, tx: &mut Tx, which: fn(PopupProperties) -> bool) {
-    let keys: Vec<UiKey> = PENDING.with(|p| p.borrow().iter().cloned().collect());
-    for key in keys {
-        let open = if super::shared_popup::connected::<S>() { s.ix().popups.is_open(&key) } else { MOUNTED.with(|m| m.borrow().contains_key(&key)) };
-        if !open { continue }
-        let Some((f, props)) = DISMISSALS.with(|d| d.borrow().get(key.as_str()).cloned()) else { continue };
-        if !which(props) { continue }
+    let here = s.ix().popups.key(tx).map(str::to_owned);
+    let pending: Vec<(UiKey, Pending)> = PENDING.with(|p| p.borrow().iter().filter(|(_, p)| p.window == here).map(|(key, p)| (key.clone(), p.clone())).collect());
+    for (key, Pending { window, dismissal: (f, props) }) in pending {
+        let open = if super::shared_popup::connected::<S>() { s.ix().popups.is_open(&key) } else { MOUNTED.with(|m| m.borrow().contains_key(&(window, key.clone()))) };
+        if !open || !which(props) { continue }
         if let Some(f) = f.downcast_ref::<Dismiss<S>>() { release(s, &key, f, tx); }
     }
 }
