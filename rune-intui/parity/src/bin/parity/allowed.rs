@@ -451,7 +451,11 @@ impl<'a> Ledger<'a> {
                     _ => (true, "applied".to_string()),
                 }
             } else if has(Use::NotNeeded) {
-                (false, "stale: the check passes without this entry; remove it".to_string())
+                match (&e.allow, measured) {
+                    // The value is just under the generic budget here, and another Mac can measure a little more.
+                    (Allow::Max(max), Some(m)) if self.judge_loose_pixels && !is_loose(*max, m) => (true, "close: the check passes here, but the value is still near this limit".to_string()),
+                    _ => (false, "stale: the check passes without this entry; remove it".to_string()),
+                }
             } else {
                 (false, "stale: matched no check in this run; remove it or fix its target".to_string())
             };
@@ -600,6 +604,17 @@ mod tests {
         let r = l.report();
         assert_eq!(r[0]["ok"], json!(false));
         assert!(r[0]["status"].as_str().unwrap().starts_with("stale: the check passes without"));
+    }
+
+    /// Two Macs measured 0.0201 and 0.0199 for the same menu, with a generic budget of 0.02.
+    #[test]
+    fn entry_just_under_the_generic_budget_is_not_stale() {
+        let a = parse(&file(json!([ring_entry(0.0222)]))).unwrap();
+        for (value, ok) in [(0.0201, true), (0.0199, true), (0.0178, true), (0.0177, false)] {
+            let mut l = Ledger::new(&a.entries);
+            assert!(l.judge(&ring(), &Measure::Metric { value, budget: 0.02 }).ok);
+            assert_eq!(l.report()[0]["ok"], json!(ok), "{value}: {}", l.report()[0]["status"]);
+        }
     }
 
     #[test]
