@@ -139,10 +139,10 @@ index 6d7d8c6c89fc11ed712e6f4d4c67de9206257c76..384604363fd561269d735f5f25f7d084
              let at_snap = self.k == s.snap_frame;
              let has_extra = s.tree_frames.iter().any(|&(f, _)| f == self.k);
 diff --git a/crates/rune-devtools/src/tooling/headless/windows.rs b/crates/rune-devtools/src/tooling/headless/windows.rs
-index f8cebddffbe03a12b4e015463df9ad5fbd70f9f8..af1d8f6df7c0dba21f5195871554dbe467a25850 100644
+index 327cab016c8c23ccaf60cf328b64d56f48f6cc62..60123f326d439a91d70cfad49af56a98e54bdff2 100644
 --- a/crates/rune-devtools/src/tooling/headless/windows.rs
 +++ b/crates/rune-devtools/src/tooling/headless/windows.rs
-@@ -165,6 +165,9 @@ impl HostedWindow {
+@@ -166,6 +166,9 @@ impl HostedWindow {
          };
          rt.core_mut().set_window_key(Some(&key));
          own.apply_accessibility_preferences_with(args, rt.core_mut());
@@ -153,10 +153,10 @@ index f8cebddffbe03a12b4e015463df9ad5fbd70f9f8..af1d8f6df7c0dba21f5195871554dbe4
              attach(&mut rt, playground, &spec, own.playground.clone(), own.variant.clone(), false)
                  .map_err(crate::tooling::StartError::Headless)?;
 diff --git a/crates/rune-devtools/src/tooling/headless/windows/spec.rs b/crates/rune-devtools/src/tooling/headless/windows/spec.rs
-index 1bf4e79c3f1487c6f63f64de8142fe4d6d12092b..49797c97eef9125efe88084d08f6b3857936c485 100644
+index 8da73eedaea97ce278fbbe20037ea6631833c9e3..b0e969caa8ff4d27ac797d2ec820069288ab0d1f 100644
 --- a/crates/rune-devtools/src/tooling/headless/windows/spec.rs
 +++ b/crates/rune-devtools/src/tooling/headless/windows/spec.rs
-@@ -106,6 +106,12 @@
+@@ -107,6 +107,12 @@
                  &mut |core| {
                      core.set_window_key(Some(&key));
                      own.apply_accessibility_preferences_with(args, core);
