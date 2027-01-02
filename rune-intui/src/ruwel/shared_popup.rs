@@ -150,7 +150,11 @@ pub(super) struct Shared {
     /// The control of a dialog that gets the focus back after the dialog over it closed, and whether it can take it now.
     focus_back: Option<(UiKey, bool)>,
     /// The dialog that opened and has no focus in it yet, and how many turns it still waits for a control that asks for it.
-    focus_first: Option<(String, u8)>,
+    focus_first: Option<(UiKey, u8)>,
+    /// The dialog in which no control may have the focus any more, and for how many turns nothing has it.
+    focus_lost: Option<(UiKey, u8)>,
+    /// The dialog that has the focus itself, or gets it, because no control in it has it.
+    focus_held: Option<UiKey>,
     /// The Tab that goes from one tree to another now.
     tab: Option<tab::Pass>,
     /// The dialog that Tab goes to from a popup of its own, and whether it goes back (Shift+Tab). It goes on from the dialog's control that has
@@ -435,8 +439,13 @@ fn turn<S: HasIx>(s: &mut S, window: &Arc<Window>, op: SharedPopupOp, tx: &mut T
         let mut shared = shared.borrow_mut();
         match &mut shared.focus_first {
             Some((_, turns)) if *turns > 0 => { *turns -= 1; changed = true }
-            first => if let Some((dialog, _)) = first.take() { tx.focus_next_in(dialog, tx.focus_visible()); changed = true }
+            first => if let Some((dialog, _)) = first.take() {
+                tx.focus_next_in(dialog_key(&dialog), tx.focus_visible());
+                // Rune says nothing when the dialog has no control.
+                (shared.focus_lost, changed) = (Some((dialog, 0)), true)
+            }
         }
+        changed |= shared.hold_focus(tx);
     }
     changed |= keymap::<S>(s, tx);
     let jobs = shared.as_ref().map(|shared| std::mem::take(&mut shared.borrow_mut().for_window)).unwrap_or_default();
@@ -478,7 +487,7 @@ fn focus_is_back<S: HasIx>(s: &mut S, closes: bool, tx: &mut Tx) -> bool {
         if waits && shared.waited < WAIT_TURNS { (shared.waited, shared.gone) = (shared.waited + 1, 0); return true }
         // The dialog lost the control while another one was over it. Its first control gets the focus, as when it opened.
         if shared.focus_back.take().is_some() && let Some(p) = shared.slots.iter().flatten().filter(|p| p.modal && !p.is_going()).max_by_key(|p| p.order) {
-            shared.focus_first = Some((format!("{}__dialog", p.key), 0));
+            shared.focus_first = Some((p.key.clone(), 0));
             return true;
         }
         shared.gone += 1;
@@ -867,6 +876,30 @@ impl Shared {
     /// dialog's tree again, which is still inert then, so the focus waits for the tree.
     pub(super) fn give_back(&mut self, key: UiKey) { self.focus_back = Some((key, false)); self.wait() }
 
+    /// Gives the focus to the dialog itself when no control in it has it any more, as when the control was disabled or went. Rune gives the keys
+    /// to the window then, which is inert, so Escape and Tab would do nothing. Returns whether another turn has to come.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn hold_focus(&mut self, tx: &mut Tx) -> bool {
+        // Rune gives the focus back itself as the window becomes the active one.
+        if self.inactive { return false }
+        let Some((dialog, turns)) = &mut self.focus_lost else { return false };
+        // The window is inert, so only a popup can have the focus.
+        if self.slots.iter().flatten().any(|p| p.focused) { self.focus_lost = None; return false }
+        if self.focus_first.is_some() || self.focus_back.is_some() || self.returning || self.tab.is_some() || self.to_dialog.is_some() { *turns = 0; return true }
+        let order = self.slots.iter().flatten().find(|p| p.key == *dialog && !p.is_going()).map(|p| p.order);
+        // A popup over it that takes the keys, as a menu or another dialog does, gets the focus by itself.
+        if order.is_none_or(|order| self.slots.iter().flatten().any(|p| p.order > order && p.keys.is_some())) { self.focus_lost = None; return false }
+        *turns += 1;
+        match *turns {
+            // Rune moves the focus after the turn that asks for it.
+            ..FOCUS_TURNS => {}
+            // The dialog can take the focus only after its view ran.
+            FOCUS_TURNS => self.focus_held = Some(dialog.clone()),
+            _ => { tx.focus(dialog_key(dialog), false); self.focus_lost = None }
+        }
+        true
+    }
+
     /// Starts to wait for the focus ([`focus_is_back`]).
     fn wait(&mut self) { (self.returning, self.waited) = (true, 0) }
 
@@ -1001,10 +1034,25 @@ fn bare(mut e: El) -> El {
 /// The element around the panel of the dialog keyed `key`, in the dialog's own tree. A screen reader hears that it is modal. The first control in it gets the focus when the
 /// dialog opens and no control asks for it, as Rune's `El::modal` gives it.
 pub(super) fn dialog<S: HasIx>(key: &UiKey) -> El {
-    let me = format!("{key}__dialog");
-    el().key(me.clone()).role("dialog").a11y_modal()
-        .on_mount(move |s: &mut S, tx| if let Some(shared) = s.ix().popups.of(tx) { shared.borrow_mut().focus_first = Some((me.clone(), 1)) })
-        .on_focus_within_change(|s: &mut S, within, tx| if within && let Some(shared) = s.ix().popups.of(tx) { shared.borrow_mut().focus_first = None })
+    let (opened, lost) = (key.clone(), key.clone());
+    el().key(dialog_key(key)).role("dialog").a11y_modal()
+        .on_mount(move |s: &mut S, tx| if let Some(shared) = s.ix().popups.of(tx) { shared.borrow_mut().focus_first = Some((opened.clone(), 1)) })
+        .on_focus_within_change(move |s: &mut S, within, tx| if let Some(shared) = s.ix().popups.of(tx) {
+            if within { shared.borrow_mut().focus_first = None } else {
+                shared.borrow_mut().focus_lost = Some((lost.clone(), 0));
+                tx.request_poll()
+            }
+        })
+}
+
+/// The key of the element around the panel of the dialog keyed `dialog`.
+fn dialog_key(dialog: &UiKey) -> String { format!("{dialog}__dialog") }
+
+/// The content of a popup whose dialog, the only child, has the focus itself ([`Shared::focus_held`]). As soon as a control takes it, Tab doesn't stop at the dialog any more.
+fn holds_focus<S: HasIx>(mut content: El) -> El {
+    let hold = |dialog: El| dialog.focusable(true).on_focus_change(|s: &mut S, has, tx| if !has && let Some(shared) = s.ix().popups.of(tx) { shared.borrow_mut().focus_held = None });
+    content.children = std::mem::take(&mut content.children).into_iter().map(hold).collect();
+    content
 }
 
 /// An element that holds the popup keyed `key` came (1) or went (-1).
@@ -1050,6 +1098,8 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let later = p.later.as_ref().and_then(|l| l.downcast_ref::<Later<S>>().cloned());
     // It stays on the screen until the next turn after it closed, and the app's state has nothing to show in it any more.
     let closed = p.is_going();
+    let held = shared.focus_held.as_ref() == Some(&me);
+    let Some(p) = shared.slots.get_mut(N).and_then(Option::as_mut) else { return el() };
     let (at, size, order, tab, dialog) = (p.at.unwrap_or_default(), p.size.unwrap_or_default(), p.order, p.tab, p.dialog.clone());
     let drawn = if closed { p.drawn.clone() } else { None };
     // Only a handler can do something in this tree, and a new element runs one.
@@ -1078,7 +1128,7 @@ fn slot_view<S: HasIx, const N: usize>(s: &S, cx: &mut Cx<S>) -> El {
     let content = drawn.map(El::inert).unwrap_or_else(|| {
         let content = content.unwrap_or_else(|| later.map_or_else(el, |build| build(s, cx)));
         if let Some(p) = popups.borrow_mut().slots.get_mut(N).and_then(Option::as_mut) { p.drawn = Some(content.clone()) }
-        content
+        if held { holds_focus::<S>(content) } else { content }
     });
     // A press on what takes no focus leaves it where it is, as in the app's root (`ruwel::popup`).
     // Int UI animates no change of state. Rune builds this view after a change in the window without the `Tx::instant` of the
