@@ -237,6 +237,8 @@ menu of the dialog. So Ruwel does its work:
   dialog's record come back. Closing the dialog closes its open menu. Closing a menu with an open
   submenu, or using the combo box, leaves the dialog able to give the focus back to its opener. It also checks that the same
   popups attached at the window root take no input.
+- `rune-intui/test/tests/dialog_menu_focus.rs` opens a dialog from an item of a menu, in the window and
+  in another dialog: after the dialog closes, the menu button has the focus again.
 - `rune-intui/tests/dialog_windows.rs` runs dialogs with Rune's own popup host: a dialog over a dialog, a text field, the first
   focus, and another app that becomes active. The parity test `rune_host_shows_the_popups_as_the_patches_do` plays the three
   scenarios with that host too.
