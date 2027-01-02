@@ -132,7 +132,7 @@ index 3b7eb532408e5cf639d7eae045d0845d69f0703a..1a70f2149686b0ff542f6c3decf91ed2
          && a.opt_out == *opt_out
          && a.disabled == *disabled
 diff --git a/crates/rune-runtime/src/runtime/frame/step.rs b/crates/rune-runtime/src/runtime/frame/step.rs
-index af03faccfd7361abe3be10295b381a658a800835..bcf1bfdaef2719fb975c311afe4b7be902248578 100644
+index 105e03d9f44c569a941f14dcc6e612375b3d50ed..dd42fb29dc97b4640d1842d246098f9bf23bd9ff 100644
 --- a/crates/rune-runtime/src/runtime/frame/step.rs
 +++ b/crates/rune-runtime/src/runtime/frame/step.rs
 @@ -296,6 +296,8 @@ impl RuntimeCore {
