@@ -290,6 +290,19 @@ pub fn timed_steps(fixture: &str, clocked: bool, timed: bool, steps: &[Value]) -
     }).collect()
 }
 
+/// [`settled_scene_runtime`], with the popups in Rune's own host.
+pub(crate) fn settled_shared_runtime<S: Spec>(scale: f32, setup: fn(&mut S)) -> Runtime<S> {
+    let mut rt = shared_runtime::<S>(scale, |rt| setup(&mut rt.state));
+    if crate::fixtures::paused_clock::<S>() { for _ in 0..3 { rt.frame(0.0); } } else { settle(&mut rt) }
+    rest_popups(&mut rt);
+    rt
+}
+
+/// Lets the popups of Rune's own host come and get to rest. A clocked fixture's clock stands still.
+pub(crate) fn rest_popups<S: Spec>(rt: &mut Runtime<S>) {
+    if !crate::fixtures::paused_clock::<S>() && !ruwel::shared_popup::open(&rt.state).is_empty() { rest(rt) }
+}
+
 #[cfg(test)]
 pub(crate) fn play_with<S: Spec>(sc: &Value, on_step: impl FnMut(&Value, usize, &mut Runtime<S>)) -> (Vec<Value>, Runtime<S>) {
     play_in(runtime::<S>(), &mut Hand::default(), sc, on_step)

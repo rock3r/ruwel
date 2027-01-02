@@ -849,7 +849,7 @@ impl Opener {
             shared.slots.iter().flatten().any(|p| p.key == *key && p.size.is_none() && !p.refused)
         };
         let (came, left, here, there, placed) = (key.clone(), key.clone(), shared.clone(), shared.clone(), shared.clone());
-        let measured = measures.then(|| el().absolute(at[0] - from[0], at[1] - from[1]).size(0.0, 0.0).clip_rounded(0.0).a11y_hidden().inert().child(bare(content)));
+        let measured = measures.then(|| el().absolute(at[0] - from[0], at[1] - from[1]).size(0.0, 0.0).clip_rounded(0.0).a11y_hidden().inert().trace_name(MEASURED).child(bare(content)));
         el().key(format!("{key}__native")).role("presentation").absolute(0.0, 0.0).size(0.0, 0.0)
             .on_mount(move |s: &mut S, tx| {
                 let popups = &mut s.ix_mut().popups;
@@ -863,6 +863,10 @@ impl Opener {
             .children(measured).children(keys)
     }
 }
+
+/// The trace name of what holds the copy of a popup's content that the window lays out to measure it. The copy never shows, and it is there until the
+/// app's view runs again after the popup opened. The layout lint skips it.
+pub(super) const MEASURED: &str = "ruwel.measured_popup";
 
 /// `el` with its layout and nothing else: no handler runs in it, and it takes no focus.
 fn bare(mut e: El) -> El {
