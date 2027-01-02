@@ -171,6 +171,7 @@ mod shadow {
     use super::with_memo_bypassed;
     use rune::Runtime;
     use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+    use rune::wgpu::health::with_error_scopes;
 
     /// The shadow bypass check, for tests: builds the state a `Runtime` holds a second time with
     /// every [`memo_pure`](super::memo_pure) bypassed, and checks that `Runtime::elements()` and
@@ -204,6 +205,40 @@ mod shadow {
 
         /// The runtime's last frame, drawn headless: tightly packed RGBA8. The popups of Rune's own host follow the window.
         pub(super) fn pixels<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
+            let (mut pixels, wrong) = self.take(|shadow| shadow.draw(rt));
+            if let Some(wrong) = wrong { eprintln!("{wrong}") }
+            let popups = crate::ruwel::shared_popup::open(&rt.state);
+            if let Some(host) = crate::ruwel::shared_popup::host_in_mut(&mut rt.state) {
+                for (key, id) in popups { pixels.extend(host.capture_popup(id).unwrap_or_else(|e| panic!("the popup {key}: {e}")).rgba.iter()) }
+            }
+            pixels
+        }
+
+        /// The picture from `draw`, and what is wrong with it. At times the picture of the window is empty (#881). The text then
+        /// has the errors of the graphics device, and what a second copy of the same drawing holds: if that one is right, the
+        /// copy failed and not the drawing.
+        pub(super) fn take(&mut self, draw: impl FnOnce(&mut Self) -> Vec<u8>) -> (Vec<u8>, Option<String>) {
+            let device = self.gpu.device.clone();
+            let (pixels, errors) = with_error_scopes(&device, || draw(self));
+            let failed = errors.memory.is_some() || errors.internal.is_some() || errors.validation.is_some();
+            if !failed && pixels.iter().any(|byte| *byte != 0) { return (pixels, None) }
+            let (_, target, _) = self.renderer.as_ref().expect("renderer");
+            let mut enc = device.create_command_encoder(&Default::default());
+            target.copy(&mut enc);
+            self.gpu.queue.submit([enc.finish()]);
+            let wrong = format!("the picture of a window: {}; copied again: {}; errors: {errors:?}", colors(&pixels), colors(&target.read(&device)));
+            (pixels, Some(wrong))
+        }
+
+        /// A drawing that the graphics device refuses.
+        #[cfg(test)]
+        pub(super) fn refused(&self) {
+            use rune::wgpu::{BufferDescriptor, BufferUsages};
+            let usage = BufferUsages::MAP_READ | BufferUsages::MAP_WRITE;
+            let _ = self.gpu.device.create_buffer(&BufferDescriptor { label: None, size: 4, usage, mapped_at_creation: false });
+        }
+
+        pub(super) fn draw<S: 'static>(&mut self, rt: &mut Runtime<S>) -> Vec<u8> {
             let size = ((rt.viewport.0 * rt.env.scale).round() as u32, (rt.viewport.1 * rt.env.scale).round() as u32);
             let format = if rt.srgb_blend() { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
             let device = &self.gpu.device;
@@ -221,12 +256,7 @@ mod shadow {
             renderer.draw(&mut enc, &target.view, rt.clear_color());
             target.copy(&mut enc);
             renderer.submit(&self.gpu.queue, enc);
-            let mut pixels = target.read(device);
-            let popups = crate::ruwel::shared_popup::open(&rt.state);
-            if let Some(host) = crate::ruwel::shared_popup::host_in_mut(&mut rt.state) {
-                for (key, id) in popups { pixels.extend(host.capture_popup(id).unwrap_or_else(|e| panic!("the popup {key}: {e}")).rgba.iter()) }
-            }
-            pixels
+            target.read(device)
         }
     }
 
@@ -301,7 +331,7 @@ mod shadow {
     }
 
     /// How many colours an RGBA8 picture has, and the first one.
-    fn colors(pixels: &[u8]) -> String {
+    pub(super) fn colors(pixels: &[u8]) -> String {
         let all: std::collections::HashSet<&[u8]> = pixels.chunks(4).collect();
         format!("{} colours from {:?}", all.len(), pixels.get(..4).unwrap_or_default())
     }
@@ -434,6 +464,26 @@ mod tests {
                 assert_eq!(found.is_ok(), ok || odd == 2, "picture {odd}, {change:?}: {found:?}");
             }
         }
+    }
+
+    /// The next empty picture tells whether the copy, the drawing or the graphics device failed (#881).
+    #[test]
+    fn an_empty_picture_says_why() {
+        let (mut rt, mut shadow) = (runtime(false), Shadow::new());
+        let (right, wrong) = shadow.take(|shadow| shadow.draw(&mut rt));
+        assert!(right.iter().any(|byte| *byte != 0) && wrong.is_none(), "{wrong:?}");
+        let colors = shadow::colors(&right);
+
+        // The drawing is right, and its copy is empty.
+        let empty = vec![0; right.len()];
+        let (got, wrong) = shadow.take(|shadow| { shadow.draw(&mut rt); empty.clone() });
+        let wrong = wrong.expect("an empty picture");
+        assert!(got == empty && wrong.starts_with(&format!("the picture of a window: 1 colours from [0, 0, 0, 0]; copied again: {colors}; ")), "{wrong}");
+
+        // The graphics device refuses something, and the picture is right all the same.
+        let (got, wrong) = shadow.take(|shadow| { shadow.refused(); shadow.draw(&mut rt) });
+        let wrong = wrong.expect("an error of the graphics device");
+        assert!(got == right && wrong.contains("validation: Some("), "{wrong}");
     }
 
     #[test]
