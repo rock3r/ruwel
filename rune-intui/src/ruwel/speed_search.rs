@@ -516,15 +516,15 @@ fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>,
     let size = cx.layout_size(input_key).unwrap_or([0.0, 0.0]);
     let list_at = cx.window_layout(list_key).unwrap_or([0.0, 0.0, 0.0, 0.0]);
     let (x, y) = EdgeProvider(ss.position).calculate_position([0.0, 0.0, list_at[2], list_at[3]], (0.0, 0.0), false, (size[0], size[1]));
-    let work = super::popup::work_area_at(list_at);
+    let work = super::popup::work_area_at(cx, list_at);
     let (x, y) = (x.max(work[0] - list_at[0]), y.max(work[1] - list_at[1]));
     // Rune records the popup for its host, at the same place in window points, snapped to pixels.
     let request = PopupRequest::new(Anchor::Rect([list_at[0] + x, list_at[1] + y, 0.0, 0.0]), super::popup::exactly(), size);
     INPUT_DISMISS.with(|d| d.borrow_mut().insert(input_key, Rc::new(on_dismiss) as Rc<dyn std::any::Any>));
-    let (x, y) = popup_api::place(cx, input_key, &request, Some(on_input_event::<S>)).map_or((x, y), |p| (p.rect[0] - list_at[0], p.rect[1] - list_at[1]));
+    let (x, y) = super::popup::place(cx, input_key, &request, on_input_event::<S>).map_or((x, y), |r| (r[0] - list_at[0], r[1] - list_at[1]));
     // A press on the input stays in it: the content under it takes none.
     let fill = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().preserve_focus_on_press(true).on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase));
-    Some(el().native_popup(input_key).absolute(x, y).raise().transition(rune::Transition::none())
+    Some(super::popup::native(input_key).absolute(x, y).raise().transition(rune::Transition::none())
         .child(el().key(input_key).child(fill).child(field)))
 }
 

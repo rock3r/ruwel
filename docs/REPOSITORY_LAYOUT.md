@@ -74,7 +74,7 @@ an app cannot include them by accident.
 | `run_parity.sh` | Runs both sides and compares them. See [PARITY_HARNESS.md](PARITY_HARNESS.md) |
 | `capture_goldens.sh` | Captures the on-screen Jewel goldens twice, and fails unless both captures match |
 | `hot.sh` | Runs the showcase with Rune's hot reload. See [HOT_RELOAD.md](HOT_RELOAD.md) |
-| `web.sh` | Builds the showcase for the browser. See [SHOWCASE.md](SHOWCASE.md). With `--fixtures`, builds the parity fixtures that run there. See [PARITY_HARNESS.md](PARITY_HARNESS.md) |
+| `web.sh` | Builds the showcase for the browser. See [SHOWCASE.md](SHOWCASE.md). With `--fixtures`, builds the parity fixtures that run there. See [PARITY_HARNESS.md](PARITY_HARNESS.md). With `--popups`, builds a page that checks popups. See [popups.md](popups.md) |
 | `rune-*.patch` | The patches that Ruwel applies to Rune. See [RUNE_PATCHES.md](RUNE_PATCHES.md) |
 | `tools/apply_rune_patches.sh` | Applies the Rune patches for `setup.sh` |
 | `tools/bump_rune.py` | Moves the vendored Rune to its latest commit and opens the update PR |
