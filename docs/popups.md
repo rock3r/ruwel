@@ -86,9 +86,8 @@ things:
   observes each press in the window (`El::on_any_press`), and notes one outside the popup and outside the
   popups over it, such as a menu's submenus. Rune tells of the release in `App::on_window_pointer`, on every
   platform and also outside the window (`ruwel::release`). Then Ruwel calls the popup's
-  `on_dismiss`, after the click has reached what it landed on. Rune doesn't say which button went up,
-  so with two buttons down the first release counts for both. It doesn't tell of the middle button and the
-  buttons for back and forward at all, so Ruwel closes the popup as one of those goes down. Accessibility doesn't see it.
+  `on_dismiss`, after the click has reached what it landed on. With two buttons down, the popup waits for
+  the one that went down outside it. Accessibility doesn't see it.
 - **The native root** (`El::native_popup`), which holds the popup's panel. Rune lays it out where
   Ruwel places it, draws it on a surface of its own, and sends the pointer events on that surface
   to the panel's own handlers. The window does not draw it.
