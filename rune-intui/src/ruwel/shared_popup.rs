@@ -503,7 +503,7 @@ impl Popups {
     fn shared(&self) -> Option<Rc<RefCell<Shared>>> { self.at(self.turn.as_deref())?.shared.clone() }
 
     /// The popups of the window that `tx` is for.
-    fn of(&self, tx: &Tx) -> Option<&Rc<RefCell<Shared>>> { self.at(self.key(tx))?.shared.as_ref() }
+    pub(super) fn of(&self, tx: &Tx) -> Option<&Rc<RefCell<Shared>>> { self.at(self.key(tx))?.shared.as_ref() }
 
     /// The popups of each window. Two windows with the same view have popups with the same key.
     fn all(&self) -> impl Iterator<Item = &Rc<RefCell<Shared>>> { self.windows.iter().filter_map(|w| w.shared.as_ref()) }
@@ -744,7 +744,7 @@ pub fn open<S: 'static>(state: &S) -> Vec<(UiKey, PopupId)> {
 const FAR: f32 = 1.0e5;
 
 impl Shared {
-    fn id(&self, key: &str) -> Option<PopupId> { self.slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
+    pub(super) fn id(&self, key: &str) -> Option<PopupId> { self.slots.iter().flatten().find(|p| p.key.as_str() == key).and_then(|p| p.id) }
 
     /// Gives the focus to `key`, in the dialog under the one that closes now. Rune gives the focus before it builds that
     /// dialog's tree again, which is still inert then, so the focus waits for the tree.
