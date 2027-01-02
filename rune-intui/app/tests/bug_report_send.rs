@@ -414,7 +414,7 @@ fn a_button_that_becomes_another_one_does_not_fade() {
     let (folder, server) = (Folder::new("fade"), start([Does::HoldAndSay(NO)]));
     let mut app = folder.run(&server);
     fn look(app: &Run) -> Vec<String> {
-        app.ui.rt.elements().into_iter().filter(|e| e.path.contains("bug_report.cancel")).map(|e| format!("{:?} {:?} {:?}", e.text, e.fill, e.text_color)).collect()
+        ruwel::shared_popup::trees(&app.ui.rt.state).into_iter().flat_map(|(_, _, elements)| elements).filter(|e| e.path.contains("bug_report.cancel")).map(|e| format!("{:?} {:?} {:?}", e.text, e.fill, e.text_color)).collect()
     }
     app.write();
     app.send();
